@@ -10,41 +10,40 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func run(id int64, name string, created time.Time) map[string]any {
 	return map[string]any{"id": id, "name": name, "workflow_id": 7, "created_at": created}
 }
 
-// expectRuns makes each listing of the runs of event on testSHA return the next poll,
-// then the last one again.
-func expectRuns(t *testing.T, f *fakeGitHub, event string, polls ...[]map[string]any) {
+// Each listing of event's runs on testSHA returns the next poll, then the last one again.
+func expectRuns(t *testing.T, f *mockedGitHub, event string, polls ...[]map[string]any) {
 	n := 0
-	f.handle("GET", "/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+	f.respond("GET", "/actions/runs", func(r *http.Request) (*http.Response, error) {
 		assert.Equal(t, event, r.URL.Query().Get("event"))
 		assert.Equal(t, testSHA, r.URL.Query().Get("head_sha"))
 		p := polls[min(n, len(polls)-1)]
 		n++
-		reply(w, http.StatusOK, map[string]any{"total_count": len(p), "workflow_runs": p})
+		return jsonResponse(http.StatusOK, map[string]any{"total_count": len(p), "workflow_runs": p})(r)
 	})
 }
 
-func TestFinderSearch(t *testing.T) {
+func TestRunFinderQueryFor(t *testing.T) {
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name string
 		ref  step.GitRef
-		want search
+		want runQuery
 	}{
-		{name: "a push, by its commit", ref: step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush, At: opened}, want: search{event: eventPush, sha: testSHA}},
+		{name: "a push, by its commit", ref: step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush, At: opened}, want: runQuery{event: eventPush, sha: testSHA}},
 		{
 			name: "a pull request event, by its commit and time",
 			ref:  step.GitRef{Branch: "feature", SHA: testSHA, MergeRequest: step.MergeRequest{ID: 12}, Event: step.EventMergeRequest, At: opened},
-			want: search{event: eventPullRequest, sha: testSHA, after: opened},
+			want: runQuery{event: eventPullRequest, sha: testSHA, after: opened},
 		},
 	}
 	for _, tt := range tests {
@@ -53,7 +52,7 @@ func TestFinderSearch(t *testing.T) {
 			ref := tt.ref
 
 			// Act
-			got := finder{}.Search(ref)
+			got := runFinder{}.QueryFor(ref)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -61,20 +60,20 @@ func TestFinderSearch(t *testing.T) {
 	}
 }
 
-func TestFinderFind(t *testing.T) {
+func TestRunFinderFind(t *testing.T) {
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	before, after := opened.Add(-time.Minute), opened.Add(time.Minute)
 	tests := []struct {
 		name string
-		t    search
+		t    runQuery
 		runs []map[string]any
 		want []lifecycle.RunCandidate[int64]
 	}{
-		{name: "every run of the commit", t: search{event: eventPush, sha: testSHA}, runs: []map[string]any{run(1, "ci", before), run(2, "lint", after)}, want: []lifecycle.RunCandidate[int64]{{ID: 1, Name: "ci"}, {ID: 2, Name: "lint"}}},
-		{name: "the runs since the event", t: search{event: eventPullRequest, sha: testSHA, after: opened}, runs: []map[string]any{run(1, "ci", before), run(2, "ci", after)}, want: []lifecycle.RunCandidate[int64]{{ID: 2, Name: "ci"}}},
+		{name: "every run of the commit", t: runQuery{event: eventPush, sha: testSHA}, runs: []map[string]any{run(1, "ci", before), run(2, "lint", after)}, want: []lifecycle.RunCandidate[int64]{{ID: 1, Name: "ci"}, {ID: 2, Name: "lint"}}},
+		{name: "the runs since the event", t: runQuery{event: eventPullRequest, sha: testSHA, after: opened}, runs: []map[string]any{run(1, "ci", before), run(2, "ci", after)}, want: []lifecycle.RunCandidate[int64]{{ID: 2, Name: "ci"}}},
 		{
 			name: "the runs of the workflow dispatched",
-			t:    search{event: eventDispatch, sha: testSHA, workflow: 8},
+			t:    runQuery{event: eventDispatch, sha: testSHA, workflow: 8},
 			runs: []map[string]any{run(1, "ci", after), {"id": 2, "name": "ci", "workflow_id": 8, "created_at": after}},
 			want: []lifecycle.RunCandidate[int64]{{ID: 2, Name: "ci"}},
 		},
@@ -86,7 +85,7 @@ func TestFinderFind(t *testing.T) {
 			expectRuns(t, f, tt.t.event, tt.runs)
 
 			// Act
-			got, err := finder{e}.Find(t.Context(), tt.t)
+			got, err := runFinder{e}.Find(t.Context(), tt.t)
 
 			// Assert
 			require.NoError(t, err)
@@ -95,54 +94,54 @@ func TestFinderFind(t *testing.T) {
 	}
 }
 
-func TestFinderFindReadsEveryPage(t *testing.T) {
+func TestRunFinderFindReadsEveryPage(t *testing.T) {
 	// Arrange
 	e, f := newEngine(t)
 	created := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	f.paged("/actions/runs", "workflow_runs", []map[string]any{run(1, "ci", created)}, []map[string]any{run(2, "lint", created)})
 
 	// Act
-	got, err := finder{e}.Find(t.Context(), search{event: eventPush, sha: testSHA})
+	got, err := runFinder{e}.Find(t.Context(), runQuery{event: eventPush, sha: testSHA})
 
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 1, Name: "ci"}, {ID: 2, Name: "lint"}}, got)
 }
 
-func TestFinderFindFails(t *testing.T) {
+func TestRunFinderFindFails(t *testing.T) {
 	// Arrange
 	e, f := newEngine(t)
 	f.on("GET", "/actions/runs", http.StatusInternalServerError, map[string]any{"message": "Server Error"})
 
 	// Act
-	_, err := finder{e}.Find(t.Context(), search{event: eventPush, sha: testSHA})
+	_, err := runFinder{e}.Find(t.Context(), runQuery{event: eventPush, sha: testSHA})
 
 	// Assert
 	require.ErrorContains(t, err, "github: runs of push "+testSHA)
 }
 
-func TestFinderRecordUndoesTheRunningRun(t *testing.T) {
+func TestRunFinderRecordUndoesTheRunningRun(t *testing.T) {
 	run := "/actions/runs/901"
 	tests := []struct {
 		name    string
-		setup   func(f *fakeGitHub)
+		setup   func(f *mockedGitHub)
 		wantMsg string
 	}{
 		{name: "a run in progress is canceled", setup: expectCanceled},
 		{
 			name: "a completed run is left alone",
-			setup: func(f *fakeGitHub) {
+			setup: func(f *mockedGitHub) {
 				f.on("GET", run, http.StatusOK, map[string]any{"id": testRun, "status": "completed", "conclusion": "success"})
 			},
 		},
 		{
 			name:    "the run cannot be read",
-			setup:   func(f *fakeGitHub) { f.on("GET", run, http.StatusInternalServerError, failure) },
+			setup:   func(f *mockedGitHub) { f.on("GET", run, http.StatusInternalServerError, failure) },
 			wantMsg: "github: cancel run 901",
 		},
 		{
 			name: "the run cannot be canceled",
-			setup: func(f *fakeGitHub) {
+			setup: func(f *mockedGitHub) {
 				f.on("GET", run, http.StatusOK, map[string]any{"id": testRun, "status": "queued"})
 				f.on("POST", run+"/cancel", http.StatusInternalServerError, failure)
 			},
@@ -153,7 +152,7 @@ func TestFinderRecordUndoesTheRunningRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			e, f := newEngine(t)
-			finder{e}.Record(testRun)
+			runFinder{e}.Record(testRun)
 			tt.setup(f)
 
 			// Act
@@ -187,7 +186,7 @@ func TestEngineWorkflowShouldBeTriggered(t *testing.T) {
 				// Arrange
 				s := openState(t)
 				e, f := newEngineOn(t, s)
-				require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}))
+				require.NoError(t, s.SetGitRef(step.GitRef{Branch: "develop", SHA: testSHA, Event: step.EventPush}))
 				expectRuns(t, f, eventPush, tt.polls...)
 
 				// Act

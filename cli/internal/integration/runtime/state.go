@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 var ErrSealed = errors.New("runtime: sealed: no step is running")
@@ -15,14 +15,17 @@ var ErrSealed = errors.New("runtime: sealed: no step is running")
 // Sealed when made: a write succeeds only between Open and Seal, which the binder calls
 // around each step, so nothing changes it once a step has ended.
 type State struct {
-	open         bool
-	mu           sync.Mutex
-	values       map[string]any
-	ref          *step.GitRef
-	workflow     *step.Workflow
-	factsChanged func()
-	dir          string
-	files        map[string]string
+	open          bool
+	mu            sync.Mutex
+	values        map[string]any
+	ref           *step.GitRef
+	workflow      *step.Workflow
+	commitMessage string
+	// The commit the scenario made and its page on the host.
+	commitSHA, commitURL string
+	activityChanged      func()
+	dir                  string
+	files                map[string]string
 }
 
 func NewState() *State {
@@ -83,12 +86,12 @@ func (s *State) Snapshot() map[string]any {
 	defer s.mu.Unlock()
 	out := make(map[string]any, len(s.values))
 	for k, v := range s.values {
-		out[k] = clone(reflect.ValueOf(v)).Interface()
+		out[k] = s.clone(reflect.ValueOf(v)).Interface()
 	}
 	return out
 }
 
-func clone(v reflect.Value) reflect.Value {
+func (s *State) clone(v reflect.Value) reflect.Value {
 	if v.Kind() != reflect.Slice || v.IsNil() {
 		return v
 	}
@@ -97,8 +100,39 @@ func clone(v reflect.Value) reflect.Value {
 	return out
 }
 
-func (s *State) WithGitRef(ref step.GitRef) error {
-	return s.writeFact(func() { s.ref = &ref })
+func (s *State) SetGitRef(ref step.GitRef) error {
+	return s.writeActivity(func() { s.ref = &ref })
+}
+
+// Set before the first step, so it is not sealed.
+func (s *State) SetCommitMessage(message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.commitMessage = message
+}
+
+func (s *State) CommitMessage() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.commitMessage
+}
+
+// Recorded before the Git ref that names sha, so the activity it reports holds both.
+func (s *State) SetCommit(sha, url string) error {
+	return s.write(func() error {
+		s.commitSHA, s.commitURL = sha, url
+		return nil
+	})
+}
+
+// The message and the URL of the commit the scenario made, when sha is that commit's; empty otherwise.
+func (s *State) Commit(sha string) (message, url string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sha == "" || sha != s.commitSHA {
+		return "", ""
+	}
+	return s.commitMessage, s.commitURL
 }
 
 func (s *State) GitRef() (step.GitRef, bool) {
@@ -110,19 +144,19 @@ func (s *State) GitRef() (step.GitRef, bool) {
 	return *s.ref, true
 }
 
-func (s *State) WithWorkflow(w step.Workflow) error {
-	return s.writeFact(func() { s.workflow = &w })
+func (s *State) SetWorkflow(w step.Workflow) error {
+	return s.writeActivity(func() { s.workflow = &w })
 }
 
-// OnFactsChange sets what is called after each write of the Git ref or the workflow. It is
-// called outside the lock, so it may read the State back. Set before the first step.
-func (s *State) OnFactsChange(f func()) {
+// Sets what is called after each write of the Git ref or the workflow. It is called outside the
+// lock, so it may read the State back. Set before the first step.
+func (s *State) OnActivityChange(f func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.factsChanged = f
+	s.activityChanged = f
 }
 
-func (s *State) writeFact(set func()) error {
+func (s *State) writeActivity(set func()) error {
 	if err := s.write(func() error {
 		set()
 		return nil
@@ -130,7 +164,7 @@ func (s *State) writeFact(set func()) error {
 		return err
 	}
 	s.mu.Lock()
-	changed := s.factsChanged
+	changed := s.activityChanged
 	s.mu.Unlock()
 	if changed != nil {
 		changed()
@@ -148,7 +182,7 @@ func (s *State) Workflow() (step.Workflow, bool) {
 }
 
 // Made before the first step, so it is not sealed.
-func (s *State) WithDir(dir string) {
+func (s *State) SetDir(dir string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dir = dir

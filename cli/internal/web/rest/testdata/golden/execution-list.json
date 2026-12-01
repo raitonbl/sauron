@@ -1,0 +1,143 @@
+[
+  {
+    "id": "01M8GP3TQRW088ZJQAN1ZWNZ86",
+    "name": "Release check",
+    "path": "/home/dev/cli/features",
+    "collection": "features",
+    "parameters": {
+      "version": "0.1.0"
+    },
+    "maximumConcurrency": 4,
+    "tags": [],
+    "reportDirectory": "/home/dev/cli/reports/release-check",
+    "state": "RUNNING",
+    "creationDate": "2026-11-28T08:59:55Z",
+    "startDate": "2026-11-28T09:00:00Z",
+    "scenarioCount": {
+      "PENDING": 8,
+      "RUNNING": 3,
+      "PASSED": 11,
+      "FAILED": 2,
+      "ERRORED": 1,
+      "SKIPPED": 1,
+      "CANCELLED": 1
+    },
+    "href": "/api/v1/execution/01M8GP3TQRW088ZJQAN1ZWNZ86"
+  },
+  {
+    "id": "01M8GNE0G057CJFQC3GERN9MKP",
+    "name": "Nightly smoke",
+    "path": "/home/dev/app/features",
+    "collection": "features",
+    "parameters": {
+      "environment": "staging"
+    },
+    "maximumConcurrency": 2,
+    "tags": [],
+    "reportDirectory": "/home/dev/app/reports/nightly-smoke",
+    "state": "RUNNING",
+    "creationDate": "2026-11-28T08:48:00Z",
+    "startDate": "2026-11-28T08:48:03Z",
+    "scenarioCount": {
+      "PENDING": 2,
+      "RUNNING": 2,
+      "PASSED": 5,
+      "FAILED": 0,
+      "ERRORED": 0,
+      "SKIPPED": 0,
+      "CANCELLED": 0
+    },
+    "href": "/api/v1/execution/01M8GNE0G057CJFQC3GERN9MKP"
+  },
+  {
+    "id": "01M8GJP400HWG44PAKJVQDJ7TW",
+    "name": "Hotfix 0.0.9",
+    "path": "/home/dev/cli/features",
+    "collection": "features",
+    "maximumConcurrency": 2,
+    "tags": [],
+    "reportDirectory": "/home/dev/cli/reports/hotfix-0.0.9",
+    "state": "CANCELLING",
+    "creationDate": "2026-11-28T08:00:00Z",
+    "startDate": "2026-11-28T08:00:03Z",
+    "scenarioCount": {
+      "PENDING": 0,
+      "RUNNING": 1,
+      "PASSED": 3,
+      "FAILED": 0,
+      "ERRORED": 0,
+      "SKIPPED": 0,
+      "CANCELLED": 4
+    },
+    "href": "/api/v1/execution/01M8GJP400HWG44PAKJVQDJ7TW"
+  },
+  {
+    "id": "01M8G4YNG0RQB0HP1VJWTAV79T",
+    "name": "Merge request checks",
+    "path": "/home/dev/app/features",
+    "collection": "features",
+    "maximumConcurrency": 2,
+    "tags": [],
+    "reportDirectory": "/home/dev/app/reports/merge-request-checks",
+    "state": "FAILED",
+    "creationDate": "2026-11-28T04:00:00Z",
+    "startDate": "2026-11-28T04:00:03Z",
+    "completionDate": "2026-11-28T04:25:00Z",
+    "scenarioCount": {
+      "PENDING": 0,
+      "RUNNING": 0,
+      "PASSED": 9,
+      "FAILED": 3,
+      "ERRORED": 0,
+      "SKIPPED": 0,
+      "CANCELLED": 0
+    },
+    "href": "/api/v1/execution/01M8G4YNG0RQB0HP1VJWTAV79T"
+  },
+  {
+    "id": "01M8DWVHC0XHXYXY6YN04Z7NS4",
+    "name": "Release 0.0.8",
+    "path": "/home/dev/cli/features",
+    "collection": "features",
+    "maximumConcurrency": 2,
+    "tags": [],
+    "reportDirectory": "/home/dev/cli/reports/release-0.0.8",
+    "state": "COMPLETE",
+    "creationDate": "2026-11-27T07:00:00Z",
+    "startDate": "2026-11-27T07:00:03Z",
+    "completionDate": "2026-11-27T07:25:00Z",
+    "scenarioCount": {
+      "PENDING": 0,
+      "RUNNING": 0,
+      "PASSED": 21,
+      "FAILED": 0,
+      "ERRORED": 0,
+      "SKIPPED": 1,
+      "CANCELLED": 0
+    },
+    "href": "/api/v1/execution/01M8DWVHC0XHXYXY6YN04Z7NS4"
+  },
+  {
+    "id": "01M8BAETC07QT5WZKGV0WAVGKE",
+    "name": "Schedule review",
+    "path": "/home/dev/app/features",
+    "collection": "features",
+    "maximumConcurrency": 2,
+    "tags": [],
+    "reportDirectory": "/home/dev/app/reports/schedule-review",
+    "state": "STOPPED",
+    "creationDate": "2026-11-26T07:00:00Z",
+    "startDate": "2026-11-26T07:00:03Z",
+    "completionDate": "2026-11-26T07:25:00Z",
+    "scenarioCount": {
+      "PENDING": 0,
+      "RUNNING": 0,
+      "PASSED": 2,
+      "FAILED": 0,
+      "ERRORED": 0,
+      "SKIPPED": 0,
+      "CANCELLED": 6
+    },
+    "href": "/api/v1/execution/01M8BAETC07QT5WZKGV0WAVGKE"
+  }
+]

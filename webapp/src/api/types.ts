@@ -1,0 +1,133 @@
+// The API's shapes, under the names the app uses, from openapi.ts, which `bun run openapi` generates
+// from cli/api/web/v1/openapi.yaml. A key marked ? is one the server omits when it has no value.
+import type { components } from "./openapi";
+
+type Schemas = components["schemas"];
+
+export type ExecutionState = Schemas["ExecutionState"];
+export type ScenarioState = Schemas["State"];
+export type StepState = Exclude<ScenarioState, "PENDING">;
+export type ScenarioReason = NonNullable<Schemas["ScenarioFields"]["reason"]>;
+export type ProblemType = Schemas["ValidateProblem"]["type"];
+export type ScenarioCount = Schemas["ScenarioCount"];
+export type ErrorCode = Schemas["ErrorCode"];
+// The spec leaves a setting's value untyped; the UI shows only scalars and lists of them, and a
+// sensitive entry has no value at all.
+export type EntryValue = string | number | boolean | ReadonlyArray<string | number | boolean>;
+export type Entry =
+  | { key: string; sensitive: true }
+  | { key: string; sensitive?: never; value?: EntryValue };
+
+export type Info = Schemas["Info"];
+export type Plugin = Omit<Schemas["Plugin"], "setting"> & { setting?: Entry[] };
+export type Problem = Schemas["ValidateProblem"];
+export type ValidationFeature = Schemas["ValidateFeature"];
+export type Validation = Schemas["ValidateResult"];
+export type Collection = Schemas["Collection"];
+export type CollectionParameter = Schemas["CollectionParameter"];
+export type ParameterSchema = Schemas["ParameterSchema"];
+export type ExecutionCreate = Schemas["CreateExecutionRequest"];
+// A REST resource carries the link to itself; an event does not (the UI builds links from ids).
+export type WithHref<T> = T & { href: string };
+export type Execution = Schemas["Execution"];
+export type Feature = Schemas["Feature"];
+export type CurrentStep = Schemas["CurrentStep"];
+export type ScenarioSummary = Omit<Schemas["ScenarioFields"], "engine" | "step">;
+export type Scenario = Schemas["ScenarioFields"];
+export type Step = Schemas["Step"];
+export type StepProgress = Schemas["StepProgress"];
+export type EngineActivity = Schemas["Engine"];
+export type LogEntry = Omit<Schemas["LogEntry"], "field"> & { field?: Record<string, unknown> };
+export type TraceRequest = Schemas["TraceRequest"];
+export type TraceStep = Schemas["TraceStep"];
+export type Trace = Schemas["Trace"];
+export type ErrorDetail = Schemas["FieldError"];
+export type ApiErrorBody = Schemas["Error"];
+
+// The vocabulary document keeps its hand-written shape: the spec takes it from the vocabulary schema,
+// whose generated form loses the JSON Schema a type carries. Every key is always written but a
+// sentence's block and a block's columns.
+export interface Vocabulary {
+  apiVersion: string;
+  kind: string;
+  metadata: VocabularyMetadata;
+  spec: VocabularySpec;
+}
+export interface VocabularyMetadata {
+  cli: { version: string; hash: string };
+  repository: string;
+  engine: string;
+}
+export interface VocabularySpec {
+  types: VocabularyType[];
+  dynamicValues: VocabularyDynamicValue[];
+  sentences: VocabularySentence[];
+}
+export interface VocabularyType {
+  name: string;
+  description: string;
+  schema: Record<string, unknown>;
+  examples: string[];
+  builtin: boolean;
+}
+export interface VocabularyDynamicValue {
+  path: string;
+  description: string;
+}
+export interface VocabularySentence {
+  keyword: string;
+  text: string;
+  description: string;
+  example: string;
+  source: string;
+  parameters: VocabularyParameter[];
+  block?: VocabularyBlock;
+}
+export interface VocabularyParameter {
+  name: string;
+  type: string;
+}
+export interface VocabularyBlock {
+  kind: "table" | "docstring";
+  columns?: VocabularyColumn[];
+}
+export interface VocabularyColumn {
+  name: string;
+  required: boolean;
+  type: string;
+}
+
+export type EventEnvelope = Schemas["Event"];
+export type ScenarioStateChange = Schemas["ScenarioStateChangeEvent"]["event"];
+export type ScenarioAttributeValueChange = Schemas["ScenarioAttributeValueChangeEvent"]["event"];
+export type EventType = EventEnvelope["eventType"];
+
+export const EVENT_TYPES: readonly EventType[] = [
+  "ExecutionCreateEvent",
+  "ExecutionStateChangeEvent",
+  "ExecutionAttributeValueChangeEvent",
+  "ExecutionDeleteEvent",
+  "ScenarioStateChangeEvent",
+  "ScenarioAttributeValueChangeEvent",
+  "StreamResetEvent",
+];
+
+export const ERROR_CODES: readonly ErrorCode[] = [
+  "INVALID_REQUEST",
+  "INVALID_BODY",
+  "ATTRIBUTE_NOT_PATCHABLE",
+  "INVALID_STATE_TRANSITION",
+  "PATH_NOT_FOUND",
+  "INVALID_COLLECTION",
+  "CONCURRENCY_ABOVE_LIMIT",
+  "INVALID_PARAMETER_NAME",
+  "NOT_FOUND",
+  "FILE_TOO_LARGE",
+  "EXECUTION_NAME_TAKEN",
+  "NOT_FINISHED",
+  "ALREADY_FINISHED",
+  "SHUTTING_DOWN",
+  "FORBIDDEN_ORIGIN",
+  "UNSUPPORTED_MEDIA_TYPE",
+  "INTERNAL",
+];

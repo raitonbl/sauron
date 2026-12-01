@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import type { ApiClient } from "./api/client";
+import { decodeInfo } from "./api/decoders";
+import type { Info } from "./api/types";
+import { App } from "./app";
+
+const GOLDEN = join(import.meta.dir, "../../cli/internal/web/rest/testdata/golden");
+
+const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
+
+function clientWith(getInfo: () => Promise<Info>): ApiClient {
+  // getInfo is read before a page renders; Home's list never answers here.
+  return {
+    getInfo,
+    listExecutions: () => new Promise(() => {}),
+    listCollections: () => new Promise(() => {}),
+  } as unknown as ApiClient;
+}
+
+// happy-dom has no EventSource; Home opens one.
+class SilentSource {
+  readyState = 1;
+  addEventListener(): void {}
+  close(): void {}
+}
+
+const original = globalThis.EventSource;
+
+beforeEach(() => {
+  globalThis.EventSource = SilentSource as unknown as typeof EventSource;
+  window.history.replaceState(null, "", "/");
+});
+
+afterEach(() => {
+  cleanup();
+  globalThis.EventSource = original;
+});
+
+describe("TestApp", () => {
+  test.each<[string, () => Promise<Info>, (page: typeof screen) => Promise<void>]>([
+    [
+      "info pending: Starting…",
+      () => new Promise<Info>(() => {}),
+      async (page) => {
+        expect(await page.findByText("Starting…")).toBeDefined();
+      },
+    ],
+    [
+      "info fails otherwise: not answering, with Retry",
+      async () => {
+        throw new TypeError("Failed to fetch");
+      },
+      async (page) => {
+        expect(await page.findByText("Sauron is not answering.")).toBeDefined();
+        expect(page.getByRole("button", { name: "Retry" })).toBeDefined();
+      },
+    ],
+    [
+      "info answers: version pill and Home current",
+      async () => decodeInfo(await golden("info.json")),
+      async (page) => {
+        expect(await page.findByText("0.0.1-SNAPSHOT")).toBeDefined();
+        const home = page.getByRole("link", { name: "Home" });
+        expect(home.getAttribute("aria-current")).toBe("page");
+      },
+    ],
+  ])("%s", async (_, getInfo, check) => {
+    // Arrange
+    const client = clientWith(getInfo);
+    // Act
+    render(<App client={client} />);
+    // Assert
+    await check(screen);
+  });
+});
+
+describe("TestAppRoutes", () => {
+  test.each<[string, string, string]>([["/new: the new execution page", "/new", "New execution"]])(
+    "%s",
+    async (_, path, heading) => {
+      // Arrange
+      window.history.replaceState(null, "", path);
+      const client = clientWith(async () => decodeInfo(await golden("info.json")));
+      // Act
+      render(<App client={client} />);
+      // Assert
+      expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeDefined();
+      const sections = within(screen.getByRole("navigation", { name: "Sections" }));
+      expect(sections.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe(
+        "true",
+      );
+    },
+  );
+});

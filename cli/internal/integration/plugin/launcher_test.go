@@ -25,24 +25,21 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
-// secretEnv is set in the tests' environment; the plugin process must not see it.
+// The plugin process must not see it.
 const secretEnv = "SAURON_TEST_SECRET"
 
-// otelEnv is an OTEL_* variable set in the tests' environment; the plugin must not see
-// it either: its spans go to Sauron's relay.
+// Nor this one: the plugin's spans go to Sauron's relay.
 const otelEnv = "OTEL_EXPORTER_OTLP_HEADERS"
 
-// stderrLine is what the plugin process writes on stderr before it serves, as a plugin's
-// logger would.
 const stderrLine = `{"@level":"warn","@message":"spike","@timestamp":"2026-11-25T10:00:00.000000Z","trace.id":"0af7651916cd43dd8448eb211c80319c","image":"nginx"}`
 
-// TestMain makes the test binary its own plugin: started by Sauron, it finds go-plugin's
+// Makes the test binary its own plugin: started by Sauron, it finds go-plugin's
 // magic cookie and runs only TestServePlugin, so the plugin serves on a test's ctx.
 func TestMain(m *testing.M) {
 	if servingPlugin() {
@@ -61,17 +58,14 @@ func TestServePlugin(t *testing.T) {
 		t.Skip("only the plugin process serves")
 	}
 	_, _ = fmt.Fprintln(os.Stderr, stderrLine)
-	_ = extension.Serve(t.Context(), servedFactory(), extension.WithService(registryService, (*registry)(nil)))
+	_ = extension.Serve(t.Context(), servedFactory(), extension.WithService(registryService, (*MockBasedImageExtension)(nil)))
 }
 
-// servedSchema is the schema of servedFactory's settings.
 var servedSchema = extension.Schema{"url": {Type: extension.TypeString, Description: "The registry."}}
 
-// servedFactory declares one sentence, accepts settings with a url and rejects the
-// rest. Its operation logs with the SDK's logger and reports, as the "secret" value,
-// what the plugin process sees of secretEnv.
+// Its operation reports, as the "secret" value, what the plugin process sees of secretEnv.
 func servedFactory() extension.Factory {
-	ext := &registry{}
+	ext := &MockBasedImageExtension{}
 	ext.On("ImageShouldExist", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		ctx, _ := args.Get(0).(context.Context)
 		extension.Logger(ctx).Info("checking the image", "image", "nginx")
@@ -86,6 +80,7 @@ func servedFactory() extension.Factory {
 	ext.On("Close").Return(nil)
 	factory := &MockBasedFactory{}
 	factory.On("Capabilities").Return([]extension.Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}})
+	factory.On("Metadata").Return(testMetadata)
 	factory.On("Schema").Return(servedSchema)
 	factory.On("New", mock.Anything, mock.MatchedBy(func(c extension.Configuration) bool { return c.Settings["url"] != nil })).Return(ext, nil)
 	factory.On("New", mock.Anything, mock.Anything).Return(nil, &extension.SettingError{Key: "url", Err: errors.New("required")})
@@ -98,18 +93,17 @@ func TestLauncher(t *testing.T) {
 	tests := []struct {
 		name string
 		path string
-		// hostVersion, when set, is the protocol version this process speaks; the plugin
-		// keeps the SDK's.
+		// The protocol version this process speaks, when set; the plugin keeps the SDK's.
 		hostVersion uint
 		wantMsg     string
 	}{
-		{name: "a plugin, which declares its sentences and its schema and refuses operations before Configure", path: self},
+		{name: "a plugin, which declares its sentences, its schema and its metadata and refuses operations before Configure", path: self},
 		{name: "no such binary", path: filepath.Join(t.TempDir(), "missing"), wantMsg: "plugin: start"},
 		{
-			name:        "a host of protocol 2, which configured before reading the sentences",
+			name:        "a host of another protocol version, refused at handshake",
 			path:        self,
 			hostVersion: 2,
-			wantMsg:     "Plugin version: 5, Client versions: [2]",
+			wantMsg:     "Plugin version: 1, Client versions: [2]",
 		},
 	}
 	for _, tt := range tests {
@@ -137,6 +131,7 @@ func TestLauncher(t *testing.T) {
 			assert.Equal(t, pluginCapabilities{
 				sentences: []extension.Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}},
 				schema:    servedSchema,
+				metadata:  testMetadata,
 			}, capabilities)
 			_, err = ext.Execute(t.Context(), extension.Request{Method: imagePath})
 			assert.Equal(t, codes.FailedPrecondition, status.Code(errors.Unwrap(err)))

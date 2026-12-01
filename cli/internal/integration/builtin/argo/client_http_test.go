@@ -3,48 +3,19 @@ package argo
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 const testNamespace = "ci"
-
-// inProcess serves requests from a handler with no socket, so tests leave no
-// goroutine behind.
-type inProcess struct {
-	h http.Handler
-}
-
-func (p inProcess) RoundTrip(r *http.Request) (*http.Response, error) {
-	w := httptest.NewRecorder()
-	p.h.ServeHTTP(w, r)
-	return w.Result(), nil
-}
-
-// newArgoServer returns a client of a fake Argo Server, and the mux that serves it. A
-// request no route answers fails the test.
-func newArgoServer(t *testing.T) (*HTTPClient, *http.ServeMux) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("unexpected request %s %s", r.Method, r.URL)
-		w.WriteHeader(http.StatusNotImplemented)
-	})
-	c, err := NewHTTPClient("https://argo.test/", testNamespace, "s3cr3t", &http.Client{Transport: inProcess{mux}})
-	require.NoError(t, err)
-	return c, mux
-}
-
-func reply(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
 
 func decode(t *testing.T, r *http.Request, v any) {
 	t.Helper()
@@ -85,10 +56,10 @@ func TestWorkflowsURL(t *testing.T) {
 
 func TestHTTPClientTemplates(t *testing.T) {
 	// Arrange
-	c, mux := newArgoServer(t)
-	mux.HandleFunc("GET /api/v1/workflow-templates/ci", func(w http.ResponseWriter, r *http.Request) {
+	c, rt := newArgoClient(t)
+	rt.On("RoundTrip", request("GET", "/api/v1/workflow-templates/ci")).Return(func(r *http.Request) (*http.Response, error) {
 		assert.Equal(t, "Bearer s3cr3t", r.Header.Get("Authorization"))
-		reply(w, http.StatusOK, map[string]any{"items": []map[string]any{{"metadata": map[string]any{"name": "ci"}}, {"metadata": map[string]any{"name": "release"}}}})
+		return jsonResponse(http.StatusOK, map[string]any{"items": []map[string]any{{"metadata": map[string]any{"name": "ci"}}, {"metadata": map[string]any{"name": "release"}}}})(r)
 	})
 
 	// Act
@@ -101,8 +72,8 @@ func TestHTTPClientTemplates(t *testing.T) {
 
 func TestHTTPClientSubmit(t *testing.T) {
 	// Arrange
-	c, mux := newArgoServer(t)
-	mux.HandleFunc("POST /api/v1/workflows/ci/submit", func(w http.ResponseWriter, r *http.Request) {
+	c, rt := newArgoClient(t)
+	rt.On("RoundTrip", request("POST", "/api/v1/workflows/ci/submit")).Return(func(r *http.Request) (*http.Response, error) {
 		var body struct {
 			Namespace     string `json:"namespace"`
 			ResourceKind  string `json:"resourceKind"`
@@ -116,7 +87,7 @@ func TestHTTPClientSubmit(t *testing.T) {
 		assert.Equal(t, "WorkflowTemplate", body.ResourceKind)
 		assert.Equal(t, "ci", body.ResourceName)
 		assert.Equal(t, []string{"git-ref=main"}, body.SubmitOptions.Parameters)
-		reply(w, http.StatusOK, map[string]any{"metadata": map[string]any{"name": testWorkflow}})
+		return jsonResponse(http.StatusOK, map[string]any{"metadata": map[string]any{"name": testWorkflow}})(r)
 	})
 
 	// Act
@@ -129,9 +100,9 @@ func TestHTTPClientSubmit(t *testing.T) {
 
 func TestHTTPClientWorkflow(t *testing.T) {
 	// Arrange
-	c, mux := newArgoServer(t)
-	mux.HandleFunc("GET /api/v1/workflows/ci/ci-x7k2p", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, `{
+	c, rt := newArgoClient(t)
+	rt.On("RoundTrip", request("GET", "/api/v1/workflows/ci/ci-x7k2p")).Return(func(r *http.Request) (*http.Response, error) {
+		return bodyResponse(http.StatusOK, "application/json", `{
 			"metadata": {"name": "ci-x7k2p"},
 			"status": {
 				"phase": "Running",
@@ -140,7 +111,7 @@ func TestHTTPClientWorkflow(t *testing.T) {
 				"nodes": {"ci-x7k2p-1": {"id": "ci-x7k2p-1", "name": "ci-x7k2p.build", "displayName": "build", "type": "Pod", "phase": "Succeeded", "templateName": "build"}},
 				"storedTemplates": {"namespaced/ci/approve": {"name": "approve", "suspend": {}}}
 			}
-		}`)
+		}`)(r)
 	})
 
 	// Act
@@ -169,11 +140,11 @@ func TestHTTPClientLog(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c, mux := newArgoServer(t)
-			mux.HandleFunc("GET /api/v1/workflows/ci/ci-x7k2p/log", func(w http.ResponseWriter, r *http.Request) {
+			c, rt := newArgoClient(t)
+			rt.On("RoundTrip", request("GET", "/api/v1/workflows/ci/ci-x7k2p/log")).Return(func(r *http.Request) (*http.Response, error) {
 				assert.Equal(t, "ci-x7k2p-build-1", r.URL.Query().Get("podName"))
 				assert.Equal(t, "main", r.URL.Query().Get("logOptions.container"))
-				_, _ = fmt.Fprint(w, tt.body)
+				return bodyResponse(http.StatusOK, "", tt.body)(r)
 			})
 
 			var got bytes.Buffer
@@ -192,19 +163,17 @@ func TestHTTPClientLog(t *testing.T) {
 	}
 }
 
-type failingWriter struct{}
-
-func (failingWriter) Write([]byte) (int, error) { return 0, errBoom }
-
 func TestHTTPClientLogWriteFails(t *testing.T) {
 	// Arrange
-	c, mux := newArgoServer(t)
-	mux.HandleFunc("GET /api/v1/workflows/ci/ci-x7k2p/log", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, `{"result":{"content":"building"}}`+"\n")
+	failing := &builtinmock.MockBasedWriter{}
+	failing.On("Write", mock.Anything).Return(0, errBoom)
+	c, rt := newArgoClient(t)
+	rt.On("RoundTrip", request("GET", "/api/v1/workflows/ci/ci-x7k2p/log")).Return(func(r *http.Request) (*http.Response, error) {
+		return bodyResponse(http.StatusOK, "", `{"result":{"content":"building"}}`+"\n")(r)
 	})
 
 	// Act
-	err := c.Log(t.Context(), testWorkflow, "p", failingWriter{})
+	err := c.Log(t.Context(), testWorkflow, "p", failing)
 
 	// Assert
 	require.ErrorIs(t, err, errBoom)
@@ -213,8 +182,8 @@ func TestHTTPClientLogWriteFails(t *testing.T) {
 
 func TestHTTPClientSetOutputs(t *testing.T) {
 	// Arrange
-	c, mux := newArgoServer(t)
-	mux.HandleFunc("PUT /api/v1/workflows/ci/ci-x7k2p/set", func(w http.ResponseWriter, r *http.Request) {
+	c, rt := newArgoClient(t)
+	rt.On("RoundTrip", request("PUT", "/api/v1/workflows/ci/ci-x7k2p/set")).Return(func(r *http.Request) (*http.Response, error) {
 		var body map[string]string
 		decode(t, r, &body)
 		assert.Equal(t, map[string]string{
@@ -223,7 +192,7 @@ func TestHTTPClientSetOutputs(t *testing.T) {
 			"nodeFieldSelector": "id=ci-x7k2p-2",
 			"outputParameters":  `{"approver":"qa"}`,
 		}, body)
-		reply(w, http.StatusOK, map[string]any{})
+		return jsonResponse(http.StatusOK, map[string]any{})(r)
 	})
 
 	// Act
@@ -235,12 +204,12 @@ func TestHTTPClientSetOutputs(t *testing.T) {
 
 func TestHTTPClientResume(t *testing.T) {
 	// Arrange
-	c, mux := newArgoServer(t)
-	mux.HandleFunc("PUT /api/v1/workflows/ci/ci-x7k2p/resume", func(w http.ResponseWriter, r *http.Request) {
+	c, rt := newArgoClient(t)
+	rt.On("RoundTrip", request("PUT", "/api/v1/workflows/ci/ci-x7k2p/resume")).Return(func(r *http.Request) (*http.Response, error) {
 		var body map[string]string
 		decode(t, r, &body)
 		assert.Equal(t, map[string]string{"name": testWorkflow, "namespace": testNamespace, "nodeFieldSelector": "id=ci-x7k2p-2"}, body)
-		reply(w, http.StatusOK, map[string]any{})
+		return jsonResponse(http.StatusOK, map[string]any{})(r)
 	})
 
 	// Act
@@ -252,12 +221,12 @@ func TestHTTPClientResume(t *testing.T) {
 
 func TestHTTPClientStop(t *testing.T) {
 	// Arrange
-	c, mux := newArgoServer(t)
-	mux.HandleFunc("PUT /api/v1/workflows/ci/ci-x7k2p/stop", func(w http.ResponseWriter, r *http.Request) {
+	c, rt := newArgoClient(t)
+	rt.On("RoundTrip", request("PUT", "/api/v1/workflows/ci/ci-x7k2p/stop")).Return(func(r *http.Request) (*http.Response, error) {
 		var body map[string]string
 		decode(t, r, &body)
 		assert.Equal(t, map[string]string{"name": testWorkflow, "namespace": testNamespace}, body)
-		reply(w, http.StatusOK, map[string]any{})
+		return jsonResponse(http.StatusOK, map[string]any{})(r)
 	})
 
 	// Act
@@ -287,16 +256,17 @@ func TestHTTPClientReportsTheServerError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c, mux := newArgoServer(t)
-			mux.HandleFunc(tt.route, func(w http.ResponseWriter, _ *http.Request) {
-				reply(w, http.StatusForbidden, map[string]any{"message": "not allowed"})
+			c, rt := newArgoClient(t)
+			method, path, _ := strings.Cut(tt.route, " ")
+			rt.On("RoundTrip", request(method, path)).Return(func(r *http.Request) (*http.Response, error) {
+				return jsonResponse(http.StatusForbidden, map[string]any{"message": "not allowed"})(r)
 			})
 
 			// Act
 			err := tt.call(t, c)
 
 			// Assert
-			require.ErrorIs(t, err, ErrAPI)
+			require.ErrorIs(t, err, errAPI)
 			assert.ErrorContains(t, err, tt.wantMsg)
 			assert.ErrorContains(t, err, "403 Forbidden: not allowed")
 		})
@@ -305,9 +275,9 @@ func TestHTTPClientReportsTheServerError(t *testing.T) {
 
 func TestHTTPClientRejectsAnAnswerThatIsNotJSON(t *testing.T) {
 	// Arrange
-	c, mux := newArgoServer(t)
-	mux.HandleFunc("GET /api/v1/workflows/ci/ci-x7k2p", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, "<html>")
+	c, rt := newArgoClient(t)
+	rt.On("RoundTrip", request("GET", "/api/v1/workflows/ci/ci-x7k2p")).Return(func(r *http.Request) (*http.Response, error) {
+		return bodyResponse(http.StatusOK, "", "<html>")(r)
 	})
 
 	// Act
@@ -319,12 +289,13 @@ func TestHTTPClientRejectsAnAnswerThatIsNotJSON(t *testing.T) {
 
 func TestHTTPClientSendsNoTokenWhenThereIsNone(t *testing.T) {
 	// Arrange
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/workflow-templates/ci", func(w http.ResponseWriter, r *http.Request) {
+	rt := &builtinmock.MockBasedRoundTripper{}
+	rt.Test(t)
+	rt.On("RoundTrip", request("GET", "/api/v1/workflow-templates/ci")).Return(func(r *http.Request) (*http.Response, error) {
 		assert.Empty(t, r.Header.Get("Authorization"))
-		reply(w, http.StatusOK, map[string]any{})
+		return jsonResponse(http.StatusOK, map[string]any{})(r)
 	})
-	c, err := NewHTTPClient("https://argo.test", testNamespace, "", &http.Client{Transport: inProcess{mux}})
+	c, err := NewHTTPClient("https://argo.test", testNamespace, "", &http.Client{Transport: rt})
 	require.NoError(t, err)
 
 	// Act

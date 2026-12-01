@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb"
 )
 
 // SettingError is a setting a Factory rejects. It reaches Sauron as a diagnostic that

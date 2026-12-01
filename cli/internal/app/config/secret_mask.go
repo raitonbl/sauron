@@ -2,16 +2,18 @@ package config
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-// SecretMask replaces the configuration's credentials, and the secrets added to it since, in a
-// text with "***". It is safe for concurrent use: Mask takes no lock, and Add swaps in a new
-// replacer, so a text masked before an Add is not masked again. Its zero value masks nothing
-// until a secret is added; it must not be copied.
+// Replaces the configuration's credentials, and the secrets added since, with "***". Safe for concurrent use:
+// Mask takes no lock and Add swaps in a new replacer, so a text masked before an Add is not masked again.
+// The zero value masks nothing until a secret is added; it must not be copied.
 type SecretMask struct {
 	mu       sync.Mutex
 	secrets  []string
@@ -31,7 +33,7 @@ func NewSecretMask(cfg Configuration) *SecretMask {
 	return m
 }
 
-// Add leaves out an empty secret, as NewSecretMask does: it would match between every two characters.
+// Leaves out an empty secret, as NewSecretMask does: it would match between every two characters.
 func (m *SecretMask) Add(secrets ...string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -62,13 +64,20 @@ func (m *SecretMask) Mask(text string) string {
 	return replacer.Replace(text)
 }
 
-// MaskError returns err itself when it holds no secret; the masked error still wraps err,
-// so errors.Is and errors.As hold.
+// Returns err itself when it holds no secret; the masked error still wraps err,
+// so errors.Is and errors.As hold. A mismatch's expected and actual values are masked
+// too: errors.As finds the masked mismatch before err's own.
 func (m *SecretMask) MaskError(err error) error {
 	if err == nil {
 		return nil
 	}
 	text := m.Mask(err.Error())
+	if mismatch, ok := errors.AsType[*step.MismatchError](err); ok {
+		expected, actual := m.Mask(mismatch.Expected), m.Mask(mismatch.Actual)
+		if expected != mismatch.Expected || actual != mismatch.Actual {
+			err = &step.MismatchError{Expected: expected, Actual: actual, Err: err}
+		}
+	}
 	if text == err.Error() {
 		return err
 	}

@@ -1,71 +1,147 @@
 package usecase
 
 import (
+	"context"
 	"errors"
-	"net/http"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alitto/pond/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace"
-	tracenoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
-	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
-	"github.com/delfimarime/sauron/cli/internal/service"
-	"github.com/delfimarime/sauron/cli/internal/service/discovery"
-	"github.com/delfimarime/sauron/cli/internal/service/execution"
+	"github.com/raitonbl/sauron/cli/internal/app"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service/discovery"
+	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
-var errBoom = errors.New("boom")
+var (
+	errBoom  = errors.New("boom")
+	errWrite = errors.New("broken pipe")
+)
 
-// baseGraph is what the application gives every use case: cfg and its mask, a silent logger, a no-op
-// tracer provider and its tracer, no relay, an HTTP client and a pool. extra adds what one use case needs on top.
+const (
+	unknownID        = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	testScenarioADir = "gitlab/merge_request/" + testScenarioA
+)
+
+// The application's base graph, with its stderr discarded; extra adds what one use case needs on top.
 func baseGraph(cfg config.Configuration, extra ...fx.Option) fx.Option {
 	return fx.Options(
-		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider(), fx.As(new(trace.TracerProvider)))),
-		fx.Supply(fx.Annotate(tracenoop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer)))),
-		fx.Supply(cfg, config.NewSecretMask(cfg), zap.NewNop(), &http.Client{}),
-		fx.Provide(func() telemetry.Relay { return nil }, func(lc fx.Lifecycle) pond.Pool {
-			p := pond.NewPool(2)
-			lc.Append(fx.StopHook(p.StopAndWait))
-			return p
-		}),
+		app.NewFxOption(testBuild, cfg),
+		fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(io.Discard) }, fx.ResultTags(`name:"stderr"`))),
 		fx.Options(extra...),
 	)
 }
 
-// writeFiles writes files, by slash-separated path, under a new temporary directory and
-// returns it.
-func writeFiles(t *testing.T, files map[string]string) string {
+// The app pool as the graph builds it: unbounded, with no panic recovery. A bubble
+// test builds it in the bubble and never stops it.
+func newAppPondPool() pond.Pool {
+	return pond.NewPool(0, pond.WithoutPanicRecovery())
+}
+
+const testViewEventID = "01JDZ8VVVVVVVVVVVVVVVVVVVV"
+
+func viewedSnapshot(reportDirectory string) service.ExecutionSnapshot {
+	return service.ExecutionSnapshot{
+		ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: reportDirectory,
+		MaximumConcurrency: 1, State: service.ExecutionStateRunning, CreationDate: testNow, StartDate: testNow, EventID: testViewEventID,
+	}
+}
+
+// Makes View of id call read with snapshot and the fold of events.
+func expectView(executions *servicemock.MockBasedExecutionService, id string, snapshot service.ExecutionSnapshot, events ...service.Event) {
+	state := &service.RunState{}
+	for _, e := range events {
+		state.Apply(e)
+	}
+	executions.On("View", id, mock.Anything).Run(func(args mock.Arguments) {
+		args.Get(1).(func(service.ExecutionSnapshot, *service.RunState))(snapshot, state)
+	}).Return(nil)
+}
+
+// Has expectView's parameters, so a table names either.
+func expectNoExecution(executions *servicemock.MockBasedExecutionService, id string, _ service.ExecutionSnapshot, _ ...service.Event) {
+	executions.On("View", id, mock.Anything).Return(service.ErrExecutionNotFound)
+}
+
+// A nil content writes no file.
+func writeScenarioFile(t testing.TB, reportDirectory, directory, name string, content *string) {
 	t.Helper()
-	dir := t.TempDir()
+	if content == nil {
+		return
+	}
+	dir := filepath.Join(reportDirectory, filepath.FromSlash(directory))
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(*content), 0o600))
+}
+
+func cancelledContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	return ctx
+}
+
+func requireRefusal(t *testing.T, err error, kind ErrorKind) Error {
+	t.Helper()
+	var refused *Error
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, kind, refused.Kind)
+	return *refused
+}
+
+type viewArrangement func(executions *servicemock.MockBasedExecutionService, id string, snapshot service.ExecutionSnapshot, events ...service.Event)
+
+func assertOnlyViewed(t *testing.T, executions *servicemock.MockBasedExecutionService, views int) {
+	t.Helper()
+	executions.AssertExpectations(t)
+	executions.AssertNumberOfCalls(t, "View", views)
+	executions.AssertNotCalled(t, "List")
+	executions.AssertNotCalled(t, "Get", testExecutionID)
+}
+
+func nextEvent(t *testing.T, ch <-chan StreamEvent) StreamEvent {
+	t.Helper()
+	select {
+	case ev, ok := <-ch:
+		require.True(t, ok, "the subscription was closed")
+		return ev
+	case <-time.After(time.Second):
+		require.FailNow(t, "no event")
+		return StreamEvent{}
+	}
+}
+
+// The discovery and the parser the server's graph builds, for a test that reads real feature files.
+func featureServices(t *testing.T) (service.DiscoveryService, service.FeatureParser) {
+	t.Helper()
+	var graph struct {
+		fx.In
+		Discovery service.DiscoveryService
+		Parser    service.FeatureParser
+	}
+	app := fxtest.New(t, baseGraph(config.Configuration{}), discovery.NewFxOption(), fx.Populate(&graph))
+	app.RequireStart()
+	t.Cleanup(app.RequireStop)
+	return graph.Discovery, graph.Parser
+}
+
+// Writes each file, relative to dir, making its folders.
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
 	for name, content := range files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
-	return dir
-}
-
-// newParser is the discovery package's parser, built by its own options.
-func newParser(t *testing.T) service.FeatureParser {
-	t.Helper()
-	var parser service.FeatureParser
-	fxtest.New(t, baseGraph(config.Configuration{}), discovery.NewFxOptions(), fx.Populate(&parser))
-	return parser
-}
-
-// runServices and validateServices are the service layer the commands wire beside each use case.
-func runServices() fx.Option {
-	return fx.Options(discovery.NewFxOptions(), execution.NewFxOptions())
-}
-
-func validateServices() fx.Option {
-	return discovery.NewFxOptions()
 }

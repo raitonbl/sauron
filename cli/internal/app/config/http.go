@@ -27,7 +27,7 @@ type TLS struct {
 type Proxy struct {
 	URL      string   `mapstructure:"url"`
 	Username string   `mapstructure:"username"`
-	Password string   `mapstructure:"password"`
+	Password string   `mapstructure:"password" secret:"true"`
 	NoProxy  []string `mapstructure:"no_proxy"`
 }
 
@@ -46,10 +46,10 @@ type Server struct {
 type Security struct {
 	Type     string `mapstructure:"type"`
 	Username string `mapstructure:"username"`
-	Password string `mapstructure:"password"`
-	Token    string `mapstructure:"token"`
+	Password string `mapstructure:"password" secret:"true"`
+	Token    string `mapstructure:"token" secret:"true"`
 	Header   string `mapstructure:"header"`
-	Value    string `mapstructure:"value"`
+	Value    string `mapstructure:"value" secret:"true"`
 	Server   string `mapstructure:"server"`
 }
 
@@ -62,7 +62,6 @@ const (
 	SecurityMaven      = "maven"
 )
 
-// validate never names a secret: a URL that holds credentials is refused without being quoted.
 func (h HTTP) validate(repository Repository) error {
 	errs := []error{h.TLS.validate(), h.Proxy.validate()}
 	errs = append(errs, h.Download.validate("http.download"))
@@ -88,7 +87,7 @@ func (t TLS) validate() error {
 	return nil
 }
 
-// AppendCA adds the certificates of CAFile to pool, and reports whether the file held any.
+// The bool reports whether CAFile held any certificate.
 func (t TLS) AppendCA(pool *x509.CertPool) (bool, error) {
 	data, err := os.ReadFile(t.CAFile)
 	if err != nil {
@@ -127,13 +126,13 @@ func (s Security) validate(repository Repository) error {
 		}
 	case SecurityBasic, SecurityBearer, SecurityNetrc:
 	default:
-		return oneOf("security type", s.Type, SecurityBasic, SecurityBearer, SecurityHeader, SecurityRepository, SecurityNetrc, SecurityMaven)
+		return notOneOfError("security type", s.Type, SecurityBasic, SecurityBearer, SecurityHeader, SecurityRepository, SecurityNetrc, SecurityMaven)
 	}
 	return nil
 }
 
 // Netrc's secrets are read from its file when the toolkit is built, and the repository's is the repository's token.
-func (s Security) credentials() error {
+func (s Security) missingCredentials() error {
 	var missing []string
 	need := func(field, value string) {
 		if value == "" {
@@ -155,7 +154,7 @@ func (s Security) credentials() error {
 	return nil
 }
 
-// checkURL quotes raw only when it holds no credentials, which are refused with advice.
+// Quotes raw only when it holds no credentials, which are refused with advice.
 func checkURL(key, raw, advice string, schemes ...string) error {
 	want := joinOr(schemes)
 	u, err := url.Parse(raw)
@@ -169,30 +168,4 @@ func checkURL(key, raw, advice string, schemes ...string) error {
 	default:
 		return nil
 	}
-}
-
-// checkNoCredentials never quotes raw, which may hold a secret: the configuration loads
-// before any mask exists. It checks neither the scheme nor the host.
-func checkNoCredentials(key, raw, advice string) error {
-	u, err := url.Parse(raw)
-	switch {
-	case err != nil:
-		return fmt.Errorf("%s: not a URL", key)
-	case u.User != nil:
-		return fmt.Errorf("%s: holds credentials: %s", key, advice)
-	default:
-		return nil
-	}
-}
-
-func joinOr(values []string) string {
-	if len(values) == 1 {
-		return values[0]
-	}
-	return strings.Join(values[:len(values)-1], ", ") + " or " + values[len(values)-1]
-}
-
-// oneOf names what a field may hold, and does not repeat in its message a list kept in its check.
-func oneOf(subject, value string, allowed ...string) error {
-	return fmt.Errorf("%s %q is not %s", subject, value, joinOr(allowed))
 }

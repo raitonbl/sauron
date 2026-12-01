@@ -9,10 +9,10 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/fx"
 
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
-func TestNewFxOptions(t *testing.T) {
+func TestNewFxOption(t *testing.T) {
 	// Arrange
 	var (
 		discovery service.DiscoveryService
@@ -21,7 +21,7 @@ func TestNewFxOptions(t *testing.T) {
 	app := fx.New(
 		fx.Supply(fx.Annotate(noop.NewTracerProvider().Tracer(""), fx.As(new(trace.Tracer)))),
 		fx.NopLogger,
-		NewFxOptions(),
+		NewFxOption(),
 		fx.Populate(&discovery, &parser),
 	)
 

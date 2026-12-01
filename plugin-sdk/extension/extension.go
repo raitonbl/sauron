@@ -4,19 +4,23 @@ import (
 	"context"
 	"io"
 
-	"github.com/delfimarime/sauron/plugin-sdk/internal/wire"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/plugin-sdk/internal/wire"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
-// Factory declares an extension's sentences and the schema of its settings, and
-// configures its Extension. A plugin author implements it and hands it to Serve. Sauron
-// reads Capabilities and Schema right after it starts the plugin, before any settings,
+// Factory declares an extension's sentences, its metadata and the schema of its
+// settings, and configures its Extension. A plugin author implements it and hands it to
+// Serve. Sauron reads Capabilities, Metadata and Schema right after it starts the
+// plugin, before any settings,
 // and sends the Configuration over the Configure RPC, which calls New, only to run
 // scenarios: as Terraform configures a provider.
 type Factory interface {
 	// Capabilities returns the sentences the extension checks, each naming the full
 	// path of the operation that checks it. They are the same whatever the settings.
 	Capabilities() []Capability
+	// Metadata is static, like Capabilities. Serve refuses one without a name or a
+	// version.
+	Metadata() Metadata
 	// Schema is static, like Capabilities. Serve refuses one that breaks the rules of
 	// Schema and Attribute.
 	Schema() Schema

@@ -1,0 +1,16 @@
+{#- The Glossary page's table, from data/glossary.toml: one row per term, sorted by term, anchored at its id. A term
+    that names the page defining it links that page. The meaning is inline Markdown; the term is escaped. The output
+    holds no blank line, so Markdown keeps it one HTML block. -#}
+{% component glossary() -%}
+{%- set data = load_data(path="data/glossary.toml") -%}
+<div class="table-scroll"><table class="reference-table"><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>
+{%- for t in data.terms | sort(attribute="term") -%}
+<tr id="{{ t.id | escape_html }}"><td>
+{%- if t.page | default(value="") -%}
+{%- set target = t.page | split(pat="#") -%}
+<a href="{{ get_url(path=target | first) | safe }}{% if target | length > 1 %}#{{ target | last | escape_html }}{% endif %}">{{ t.term | escape_html }}</a>
+{%- else -%}{{ t.term | escape_html }}{%- endif -%}
+</td><td>{{ t.short | markdown(inline=true) | safe }}</td></tr>
+{%- endfor -%}
+</tbody></table></div>
+{%- endcomponent glossary %}

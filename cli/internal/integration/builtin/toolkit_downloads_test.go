@@ -6,17 +6,17 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 func TestToolkitDownloader(t *testing.T) {
-	run(t, []toolkitCase{
+	runToolkitCases(t, []toolkitCase{
 		{
 			name: "downloaded as its alias, once for the same URL and headers in any order",
 			setup: func(m toolkitMocks, _ *runtime.State) {
 				headers := []service.Header{{Name: "Accept", Value: "application/zip"}, {Name: "X-Trace", Value: "1"}}
-				m.downloader.On("Download", mock.Anything, appURL, headers, mock.Anything).Run(writes("zip", 3)).Return(nil).Once()
+				m.downloader.On("Download", mock.Anything, appURL, headers, mock.Anything).Run(writesToArg("zip", 3)).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				if _, err := tk.FileIsDownloaded(ctx, appURL, "app", []service.Header{{Name: "Accept", Value: "application/zip"}, {Name: "X-Trace", Value: "1"}}); err != nil {
@@ -33,7 +33,7 @@ func TestToolkitDownloader(t *testing.T) {
 		{
 			name: "again downloads into a new file",
 			setup: func(m toolkitMocks, _ *runtime.State) {
-				m.downloader.On("Download", mock.Anything, appURL, []service.Header(nil), mock.Anything).Run(writes("zip", 3)).Return(nil).Twice()
+				m.downloader.On("Download", mock.Anything, appURL, []service.Header(nil), mock.Anything).Run(writesToArg("zip", 3)).Return(nil).Twice()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				if _, err := tk.FileIsDownloaded(ctx, appURL, "app", nil); err != nil {
@@ -47,7 +47,7 @@ func TestToolkitDownloader(t *testing.T) {
 		{
 			name: "other headers are another download",
 			setup: func(m toolkitMocks, _ *runtime.State) {
-				m.downloader.On("Download", mock.Anything, appURL, mock.Anything, mock.Anything).Run(writes("zip", 3)).Return(nil).Twice()
+				m.downloader.On("Download", mock.Anything, appURL, mock.Anything, mock.Anything).Run(writesToArg("zip", 3)).Return(nil).Twice()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				if _, err := tk.FileIsDownloaded(ctx, appURL, "app", []service.Header{{Name: "Accept", Value: "a"}}); err != nil {
@@ -61,7 +61,7 @@ func TestToolkitDownloader(t *testing.T) {
 		{
 			name: "a URL with no path is a file all the same",
 			setup: func(m toolkitMocks, _ *runtime.State) {
-				m.downloader.On("Download", mock.Anything, "https://nexus.local", mock.Anything, mock.Anything).Run(writes("x", 3)).Return(nil).Once()
+				m.downloader.On("Download", mock.Anything, "https://nexus.local", mock.Anything, mock.Anything).Run(writesToArg("x", 3)).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				_, err := tk.FileIsDownloaded(ctx, "https://nexus.local", "root", nil)

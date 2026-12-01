@@ -5,11 +5,10 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-// MockBasedRunFinder is a testify mock of a RunFinder with int64 IDs, searching by
-// step.GitRef. A return value may be a function of the arguments.
+// A return value may be a function of the arguments.
 type MockBasedRunFinder struct {
 	mock.Mock
 }
@@ -18,7 +17,7 @@ func (m *MockBasedRunFinder) Require() error {
 	return m.Called().Error(0)
 }
 
-func (m *MockBasedRunFinder) Search(ref step.GitRef) step.GitRef {
+func (m *MockBasedRunFinder) QueryFor(ref step.GitRef) step.GitRef {
 	ret := m.Called(ref).Get(0)
 	if f, ok := ret.(func(step.GitRef) step.GitRef); ok {
 		return f(ref)

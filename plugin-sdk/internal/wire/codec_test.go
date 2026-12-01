@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func TestEncodeRequest(t *testing.T) {
@@ -92,6 +92,16 @@ func TestEncodeResponse(t *testing.T) {
 			name: "a check that fails",
 			resp: Response{Error: errors.New("no such image")},
 			want: Response{Error: errors.New("no such image")},
+		},
+		{
+			name: "a check that fails on a mismatch",
+			resp: Response{Error: &step.MismatchError{Expected: "SUCCEEDED", Actual: "FAILED", Err: errors.New("job deploy failed")}},
+			want: Response{Error: &step.MismatchError{Expected: "SUCCEEDED", Actual: "FAILED", Err: errors.New("job deploy failed")}},
+		},
+		{
+			name: "a mismatch without a reason",
+			resp: Response{Error: &step.MismatchError{Expected: "SUCCEEDED", Actual: "FAILED"}},
+			want: Response{Error: &step.MismatchError{Expected: "SUCCEEDED", Actual: "FAILED", Err: errors.New("expected SUCCEEDED, got FAILED")}},
 		},
 		{
 			name:   "the changes made through the request's values come first",

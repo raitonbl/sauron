@@ -12,15 +12,16 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-var errWorkflowArtifacts = fmt.Errorf("%w: artifacts belong to jobs on GitLab: check them with `job … should have an artifact …`", ErrUnsupported)
+var errNoWorkflowArtifacts = fmt.Errorf("%w: artifacts belong to jobs on GitLab: check them with `job … should have an artifact …`", errUnsupported)
 
 func (*CI) WorkflowShouldHaveTheArtifacts(context.Context, []string) error {
-	return errWorkflowArtifacts
+	return errNoWorkflowArtifacts
 }
 
 // On GitLab an artifact is a file path in the job's artifacts.
@@ -32,7 +33,7 @@ func (e *CI) JobShouldHaveTheArtifacts(ctx context.Context, job string, paths []
 				_, _, err := e.client.Jobs.DownloadSingleArtifactsFile(e.state.project.ID, j.ID, p, gl.WithContext(ctx))
 				switch {
 				case errors.Is(err, gl.ErrNotFound):
-					missing = append(missing, fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, p))
+					missing = append(missing, &step.MismatchError{Expected: fmt.Sprintf("artifact %q", p), Actual: "no such artifact", Err: fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, p)})
 				case err != nil:
 					return fmt.Errorf(providerName+": artifact %q of job %s: %w", p, j.Name, err)
 				}
@@ -42,9 +43,8 @@ func (e *CI) JobShouldHaveTheArtifacts(ctx context.Context, job string, paths []
 	})
 }
 
-// WorkflowArtifact is an error: GitLab stores artifacts on jobs.
 func (*CI) WorkflowArtifact(context.Context, string) (service.Artifact, error) {
-	return service.Artifact{}, errWorkflowArtifacts
+	return service.Artifact{}, errNoWorkflowArtifacts
 }
 
 // Waits until the jobs have finished.
@@ -54,7 +54,7 @@ func (e *CI) JobArtifact(ctx context.Context, job, file string) ([]service.Artif
 			Key:  fmt.Sprintf(providerName+":job/%d/%s", j.ID, file),
 			Name: path.Base(file),
 			Fetch: func(ctx context.Context, w io.Writer) error {
-				return e.stream(ctx, fmt.Sprintf("projects/%d/jobs/%d/artifacts/%s", e.state.project.ID, j.ID, escapePath(file)), w)
+				return e.stream(ctx, fmt.Sprintf("projects/%d/jobs/%d/artifacts/%s", e.state.project.ID, j.ID, e.escapePath(file)), w)
 			},
 		}
 	})
@@ -73,7 +73,6 @@ func (e *CI) JobArtifacts(ctx context.Context, job string) ([]service.Artifact, 
 	})
 }
 
-// jobArtifacts describes the artifact of each job named job, once they have finished.
 func (e *CI) jobArtifacts(ctx context.Context, job string, of func(expect.Job) service.Artifact) ([]service.Artifact, error) {
 	var found []service.Artifact
 	err := e.AwaitFinishedJobs(ctx, job, func(_ int64, jobs []expect.Job) error {
@@ -86,16 +85,15 @@ func (e *CI) jobArtifacts(ctx context.Context, job string, of func(expect.Job) s
 	return found, err
 }
 
-// noRetry leaves the retries to the workspace, so http.download.max_attempts is the only
-// bound.
-func noRetry(context.Context, *http.Response, error) (bool, error) { return false, nil }
+// Leaves the retries to the workspace, so http.download.max_attempts is the only bound.
+func (e *CI) noRetry(context.Context, *http.Response, error) (bool, error) { return false, nil }
 
 func (e *CI) stream(ctx context.Context, p string, w io.Writer) error {
-	req, err := e.client.NewRequest(http.MethodGet, p, nil, []gl.RequestOptionFunc{gl.WithContext(ctx), gl.WithRequestRetry(noRetry)})
+	req, err := e.client.NewRequest(http.MethodGet, p, nil, []gl.RequestOptionFunc{gl.WithContext(ctx), gl.WithRequestRetry(e.noRetry)})
 	if err != nil {
 		return fmt.Errorf(providerName+": %s: %w", p, err)
 	}
-	resp, err := e.client.Do(req, bodyReads{w})
+	resp, err := e.client.Do(req, retryableBodyWriter{w})
 	if err == nil {
 		return nil
 	}
@@ -103,22 +101,22 @@ func (e *CI) stream(ctx context.Context, p string, w io.Writer) error {
 	if resp == nil || resp.Response == nil {
 		return workspace.Retryable(err)
 	}
-	return workspace.StatusError(resp.StatusCode, err)
+	return workspace.ClassifyStatus(resp.StatusCode, err)
 }
 
-// bodyReads reaches the body client-go copies into it through io.Copy's call of ReadFrom,
-// the only access client-go gives: a net/http body has no WriteTo to take precedence.
-type bodyReads struct{ w io.Writer }
+// Reaches the body client-go copies into it through io.Copy's call of ReadFrom, the only access
+// client-go gives: a net/http body has no WriteTo to take precedence.
+type retryableBodyWriter struct{ w io.Writer }
 
-func (b bodyReads) Write(p []byte) (int, error) {
+func (b retryableBodyWriter) Write(p []byte) (int, error) {
 	return b.w.Write(p) //nolint:wrapcheck // the workspace's own error
 }
 
-func (b bodyReads) ReadFrom(r io.Reader) (int64, error) {
+func (b retryableBodyWriter) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(b.w, workspace.RetryableReads(r)) //nolint:wrapcheck // the workspace's own error, or a marked read
 }
 
-func escapePath(p string) string {
+func (e *CI) escapePath(p string) string {
 	segments := strings.Split(p, "/")
 	for i, s := range segments {
 		segments[i] = url.PathEscape(s)

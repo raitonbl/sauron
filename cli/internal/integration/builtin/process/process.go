@@ -13,39 +13,41 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 )
 
-// grace is how long a process group has between SIGTERM and SIGKILL.
-const grace = 5 * time.Second
+// Between SIGTERM and SIGKILL.
+const terminationGrace = 5 * time.Second
 
-var errOutput = errors.New("longer than execution.commands.max_output")
+var errOutputTooLong = errors.New("longer than execution.commands.max_output")
 
-// allowlist is the host's variables every run gets, when set.
-var allowlist = []string{"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"}
+var alwaysPassedEnv = []string{"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"}
 
 type Runner struct {
-	names     []string
-	denied    string
-	maxOutput int64
-	grace     time.Duration
+	passedEnvNames   []string
+	deniedEnvPrefix  string
+	maxOutput        int64
+	terminationGrace time.Duration
+	groups           *procgroup.Registry
 }
 
-// New passes a run the allowlist and cfg's variables, never one named <envPrefix>_*.
-func New(cfg config.Commands, envPrefix string) *Runner {
-	r := &Runner{denied: strings.ToUpper(envPrefix) + "_", maxOutput: int64(cfg.MaxOutput), grace: grace}
-	for _, name := range slices.Concat(allowlist, cfg.Environment) {
+// Passes a run alwaysPassedEnv and cfg's variables, never one named <envPrefix>_*. Each run's group
+// is in groups while it runs.
+func New(cfg config.Commands, envPrefix string, groups *procgroup.Registry) *Runner {
+	r := &Runner{deniedEnvPrefix: strings.ToUpper(envPrefix) + "_", maxOutput: int64(cfg.MaxOutput), terminationGrace: terminationGrace, groups: groups}
+	for _, name := range slices.Concat(alwaysPassedEnv, cfg.Environment) {
 		if r.allowed(name) {
-			r.names = append(r.names, name)
+			r.passedEnvNames = append(r.passedEnvNames, name)
 		}
 	}
 	return r
 }
 
-// Run runs cmd to completion. A non-zero exit is a result; it fails only when the
-// program cannot start, writes more than max_output on a stream, or ctx ends first.
-func (r *Runner) Run(ctx context.Context, cmd service.Command) (service.RunResult, error) {
+// Runs cmd to completion. A non-zero exit is a result; it fails only when the program cannot start,
+// writes more than max_output on a stream, or ctx ends first.
+func (r *Runner) Run(ctx context.Context, cmd service.Command) (service.CommandResult, error) {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	stdout := &cappedOutput{stream: "output", max: r.maxOutput, stop: stop}
@@ -53,34 +55,36 @@ func (r *Runner) Run(ctx context.Context, cmd service.Command) (service.RunResul
 	c := exec.CommandContext(ctx, cmd.Path, cmd.Args...)
 	c.Dir, c.Env, c.Stdout, c.Stderr = cmd.Dir, r.environ(cmd.Env), stdout, stderr
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error { return signalGroup(c.Process, syscall.SIGTERM) }
+	c.Cancel = func() error { return r.signalGroup(c.Process, syscall.SIGTERM) }
 	// Once the process exits or is cancelled, the pipes a leftover child holds are closed
 	// after the grace, and exec kills the process itself.
-	c.WaitDelay = r.grace
+	c.WaitDelay = r.terminationGrace
 	if err := c.Start(); err != nil {
-		return service.RunResult{}, fmt.Errorf("process: %s: %w", cmd.Path, err)
+		return service.CommandResult{}, fmt.Errorf("process: %s: %w", cmd.Path, err)
 	}
+	r.groups.Register(c.Process.Pid)
 	err := c.Wait()
 	// What is left of the group, children that outlived the process or ignored SIGTERM.
-	_ = signalGroup(c.Process, syscall.SIGKILL)
+	_ = r.signalGroup(c.Process, syscall.SIGKILL)
+	r.groups.Remove(c.Process.Pid)
 	if cause := context.Cause(ctx); cause != nil {
-		return service.RunResult{}, fmt.Errorf("process: %s: %w", cmd.Path, cause)
+		return service.CommandResult{}, fmt.Errorf("process: %s: %w", cmd.Path, cause)
 	}
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) && !errors.Is(err, exec.ErrWaitDelay) {
-		return service.RunResult{}, fmt.Errorf("process: %s: %w", cmd.Path, err)
+		return service.CommandResult{}, fmt.Errorf("process: %s: %w", cmd.Path, err)
 	}
-	return service.RunResult{ExitCode: c.ProcessState.ExitCode(), Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes()}, nil
+	return service.CommandResult{ExitCode: c.ProcessState.ExitCode(), Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes()}, nil
 }
 
 func (r *Runner) allowed(name string) bool {
-	return !strings.HasPrefix(strings.ToUpper(name), r.denied)
+	return !strings.HasPrefix(strings.ToUpper(name), r.deniedEnvPrefix)
 }
 
-// environ is never nil: a nil Env would pass the host's whole environment.
+// Never returns nil: a nil Env would pass the host's whole environment.
 func (r *Runner) environ(extra []string) []string {
-	env := make([]string, 0, len(r.names)+len(extra))
-	for _, name := range r.names {
+	env := make([]string, 0, len(r.passedEnvNames)+len(extra))
+	for _, name := range r.passedEnvNames {
 		if v, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+v)
 		}
@@ -93,15 +97,15 @@ func (r *Runner) environ(extra []string) []string {
 	return env
 }
 
-func signalGroup(p *os.Process, sig syscall.Signal) error {
+func (r *Runner) signalGroup(p *os.Process, sig syscall.Signal) error {
 	if err := syscall.Kill(-p.Pid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return fmt.Errorf("process: signal the group of %d: %w", p.Pid, err)
 	}
 	return nil
 }
 
-// cappedOutput keeps up to max bytes. Past them it stops the run and drains the rest, so the
-// program never blocks on a full pipe while it is being stopped.
+// Keeps up to max bytes. Past them it stops the run and drains the rest, so the program never
+// blocks on a full pipe while it is being stopped.
 type cappedOutput struct {
 	stream string
 	max    int64
@@ -111,7 +115,7 @@ type cappedOutput struct {
 
 func (w *cappedOutput) Write(p []byte) (int, error) {
 	if int64(w.buf.Len()+len(p)) > w.max {
-		w.stop(fmt.Errorf("the %s is %w", w.stream, errOutput))
+		w.stop(fmt.Errorf("the %s is %w", w.stream, errOutputTooLong))
 		return len(p), nil
 	}
 	w.buf.Write(p) // a bytes.Buffer never fails a write

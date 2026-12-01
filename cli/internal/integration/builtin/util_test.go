@@ -5,9 +5,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,11 +19,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 var errBoom = errors.New("boom")
@@ -36,14 +39,11 @@ type toolkitMocks struct {
 	containers *MockBasedContainers
 }
 
-// toolkitCase: setup sets the mocks' expectations and the scenario's files, act calls the
-// toolkit, check looks at the State afterwards.
 type toolkitCase struct {
-	name    string
-	maxSize int64
-	// maxSaved is archive.max_saved_entry_size; 0 is no limit.
-	maxSaved int64
-	// pullWait is every registry's.
+	name              string
+	maxSize           int64
+	maxSavedEntrySize int64
+	// Shared by every registry.
 	pullWait time.Duration
 	setup    func(m toolkitMocks, s *runtime.State)
 	act      func(ctx context.Context, tk *toolkit) error
@@ -52,9 +52,8 @@ type toolkitCase struct {
 	check    func(t *testing.T, s *runtime.State)
 }
 
-// run runs each case on a toolkit of mocks and a scenario's open State, in a synctest
-// bubble, so a wait takes no real time.
-func run(t *testing.T, tests []toolkitCase) {
+// Runs in a synctest bubble, so a wait takes no real time.
+func runToolkitCases(t *testing.T, tests []toolkitCase) {
 	t.Helper()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) { synctest.Test(t, func(t *testing.T) { runCase(t, tt) }) })
@@ -80,18 +79,18 @@ func runCase(t *testing.T, tt toolkitCase) {
 	t.Helper()
 	// Arrange
 	s := openState(t)
-	s.WithDir(t.TempDir())
+	s.SetDir(t.TempDir())
 	m := newToolkitMocks(t)
 	if tt.setup != nil {
 		tt.setup(m, s)
 	}
 	tk := &toolkit{
-		downloader: m.downloader, hasher: m.hasher, archiver: m.archiver, maxSaved: tt.maxSaved,
+		downloader: m.downloader, hasher: m.hasher, archiver: m.archiver, maxSavedEntrySize: tt.maxSavedEntrySize,
 		registries: map[service.PackageEcosystem]registry{
 			service.PackageEcosystemMaven: {resolver: m.maven, pullWait: tt.pullWait},
 			service.PackageEcosystemNPM:   {resolver: m.npm, pullWait: tt.pullWait},
 		},
-		images: m.images, imageWait: tt.pullWait, runner: m.runner, containers: m.containers, java: "java",
+		images: m.images, imagePullWait: tt.pullWait, runner: m.runner, containers: m.containers, javaBinary: "java",
 		ws: workspace.New(s, workspace.Options{MaxAttempts: 1, MaxSize: tt.maxSize}), files: s, values: s, source: m.source,
 	}
 
@@ -125,13 +124,11 @@ func scenarioFile(s *runtime.State, alias, content string) string {
 	return p
 }
 
-// fetched is the path of the n-th file the workspace of s fetched, named name.
-func fetched(s *runtime.State, n, name string) string {
+func fetchedFilePath(s *runtime.State, n, name string) string {
 	return filepath.Join(s.Dir(), "files", n, name)
 }
 
-// writes is a mock's Run that writes content to its argument i, an io.Writer.
-func writes(content string, i int) func(mock.Arguments) {
+func writesToArg(content string, i int) func(mock.Arguments) {
 	return func(args mock.Arguments) {
 		_, _ = io.WriteString(args.Get(i).(io.Writer), content) //nolint:forcetypeassert // the tools write to an io.Writer
 	}
@@ -160,7 +157,7 @@ func named(alias string) func(*runtime.State) string {
 }
 
 func at(n, name string) func(*runtime.State) string {
-	return func(s *runtime.State) string { return fetched(s, n, name) }
+	return func(s *runtime.State) string { return fetchedFilePath(s, n, name) }
 }
 
 func noFile(alias string) func(t *testing.T, s *runtime.State) {
@@ -193,4 +190,39 @@ func zipOf(t *testing.T, members ...member) []byte {
 	}
 	require.NoError(t, w.Close())
 	return b.Bytes()
+}
+
+// target is a path ("/api/v1/…") or host and path ("blob.test/signed/2"); the query is ignored.
+func request(method, target string) any {
+	return mock.MatchedBy(func(r *http.Request) bool {
+		got := r.URL.Path
+		if !strings.HasPrefix(target, "/") {
+			got = r.URL.Host + got
+		}
+		return r.Method == method && got == target
+	})
+}
+
+func bodyResponse(status int, contentType, body string) func(*http.Request) (*http.Response, error) {
+	return func(r *http.Request) (*http.Response, error) {
+		reader := io.NopCloser(strings.NewReader(body))
+		if body == "" {
+			reader = http.NoBody
+		}
+		h := http.Header{}
+		if contentType != "" {
+			h.Set("Content-Type", contentType)
+		}
+		return &http.Response{
+			StatusCode:    status,
+			Status:        fmt.Sprintf("%d %s", status, http.StatusText(status)),
+			Proto:         "HTTP/1.1",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			Header:        h,
+			Body:          reader,
+			ContentLength: int64(len(body)),
+			Request:       r,
+		}, nil
+	}
 }

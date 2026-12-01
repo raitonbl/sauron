@@ -1,11 +1,13 @@
 package image
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"runtime"
-	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -16,41 +18,64 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
-// serve starts an in-process registry and returns its host, which the library reaches
-// over plain HTTP.
-func serve(t *testing.T, h http.Handler) string {
+// The library reaches it over plain HTTP.
+const registryHost = "registry.test"
+
+func serve(t *testing.T, h http.Handler) (http.RoundTripper, string) {
 	t.Helper()
-	s := httptest.NewServer(h)
-	t.Cleanup(s.Close)
-	return strings.TrimPrefix(s.URL, "http://")
+	rt := &builtinmock.MockBasedRoundTripper{}
+	rt.Test(t)
+	rt.On("RoundTrip", mock.Anything).Return(func(r *http.Request) (*http.Response, error) {
+		rec := httptest.NewRecorder()
+		served := r
+		if r.Body == nil {
+			served = r.Clone(r.Context())
+			served.Body = http.NoBody
+		}
+		h.ServeHTTP(rec, served)
+		res := rec.Result()
+		res.Request = r
+		return res, nil
+	})
+	return rt, registryHost
 }
 
-// status is a registry that answers every request with code.
-func status(t *testing.T, code int) string {
+func registryAnswering(t *testing.T, code int) (http.RoundTripper, string) {
 	t.Helper()
 	return serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
 }
 
-// anonymous is a keychain that knows no credentials, so the host's own never leaks in.
+func transportError(t *testing.T, err error) (http.RoundTripper, string) {
+	t.Helper()
+	rt := &builtinmock.MockBasedRoundTripper{}
+	rt.Test(t)
+	rt.On("RoundTrip", mock.Anything).Return(func(*http.Request) (*http.Response, error) { return nil, err })
+	return rt, registryHost
+}
+
+// A keychain that knows no credentials, so the host's own never leaks in.
 func anonymous() authn.Keychain {
 	return authn.NewMultiKeychain()
 }
 
-func newReader(t *testing.T, platform string) *Reader {
+func newReader(t *testing.T, rt http.RoundTripper, platform string) *Reader {
 	t.Helper()
-	r, err := New(nil, platform)
+	r, err := New(rt, platform)
 	require.NoError(t, err)
 	r.keychain = anonymous()
 	return r
 }
 
-func push(t *testing.T, ref string, platform v1.Platform, labels map[string]string) v1.Hash {
+func push(t *testing.T, rt http.RoundTripper, ref string, platform v1.Platform, labels map[string]string) v1.Hash {
 	t.Helper()
 	img, err := mutate.ConfigFile(empty.Image, &v1.ConfigFile{
 		Architecture: platform.Architecture, OS: platform.OS, Config: v1.Config{Labels: labels},
@@ -58,7 +83,7 @@ func push(t *testing.T, ref string, platform v1.Platform, labels map[string]stri
 	require.NoError(t, err)
 	r, err := name.ParseReference(ref)
 	require.NoError(t, err)
-	require.NoError(t, remote.Write(r, img))
+	require.NoError(t, remote.Write(r, img, remote.WithTransport(rt)))
 	d, err := img.Digest()
 	require.NoError(t, err)
 	return d
@@ -69,7 +94,7 @@ type entry struct {
 	labels   map[string]string
 }
 
-func pushIndex(t *testing.T, ref string, entries ...entry) v1.Hash {
+func pushIndex(t *testing.T, rt http.RoundTripper, ref string, entries ...entry) v1.Hash {
 	t.Helper()
 	var idx v1.ImageIndex = empty.Index
 	for _, e := range entries {
@@ -83,7 +108,7 @@ func pushIndex(t *testing.T, ref string, entries ...entry) v1.Hash {
 	}
 	r, err := name.ParseReference(ref)
 	require.NoError(t, err)
-	require.NoError(t, remote.WriteIndex(r, idx))
+	require.NoError(t, remote.WriteIndex(r, idx, remote.WithTransport(rt)))
 	d, err := idx.Digest()
 	require.NoError(t, err)
 	return d
@@ -95,11 +120,11 @@ var (
 )
 
 func TestReaderDigest(t *testing.T) {
-	host := serve(t, registry.New())
-	single := push(t, host+"/app:1.0", amd64, nil)
-	push(t, host+"/other:1.0", amd64, map[string]string{"x": "y"})
-	alias := push(t, host+"/app:stable", amd64, nil)
-	index := pushIndex(t, host+"/multi:1.0", entry{amd64, nil}, entry{arm64, nil})
+	rt, host := serve(t, registry.New())
+	single := push(t, rt, host+"/app:1.0", amd64, nil)
+	push(t, rt, host+"/other:1.0", amd64, map[string]string{"x": "y"})
+	alias := push(t, rt, host+"/app:stable", amd64, nil)
+	index := pushIndex(t, rt, host+"/multi:1.0", entry{amd64, nil}, entry{arm64, nil})
 
 	tests := []struct {
 		name    string
@@ -119,7 +144,7 @@ func TestReaderDigest(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := newReader(t, "linux/amd64")
+			r := newReader(t, rt, "linux/amd64")
 
 			// Act
 			got, err := r.Digest(t.Context(), tt.image)
@@ -135,7 +160,7 @@ func TestReaderDigest(t *testing.T) {
 	}
 	t.Run("two tags of one image share a digest", func(t *testing.T) {
 		// Arrange
-		r := newReader(t, "linux/amd64")
+		r := newReader(t, rt, "linux/amd64")
 
 		// Act
 		a, errA := r.Digest(t.Context(), host+"/app:1.0")
@@ -148,7 +173,7 @@ func TestReaderDigest(t *testing.T) {
 	})
 	t.Run("different images differ", func(t *testing.T) {
 		// Arrange
-		r := newReader(t, "linux/amd64")
+		r := newReader(t, rt, "linux/amd64")
 
 		// Act
 		a, _ := r.Digest(t.Context(), host+"/app:1.0")
@@ -160,10 +185,10 @@ func TestReaderDigest(t *testing.T) {
 }
 
 func TestReaderLabels(t *testing.T) {
-	host := serve(t, registry.New())
-	push(t, host+"/app:1.0", amd64, map[string]string{"org.opencontainers.image.version": "1.0"})
-	push(t, host+"/bare:1.0", amd64, nil)
-	pushIndex(t, host+"/multi:1.0", entry{amd64, map[string]string{"arch": "amd64"}}, entry{arm64, map[string]string{"arch": "arm64"}})
+	rt, host := serve(t, registry.New())
+	push(t, rt, host+"/app:1.0", amd64, map[string]string{"org.opencontainers.image.version": "1.0"})
+	push(t, rt, host+"/bare:1.0", amd64, nil)
+	pushIndex(t, rt, host+"/multi:1.0", entry{amd64, map[string]string{"arch": "amd64"}}, entry{arm64, map[string]string{"arch": "arm64"}})
 
 	tests := []struct {
 		name     string
@@ -183,7 +208,7 @@ func TestReaderLabels(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := newReader(t, tt.platform)
+			r := newReader(t, rt, tt.platform)
 
 			// Act
 			got, err := r.Labels(t.Context(), tt.image)
@@ -200,23 +225,22 @@ func TestReaderLabels(t *testing.T) {
 }
 
 func TestReaderMarksTransientFailures(t *testing.T) {
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closedHost := strings.TrimPrefix(closed.URL, "http://")
-	closed.Close()
+	badGateway, host := registryAnswering(t, http.StatusBadGateway)
+	refused, _ := transportError(t, &net.OpError{Op: "dial", Net: "tcp", Err: &os.SyscallError{Syscall: "connect", Err: syscall.ECONNREFUSED}})
 	tests := []struct {
 		name string
-		host string
+		rt   http.RoundTripper
 	}{
-		{name: "a 502", host: status(t, http.StatusBadGateway)},
-		{name: "a refused connection", host: closedHost},
+		{name: "a 502", rt: badGateway},
+		{name: "a refused connection", rt: refused},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := newReader(t, "linux/amd64")
+			r := newReader(t, tt.rt, "linux/amd64")
 
 			// Act
-			_, err := r.Digest(t.Context(), tt.host+"/app:1.0")
+			_, err := r.Digest(t.Context(), host+"/app:1.0")
 
 			// Assert
 			require.ErrorIs(t, err, workspace.ErrRetryable)
@@ -227,11 +251,11 @@ func TestReaderMarksTransientFailures(t *testing.T) {
 func TestReaderMakesOneRequestForAFailingRegistry(t *testing.T) {
 	// Arrange
 	var requests atomic.Int32
-	host := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	rt, host := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
 		w.WriteHeader(http.StatusBadGateway)
 	}))
-	r := newReader(t, "linux/amd64")
+	r := newReader(t, rt, "linux/amd64")
 
 	// Act
 	_, err := r.Digest(t.Context(), host+"/app:1.0")
@@ -242,22 +266,24 @@ func TestReaderMakesOneRequestForAFailingRegistry(t *testing.T) {
 }
 
 func TestReaderDoesNotRetryTheOtherFailures(t *testing.T) {
+	unauthorized, host := registryAnswering(t, http.StatusUnauthorized)
+	notFound, _ := registryAnswering(t, http.StatusNotFound)
 	tests := []struct {
 		name    string
-		host    string
+		rt      http.RoundTripper
 		wantErr error
 		wantMsg string
 	}{
-		{name: "a 401", host: status(t, http.StatusUnauthorized), wantMsg: "401"},
-		{name: "a 404", host: status(t, http.StatusNotFound), wantErr: service.ErrNotFound, wantMsg: "404 Not Found: service: not found"},
+		{name: "a 401", rt: unauthorized, wantMsg: "401"},
+		{name: "a 404", rt: notFound, wantErr: service.ErrNotFound, wantMsg: "404 Not Found: service: not found"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := newReader(t, "linux/amd64")
+			r := newReader(t, tt.rt, "linux/amd64")
 
 			// Act
-			_, err := r.Digest(t.Context(), tt.host+"/app:1.0")
+			_, err := r.Digest(t.Context(), host+"/app:1.0")
 
 			// Assert
 			require.ErrorContains(t, err, tt.wantMsg)
@@ -303,21 +329,12 @@ func TestNewDefaultsToTheHostsPlatform(t *testing.T) {
 	assert.Equal(t, "linux/"+runtime.GOARCH, r.platform.String())
 }
 
-type counting struct {
-	n    atomic.Int32
-	next http.RoundTripper
-}
-
-func (c *counting) RoundTrip(req *http.Request) (*http.Response, error) {
-	c.n.Add(1)
-	return c.next.RoundTrip(req)
-}
-
 func TestReaderUsesTheBaseTransport(t *testing.T) {
 	// Arrange
-	host := serve(t, registry.New())
-	push(t, host+"/app:1.0", amd64, nil)
-	base := &counting{next: http.DefaultTransport}
+	rt, host := serve(t, registry.New())
+	push(t, rt, host+"/app:1.0", amd64, nil)
+	base := &builtinmock.MockBasedRoundTripper{}
+	base.On("RoundTrip", mock.Anything).Return(rt.RoundTrip)
 	r, err := New(base, "linux/amd64")
 	require.NoError(t, err)
 	r.keychain = anonymous()
@@ -329,20 +346,14 @@ func TestReaderUsesTheBaseTransport(t *testing.T) {
 	// Assert
 	require.NoError(t, errDigest)
 	require.NoError(t, errLabels)
-	assert.Positive(t, base.n.Load())
+	base.AssertCalled(t, "RoundTrip", mock.Anything)
 }
 
-type fixed struct{ cfg authn.AuthConfig }
-
-func (f fixed) Resolve(authn.Resource) (authn.Authenticator, error) {
-	return authn.FromConfig(f.cfg), nil
-}
-
-// authenticated is a registry that serves one image only to the login ci:secret.
-func authenticated(t *testing.T) string {
+// A registry that serves one image only to the login ci:secret.
+func authenticated(t *testing.T) (http.RoundTripper, string) {
 	t.Helper()
 	inner := registry.New()
-	host := serve(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	rt, host := serve(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if user, pass, ok := req.BasicAuth(); !ok || user != "ci" || pass != "secret" {
 			w.Header().Set("Www-Authenticate", `Basic realm="registry"`)
 			w.WriteHeader(http.StatusUnauthorized)
@@ -354,16 +365,18 @@ func authenticated(t *testing.T) string {
 	require.NoError(t, err)
 	ref, err := name.ParseReference(host + "/app:1.0")
 	require.NoError(t, err)
-	require.NoError(t, remote.Write(ref, img, remote.WithAuth(&authn.Basic{Username: "ci", Password: "secret"})))
-	return host
+	require.NoError(t, remote.Write(ref, img, remote.WithAuth(&authn.Basic{Username: "ci", Password: "secret"}), remote.WithTransport(rt)))
+	return rt, host
 }
 
 func TestReaderAuthenticatesWithTheKeychain(t *testing.T) {
 	// Arrange
-	host := authenticated(t)
-	r, err := New(nil, "linux/amd64")
+	rt, host := authenticated(t)
+	r, err := New(rt, "linux/amd64")
 	require.NoError(t, err)
-	r.keychain = fixed{authn.AuthConfig{Username: "ci", Password: "secret"}}
+	keychain := &MockBasedKeychain{}
+	keychain.On("Resolve", mock.Anything).Return(authn.FromConfig(authn.AuthConfig{Username: "ci", Password: "secret"}), nil)
+	r.keychain = keychain
 
 	// Act
 	_, err = r.Digest(t.Context(), host+"/app:1.0")
@@ -374,8 +387,8 @@ func TestReaderAuthenticatesWithTheKeychain(t *testing.T) {
 
 func TestReaderWithoutALoginIsRefused(t *testing.T) {
 	// Arrange
-	host := authenticated(t)
-	r := newReader(t, "linux/amd64")
+	rt, host := authenticated(t)
+	r := newReader(t, rt, "linux/amd64")
 
 	// Act
 	_, err := r.Digest(t.Context(), host+"/app:1.0")

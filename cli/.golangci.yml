@@ -24,12 +24,37 @@ linters:
         - pattern: ^context\.TODO$
           msg: take the context from the command (cmd.Context()) or the caller
         - pattern: ^os\.Exit$
-          msg: only cmd/main.go exits
+          msg: only cmd/exit.go exits
+        - pattern: ^gin\.Context\.(JSON|IndentedJSON|PureJSON|SecureJSON|AsciiJSON|JSONP|AbortWithStatusJSON|AbortWithStatusPureJSON|Negotiate|NegotiateFormat|SSEvent|Bind|BindJSON|BindXML|BindQuery|BindYAML|BindTOML|BindPlain|BindUri|BindHeader|MustBindWith|ShouldBind|ShouldBindJSON|ShouldBindXML|ShouldBindQuery|ShouldBindYAML|ShouldBindTOML|ShouldBindPlain|ShouldBindUri|ShouldBindHeader|ShouldBindBodyWith|ShouldBindBodyWithJSON|ShouldBindBodyWithXML|ShouldBindBodyWithYAML|ShouldBindBodyWithTOML|ShouldBindBodyWithPlain)$
+          msg: rest renders and binds JSON with encoding/json/v2 and its own validator (encode, jsonBinding, queryBinding); gin's are encoding/json v1 and its global validator
+        - pattern: ^binding\.(JSON|XML|Form|Query|FormPost|FormMultipart|ProtoBuf|MsgPack|YAML|Uri|Header|Plain|TOML|BSON|Default|Validator)$
+          msg: bind with rest's jsonBinding or queryBinding (bindBody, bindQuery); gin's stock bindings use encoding/json v1 and its global validator
+        - pattern: ^render\.(JSON|IndentedJSON|PureJSON|SecureJSON|AsciiJSON|JsonpJSON)$
+          msg: render JSON with rest's encode (encoding/json/v2) and c.Data; gin's renders are encoding/json v1
+        - pattern: ^config\.NewSecretMask$
+          pkg: ^github\.com/raitonbl/sauron/cli/internal/app/config$
+          msg: "one mask per command: the base graph provides it"
+        - pattern: ^http\.(DefaultClient|DefaultTransport|Get|Post|Head|PostForm)$
+          pkg: ^net/http$
+          msg: use the graph's one *http.Client (internal/app)
+        - pattern: ^otel\.(Tracer|SetTracerProvider|GetTracerProvider|SetTextMapPropagator)$
+          pkg: ^go\.opentelemetry\.io/otel$
+          msg: take the graph's trace.Tracer or TracerProvider; no global tracer
+        - pattern: ^pond\.NewPool$
+          pkg: ^github\.com/alitto/pond/v2$
+          msg: the process has one pool (newAppPondPool); add a subpool
+        # everything of fx but In and Out
+        - pattern: ^fx\.([^IO].*|I[^n].*|In.+|O[^u].*|Ou[^t].*|Out.+)$
+          pkg: ^go\.uber\.org/fx$
+          msg: fx outside fx.go and internal/cmd; declare only fx.In
+        - pattern: ^fxevent\.
+          pkg: ^go\.uber\.org/fx/fxevent$
+          msg: fx outside fx.go and internal/cmd; declare only fx.In
       analyze-types: true
     wrapcheck:
       ignore-package-globs:
-        - github.com/delfimarime/sauron/cli/*
-        - github.com/delfimarime/sauron/plugin-sdk/*
+        - github.com/raitonbl/sauron/cli/*
+        - github.com/raitonbl/sauron/plugin-sdk/*
       # A gRPC status error is returned as is: wrapping it would hide its code from the client.
       extra-ignore-sigs:
         - status.Error(
@@ -45,58 +70,176 @@ linters:
               desc: use cases know nothing of the command line
             - pkg: github.com/spf13/pflag
               desc: use cases know nothing of the command line
-            - pkg: github.com/delfimarime/sauron/cli/internal/cmd
+            - pkg: github.com/raitonbl/sauron/cli/internal/cmd
               desc: commands call use cases, never the reverse
+        # The HTTP server (internal/web): its middleware (with gin-contrib/secure for headers) and the two adapters below it, and the use cases; nothing else of Sauron.
+        web:
+          list-mode: strict
+          files:
+            - "**/internal/web/**"
+            - "!**/internal/web/rest/**"
+            - "!**/internal/web/app/**"
+          allow:
+            - $gostd
+            - github.com/gin-gonic/gin
+            - github.com/gin-contrib/secure
+            - go.uber.org/fx
+            - go.uber.org/zap
+            - github.com/raitonbl/sauron/cli/internal/usecase
+            - github.com/raitonbl/sauron/cli/internal/web/rest
+            - github.com/raitonbl/sauron/cli/internal/web/app
+            - github.com/stretchr/testify
+        # The REST adapter (internal/web/rest) turns use cases into gin handlers and validates requests with gin's validator; it knows the use cases and nothing below them, and not internal/web.
+        # It wires its controllers with fx.
+        webrest:
+          list-mode: strict
+          files:
+            - "**/internal/web/rest/**"
+          allow:
+            - $gostd
+            - github.com/gin-gonic/gin
+            - github.com/go-playground/validator/v10
+            - go.uber.org/fx
+            - github.com/raitonbl/sauron/cli/internal/usecase
+            - github.com/stretchr/testify
+            - github.com/pb33f/libopenapi
+        # The web app's handler serves the embedded bundle as a gin handler and imports no code of Sauron.
+        webapp:
+          list-mode: strict
+          files:
+            - "**/internal/web/app/**"
+          allow:
+            - $gostd
+            - github.com/gin-gonic/gin
+            - github.com/stretchr/testify
+        # The event bus is a leaf: the standard library and ULIDs, nothing of Sauron.
+        pkgevent:
+          list-mode: strict
+          files:
+            - "**/pkg/event/**"
+          allow:
+            - $gostd
+            - github.com/oklog/ulid/v2
+            - github.com/stretchr/testify
+        pkgfs:
+          list-mode: strict
+          files:
+            - "**/pkg/fs/**"
+          allow:
+            - $gostd
+            - github.com/stretchr/testify
+        pkgbrowser:
+          list-mode: strict
+          files:
+            - "**/pkg/browser/**"
+          allow:
+            - $gostd
+            - github.com/stretchr/testify
+        pkgprocgroup:
+          list-mode: strict
+          files:
+            - "**/pkg/procgroup/**"
+          allow:
+            - $gostd
+            - github.com/stretchr/testify
+        # gin and its validator serve HTTP in internal/web only; the use cases and everything else never see them.
+        gin:
+          files:
+            - "$all"
+            - "!**/internal/web/**"
+          deny:
+            - pkg: github.com/gin-gonic/gin
+              desc: gin is imported only by internal/web and its sub-packages
+            - pkg: github.com/go-playground/validator
+              desc: request validation is internal/web/rest's (binding tags)
         # The service layer (internal/service) serves the use cases: the contracts in the
-        # parent, implemented by service/discovery and service/execution.
+        # parent, implemented by service/discovery and service/runner.
         servicelayer:
           files:
             - "**/internal/service/**"
           deny:
             - pkg: github.com/spf13/cobra
               desc: the service layer knows nothing of the command line
-            - pkg: github.com/delfimarime/sauron/cli/internal/cmd
+            - pkg: github.com/raitonbl/sauron/cli/internal/cmd
               desc: the service layer serves the use cases
-            - pkg: github.com/delfimarime/sauron/cli/internal/usecase
+            - pkg: github.com/raitonbl/sauron/cli/internal/usecase
               desc: the service layer serves the use cases
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration
               desc: the service layer never imports the integrations; the integration root implements its initializer port
         servicecontracts:
           files:
             - "**/internal/service/*.go"
             - "**/internal/service/mock/**"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/service/discovery
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
               desc: the contracts never import their implementations
-            - pkg: github.com/delfimarime/sauron/cli/internal/service/execution
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/runner
+              desc: the contracts never import their implementations
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/scheduler
               desc: the contracts never import their implementations
         servicediscovery:
           files:
             - "**/internal/service/discovery/**"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/service/execution
-              desc: discovery and execution never import each other; they meet through the contracts
-        # Execution's tests parse with the real discovery; its production code never does.
-        serviceexecution:
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/runner
+              desc: discovery and the runner never import each other; they meet through the contracts
+        # The runner's tests parse with the real discovery; its production code never does.
+        servicerunner:
           files:
-            - "**/internal/service/execution/**"
-            - "!**/internal/service/execution/*_test.go"
+            - "**/internal/service/runner/**"
+            - "!**/internal/service/runner/*_test.go"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/service/discovery
-              desc: discovery and execution never import each other; they meet through the contracts
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
+              desc: discovery and the runner never import each other; they meet through the contracts
+        servicescheduler:
+          files:
+            - "**/internal/service/scheduler/**"
+          deny:
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/runner
+              desc: the scheduler runs an execution through the service.Runner it is given
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
+              desc: the scheduler runs an execution through the service.Runner it is given
+            - pkg: github.com/cucumber/godog
+              desc: the scheduler never sees godog
+        # The report writes files from the run's events alone: it never sees godog, the pool
+        # or tracing, and its tests build the events by hand.
+        runnerreport:
+          list-mode: strict
+          files:
+            - "**/internal/service/runner/report/**"
+            - "!**/internal/service/runner/report/*_test.go"
+          allow:
+            - $gostd
+            - go.yaml.in/yaml/v3
+            - github.com/raitonbl/sauron/cli/internal/service$
+            - github.com/raitonbl/sauron/cli/internal/app/config$
+            - github.com/raitonbl/sauron/cli/pkg/event$
+            - github.com/raitonbl/sauron/cli/pkg/fs$
+        runnerreporttests:
+          files:
+            - "**/internal/service/runner/report/*_test.go"
+          deny:
+            - pkg: github.com/cucumber/godog
+              desc: the report's tests build the events by hand
+            - pkg: github.com/alitto/pond
+              desc: the report's tests build the events by hand
+            - pkg: go.opentelemetry.io
+              desc: the report's tests build the events by hand
         # The commands wire the service layer beside each use case; the use cases' tests build it too.
         serviceimplementations:
           files:
             - "$all"
             - "!**/internal/service/discovery/**"
-            - "!**/internal/service/execution/**"
-            - "!**/internal/cmd/cmd_run.go"
-            - "!**/internal/cmd/cmd_validate.go"
+            - "!**/internal/service/runner/**"
+            - "!**/internal/service/scheduler/**"
+            - "!**/internal/cmd/fx.go"
             - "!**/internal/usecase/*_test.go"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/service/discovery
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/discovery
               desc: only the commands wire an implementation of the service layer; the use cases see the contracts
-            - pkg: github.com/delfimarime/sauron/cli/internal/service/execution
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/runner
+              desc: only the commands wire an implementation of the service layer; the use cases see the contracts
+            - pkg: github.com/raitonbl/sauron/cli/internal/service/scheduler
               desc: only the commands wire an implementation of the service layer; the use cases see the contracts
         # Integrations reach the outside systems, built in (builtin/) or out of process
         # (plugin/); the service layer and the commands sit above them.
@@ -106,19 +249,23 @@ linters:
           deny:
             - pkg: github.com/spf13/cobra
               desc: integrations know nothing of the command line
-            - pkg: github.com/delfimarime/sauron/cli/internal/cmd
+            - pkg: github.com/raitonbl/sauron/cli/internal/cmd
               desc: integrations serve the service layer, never the commands
-            - pkg: github.com/delfimarime/sauron/cli/internal/usecase
+            - pkg: github.com/raitonbl/sauron/cli/internal/usecase
               desc: integrations serve the service layer, never the use cases
-        # The integration root provides service.ScenarioInitializer; nothing below it sees
-        # the service layer.
-        integrationport:
+        # The integration root provides service.ScenarioInitializer and the plugin registry
+        # service.PluginService; nothing else below the root sees the service layer.
+        integrationcontracts:
           files:
             - "**/internal/integration/**"
             - "!**/internal/integration/*.go"
+            - "!**/internal/integration/plugin/registry_list.go"
+            - "!**/internal/integration/plugin/registry_list_test.go"
+            - "!**/internal/integration/plugin/fx.go"
+            - "!**/internal/integration/plugin/fx_test.go"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/service
-              desc: only the integration root implements the initializer port
+            - pkg: github.com/raitonbl/sauron/cli/internal/service
+              desc: only the integration root (the scenario initializer) and the plugin registry (service.PluginService) see the service contracts
         # The service contract and its building blocks (lifecycle, expect) are godog-free
         # and know nothing of what runs a step, wires them or sits beside them. They see
         # the scenario's shared values only through the State roles declared in service.
@@ -128,13 +275,13 @@ linters:
           deny:
             - pkg: github.com/cucumber/godog
               desc: services and their building blocks know nothing of godog
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration$
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration$
               desc: the integration root wires services, never the reverse
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin
               desc: the building blocks serve the services, never the reverse
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/plugin
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/plugin
               desc: extensions are not services
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/runtime
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/runtime
               desc: services see shared values only through the roles in service; runtime implements them
         # The built-in providers implement the contract and take the State through its roles.
         # Their tests may build a runtime State.
@@ -144,16 +291,16 @@ linters:
           deny:
             - pkg: github.com/cucumber/godog
               desc: providers know nothing of godog
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration$
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration$
               desc: the integration root wires providers, never the reverse
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/plugin
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/plugin
               desc: extensions are not providers
         builtinruntime:
           files:
             - "**/internal/integration/builtin/**"
             - "!$test"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/runtime
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/runtime
               desc: providers know nothing of how steps run or how dynamic values are filled
         # The built-in tools and the providers never see each other: they meet only in
         # builtin/toolkit.go, the providers through service.ArtifactSource.
@@ -168,11 +315,11 @@ linters:
             - "**/internal/integration/builtin/process/**"
             - "**/internal/integration/builtin/container/**"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/github
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/github
               desc: the tools never see a provider; the toolkit hands them its artifacts
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/gitlab
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/gitlab
               desc: the tools never see a provider; the toolkit hands them its artifacts
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/argo
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/argo
               desc: the tools never see a provider; the toolkit hands them its artifacts
         # builtin/archive/codecs alone calls github.com/mholt/archives and the decoders it
         # is configured with, so they stay behind its Codecs.
@@ -203,30 +350,30 @@ linters:
             - "**/internal/integration/builtin/gitlab/**"
             - "**/internal/integration/builtin/argo/**"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/http
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/http
               desc: providers never see the tools; they describe artifacts, the toolkit fetches them
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/checksum
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/checksum
               desc: providers never see the tools; they describe artifacts, the toolkit checks them
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/archive
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/archive
               desc: providers never see the tools; they describe artifacts, the toolkit checks them
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/maven
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/maven
               desc: providers never see the tools; the toolkit resolves packages
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/npm
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/npm
               desc: providers never see the tools; the toolkit resolves packages
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/image
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/image
               desc: providers never see the tools; the toolkit reads images
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/process
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/process
               desc: providers never see the tools; the toolkit runs commands
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin/container
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin/container
               desc: providers never see the tools; the toolkit runs containers
         # Extensions are out of process; they bind sentences, never provide the contract.
         plugin:
           files:
             - "**/internal/integration/plugin/**"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/service
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/service
               desc: extensions are not services
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin
               desc: extensions are not providers
         # The runtime is generic: it knows godog and the language, and what it binds is
         # injected by the initializer.
@@ -234,45 +381,29 @@ linters:
           files:
             - "**/internal/integration/runtime/**"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration$
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration$
               desc: the integration root uses the runtime, never the reverse
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/service
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/service
               desc: the runtime is generic; the initializer injects what is service-specific
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/builtin
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/builtin
               desc: the runtime is generic; the initializer injects what is provider-specific
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration/plugin
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration/plugin
               desc: the runtime is generic; the initializer injects what is plugin-specific
         # godog is the scenario runner's seam: only the service contracts (the initializer
-        # port and its mock), service/execution, the integration root, the runtime and the
+        # port and its mock), service/runner, the integration root, the runtime and the
         # plugin host touch it.
         godog:
           files:
             - "$all"
             - "!**/internal/service/*.go"
             - "!**/internal/service/mock/**"
-            - "!**/internal/service/execution/**"
+            - "!**/internal/service/runner/**"
             - "!**/internal/integration/*.go"
             - "!**/internal/integration/runtime/**"
             - "!**/internal/integration/plugin/**"
           deny:
             - pkg: github.com/cucumber/godog
-              desc: godog is used only by the service contracts, service/execution, the integration root, the runtime and the plugin host
-        # The page's renderer takes the document as data: it knows nothing of what builds it.
-        web:
-          files:
-            - "**/internal/cmd/web/**"
-            - "!$test"
-          deny:
-            - pkg: github.com/spf13/cobra
-              desc: the page's renderer knows nothing of the command line
-            - pkg: github.com/delfimarime/sauron/cli/internal/app
-              desc: the page's renderer takes the document as data
-            - pkg: github.com/delfimarime/sauron/cli/internal/usecase
-              desc: the page's renderer takes the document as data
-            - pkg: github.com/delfimarime/sauron/cli/internal/service
-              desc: the page's renderer takes the document as data
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration
-              desc: the page's renderer takes the document as data
+              desc: godog is used only by the service contracts, service/runner, the integration root, the runtime and the plugin host
         # The application's core (lifecycle, configuration, telemetry, HTTP client) is the
         # bottom of the stack: it knows nothing of what runs on it.
         app:
@@ -281,13 +412,13 @@ linters:
           deny:
             - pkg: github.com/spf13/cobra
               desc: the application's core knows nothing of the command line
-            - pkg: github.com/delfimarime/sauron/cli/internal/cmd
+            - pkg: github.com/raitonbl/sauron/cli/internal/cmd
               desc: commands run the application, never the reverse
-            - pkg: github.com/delfimarime/sauron/cli/internal/usecase
+            - pkg: github.com/raitonbl/sauron/cli/internal/usecase
               desc: use cases are added to the application by the commands
-            - pkg: github.com/delfimarime/sauron/cli/internal/service
+            - pkg: github.com/raitonbl/sauron/cli/internal/service
               desc: the service layer is added to the application by the commands
-            - pkg: github.com/delfimarime/sauron/cli/internal/integration
+            - pkg: github.com/raitonbl/sauron/cli/internal/integration
               desc: integrations take what the application provides by injection
         # Only commands run the application; everything else takes its values by injection.
         apprun:
@@ -295,9 +426,10 @@ linters:
             - "$all"
             - "!**/internal/cmd/**"
             - "!**/internal/app/**"
+            - "!**/*_test.go"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli/internal/app$
-              desc: only commands run the application (app.Execute/Invoke)
+            - pkg: github.com/raitonbl/sauron/cli/internal/app$
+              desc: only commands run the application (cmd's execute)
         # Viper is an implementation detail of internal/app/config; everyone else takes a
         # decoded config.Configuration.
         viper:
@@ -308,8 +440,7 @@ linters:
             - pkg: github.com/spf13/viper
               desc: only internal/app/config uses viper; take a decoded config.Configuration
         # Retries are a failsafe-go policy behind one seam: integration/service/workspace
-        # (workspace.Retry). A run's permits are a golang.org/x/sync semaphore in
-        # internal/service/execution, which admits whole suites.
+        # (workspace.Retry).
         failsaferetry:
           files:
             - "$all"
@@ -317,13 +448,6 @@ linters:
           deny:
             - pkg: github.com/failsafe-go/failsafe-go/retrypolicy
               desc: retries go through workspace.Retry
-        semaphore:
-          files:
-            - "$all"
-            - "!**/internal/service/execution/**"
-          deny:
-            - pkg: golang.org/x/sync/semaphore
-              desc: only internal/service/execution holds the run's permits
         failsaferoot:
           files:
             - "$all"
@@ -348,25 +472,62 @@ linters:
           deny:
             - pkg: github.com/stretchr/testify
               desc: testify is for _test.go files and mock packages only
+        # The OpenAPI validator checks the REST goldens against the web API's contract, in tests only.
+        openapitestonly:
+          files:
+            - "$all"
+            - "!$test"
+          deny:
+            - pkg: github.com/pb33f
+              desc: the OpenAPI validator is for _test.go files only
         # builtin/process alone starts a scenario's programs, so every run gets its closed
         # stdin, allowlisted environment, output caps and group kill. The plugin launcher
-        # starts the plugins' binaries through go-plugin.
+        # starts the plugins' binaries through go-plugin, and pkg/browser the system's browser.
         exec:
           files:
             - "$all"
             - "!**/internal/integration/builtin/process/**"
             - "!**/internal/integration/plugin/launcher.go"
+            - "!**/pkg/browser/**"
           deny:
             - pkg: os/exec
-              desc: only builtin/process starts a scenario's programs
+              desc: only builtin/process starts a scenario's programs, and pkg/browser the system's browser
   exclusions:
     rules:
+      # Tests may use the process-wide defaults; the context and os.Exit bans still apply to them.
+      - path: _test\.go
+        linters:
+          - forbidigo
+        text: NewSecretMask|http\.|otel\.|pond\.NewPool
+      # The base graph provides the command's mask; execute builds one only for a graph that never built.
+      - path: internal/(app/fx|cmd/execute)\.go
+        linters:
+          - forbidigo
+        text: NewSecretMask
+      - path: internal/app/http\.go
+        linters:
+          - forbidigo
+        text: http\.
+      - path: internal/app/fx_pool\.go
+        linters:
+          - forbidigo
+        text: pond\.NewPool
+      # fx.go and the composition root wire the graph; elsewhere only fx.In is declared.
+      - path: (^|/)fx\.go$|internal/cmd/|_test\.go$
+        linters:
+          - forbidigo
+        text: fx outside fx.go
       - path: _test\.go
         linters:
           - wrapcheck
       - path: cmd/main\.go
         linters:
           - forbidigo
+      # exit kills the steps' process groups before the process ends; it is the one os.Exit.
+      - path: ^cmd/exit\.go$
+        linters:
+          - forbidigo
+        text: only cmd/exit.go exits
       # Mocks hand back whatever error the test set, unwrapped.
       - path: /mock/
         linters:

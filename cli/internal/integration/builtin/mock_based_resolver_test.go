@@ -5,15 +5,15 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 type MockBasedResolver struct {
 	mock.Mock
 }
 
-func (m *MockBasedResolver) Resolve(ctx context.Context, coordinate string) (service.Resolved, error) {
+func (m *MockBasedResolver) Resolve(ctx context.Context, coordinate string) (service.ResolvedPackage, error) {
 	args := m.Called(ctx, coordinate)
-	r, _ := args.Get(0).(service.Resolved)
+	r, _ := args.Get(0).(service.ResolvedPackage)
 	return r, args.Error(1)
 }

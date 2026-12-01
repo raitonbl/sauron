@@ -7,13 +7,13 @@ import (
 	"strings"
 )
 
-var ErrInvalidProject = errors.New(providerName + ": the project is owner/name")
+var errInvalidProject = errors.New(providerName + ": the project is owner/name")
 
 // The repository owner/name is read once and kept for the rest of the scenario.
 func (r *Repository) Project(ctx context.Context, project string) (context.Context, error) {
 	owner, name, ok := strings.Cut(project, "/")
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
-		return ctx, fmt.Errorf("%w: %q", ErrInvalidProject, project)
+		return ctx, fmt.Errorf("%w: %q", errInvalidProject, project)
 	}
 	p, _, err := r.client.Repositories.Get(ctx, owner, name)
 	if err != nil {

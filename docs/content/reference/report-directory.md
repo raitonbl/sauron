@@ -1,0 +1,61 @@
++++
+title = "Report directory"
+description = "The files a run writes to its report directory: the run's overview, then a folder per scenario with its overview, its steps, its log lines and its spans."
+weight = 60
+
+[extra]
+kind = "reference"
+audience = ["operator", "developer"]
++++
+
+`sauron run` writes everything it knows about a run into a folder. What it prints is for people; the folder is for a script, and for you when a scenario did not pass and you want to know where it stopped. The [Containers overview](@/concepts/architecture/containers.md#report-directory) shows who writes the folder and who reads it.
+
+## Where it is written {#report-directory}
+
+`run` writes its report to `<report-dir>`, its second argument: a folder that does not exist is made, with its parents, and one that is not empty, or an empty `<report-dir>`, is refused before anything runs. Without the argument, `run` makes a folder of its own in the system's temporary folder, `sauron-report-` and random digits, and prints where it is ([`sauron run`](@/reference/commands.md#sauron-run)). An execution of the web app always writes to such a folder, which the server makes when it creates the execution and deletes with it ([The web app](@/concepts/web-app.md#work-directory)). The files are rewritten as the run goes, so a run that stops leaves what it reached.
+
+```text
+<report-dir>/
+├── overview.yaml                     ExecutionReport
+├── traces.jsonl                      the spans of no scenario's trace
+├── logs.jsonl                        the log lines of no scenario's trace
+└── [<collection>/]<feature>/<scenario>/
+    ├── overview.yaml                 ScenarioReport
+    ├── bdd.txt
+    ├── traces.jsonl                  the spans of the scenario's trace
+    └── logs.jsonl                    the log lines of the scenario's trace
+```
+
+## The run's overview.yaml {#run-overview}
+
+The run's `overview.yaml` (`apiVersion: sauron.raitonbl.github.io/v1alpha1`, `kind: ExecutionReport`) holds the run's id and `name` (the run's name, see [`sauron run`](@/reference/commands.md#sauron-run)), the CLI's version and commit, `status` (`running` until the run ends, then `finished`), `drained` and `drainedAt`, the `verdict` once it finished (`failed` when a scenario did not pass, the run failed or a report file could not be written, `passed` otherwise), the run's error (a report file that could not be written included), its times, the configuration without its secrets, the plugins (name and file), the totals, and every scenario in the order written with its feature file and line, group, folder, outcome and reason. This is what a script reads; the output is for people.
+
+## A scenario's overview.yaml {#scenario-overview}
+
+A scenario's `overview.yaml` (`kind: ScenarioReport`) holds its name, feature file and line, tags, group, `status` (`pending`, `waiting`, `running`, `finished`), outcome, reason (`undefined`, `timed-out`, `no-steps`, `cancelled`, `drained`; an undefined or pending step, or a setup error, errors the scenario), error (when it failed or errored), when it waited, started and finished, its duration and trace id, where it ran in the engine, and each step with its keyword as written, its text, status, duration and error, and, when the step failed on a mismatch, what the check expected and what it found (`expected`, `actual`), masked as errors are.
+
+Where it ran is each key left out until a step learns it: `branch`, `commit`, `commitMessage` (the commit message's first line), `commitUrl` (the commit's page on the Git host), `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventDate`, and `workflow`, every run the scenario started or found, in order, each `{id, url}`. They are written as soon as a step changes them, and again when it ends, so a run's URL is there while the step that found it still waits on it. Times are UTC.
+
+## bdd.txt {#bdd-txt}
+
+`bdd.txt` holds the scenario as written, each step that ran with its status and duration, then its table or doc string and its error; `Setup` when the scenario failed or errored before any step ran, whether or not it started (its steps are then all skipped), `Cleanup` when it failed or errored after its last step passed; then the outcome.
+
+## traces.jsonl {#traces-jsonl}
+
+`traces.jsonl` is OTLP JSON Lines, one span per line with its resource and scope, ids in hex, as a collector reads them (see [Traces](@/reference/telemetry.md#traces)). A scenario's file holds the spans of its trace, its plugins' among them, from its start to its end; the root's holds the others: the command's span, `discover`, `parse`, and whatever ended before the run started (the plugins' launch). Each line is written as its span ends.
+
+## logs.jsonl {#logs-jsonl}
+
+`logs.jsonl` holds the log lines as on stderr, ECS JSON Lines, at `log.level`, with the secrets masked as `***` (see [What is masked](@/reference/telemetry.md#what-is-masked)). A scenario's file holds the lines that carry its `trace.id`, the root's the others; the lines logged before the run's file opens are not written (see [Logs](@/reference/telemetry.md#logs)).
+
+## The folders {#folders}
+
+The folders are named after the feature file, without `.feature`, and the scenario, whose name has every run of characters other than letters, digits, `-`, `_` and `.` turned into one `-`, is cut to 100 bytes and loses a `-` or `.` at either end (`scenario` when nothing is left). A folder whose path is another's, letter case aside (another row of an outline whose name has no placeholder, say), gets `[2]`, then `[3]` and so on, in the order written.
+
+## What is not written {#what-is-not-written}
+
+Nothing that may be secret is written: no parameter, not even its name; the configuration without tokens, passwords or plugin settings; errors, and the spans' names, status, attributes, events and links, with the secrets masked as `***` (see [What is masked](@/reference/telemetry.md#what-is-masked)); a span's `url.full` without its query.
+
+## A file that cannot be written {#write-errors}
+
+A file that cannot be written fails the run, once it ran, and changes no scenario's outcome.

@@ -13,9 +13,10 @@
 //
 //   - a plugin's main calls Serve with its Factory and a WithService per service of
 //     operations; Serve refuses a capability whose operation cannot take its
-//     sentence's values, and a Schema that breaks the rules of Schema and Attribute;
+//     sentence's values, a Schema that breaks the rules of Schema and Attribute, and a
+//     Metadata without a name or a version;
 //   - Sauron starts the binary and calls the Capabilities RPC, which answers with the
-//     Factory's Capabilities and Schema, before any settings;
+//     Factory's Capabilities, Metadata and Schema, before any settings;
 //   - Sauron checks the settings against the Schema;
 //   - only to run scenarios, Sauron then calls the Configure RPC with the checked
 //     settings, which calls the Factory's New. Settings it rejects come back as

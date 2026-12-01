@@ -1,0 +1,84 @@
+{
+  "id": "01M8GP3WPB4Q2CE1D33DD7Z4HR",
+  "featureId": "01M8GP3VQ0XV756EAVK8JAZM6J",
+  "name": "A failed job blocks the merge",
+  "tag": [
+    "@gitlab"
+  ],
+  "line": 24,
+  "executionGroup": "gitlab",
+  "state": "FAILED",
+  "pendingDate": "2026-11-28T09:00:00Z",
+  "startDate": "2026-11-28T09:01:02Z",
+  "completionDate": "2026-11-28T09:02:23Z",
+  "stepCount": 6,
+  "finishedStepCount": 6,
+  "engine": {
+    "branch": "sauron/failed-job-3be71a",
+    "commit": "5c0d2f1",
+    "commitMessage": "test(sauron): change made by sauron-cli execution nightly (01JDZ8AAAAAAAAAAAAAAAAAAAA)",
+    "commitUrl": "https://gitlab.example/acme/app/-/commit/5c0d2f1",
+    "mergeRequest": {
+      "id": 479,
+      "url": "https://gitlab.example/acme/app/-/merge_requests/479"
+    },
+    "gitEvent": "push",
+    "gitEventDate": "2026-11-28T09:00:30Z",
+    "workflow": [
+      {
+        "id": "91790",
+        "url": "https://gitlab.example/acme/app/-/pipelines/91790"
+      }
+    ]
+  },
+  "step": [
+    {
+      "index": 0,
+      "keyword": "Given",
+      "text": "the project \"acme/app\"",
+      "state": "PASSED",
+      "startDate": "2026-11-28T09:01:02Z",
+      "duration": 900
+    },
+    {
+      "index": 1,
+      "keyword": "And",
+      "text": "the branch \"main\"",
+      "state": "PASSED",
+      "startDate": "2026-11-28T09:01:05Z",
+      "duration": 1150
+    },
+    {
+      "index": 2,
+      "keyword": "When",
+      "text": "a commit is pushed",
+      "state": "PASSED",
+      "startDate": "2026-11-28T09:01:08Z",
+      "duration": 1400
+    },
+    {
+      "index": 3,
+      "keyword": "Then",
+      "text": "job \"deploy\" status should be SUCCEEDED",
+      "state": "FAILED",
+      "startDate": "2026-11-28T09:01:11Z",
+      "duration": 1650,
+      "error": "gitlab: job deploy: unexpected status: ended FAILED, expected SUCCEEDED",
+      "expected": "SUCCEEDED",
+      "actual": "FAILED"
+    },
+    {
+      "index": 4,
+      "keyword": "Then",
+      "text": "the pipeline of the first commit is \"canceled\"",
+      "state": "SKIPPED"
+    },
+    {
+      "index": 5,
+      "keyword": "And",
+      "text": "the pipeline of the second commit is \"running\"",
+      "state": "SKIPPED"
+    }
+  ],
+  "href": "/api/v1/execution/01M8GP3TQRW088ZJQAN1ZWNZ86/scenario/01M8GP3WPB4Q2CE1D33DD7Z4HR"
+}

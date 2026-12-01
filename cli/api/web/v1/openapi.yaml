@@ -1,0 +1,1477 @@
+openapi: 3.1.0
+info:
+  title: Sauron web API
+  version: "1"
+  description: |
+    The API the web app's pages call. The server listens on the loopback interface only and answers only to the
+    names `127.0.0.1` and `localhost` with its port.
+
+    A request from another site's page is refused with `FORBIDDEN_ORIGIN`. A `POST`, `PUT` or `DELETE` that has a body
+    takes `application/json` only, and a `PATCH` takes `application/json` or `application/merge-patch+json`; any other
+    body is refused with `UNSUPPORTED_MEDIA_TYPE`, so another site cannot send one as a simple cross-origin request.
+
+    A list is a JSON array. `offset` skips that many items and `limit` caps how many come back, all of them when it
+    is absent. `X-Total-Count` gives the number of items before paging and `X-Result-Count` the number returned.
+
+    A response that reflects the live state of the executions carries `X-Event-Id`, the last event it includes: a
+    client that opens the event stream with that id as `Last-Event-ID` misses nothing and sees nothing twice.
+servers:
+  - url: /api/v1
+paths:
+  /info:
+    get:
+      operationId: getInfo
+      summary: The server's version, repository, engine and concurrency limit.
+      responses:
+        "200":
+          description: The server's information.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Info"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /configuration:
+    get:
+      operationId: getConfiguration
+      summary: The configuration the server runs on, one entry per key; a sensitive entry carries no value.
+      parameters:
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The configuration's entries, sorted by key.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SettingEntry"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /plugin:
+    get:
+      operationId: listPlugins
+      summary: The declared plugins, sorted by id.
+      parameters:
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The plugins.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Plugin"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /collection:
+    get:
+      operationId: listCollections
+      summary: The collections of the work directory, sorted by name.
+      description: |
+        Each directory directly inside the work directory, hidden directories, files and symbolic links left out.
+      parameters:
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The collections.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Collection"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /collection/{name}/parameter:
+    parameters:
+      - $ref: "#/components/parameters/collectionName"
+    get:
+      operationId: listCollectionParameters
+      summary: The parameters the collection's scenarios use, sorted by name.
+      description: |
+        Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
+        are expanded, with the number of scenarios that use it, typed as the collection's parameters file declares it.
+        A name the file declares and no scenario uses is left out. A feature file, a dynamic value or a parameters file
+        that cannot be read is skipped: validation reports it.
+      parameters:
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The parameters.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CollectionParameter"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /collection/{name}/file:
+    parameters:
+      - $ref: "#/components/parameters/collectionName"
+    get:
+      operationId: readCollectionFile
+      summary: The text of one feature file of the collection, or of its parameters file.
+      description: |
+        The file is read inside the collection: a path that leaves it, by `..`, as an absolute path or through a
+        symbolic link, is refused. Secret values are masked.
+      parameters:
+        - name: path
+          in: query
+          required: true
+          description: |
+            The name of a file directly inside the collection that a run reads: a feature file, which ends in
+            `.feature`, or the parameters file, `parameters.yaml` or `parameters.json`.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The file's text.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/FileTooLarge"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /vocabulary:
+    get:
+      operationId: getVocabulary
+      summary: The vocabulary document, as `sauron export vocabulary` writes it.
+      description: JSON, or YAML when `Accept` names `application/yaml`.
+      responses:
+        "200":
+          description: The vocabulary.
+          content:
+            application/json:
+              schema:
+                $ref: "../../vocabulary/v1alpha1/vocabulary.schema.json"
+            application/yaml:
+              schema:
+                $ref: "../../vocabulary/v1alpha1/vocabulary.schema.json"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /validation:
+    post:
+      operationId: validateCollection
+      summary: Validates a collection of the work directory.
+      description: |
+        An invalid feature file is reported in the result with the state `INVALID`. Only a collection that cannot be
+        resolved or opened is refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidateRequest"
+      responses:
+        "200":
+          description: The result, file by file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidateResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /execution:
+    get:
+      operationId: listExecutions
+      summary: The executions.
+      parameters:
+        - name: state
+          in: query
+          description: Only the executions in this state.
+          schema:
+            $ref: "#/components/schemas/ExecutionState"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The executions.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+            X-Event-Id:
+              $ref: "#/components/headers/X-Event-Id"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExecutionResource"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "500":
+          $ref: "#/components/responses/Internal"
+    post:
+      operationId: createExecution
+      summary: Validates a collection of the work directory and starts an execution of it.
+      description: |
+        The report goes to a new temporary folder the server makes once the request is accepted. Every problem of the request is reported together in `detail`, and an invalid collection's result in
+        `validation`. The answer is a 409 when every problem is a conflict with a live execution, else a 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateExecutionRequest"
+      responses:
+        "201":
+          description: The execution, starting.
+          headers:
+            Location:
+              description: The execution's path, its `href`.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionResource"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ShuttingDown"
+  /execution/{id}:
+    parameters:
+      - $ref: "#/components/parameters/executionId"
+    get:
+      operationId: getExecution
+      summary: One execution.
+      responses:
+        "200":
+          description: The execution.
+          headers:
+            X-Event-Id:
+              $ref: "#/components/headers/X-Event-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionResource"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    patch:
+      operationId: cancelExecution
+      summary: Cancels an execution, its only change.
+      description: Only `state` can be set, and only to `CANCELLING`; every other member is refused in `detail`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelExecutionRequest"
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/CancelExecutionRequest"
+      responses:
+        "200":
+          description: The execution, cancelling.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionResource"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ShuttingDown"
+    delete:
+      operationId: deleteExecution
+      summary: Deletes a finished execution and its report directory.
+      responses:
+        "204":
+          description: Deleted.
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ShuttingDown"
+  /execution/{id}/feature:
+    parameters:
+      - $ref: "#/components/parameters/executionId"
+    get:
+      operationId: listFeatures
+      summary: The features of an execution.
+      parameters:
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The features.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+            X-Event-Id:
+              $ref: "#/components/headers/X-Event-Id"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Feature"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /execution/{id}/scenario:
+    parameters:
+      - $ref: "#/components/parameters/executionId"
+    get:
+      operationId: listScenarios
+      summary: The scenarios of an execution, in their listed form.
+      parameters:
+        - name: featureId
+          in: query
+          description: Only the scenarios of this feature.
+          schema:
+            type: string
+        - name: state
+          in: query
+          description: Only the scenarios in this state.
+          schema:
+            $ref: "#/components/schemas/State"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The scenarios.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+            X-Event-Id:
+              $ref: "#/components/headers/X-Event-Id"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScenarioResource"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /execution/{id}/scenario/{sid}:
+    parameters:
+      - $ref: "#/components/parameters/executionId"
+      - $ref: "#/components/parameters/scenarioId"
+    get:
+      operationId: getScenario
+      summary: One scenario, in its full form, with its engine activity and steps.
+      responses:
+        "200":
+          description: The scenario.
+          headers:
+            X-Event-Id:
+              $ref: "#/components/headers/X-Event-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioResource"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /execution/{id}/scenario/{sid}/log:
+    parameters:
+      - $ref: "#/components/parameters/executionId"
+      - $ref: "#/components/parameters/scenarioId"
+    get:
+      operationId: readScenarioLog
+      summary: A scenario's log lines, oldest first.
+      parameters:
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The log lines.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LogEntry"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /execution/{id}/scenario/{sid}/trace:
+    parameters:
+      - $ref: "#/components/parameters/executionId"
+      - $ref: "#/components/parameters/scenarioId"
+    get:
+      operationId: readScenarioTrace
+      summary: A scenario's trace, step by step, with the HTTP requests each step sent.
+      responses:
+        "200":
+          description: The trace.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Trace"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /event:
+    get:
+      operationId: subscribeEvents
+      summary: The live event stream of the executions.
+      description: |
+        A server-sent event stream. Each frame is `id: <eventId>`, `event: <eventType>` and one `data:` line holding
+        the event's envelope as JSON: one of the schemas `Event` lists, chosen by `eventType`. A comment line
+        `: keep-alive` comes every 15 seconds when nothing else is sent.
+
+        With `Last-Event-ID`, the stream resumes after that event; when it cannot, it starts with a
+        `StreamResetEvent`, and the client reloads what it shows. A refusal comes before
+        the stream starts, as a JSON error.
+      parameters:
+        - name: executionId
+          in: query
+          description: |
+            Only the events of this execution, with its features and scenarios. Without it, the events of the list
+            of executions.
+          schema:
+            type: string
+        - name: Last-Event-ID
+          in: header
+          description: The last event the client holds.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The stream. Its schema is the schema of each frame's data.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/Event"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ShuttingDown"
+components:
+  parameters:
+    offset:
+      name: offset
+      in: query
+      description: How many items to skip.
+      schema:
+        type: integer
+        minimum: 0
+    limit:
+      name: limit
+      in: query
+      description: How many items to return at most; all of them when absent.
+      schema:
+        type: integer
+        minimum: 1
+    executionId:
+      name: id
+      in: path
+      required: true
+      description: The execution's id.
+      schema:
+        type: string
+    collectionName:
+      name: name
+      in: path
+      required: true
+      description: The collection's name inside the work directory.
+      schema:
+        type: string
+    scenarioId:
+      name: sid
+      in: path
+      required: true
+      description: The scenario's id.
+      schema:
+        type: string
+  headers:
+    X-Total-Count:
+      description: The number of items before paging.
+      schema:
+        type: integer
+    X-Result-Count:
+      description: The number of items in this response.
+      schema:
+        type: integer
+    X-Event-Id:
+      description: The last event this response reflects; absent before any event.
+      schema:
+        type: string
+  responses:
+    Invalid:
+      description: The request is invalid. `detail` names each member or parameter at fault.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ForbiddenOrigin:
+      description: The request came from another site's page or named another host (`FORBIDDEN_ORIGIN`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    UnsupportedMediaType:
+      description: The body is not of a media type the operation takes (`UNSUPPORTED_MEDIA_TYPE`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: No resource has this path or id (`NOT_FOUND`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: The request conflicts with the state of an execution.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Internal:
+      description: An internal error (`INTERNAL`); its message is masked.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    FileTooLarge:
+      description: The file is larger than 1 MiB (`FILE_TOO_LARGE`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ShuttingDown:
+      description: The server is shutting down (`SHUTTING_DOWN`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    ErrorCode:
+      type: string
+      enum:
+        - INVALID_REQUEST
+        - INVALID_BODY
+        - ATTRIBUTE_NOT_PATCHABLE
+        - INVALID_STATE_TRANSITION
+        - PATH_NOT_FOUND
+        - INVALID_COLLECTION
+        - CONCURRENCY_ABOVE_LIMIT
+        - INVALID_PARAMETER_NAME
+        - NOT_FOUND
+        - EXECUTION_NAME_TAKEN
+        - NOT_FINISHED
+        - ALREADY_FINISHED
+        - SHUTTING_DOWN
+        - FILE_TOO_LARGE
+        - FORBIDDEN_ORIGIN
+        - UNSUPPORTED_MEDIA_TYPE
+        - INTERNAL
+    Error:
+      description: Every refusal's body.
+      type: object
+      additionalProperties: false
+      required: [code, reason]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        reason:
+          type: string
+          description: Why, in a short sentence.
+        message:
+          type: string
+          description: The detail of the reason, masked.
+        detail:
+          type: array
+          description: Each member or parameter at fault.
+          items:
+            $ref: "#/components/schemas/FieldError"
+        validation:
+          $ref: "#/components/schemas/ValidateResult"
+    FieldError:
+      type: object
+      additionalProperties: false
+      required: [field, code, reason]
+      properties:
+        field:
+          type: string
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        reason:
+          type: string
+    Info:
+      type: object
+      additionalProperties: false
+      required: [version, repository, engine, maximumConcurrency]
+      properties:
+        version:
+          type: string
+        hash:
+          type: string
+        repository:
+          type: object
+          additionalProperties: false
+          properties:
+            kind:
+              type: string
+        engine:
+          type: object
+          additionalProperties: false
+          properties:
+            name:
+              type: string
+            kind:
+              type: string
+        maximumConcurrency:
+          type: integer
+          description: The highest maximumConcurrency an execution may ask for.
+    SettingEntry:
+      type: object
+      additionalProperties: false
+      required: [key]
+      properties:
+        key:
+          type: string
+        value:
+          description: The value, of any JSON type; absent when the entry is sensitive.
+        sensitive:
+          type: boolean
+          const: true
+    Plugin:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          type: string
+          description: The plugin's alias in the configuration.
+        name:
+          type: string
+        description:
+          type: string
+        version:
+          type: string
+        kind:
+          type: string
+        setting:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingEntry"
+    Collection:
+      type: object
+      additionalProperties: false
+      required: [name, numberOfFeatures]
+      properties:
+        name:
+          type: string
+          description: The directory's name inside the work directory.
+        numberOfFeatures:
+          type: integer
+          minimum: 0
+          description: The `*.feature` files directly inside it, as a run finds them; they are not parsed.
+    CollectionParameter:
+      type: object
+      additionalProperties: false
+      required: [name, numberOfScenarios, schema]
+      properties:
+        name:
+          type: string
+        numberOfScenarios:
+          type: integer
+          minimum: 1
+          description: The scenarios that use it, each outline row counted as a scenario.
+        schema:
+          $ref: "#/components/schemas/ParameterSchema"
+        default:
+          type: string
+          description: The value a create request takes when it gives none, written as text.
+        description:
+          type: string
+        examples:
+          type: array
+          description: Values it takes, written as text.
+          items:
+            type: string
+    ParameterSchema:
+      description: |
+        What a value must be, as the parameters file declares it; a parameter it does not declare is `{type: string}`.
+        A value is sent as text: an integer is written as `-?[0-9]+`, a number as `-?[0-9]+(.[0-9]+)?`, a boolean as
+        `true` or `false`. `format` is not checked.
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [string, integer, number, boolean]
+        enum:
+          type: array
+          minItems: 1
+          items:
+            oneOf:
+              - type: string
+              - type: number
+              - type: boolean
+        pattern:
+          type: string
+          description: A regular expression in Go's syntax, matched anywhere in the value unless anchored.
+        minLength:
+          type: integer
+          minimum: 0
+          description: In characters.
+        maxLength:
+          type: integer
+          minimum: 0
+          description: In characters.
+        minimum:
+          type: number
+        maximum:
+          type: number
+        exclusiveMinimum:
+          type: number
+        exclusiveMaximum:
+          type: number
+        format:
+          type: string
+    ValidateRequest:
+      type: object
+      additionalProperties: false
+      required: [collection]
+      properties:
+        collection:
+          type: string
+          description: A collection's name, never a path.
+    ValidateResult:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [OK, INVALID]
+        feature:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidateFeature"
+    ValidateFeature:
+      type: object
+      additionalProperties: false
+      required: [path, numberOfScenarios]
+      properties:
+        path:
+          type: string
+          description: |
+            The file's name inside the collection, the `path` the file endpoint takes: a feature file, or the
+            collection's parameters file, which has no scenario.
+        name:
+          type: string
+        numberOfScenarios:
+          type: integer
+        problem:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidateProblem"
+    ValidateProblem:
+      type: object
+      additionalProperties: false
+      required: [type, reason]
+      properties:
+        type:
+          type: string
+          enum: [SYNTAX, GROUP, UNDEFINED-STEP, UNSUPPORTED-STEP, INVALID-VALUE, INVALID-PARAMETERS]
+        line:
+          type: integer
+        reason:
+          type: string
+    CreateExecutionRequest:
+      type: object
+      additionalProperties: false
+      required: [name, collection]
+      properties:
+        name:
+          type: string
+          description: Unique among the live executions.
+        collection:
+          type: string
+          description: A collection's name inside the work directory, never a path.
+        parameters:
+          type: object
+          description: |
+            A value for each parameter the collection uses, none empty, which its schema takes; one given no value takes
+            its default. A parameter it does not use is dropped.
+          additionalProperties:
+            type: string
+        maximumConcurrency:
+          type: integer
+          minimum: 0
+          description: How many scenarios run at once; absent or 0 is 1.
+        tags:
+          type: array
+          maxItems: 5
+          description: |
+            Each trimmed and lowered, then 1 to 32 of `a-z`, `0-9` and `-`, with no tag twice.
+          items:
+            type: string
+        description:
+          type: string
+          description: At most 280 characters, trimmed.
+    CancelExecutionRequest:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          type: string
+          const: CANCELLING
+    ExecutionState:
+      type: string
+      enum: [STARTING, RUNNING, CANCELLING, COMPLETE, FAILED, ERRORED, STOPPED]
+    State:
+      description: The state of a scenario, of its feature and of its steps; a step is never PENDING.
+      type: string
+      enum: [PENDING, RUNNING, PASSED, FAILED, ERRORED, SKIPPED, CANCELLED]
+    ScenarioCount:
+      description: How many scenarios are in each state.
+      type: object
+      additionalProperties: false
+      required: [PENDING, RUNNING, PASSED, FAILED, ERRORED, SKIPPED, CANCELLED]
+      properties:
+        PENDING:
+          type: integer
+        RUNNING:
+          type: integer
+        PASSED:
+          type: integer
+        FAILED:
+          type: integer
+        ERRORED:
+          type: integer
+        SKIPPED:
+          type: integer
+        CANCELLED:
+          type: integer
+    Execution:
+      description: An execution, as events carry it.
+      allOf:
+        - $ref: "#/components/schemas/ExecutionFields"
+      unevaluatedProperties: false
+    ExecutionResource:
+      description: An execution, as the API answers it, with its own path.
+      allOf:
+        - $ref: "#/components/schemas/ExecutionFields"
+        - type: object
+          required: [href]
+          properties:
+            href:
+              type: string
+      unevaluatedProperties: false
+    ExecutionFields:
+      description: The members of an execution, open, for the schemas that add to them.
+      type: object
+      required: [id, name, path, collection, maximumConcurrency, tags, reportDirectory, state, creationDate, scenarioCount]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+          description: The collection's absolute path, the work directory joined with its name.
+        collection:
+          type: string
+        parameters:
+          type: object
+          additionalProperties:
+            type: string
+        maximumConcurrency:
+          type: integer
+        tags:
+          type: array
+          description: Empty when the execution has none.
+          items:
+            type: string
+            pattern: "^[a-z0-9-]{1,32}$"
+        description:
+          type: string
+          description: Absent when the execution has none.
+        reportDirectory:
+          type: string
+          description: The new temporary folder the server made for the report, deleted with the execution.
+        state:
+          $ref: "#/components/schemas/ExecutionState"
+        error:
+          type: string
+        creationDate:
+          type: string
+          format: date-time
+        startDate:
+          type: string
+          format: date-time
+        completionDate:
+          type: string
+          format: date-time
+        scenarioCount:
+          $ref: "#/components/schemas/ScenarioCount"
+    Feature:
+      type: object
+      additionalProperties: false
+      required: [id, path, state, scenarioCount]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        path:
+          type: string
+          description: The file's path inside the collection.
+        state:
+          $ref: "#/components/schemas/State"
+        startDate:
+          type: string
+          format: date-time
+        completionDate:
+          type: string
+          format: date-time
+        scenarioCount:
+          $ref: "#/components/schemas/ScenarioCount"
+    Scenario:
+      description: A scenario, as events carry it; the full form adds engine and step.
+      allOf:
+        - $ref: "#/components/schemas/ScenarioFields"
+      unevaluatedProperties: false
+    ScenarioResource:
+      description: A scenario, as the API answers it, with its own path.
+      allOf:
+        - $ref: "#/components/schemas/ScenarioFields"
+        - type: object
+          required: [href]
+          properties:
+            href:
+              type: string
+      unevaluatedProperties: false
+    ScenarioFields:
+      description: The members of a scenario, open, for the schemas that add to them.
+      type: object
+      required: [id, featureId, name, line, state, stepCount, finishedStepCount]
+      properties:
+        id:
+          type: string
+        featureId:
+          type: string
+        name:
+          type: string
+        tag:
+          type: array
+          items:
+            type: string
+        line:
+          type: integer
+        executionGroup:
+          type: string
+        state:
+          $ref: "#/components/schemas/State"
+        reason:
+          type: string
+          enum: [UNDEFINED, TIMED-OUT, NO-STEPS, DRAINED]
+        error:
+          type: string
+          description: An error no step holds.
+        pendingDate:
+          type: string
+          format: date-time
+        startDate:
+          type: string
+          format: date-time
+        completionDate:
+          type: string
+          format: date-time
+        stepCount:
+          type: integer
+        finishedStepCount:
+          type: integer
+        currentStep:
+          $ref: "#/components/schemas/CurrentStep"
+        engine:
+          $ref: "#/components/schemas/Engine"
+        step:
+          type: array
+          items:
+            $ref: "#/components/schemas/Step"
+    CurrentStep:
+      type: object
+      additionalProperties: false
+      required: [index, keyword, text]
+      properties:
+        index:
+          type: integer
+        keyword:
+          type: string
+        text:
+          type: string
+    Step:
+      type: object
+      additionalProperties: false
+      required: [index, keyword, text]
+      properties:
+        index:
+          type: integer
+        keyword:
+          type: string
+        text:
+          type: string
+        state:
+          $ref: "#/components/schemas/State"
+        startDate:
+          type: string
+          format: date-time
+        duration:
+          type: integer
+          description: Milliseconds; absent until the step finished, and for a skipped step.
+        error:
+          type: string
+        expected:
+          type: string
+        actual:
+          type: string
+        progress:
+          $ref: "#/components/schemas/StepProgress"
+    StepProgress:
+      description: Only while the step runs and waits on an outside service.
+      type: object
+      additionalProperties: false
+      required: [message, attempt]
+      properties:
+        message:
+          type: string
+        attempt:
+          type: integer
+    Engine:
+      description: What the scenario did on the engine.
+      type: object
+      additionalProperties: false
+      properties:
+        branch:
+          type: string
+        commit:
+          type: string
+        commitMessage:
+          type: string
+          description: The first line of the message of the commit Sauron made; absent for a commit it did not make.
+        commitUrl:
+          type: string
+          description: The page of the commit Sauron made on the repository's host.
+        mergeRequest:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: integer
+            url:
+              type: string
+        gitEvent:
+          type: string
+        gitEventDate:
+          type: string
+          format: date-time
+        workflow:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id]
+            properties:
+              id:
+                type: string
+              url:
+                type: string
+    LogEntry:
+      type: object
+      additionalProperties: false
+      properties:
+        time:
+          type: string
+          format: date-time
+        level:
+          type: string
+        message:
+          type: string
+        field:
+          type: object
+          description: The line's other fields, by name.
+    Trace:
+      type: object
+      additionalProperties: false
+      properties:
+        traceId:
+          type: string
+        startDate:
+          type: string
+          format: date-time
+        duration:
+          type: integer
+          description: Milliseconds.
+        step:
+          type: array
+          items:
+            $ref: "#/components/schemas/TraceStep"
+        request:
+          type: array
+          description: The requests no step owns.
+          items:
+            $ref: "#/components/schemas/TraceRequest"
+    TraceStep:
+      type: object
+      additionalProperties: false
+      required: [index]
+      properties:
+        index:
+          type: integer
+        keyword:
+          type: string
+        text:
+          type: string
+        state:
+          $ref: "#/components/schemas/State"
+        startDate:
+          type: string
+          format: date-time
+        duration:
+          type: integer
+          description: Milliseconds.
+        request:
+          type: array
+          items:
+            $ref: "#/components/schemas/TraceRequest"
+    TraceRequest:
+      type: object
+      additionalProperties: false
+      required: [duration]
+      properties:
+        method:
+          type: string
+        url:
+          type: string
+        status:
+          type: integer
+        startDate:
+          type: string
+          format: date-time
+        duration:
+          type: integer
+          description: Milliseconds.
+    Event:
+      description: The envelope of each frame of the event stream.
+      oneOf:
+        - $ref: "#/components/schemas/ExecutionCreateEvent"
+        - $ref: "#/components/schemas/ExecutionStateChangeEvent"
+        - $ref: "#/components/schemas/ExecutionAttributeValueChangeEvent"
+        - $ref: "#/components/schemas/ExecutionDeleteEvent"
+        - $ref: "#/components/schemas/ScenarioStateChangeEvent"
+        - $ref: "#/components/schemas/ScenarioAttributeValueChangeEvent"
+        - $ref: "#/components/schemas/StreamResetEvent"
+      discriminator:
+        propertyName: eventType
+    ExecutionCreateEvent:
+      description: An execution was created.
+      type: object
+      additionalProperties: false
+      required: [eventId, eventTime, eventType, event]
+      properties:
+        eventId:
+          type: string
+        eventTime:
+          type: string
+          format: date-time
+        eventType:
+          type: string
+          const: ExecutionCreateEvent
+        event:
+          type: object
+          additionalProperties: false
+          required: [execution]
+          properties:
+            execution:
+              $ref: "#/components/schemas/Execution"
+    ExecutionStateChangeEvent:
+      description: An execution's state changed.
+      type: object
+      additionalProperties: false
+      required: [eventId, eventTime, eventType, event]
+      properties:
+        eventId:
+          type: string
+        eventTime:
+          type: string
+          format: date-time
+        eventType:
+          type: string
+          const: ExecutionStateChangeEvent
+        event:
+          type: object
+          additionalProperties: false
+          required: [execution]
+          properties:
+            execution:
+              $ref: "#/components/schemas/Execution"
+    ExecutionAttributeValueChangeEvent:
+      description: An execution's scenario counts changed.
+      type: object
+      additionalProperties: false
+      required: [eventId, eventTime, eventType, event]
+      properties:
+        eventId:
+          type: string
+        eventTime:
+          type: string
+          format: date-time
+        eventType:
+          type: string
+          const: ExecutionAttributeValueChangeEvent
+        event:
+          type: object
+          additionalProperties: false
+          required: [execution]
+          properties:
+            execution:
+              type: object
+              additionalProperties: false
+              required: [id, scenarioCount]
+              properties:
+                id:
+                  type: string
+                scenarioCount:
+                  $ref: "#/components/schemas/ScenarioCount"
+    ExecutionDeleteEvent:
+      description: An execution was deleted.
+      type: object
+      additionalProperties: false
+      required: [eventId, eventTime, eventType, event]
+      properties:
+        eventId:
+          type: string
+        eventTime:
+          type: string
+          format: date-time
+        eventType:
+          type: string
+          const: ExecutionDeleteEvent
+        event:
+          type: object
+          additionalProperties: false
+          required: [execution]
+          properties:
+            execution:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id:
+                  type: string
+    ScenarioStateChangeEvent:
+      description: A scenario's state changed, with its feature and its execution's counts.
+      type: object
+      additionalProperties: false
+      required: [eventId, eventTime, eventType, event]
+      properties:
+        eventId:
+          type: string
+        eventTime:
+          type: string
+          format: date-time
+        eventType:
+          type: string
+          const: ScenarioStateChangeEvent
+        event:
+          type: object
+          additionalProperties: false
+          required: [executionId, scenario, feature, executionCount]
+          properties:
+            executionId:
+              type: string
+            scenario:
+              $ref: "#/components/schemas/Scenario"
+            feature:
+              $ref: "#/components/schemas/Feature"
+            executionCount:
+              $ref: "#/components/schemas/ScenarioCount"
+    ScenarioAttributeValueChangeEvent:
+      description: A running scenario moved on, a step's progress changed, or its engine activity grew.
+      type: object
+      additionalProperties: false
+      required: [eventId, eventTime, eventType, event]
+      properties:
+        eventId:
+          type: string
+        eventTime:
+          type: string
+          format: date-time
+        eventType:
+          type: string
+          const: ScenarioAttributeValueChangeEvent
+        event:
+          type: object
+          additionalProperties: false
+          required: [executionId, scenario]
+          properties:
+            executionId:
+              type: string
+            scenario:
+              type: object
+              additionalProperties: false
+              required: [id, finishedStepCount]
+              properties:
+                id:
+                  type: string
+                currentStep:
+                  $ref: "#/components/schemas/CurrentStep"
+                finishedStepCount:
+                  type: integer
+            step:
+              $ref: "#/components/schemas/Step"
+            engine:
+              $ref: "#/components/schemas/Engine"
+    StreamResetEvent:
+      description: The server no longer holds the client's Last-Event-ID; the client reloads what it shows.
+      type: object
+      additionalProperties: false
+      required: [eventId, eventTime, eventType, event]
+      properties:
+        eventId:
+          type: string
+        eventTime:
+          type: string
+          format: date-time
+        eventType:
+          type: string
+          const: StreamResetEvent
+        event:
+          type: object
+          additionalProperties: false

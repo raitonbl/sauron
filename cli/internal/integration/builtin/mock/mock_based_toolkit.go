@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
+	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
 )
 
 // Expectations of a contract are set through its field (tk.MockBasedDownloader.On), those
@@ -13,8 +13,8 @@ import (
 type MockBasedToolkit struct {
 	mock.Mock
 	servicemock.MockBasedDownloader
-	servicemock.MockBasedChecksum
-	servicemock.MockBasedArchive
+	servicemock.MockBasedChecksums
+	servicemock.MockBasedArchives
 	servicemock.MockBasedArtifacts
 	servicemock.MockBasedPackages
 	servicemock.MockBasedFiles

@@ -13,14 +13,14 @@ import (
 	"github.com/failsafe-go/failsafe-go"
 	"github.com/failsafe-go/failsafe-go/retrypolicy"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 var ErrRetryable = errors.New("workspace: retryable")
 
-// Retryable marks err as one another attempt may not meet: a transport error, a stalled
-// connection, a truncated body, an HTTP 5xx or 429. Its message stays err's.
+// Marks err as one another attempt may not meet: a transport error, a stalled connection, a
+// truncated body, an HTTP 5xx or 429. Its message stays err's.
 func Retryable(err error) error {
 	if err == nil {
 		return nil
@@ -28,9 +28,7 @@ func Retryable(err error) error {
 	return retryable{err}
 }
 
-// StatusError classifies err, the failure of an answer with status code: a 404 wraps
-// service.ErrNotFound, a 429 or 5xx is Retryable, any other is err.
-func StatusError(code int, err error) error {
+func ClassifyStatus(code int, err error) error {
 	switch {
 	case code == http.StatusNotFound:
 		return fmt.Errorf("%w: %w", err, service.ErrNotFound)
@@ -40,8 +38,8 @@ func StatusError(code int, err error) error {
 	return err
 }
 
-// RetryableReads marks the errors of reading r, a connection cut short, as Retryable; what
-// a copy fails to write stays unmarked.
+// Marks the errors of reading r, a connection cut short, as Retryable; what a copy fails to write
+// stays unmarked.
 func RetryableReads(r io.Reader) io.Reader { return retryableReads{r} }
 
 type retryable struct{ err error }
@@ -60,15 +58,14 @@ func (b retryableReads) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// jitterFactor spreads each delay by up to this share of itself either way, so callers that
-// failed together do not retry together.
+// Each delay is spread by up to this share of itself either way, so callers that failed together do
+// not retry together.
 const jitterFactor = 0.2
 
-// Retry runs op again while it fails with ErrRetryable, up to r.MaxAttempts tries (fewer than
-// 1 is one), waiting r.Backoff before the second and doubling after each, give or take the
-// jitter. Any other result, service.ErrNotFound included, is returned at once, as op gave
-// it. A failure that used up the attempts reads "attempt N of M: <err>"; one that ends with
-// ctx reads "<ctx err> after attempt N: <err>".
+// Only ErrRetryable is retried: any other result, service.ErrNotFound included, is returned
+// at once, as op gave it. Fewer than 1 attempt is one; the wait starts at r.Backoff and
+// doubles. A failure reads "attempt N of M: <err>", or "<ctx err> after attempt N: <err>"
+// when ctx ended it.
 func Retry[T any](ctx context.Context, r config.Retry, op func(context.Context) (T, error)) (T, error) {
 	attempts := max(r.MaxAttempts, 1)
 	policy := retrypolicy.NewBuilder[T]().
@@ -99,22 +96,7 @@ func Retry[T any](ctx context.Context, r config.Retry, op func(context.Context) 
 	return v, attemptFailure(n, attempts, err)
 }
 
-func attemptFailure(n, attempts int, err error) error {
-	return fmt.Errorf("attempt %d of %d: %w", n, attempts, err)
-}
-
-// longestDelay is the last of the delays that start at backoff and double, saturating.
-func longestDelay(backoff time.Duration, attempts int) time.Duration {
-	for range attempts - 2 {
-		if backoff > math.MaxInt64/2 {
-			break
-		}
-		backoff *= 2
-	}
-	return backoff
-}
-
-func (w *Workspace) attempts(ctx context.Context, f *os.File, limit int64, fetch FetchFunc) error {
+func (w *Workspace) fetchWithRetries(ctx context.Context, f *os.File, limit int64, fetch FetchFunc) error {
 	attempts, n := max(w.opts.MaxAttempts, 1), 0
 	_, err := Retry(ctx, w.opts.Retry, func(ctx context.Context) (struct{}, error) {
 		n++
@@ -125,4 +107,19 @@ func (w *Workspace) attempts(ctx context.Context, f *os.File, limit int64, fetch
 		return struct{}{}, err
 	})
 	return err
+}
+
+func attemptFailure(n, attempts int, err error) error {
+	return fmt.Errorf("attempt %d of %d: %w", n, attempts, err)
+}
+
+// It saturates instead of overflowing.
+func longestDelay(backoff time.Duration, attempts int) time.Duration {
+	for range attempts - 2 {
+		if backoff > math.MaxInt64/2 {
+			break
+		}
+		backoff *= 2
+	}
+	return backoff
 }

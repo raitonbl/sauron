@@ -9,12 +9,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
-func textsOf(definitions []Definition) []string {
+func textsOf(definitions []SentenceDefinition) []string {
 	out := make([]string, len(definitions))
 	for i, d := range definitions {
 		out[i] = d.Text
@@ -22,7 +22,7 @@ func textsOf(definitions []Definition) []string {
 	return out
 }
 
-func TestCatalogDefinitions(t *testing.T) {
+func TestSentenceCatalogDefinitions(t *testing.T) {
 	tests := []struct {
 		name                  string
 		cfg                   config.Configuration
@@ -39,7 +39,7 @@ func TestCatalogDefinitions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			types := typesOf(t, tt.cfg)
-			sources := []Source{
+			sources := []sentenceSource{
 				sourceOf(t, declared(t, types, "releases", nil, `the release "{string}" should exist`), nil),
 				coreSource{},
 				sourceOf(t, declared(t, types, "deployer", nil, "the service is deployed", "the service is up"), nil),
@@ -49,42 +49,42 @@ func TestCatalogDefinitions(t *testing.T) {
 			got := loaded(t, tt.cfg, sources...).Definitions()
 
 			// Assert
-			require.Len(t, got, len(core)+3)
-			for i, s := range core {
+			require.Len(t, got, len(coreSentences)+3)
+			for i, s := range coreSentences {
 				assert.Equal(t, s.text, got[i].Text)
-				assert.Equal(t, sourceCore, got[i].Source)
+				assert.Equal(t, coreSourceName, got[i].Source)
 				switch {
-				case s.mergeRequestStart:
+				case s.needsMergeRequestStarter:
 					assert.ErrorIs(t, got[i].Unsupported, tt.wantMergeRequestStart)
-				case s.gitOnly:
+				case s.needsGitEngine:
 					assert.ErrorIs(t, got[i].Unsupported, tt.wantGitOnly)
 				default:
 					assert.NoError(t, got[i].Unsupported)
 				}
 			}
-			assert.Equal(t, []string{"the service is deployed", "the service is up", `the release "{string}" should exist`}, textsOf(got[len(core):]))
-			assert.Equal(t, []string{"deployer", "deployer", "releases"}, []string{got[len(core)].Source, got[len(core)+1].Source, got[len(core)+2].Source})
+			assert.Equal(t, []string{"the service is deployed", "the service is up", `the release "{string}" should exist`}, textsOf(got[len(coreSentences):]))
+			assert.Equal(t, []string{"deployer", "deployer", "releases"}, []string{got[len(coreSentences)].Source, got[len(coreSentences)+1].Source, got[len(coreSentences)+2].Source})
 		})
 	}
 }
 
-func TestCatalogLoadRefuses(t *testing.T) {
+func TestSentenceCatalogLoadRefuses(t *testing.T) {
 	tests := []struct {
 		name    string
-		setup   func(t *testing.T, types runtime.Types) []Source
+		setup   func(t *testing.T, types runtime.ParameterTypes) []sentenceSource
 		wantMsg string
 	}{
 		{
 			name: "a plugin claiming a core sentence",
-			setup: func(t *testing.T, types runtime.Types) []Source {
-				return []Source{coreSource{}, sourceOf(t, declared(t, types, "deployer", nil, "a commit is pushed"), nil)}
+			setup: func(t *testing.T, types runtime.ParameterTypes) []sentenceSource {
+				return []sentenceSource{coreSource{}, sourceOf(t, declared(t, types, "deployer", nil, "a commit is pushed"), nil)}
 			},
 			wantMsg: `integration: sentence "a commit is pushed" is declared by both "core" and "deployer"`,
 		},
 		{
 			name: "two plugins claiming one sentence",
-			setup: func(t *testing.T, types runtime.Types) []Source {
-				return []Source{
+			setup: func(t *testing.T, types runtime.ParameterTypes) []sentenceSource {
+				return []sentenceSource{
 					sourceOf(t, declared(t, types, "registry", nil, "the image is pushed"), nil),
 					sourceOf(t, declared(t, types, "deployer", nil, "the image is pushed"), nil),
 				}
@@ -93,8 +93,8 @@ func TestCatalogLoadRefuses(t *testing.T) {
 		},
 		{
 			name: "a source that fails",
-			setup: func(t *testing.T, _ runtime.Types) []Source {
-				return []Source{coreSource{}, sourceOf(t, nil, errBoom)}
+			setup: func(t *testing.T, _ runtime.ParameterTypes) []sentenceSource {
+				return []sentenceSource{coreSource{}, sourceOf(t, nil, errBoom)}
 			},
 			wantMsg: "boom",
 		},
@@ -106,7 +106,7 @@ func TestCatalogLoadRefuses(t *testing.T) {
 			sources := tt.setup(t, types)
 
 			// Act
-			err := (&catalog{}).load(t.Context(), gitCI, types, sources)
+			err := (&sentenceCatalog{}).load(t.Context(), gitCI, types, sources)
 
 			// Assert
 			assert.EqualError(t, err, tt.wantMsg)
@@ -114,7 +114,7 @@ func TestCatalogLoadRefuses(t *testing.T) {
 	}
 }
 
-func TestCatalogCheck(t *testing.T) {
+func TestSentenceCatalogCheck(t *testing.T) {
 	tests := []struct {
 		name    string
 		cfg     config.Configuration
@@ -129,12 +129,12 @@ func TestCatalogCheck(t *testing.T) {
 		{name: "a start on the merge request on GitLab's own CI", cfg: gitCI, text: "the workflow is started on the merge request"},
 		{name: "a start on the merge request with no repository named", text: "the workflow is started on the merge request"},
 		{name: "a start on the merge request on GitHub's own CI", cfg: githubCI, text: "the workflow is started on the merge request", wantErr: ErrNoMergeRequestStart},
-		{name: "a Git-only sentence inside another text", cfg: argo, text: "then a workflow should be triggered twice"},
+		{name: "a Git-only sentence inside another text", cfg: argo, text: "then a workflow should be triggered twice", wantErr: ErrUndefinedStep},
 		{name: "a built-in value its type refuses", cfg: gitCI, text: "the workflow status should be DONE", wantErr: service.ErrUnknownStatus, wantMsg: `{status} "DONE": service: unknown status: "DONE"`},
 		{name: "a regular expression that does not compile", cfg: gitCI, text: `job "build" log should match "(unclosed"`, wantMsg: `{regexp} "(unclosed": error parsing regexp`},
 		{name: "a custom value its type refuses", cfg: gitCI, text: "scale to 6", wantMsg: `{replicas} "6": greater than 5`},
 		{name: "a dynamic value is known only when the step runs", cfg: gitCI, text: "scale to {{ .Values.n }}"},
-		{name: "a step no sentence matches", cfg: gitCI, text: "anything"},
+		{name: "a step no sentence matches", cfg: gitCI, text: "anything", wantErr: ErrUndefinedStep},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -160,20 +160,20 @@ func TestCatalogCheck(t *testing.T) {
 	}
 }
 
-func TestCatalogBind(t *testing.T) {
+func TestSentenceCatalogBind(t *testing.T) {
 	var got []any
-	records := func(Scope) runtime.Invoker {
+	records := func(ScenarioScope) runtime.Invoker {
 		return runtime.InvokerFunc(func(_ context.Context, values []any) error {
 			got = values
 			return nil
 		})
 	}
-	takesNothing := func(Scope) runtime.Invoker {
+	takesNothing := func(ScenarioScope) runtime.Invoker {
 		return runtime.Method(func(context.Context) error { return nil })
 	}
 	tests := []struct {
 		name        string
-		setup       func(t *testing.T, types runtime.Types) []Source
+		setup       func(t *testing.T, types runtime.ParameterTypes) []sentenceSource
 		engine      reflect.Type
 		text        string
 		args        []any
@@ -183,8 +183,8 @@ func TestCatalogBind(t *testing.T) {
 	}{
 		{
 			name: "a plugin's sentence, through the same binder",
-			setup: func(t *testing.T, types runtime.Types) []Source {
-				return []Source{sourceOf(t, declared(t, types, "deployer", records, "scale to {replicas}"), nil)}
+			setup: func(t *testing.T, types runtime.ParameterTypes) []sentenceSource {
+				return []sentenceSource{sourceOf(t, declared(t, types, "deployer", records, "scale to {replicas}"), nil)}
 			},
 			engine: typeOfEngine, text: "scale to {replicas}", args: []any{"3"}, want: []any{int64(3)},
 		},
@@ -195,8 +195,8 @@ func TestCatalogBind(t *testing.T) {
 		{name: "a start on the merge request on another engine fails", engine: typeOfEngine, text: "the workflow is started on the merge request", wantErr: ErrNotGitEngine},
 		{
 			name: "a method that does not fit its sentence is reported, the others bound",
-			setup: func(t *testing.T, types runtime.Types) []Source {
-				return []Source{sourceOf(t, declared(t, types, "misfit", takesNothing, `the misfit holds "{string}"`), nil)}
+			setup: func(t *testing.T, types runtime.ParameterTypes) []sentenceSource {
+				return []sentenceSource{sourceOf(t, declared(t, types, "misfit", takesNothing, `the misfit holds "{string}"`), nil)}
 			},
 			engine: typeOfEngine, text: "a commit is pushed", wantBindMsg: `expression: "the misfit holds \"{string}\"" has 1 values, the function takes 0`,
 		},
@@ -207,16 +207,16 @@ func TestCatalogBind(t *testing.T) {
 			got = nil
 			cfg := gitCI
 			cfg.Types = replicas
-			sources := []Source{coreSource{}}
+			sources := []sentenceSource{coreSource{}}
 			if tt.setup != nil {
 				sources = append(sources, tt.setup(t, typesOf(t, cfg))...)
 			}
 			c := loaded(t, cfg, sources...)
 			scope, _ := scopeOf(tt.engine)
-			steps := recorder{}
+			registry := newStepRegistry()
 
 			// Act
-			err := c.Bind(steps, runtime.NewBinder(nil, decoders()...), scope)
+			err := c.Bind(registry, runtime.NewBinder(nil, tableDecoders()...), scope)
 
 			// Assert
 			if tt.wantBindMsg != "" {
@@ -224,9 +224,9 @@ func TestCatalogBind(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
-			d := slices.IndexFunc(c.definitions, func(d Definition) bool { return d.Text == tt.text })
+			d := slices.IndexFunc(c.definitions, func(d SentenceDefinition) bool { return d.Text == tt.text })
 			require.GreaterOrEqual(t, d, 0)
-			stepFunc, ok := steps[c.definitions[d].Declaration.Regexp]
+			stepFunc, ok := stepsOf(registry)[c.definitions[d].Declaration.Regexp]
 			require.True(t, ok, "%q is not bound", tt.text)
 			_, callErr := callStep(t, stepFunc, tt.args...)
 			assert.ErrorIs(t, callErr, tt.wantErr)
@@ -235,23 +235,19 @@ func TestCatalogBind(t *testing.T) {
 	}
 }
 
-type exprRecorder []any
-
-func (r *exprRecorder) Step(expr, _ any) { *r = append(*r, expr) }
-
-func TestCatalogBindPassesTheCompiledMatcher(t *testing.T) {
+func TestSentenceCatalogBindPassesTheCompiledMatcher(t *testing.T) {
 	// Arrange
 	c := loaded(t, gitCI, coreSource{})
 	scope, _ := scopeOf(typeOfMergeRequestStarter)
-	steps := exprRecorder{}
+	registry := newStepRegistry()
 
 	// Act
-	err := c.Bind(&steps, runtime.NewBinder(nil, decoders()...), scope)
+	err := c.Bind(registry, runtime.NewBinder(nil, tableDecoders()...), scope)
 
 	// Assert
 	require.NoError(t, err)
-	require.Len(t, steps, len(c.definitions))
+	require.Len(t, registry.Calls, len(c.definitions))
 	for i, d := range c.definitions {
-		assert.Same(t, d.Declaration.Matcher(), steps[i], d.Text)
+		assert.Same(t, d.Declaration.Matcher(), registry.Calls[i].Arguments.Get(0), d.Text)
 	}
 }

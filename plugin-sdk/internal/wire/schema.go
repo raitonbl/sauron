@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb"
 )
 
 // AttributeType's values are extensionpb.Attribute_Type's numbers, so the codec converts

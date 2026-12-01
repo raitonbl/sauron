@@ -5,49 +5,40 @@ import (
 	"encoding/pem"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/fx"
+	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-func TestNewHTTPClient(t *testing.T) {
+func TestNewHookedHTTPClient(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "absent.pem")
-	transport := &http.Transport{}
-	var seen http.RoundTripper
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(server.Close)
 	tests := []struct {
-		name          string
-		cfg           config.Configuration
-		options       []func(*http.Client)
-		wantTransport func(t *testing.T, got http.RoundTripper)
-		wantErr       error
-		wantMsg       string
+		name    string
+		cfg     config.Configuration
+		wantErr error
+		wantMsg string
 	}{
-		{
-			name: "a base transport without options",
-			wantTransport: func(t *testing.T, got http.RoundTripper) {
-				assert.IsType(t, &http.Transport{}, got)
-				assert.NotSame(t, http.DefaultTransport, got, "a clone, never the shared default")
-			},
-		},
-		{
-			name:    "the members wrap the base transport",
-			options: []func(*http.Client){func(c *http.Client) { seen = c.Transport; c.Transport = transport }},
-			wantTransport: func(t *testing.T, got http.RoundTripper) {
-				assert.IsType(t, &http.Transport{}, seen)
-				assert.Same(t, transport, got)
-			},
-		},
+		{name: "every request is traced and logged"},
 		{
 			name:    "a CA file that is not there",
 			cfg:     config.Configuration{HTTP: config.HTTP{TLS: config.TLS{CAFile: absent}}},
@@ -58,15 +49,12 @@ func TestNewHTTPClient(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			in := struct {
-				fx.In
-				Config  config.Configuration
-				Logger  *zap.Logger
-				Options []func(*http.Client) `group:"http.client"`
-			}{Config: tt.cfg, Logger: zap.NewNop(), Options: tt.options}
+			recorder := tracetest.NewSpanRecorder()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			core, logs := observer.New(zapcore.DebugLevel)
 
 			// Act
-			c, err := newHTTPClient(in)
+			c, err := newHookedHTTPClient(fxtest.NewLifecycle(t), tt.cfg, zap.New(core), tp)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -75,8 +63,13 @@ func TestNewHTTPClient(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			tt.wantTransport(t, c.Transport)
+			assert.IsType(t, &otelhttp.Transport{}, c.Transport)
 			assert.Zero(t, c.Timeout, "the request's ctx bounds it")
+			require.NoError(t, get(t, c.Transport, server.URL))
+			require.Len(t, recorder.Ended(), 1)
+			entries := logs.FilterMessage("http request").All()
+			require.Len(t, entries, 1)
+			assert.Equal(t, recorder.Ended()[0].SpanContext().TraceID().String(), entries[0].ContextMap()["trace.id"])
 		})
 	}
 }
@@ -126,7 +119,6 @@ func TestNewTransportTLS(t *testing.T) {
 	}
 }
 
-// proxyEnv are the variables the environment names a proxy with.
 var proxyEnv = []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "REQUEST_METHOD"}
 
 func TestNewTransportProxy(t *testing.T) {
@@ -187,6 +179,7 @@ func TestNewTransportProxy(t *testing.T) {
 			// Act
 			transport, err := newTransport(config.HTTP{Proxy: tt.proxy}, zap.NewNop())
 			require.NoError(t, err)
+			assert.NotSame(t, http.DefaultTransport, transport, "a clone, never the shared default")
 			via, err := transport.Proxy(req)
 
 			// Assert
@@ -210,7 +203,6 @@ func TestNewTransportProxy(t *testing.T) {
 	}
 }
 
-// get requests url through transport and fails unless the response is a 200.
 func get(t *testing.T, transport http.RoundTripper, url string) error {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
@@ -222,4 +214,35 @@ func get(t *testing.T, transport http.RoundTripper, url string) error {
 	defer func() { _ = res.Body.Close() }()
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 	return nil
+}
+
+func TestNewHTTPClientClosesIdleConnectionsOnStop(t *testing.T) {
+	// Arrange
+	closed := make(chan struct{})
+	var once sync.Once
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			once.Do(func() { close(closed) })
+		}
+	}
+	server.Start()
+	t.Cleanup(server.Close)
+	var c *http.Client
+	app := fxtest.New(t, NewFxOption(build, config.Configuration{}), fx.Populate(&c))
+	app.RequireStart()
+	resp, err := c.Get(server.URL)
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	require.NoError(t, resp.Body.Close())
+
+	// Act
+	app.RequireStop()
+
+	// Assert
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the idle connection stayed open after the stop")
+	}
 }

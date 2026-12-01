@@ -1,4 +1,4 @@
-module github.com/delfimarime/sauron/plugin-sdk
+module github.com/raitonbl/sauron/plugin-sdk
 
 go 1.27
 

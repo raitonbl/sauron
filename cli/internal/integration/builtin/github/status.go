@@ -4,17 +4,14 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
-// The expectation that meets it fails naming it.
-var ErrNoEquivalentStatus = errors.New(providerName + ": status has no Sauron equivalent")
+var errNoEquivalentStatus = errors.New(providerName + ": status has no Sauron equivalent")
 
 // GitHub's status of a run or job that has stopped; its conclusion then says how.
 const statusCompleted = "completed"
 
-// statuses maps the status of a GitHub run or job that has not completed to
-// Sauron's, as the specification's Service support tab defines it.
 var statuses = map[string]service.Status{
 	"queued":      service.StatusPending,
 	"requested":   service.StatusPending,
@@ -31,16 +28,15 @@ var conclusions = map[string]service.Status{
 	"skipped":   service.StatusSkipped,
 }
 
-// Runs and jobs share it.
-func toStatus(status, conclusion string) (service.Status, error) {
+func (s runSource) toStatus(status, conclusion string) (service.Status, error) {
 	if status == statusCompleted {
 		if s, ok := conclusions[conclusion]; ok {
 			return s, nil
 		}
-		return "", fmt.Errorf("%w: conclusion %q", ErrNoEquivalentStatus, conclusion)
+		return "", fmt.Errorf("%w: conclusion %q", errNoEquivalentStatus, conclusion)
 	}
 	if s, ok := statuses[status]; ok {
 		return s, nil
 	}
-	return "", fmt.Errorf("%w: status %q", ErrNoEquivalentStatus, status)
+	return "", fmt.Errorf("%w: status %q", errNoEquivalentStatus, status)
 }

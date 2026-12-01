@@ -1,7 +1,6 @@
 package telemetry
 
 import (
-	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,32 +11,26 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-func TestNewFxOptions(t *testing.T) {
+func TestNewFxOption(t *testing.T) {
 	tests := []struct {
 		name    string
 		level   string
 		wantMsg string
 	}{
-		{name: "provides the logger, the tracer and an http.client option", level: "error"},
+		{name: "provides the logger and the tracer", level: "error"},
 		{name: "fails the graph on a bad level", level: "loud", wantMsg: "telemetry: log level"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			var (
-				logger  *zap.Logger
-				tracer  trace.Tracer
-				options []func(*http.Client)
+				logger *zap.Logger
+				tracer trace.Tracer
 			)
-			app := fx.New(fx.Supply(build, newConfiguration(tt.level), new(config.SecretMask)), NewFxOptions(), fx.Populate(&logger, &tracer), fx.Invoke(func(in struct {
-				fx.In
-				Options []func(*http.Client) `group:"http.client"`
-			}) {
-				options = in.Options
-			}))
+			app := fx.New(fx.Supply(build, newConfiguration(tt.level), new(config.SecretMask)), NewFxOption(), fx.Populate(&logger, &tracer))
 
 			// Act
 			err := app.Err()
@@ -50,7 +43,6 @@ func TestNewFxOptions(t *testing.T) {
 			require.NoError(t, err)
 			assert.NotNil(t, logger)
 			assert.NotNil(t, tracer)
-			assert.Len(t, options, 1)
 		})
 	}
 }
@@ -58,13 +50,13 @@ func TestNewFxOptions(t *testing.T) {
 func TestWithTracing(t *testing.T) {
 	t.Run("without it, a no-op provider and no relay, whatever the environment", func(t *testing.T) {
 		// Arrange
-		t.Setenv(exporterEnv, "console")
+		t.Setenv(tracesExporterEnv, "console")
 		var graph struct {
 			fx.In
 			Provider trace.TracerProvider
 			Relay    Relay
 		}
-		app := fx.New(fx.Supply(build, newConfiguration("error"), new(config.SecretMask)), NewFxOptions(), fx.Populate(&graph))
+		app := fx.New(fx.Supply(build, newConfiguration("error"), new(config.SecretMask)), NewFxOption(), fx.Populate(&graph))
 
 		// Act
 		err := app.Start(t.Context())
@@ -89,7 +81,7 @@ func TestWithTracing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Setenv(exporterEnv, tt.exporter)
+			t.Setenv(tracesExporterEnv, tt.exporter)
 			root := t.TempDir()
 			var graph struct {
 				fx.In
@@ -97,7 +89,7 @@ func TestWithTracing(t *testing.T) {
 				Relay  Relay
 				Router *TraceFileRouter
 			}
-			app := fx.New(fx.Supply(build, newConfiguration("error"), new(config.SecretMask)), NewFxOptions(), WithTracing(), fx.Populate(&graph))
+			app := fx.New(fx.Supply(build, newConfiguration("error"), new(config.SecretMask)), NewFxOption(WithTracing()), fx.Populate(&graph))
 			require.NoError(t, app.Err())
 
 			// Act
@@ -111,7 +103,7 @@ func TestWithTracing(t *testing.T) {
 			_, span := graph.Tracer.Start(t.Context(), "run")
 			span.End()
 			require.NoError(t, app.Stop(t.Context()))
-			assert.Equal(t, []string{"plugin-op", "run"}, namesIn(t, root), "the run's file, complete once stopped")
+			assert.Equal(t, []string{"plugin-op", "run"}, spanNamesIn(t, root), "the run's file, complete once stopped")
 		})
 	}
 }

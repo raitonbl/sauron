@@ -8,41 +8,39 @@ import (
 	"slices"
 )
 
-// ErrNotFound is wrapped by a registry tool when the registry answers that it does not
-// have the package or the image, so a sentence that waits for one tries again.
+// Wrapped by a registry tool when the registry answers that it does not have the package or the
+// image, so a sentence that waits for one tries again.
 var ErrNotFound = errors.New("service: not found")
 
 type Label struct {
 	Name, Value string
 }
 
-type Resolved struct {
+type ResolvedPackage struct {
 	URL  string
 	Name string
-	// Authorization is the Authorization header the registry's host file gives for URL,
-	// such as ~/.npmrc's token; "" when http.servers holds the credentials, or none do.
+	// The Authorization header value the registry's host file gives for URL, such as ~/.npmrc's
+	// token; "" when http.servers holds the credentials, or none do.
 	Authorization string
-	// Verify starts the integrity check of one attempt: the bytes fetched from URL are
-	// written to the hash, whose sum must be want. nil checks nothing.
+	// Starts the integrity check of one attempt: the bytes fetched from URL are written to the
+	// hash, whose sum must be want. nil checks nothing.
 	Verify func() (h hash.Hash, want []byte)
 }
 
-// Packages checks and fetches the packages of a Maven or an npm registry, each named by
-// an exact coordinate: groupId:artifactId[:extension[:classifier]]:version for Maven,
-// name@version for npm. A coordinate that does not parse fails, naming the expected form.
+// A coordinate is exact: groupId:artifactId[:extension[:classifier]]:version for Maven,
+// name@version for npm.
 type Packages interface {
 	// It waits while the registry answers not found, up to registries.<eco>.pull_wait.
 	PackageShouldExist(ctx context.Context, eco PackageEcosystem, coordinate string) error
 	// Checked once.
 	PackageShouldNotExist(ctx context.Context, eco PackageEcosystem, coordinate string) error
-	// It waits as PackageShouldExist does, then fetches the file, verified against the
-	// registry's checksum, as a scenario file.
+	// It waits as PackageShouldExist does; the file is verified against the registry's
+	// checksum.
 	PackageIsDownloaded(ctx context.Context, eco PackageEcosystem, coordinate, alias string) (context.Context, error)
 }
 
-// Images checks OCI images in their registry, reading only their manifest and config,
-// with no daemon. An image is a reference with a tag or a digest; one with neither is
-// refused.
+// Only the manifest and the config are read, with no daemon. A reference with neither a
+// tag nor a digest is refused.
 type Images interface {
 	// It waits while the registry answers not found, up to registries.container.pull_wait.
 	ImageShouldExist(ctx context.Context, image string) error
@@ -56,10 +54,9 @@ type Images interface {
 	ImageDigestIsSaved(ctx context.Context, image, key string) (context.Context, error)
 }
 
-// ErrUnknownEcosystem has no prefix: whoever returns it adds its own.
+// Carries no prefix: whoever returns it adds its own.
 var ErrUnknownEcosystem = errors.New("unknown ecosystem")
 
-// PackageEcosystem is a registry a package can be looked up in.
 type PackageEcosystem string
 
 const (

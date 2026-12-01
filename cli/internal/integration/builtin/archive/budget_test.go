@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestLimit(t *testing.T) {
+func TestLimitInflated(t *testing.T) {
 	tests := []struct {
 		name    string
 		limit   int64
@@ -30,7 +30,7 @@ func TestLimit(t *testing.T) {
 			ctx := tc.ctx(t)
 
 			// Act
-			got, err := io.ReadAll(Limit(ctx, strings.NewReader("hello"), NewBudget(tc.limit)))
+			got, err := io.ReadAll(LimitInflated(ctx, strings.NewReader("hello"), NewBudget(tc.limit)))
 
 			// Assert
 			if tc.wantErr != nil {

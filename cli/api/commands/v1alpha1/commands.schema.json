@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raitonbl.github.io/sauron/api/commands/v1alpha1/commands.schema.json",
+  "title": "Commands",
+  "description": "Every command the help lists, with its synopsis, help and flags, as sauron export commands writes them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {"const": "sauron.raitonbl.github.io/v1alpha1"},
+    "kind": {"const": "Commands"},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cli"],
+      "properties": {
+        "cli": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "hash"],
+          "properties": {
+            "version": {"type": "string"},
+            "hash": {"type": "string"}
+          }
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commands"],
+      "properties": {
+        "commands": {
+          "type": "array",
+          "description": "The root first, then each command before its children, the children by name.",
+          "items": {"$ref": "#/$defs/command"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "synopsis", "short", "flags", "inheritedFlags"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "description": "The command's name, after its parents' names."},
+        "synopsis": {"type": "string", "minLength": 1},
+        "short": {"type": "string"},
+        "long": {"type": "string", "minLength": 1},
+        "flags": {"type": "array", "items": {"$ref": "#/$defs/flag"}, "description": "The command's own flags, by name."},
+        "inheritedFlags": {"type": "array", "items": {"$ref": "#/$defs/flag"}, "description": "The flags a parent command passes down, by name."}
+      }
+    },
+    "flag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "usage"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "shorthand": {"type": "string", "minLength": 1, "maxLength": 1},
+        "type": {"type": "string", "minLength": 1, "description": "The type of the flag's value, such as string, stringArray, int, bool or duration."},
+        "default": {"type": "string", "minLength": 1, "description": "The declared default, as the help prints it; absent when it is empty."},
+        "usage": {"type": "string"}
+      }
+    }
+  }
+}

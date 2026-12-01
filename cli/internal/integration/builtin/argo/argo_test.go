@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func TestContracts(t *testing.T) {
@@ -32,7 +32,7 @@ func TestEngineRejectsCanceled(t *testing.T) {
 	err := e.WorkflowStatusShouldBe(t.Context(), "CANCELED")
 
 	// Assert
-	require.ErrorIs(t, err, ErrUnsupported)
+	require.ErrorIs(t, err, errUnsupported)
 }
 
 func TestEngineRejectsAStage(t *testing.T) {
@@ -43,21 +43,21 @@ func TestEngineRejectsAStage(t *testing.T) {
 	err := e.JobsShouldBe(t.Context(), []service.JobRow{{Name: "build", Stage: "test"}})
 
 	// Assert
-	require.ErrorIs(t, err, ErrUnsupported)
+	require.ErrorIs(t, err, errUnsupported)
 }
 
-func TestRecorderRequire(t *testing.T) {
+func TestRunRecorderRequire(t *testing.T) {
 	// Arrange
 	e, _ := newEngine(t)
 
 	// Act
-	err := recorder{e}.Require()
+	err := runRecorder{e}.Require()
 
 	// Assert
 	require.NoError(t, err)
 }
 
-func TestRecorderRecordUndoesTheRunningWorkflow(t *testing.T) {
+func TestRunRecorderRecordUndoesTheRunningWorkflow(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(c *MockBasedClient)
@@ -66,20 +66,22 @@ func TestRecorderRecordUndoesTheRunningWorkflow(t *testing.T) {
 		{
 			name: "a running workflow is stopped",
 			setup: func(c *MockBasedClient) {
-				c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Running"), nil)
+				c.On("Workflow", mock.Anything, testWorkflow).Return(testWorkflowIn("Running"), nil)
 				c.On("Stop", mock.Anything, testWorkflow).Return(nil)
 			},
 		},
 		{
 			name: "a workflow not started yet is stopped",
 			setup: func(c *MockBasedClient) {
-				c.On("Workflow", mock.Anything, testWorkflow).Return(wf(""), nil)
+				c.On("Workflow", mock.Anything, testWorkflow).Return(testWorkflowIn(""), nil)
 				c.On("Stop", mock.Anything, testWorkflow).Return(nil)
 			},
 		},
 		{
-			name:  "a finished workflow is left alone",
-			setup: func(c *MockBasedClient) { c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Failed"), nil) },
+			name: "a finished workflow is left alone",
+			setup: func(c *MockBasedClient) {
+				c.On("Workflow", mock.Anything, testWorkflow).Return(testWorkflowIn("Failed"), nil)
+			},
 		},
 		{
 			name:    "the workflow cannot be read",
@@ -89,7 +91,7 @@ func TestRecorderRecordUndoesTheRunningWorkflow(t *testing.T) {
 		{
 			name: "the workflow cannot be stopped",
 			setup: func(c *MockBasedClient) {
-				c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Running"), nil)
+				c.On("Workflow", mock.Anything, testWorkflow).Return(testWorkflowIn("Running"), nil)
 				c.On("Stop", mock.Anything, testWorkflow).Return(errBoom)
 			},
 			wantErr: errBoom,
@@ -99,7 +101,7 @@ func TestRecorderRecordUndoesTheRunningWorkflow(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			e, c := newEngine(t)
-			recorder{e}.Record(testWorkflow)
+			runRecorder{e}.Record(testWorkflow)
 			tt.setup(c)
 
 			// Act
@@ -115,14 +117,14 @@ func TestEngineIgnoresGitEvents(t *testing.T) {
 	// Arrange
 	s := openState(t)
 	e, _ := newEngineOn(t, s)
-	require.NoError(t, e.Started(testWorkflow, "", ""))
-	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: step.EventPush}))
+	require.NoError(t, e.RunStarted(testWorkflow, "", ""))
+	require.NoError(t, s.SetGitRef(step.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: step.EventPush}))
 
 	// Act
-	err := e.Require()
+	err := e.RequireRun()
 
 	// Assert
 	require.NoError(t, err)
-	name, _ := e.Known()
+	name, _ := e.KnownRun()
 	assert.Equal(t, testWorkflow, name, "a push submits no workflow")
 }

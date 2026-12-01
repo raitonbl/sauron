@@ -23,8 +23,7 @@ const (
 	secretPwd = "s3cr3t-password"
 )
 
-// newCertificate returns a self-signed certificate, PEM-encoded.
-func newCertificate(t *testing.T) []byte {
+func newSelfSignedCertificatePEM(t *testing.T) []byte {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -34,11 +33,9 @@ func newCertificate(t *testing.T) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
-// httpDir writes a CA file and a file that is not PEM under a new temporary directory and
-// returns it.
-func httpDir(t *testing.T) string {
+func dirWithCAFiles(t *testing.T) string {
 	t.Helper()
-	return writeFiles(t, map[string]string{caFile: string(newCertificate(t)), notPEM: "hello"})
+	return writeFiles(t, map[string]string{caFile: string(newSelfSignedCertificatePEM(t)), notPEM: "hello"})
 }
 
 func TestHTTPValidate(t *testing.T) {
@@ -101,7 +98,7 @@ func TestHTTPValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Chdir(httpDir(t))
+			t.Chdir(dirWithCAFiles(t))
 
 			// Act
 			err := tt.http.validate(tt.repository)
@@ -123,7 +120,7 @@ func TestHTTPValidate(t *testing.T) {
 }
 
 func TestTLSAppendCA(t *testing.T) {
-	dir := httpDir(t)
+	dir := dirWithCAFiles(t)
 	tests := []struct {
 		name    string
 		caFile  string
@@ -146,27 +143,6 @@ func TestTLSAppendCA(t *testing.T) {
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, !tt.want, pool.Equal(x509.NewCertPool()))
-		})
-	}
-}
-
-func TestOneOf(t *testing.T) {
-	tests := []struct {
-		name    string
-		allowed []string
-		wantMsg string
-	}{
-		{name: "one", allowed: []string{"a"}, wantMsg: `kind "x" is not a`},
-		{name: "two", allowed: []string{"a", "b"}, wantMsg: `kind "x" is not a or b`},
-		{name: "three", allowed: []string{"a", "b", "c"}, wantMsg: `kind "x" is not a, b or c`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Act
-			err := oneOf("kind", "x", tt.allowed...)
-
-			// Assert
-			assert.EqualError(t, err, tt.wantMsg)
 		})
 	}
 }

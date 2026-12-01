@@ -231,3 +231,43 @@ func TestUntilWithAnIntervalEndsWithTheCtxBetweenProbes(t *testing.T) {
 		assert.Equal(t, []time.Duration{0, time.Second}, s.calls)
 	})
 }
+
+func TestUntilReportsEachProbeThatKeepsWaiting(t *testing.T) {
+	type report struct {
+		attempt int
+		pending string
+	}
+	tests := []struct {
+		name    string
+		answers []answer
+		want    []report
+	}{
+		{name: "done at once", answers: []answer{{v: "SUCCEEDED"}}},
+		{
+			name:    "two probes wait",
+			answers: []answer{pending("PENDING"), pending("RUNNING"), {v: "SUCCEEDED"}},
+			want:    []report{{1, "the job is PENDING"}, {2, "the job is RUNNING"}},
+		},
+		{name: "a failure is no progress", answers: []answer{{err: errFinal}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				s := newScript(tt.answers...)
+				var got []report
+				progress := WithProgress(func(_ context.Context, attempt int, pending string) {
+					got = append(got, report{attempt, pending})
+				})
+
+				// Act
+				_, _ = Until(ctx, s.probe, progress)
+
+				// Assert
+				assert.Equal(t, tt.want, got)
+			})
+		})
+	}
+}

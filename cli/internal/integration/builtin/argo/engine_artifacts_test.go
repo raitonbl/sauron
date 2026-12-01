@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
 )
 
 func withArtifacts(names ...string) *Outputs {
@@ -44,7 +44,7 @@ func TestEngineWorkflowShouldHaveArtifacts(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
 				e, c := newWorkflowEngine(t)
-				w := wf(tt.phase)
+				w := testWorkflowIn(tt.phase)
 				w.Status.Outputs = withArtifacts("report", "coverage")
 				c.On("Workflow", mock.Anything, testWorkflow).Return(w, nil)
 
@@ -84,7 +84,7 @@ func TestEngineJobShouldHaveArtifacts(t *testing.T) {
 				e, c := newWorkflowEngine(t)
 				build := pod("b", "build", "Succeeded")
 				build.Outputs = withArtifacts("dist")
-				c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Succeeded", build, pod("t", "test", "Succeeded")), nil)
+				c.On("Workflow", mock.Anything, testWorkflow).Return(testWorkflowIn("Succeeded", build, pod("t", "test", "Succeeded")), nil)
 
 				// Act
 				err := tt.check(ctx, e)
@@ -100,7 +100,7 @@ func TestEngineArtifactsFailToRead(t *testing.T) {
 	inBubble(t, func(t *testing.T, ctx context.Context) {
 		// Arrange
 		e, c := newWorkflowEngine(t)
-		c.On("Workflow", mock.Anything, testWorkflow).Return(wf("Succeeded", pod("b", "build", "Succeeded")), nil).Once()
+		c.On("Workflow", mock.Anything, testWorkflow).Return(testWorkflowIn("Succeeded", pod("b", "build", "Succeeded")), nil).Once()
 		c.On("Workflow", mock.Anything, testWorkflow).Return(nil, errBoom)
 
 		// Act
@@ -138,7 +138,7 @@ func TestEngineArtifactSourceIsUnsupported(t *testing.T) {
 			err := tt.fetch(e)
 
 			// Assert
-			require.ErrorIs(t, err, ErrUnsupported)
+			require.ErrorIs(t, err, errUnsupported)
 		})
 	}
 }

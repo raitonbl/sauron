@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/archive"
 )
 
 func TestFormatDetect(t *testing.T) {
@@ -185,7 +185,7 @@ func TestMode(t *testing.T) {
 			h := &tar.Header{Typeflag: tc.typeflag, Mode: 0o100640}
 
 			// Act
-			got := mode(h)
+			got := reader{}.mode(h)
 
 			// Assert
 			assert.Equal(t, tc.want, got)

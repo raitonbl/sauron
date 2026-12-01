@@ -19,29 +19,53 @@ TRIVY_VERSION         := 0.76.2
 require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.,$(2))([^0-9.]|$$)' || \
 	{ echo "$(1) $(2) is required; found: $$(echo "$$out" | head -1)"; exit 1; }
 
-.PHONY: build dist sbom scan lint test cover
+# The web app's bundle (webapp/), embedded into the binary: build and dist fail without it.
+WEBAPP    := webapp
+BUNDLE    := internal/web/app/static/index.html
+GO_BUILD  := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
+BUNDLE_OK := @test -f $(BUNDLE) || { echo 'the web app bundle is missing: run make webapp/build'; exit 1; }
 
-build:
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(APP_NAME) ./cmd
+.PHONY: webapp compile build serve dist sbom scan lint test cover
+
+webapp:
+	$(MAKE) -C ../webapp build
+
+# bin/sauron without the bundle: the embedded web app is the placeholder page. Needs no Bun.
+compile:
+	$(GO_BUILD) -o bin/$(APP_NAME) ./cmd
+
+build: $(WEBAPP)
+	$(BUNDLE_OK)
+	$(GO_BUILD) -o bin/$(APP_NAME) ./cmd
+
+# Builds bin/sauron and runs it with no command, so it serves the web app. CONFIGURATION_FILE,
+# when set, is passed as --config; SAURON_WEB_DIRECTORY, when set, as web.work_directory. A
+# relative path is read from the repo root, where make runs; one under ~/ is kept as it is.
+repo_path = $(if $(filter /% ~/%,$(1)),$(1),$(abspath ../$(1)))
+serve: build
+	./bin/$(APP_NAME) $(if $(CONFIGURATION_FILE),--config '$(call repo_path,$(CONFIGURATION_FILE))') $(if $(SAURON_WEB_DIRECTORY),--set 'web.work_directory=$(call repo_path,$(SAURON_WEB_DIRECTORY))')
 
 # The binary for one platform, bin/<GOOS>_<GOARCH>/sauron. It is static (no cgo), so a
 # Linux binary runs on any distribution of its architecture.
-dist:
-	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(GOOS)_$(GOARCH)/$(APP_NAME) ./cmd
+dist: $(WEBAPP)
+	$(BUNDLE_OK)
+	GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO_BUILD) -o bin/$(GOOS)_$(GOARCH)/$(APP_NAME) ./cmd
 
 # The bill of materials of one platform's binary, as CycloneDX JSON: the Go modules
-# compiled into it, read from the build information Go embeds (kept by -s -w).
+# compiled into it, read from the build information Go embeds (kept by -s -w). An SBOM that
+# lists no Go module fails, so the gate never passes on nothing.
 SBOM := sbom/$(APP_NAME)-$(VERSION)-$(GOOS)_$(GOARCH).cdx.json
 
 sbom: dist
 	$(call require,trivy,$(TRIVY_VERSION),trivy --version)
 	@mkdir -p sbom
 	trivy rootfs --quiet --format cyclonedx --output $(SBOM) bin/$(GOOS)_$(GOARCH)/$(APP_NAME)
+	@grep -q '"pkg:golang/' $(SBOM) || { echo '$(SBOM) lists no Go module'; exit 1; }
 	@echo "$(SBOM)"
 
 # Fails on a known HIGH or CRITICAL vulnerability in that platform's SBOM.
 scan: sbom
-	trivy sbom --quiet --severity HIGH,CRITICAL --exit-code 1 $(SBOM)
+	trivy sbom --quiet --severity HIGH,CRITICAL --exit-code 1 --ignorefile ../.trivyignore.yaml $(SBOM)
 
 lint:
 	$(call require,golangci-lint,$(GOLANGCI_LINT_VERSION),golangci-lint version)

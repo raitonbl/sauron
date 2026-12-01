@@ -113,7 +113,7 @@ func TestTypeChecker(t *testing.T) {
 		{name: "a boolean", typ: Type{Type: TypeBoolean}, value: true},
 		{name: "a boolean outside its enum", typ: Type{Type: TypeBoolean, Enum: []any{true}}, value: false, wantMsg: "not one of true"},
 		{name: "a boolean that is not one", typ: Type{Type: TypeBoolean}, value: "true", wantMsg: "not a boolean"},
-		{name: "an integer beyond 2^53, compared exactly", typ: Type{Type: TypeInteger, Maximum: new(9007199254740992.0)}, value: int64(9007199254740993), wantMsg: "greater than 9.007199254740992e+15"},
+		{name: "an integer beyond 2^53, compared exactly", typ: Type{Type: TypeInteger, Maximum: new(9007199254740992.0)}, value: int64(9007199254740993), wantMsg: "greater than 9007199254740992"},
 		{name: "an integer beyond 2^53 outside its enum", typ: Type{Type: TypeInteger, Enum: []any{9007199254740993}}, value: int64(9007199254740992), wantMsg: "not one of 9007199254740993"},
 		{name: "an integer beyond 2^53 in its enum", typ: Type{Type: TypeInteger, Enum: []any{uint64(9007199254740993)}}, value: int64(9007199254740993)},
 	}

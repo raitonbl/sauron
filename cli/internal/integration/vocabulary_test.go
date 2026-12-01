@@ -17,11 +17,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 var contractTypes = []reflect.Type{
@@ -37,10 +37,9 @@ func globOf(s string) step.Glob {
 	return g
 }
 
-// regexp is the regular expression godog binds for s, which declares with the
-// built-in types alone, as every core sentence must.
+// s declares with the built-in types alone, as every core sentence must.
 func (s sentence) regexp() string {
-	types, err := runtime.NewTypes(nil)
+	types, err := runtime.NewParameterTypes(nil)
 	if err != nil {
 		panic(err)
 	}
@@ -51,9 +50,7 @@ func (s sentence) regexp() string {
 	return d.Regexp
 }
 
-// sentenceCase pairs a sentence with the method that implements it, the arguments
-// after ctx the method receives when call fills the sentence, and the rows of its
-// table, the header first, when it has one.
+// args are those the method receives after ctx; table has its header first.
 type sentenceCase struct {
 	sentence sentence
 	api      reflect.Type
@@ -74,7 +71,7 @@ var (
 	variables = []service.Variable{{Name: "TARGET", Value: "staging"}}
 	jobRows   = []service.JobRow{{Name: "deploy", RunsAfter: []string{"lint", "test"}, Start: service.StartManual, Status: service.StatusWaiting}}
 	headers   = []service.Header{{Name: "Accept", Value: "application/zip"}}
-	entries   = []service.Entry{{Glob: globOf("bin/*"), Size: sizeOf("1KiB"), SHA256: strings.Repeat("ab", 32)}}
+	entries   = []service.EntryRow{{Glob: globOf("bin/*"), Size: sizeOf("1KiB"), SHA256: strings.Repeat("ab", 32)}}
 	labels    = []service.Label{{Name: "org.opencontainers.image.version", Value: "1.4.0"}}
 )
 
@@ -93,14 +90,14 @@ var sentenceCases = []sentenceCase{
 	{sentenceNewBranch, typeOfRepository, "NewBranch", []any{"v1", "v2"}, nil},
 	{sentenceNewBranchMatching, typeOfRepository, "NewBranchMatching", []any{globOf("v1"), "v2"}, nil},
 	{sentenceFileIsStagedWith, typeOfRepository, "FileIsStagedWith", []any{"v1", step.DocString{}}, nil},
-	{sentenceNpmPackageVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemNPM, "", "v1"}, nil},
-	{sentenceNpmPackageVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemNPM, "v1", "v2"}, nil},
-	{sentenceMavenProjectVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemMaven, "", "v1"}, nil},
-	{sentenceMavenProjectVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemMaven, "v1", "v2"}, nil},
-	{sentenceGoVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemGo, "", "v1"}, nil},
-	{sentenceGoVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemGo, "v1", "v2"}, nil},
-	{sentenceGoToolchainIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemGoToolchain, "", "v1"}, nil},
-	{sentenceGoToolchainInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.EcosystemGoToolchain, "v1", "v2"}, nil},
+	{sentenceNpmPackageVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.ManifestEcosystemNPM, "", "v1"}, nil},
+	{sentenceNpmPackageVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.ManifestEcosystemNPM, "v1", "v2"}, nil},
+	{sentenceMavenProjectVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.ManifestEcosystemMaven, "", "v1"}, nil},
+	{sentenceMavenProjectVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.ManifestEcosystemMaven, "v1", "v2"}, nil},
+	{sentenceGoVersionIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.ManifestEcosystemGo, "", "v1"}, nil},
+	{sentenceGoVersionInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.ManifestEcosystemGo, "v1", "v2"}, nil},
+	{sentenceGoToolchainIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.ManifestEcosystemGoToolchain, "", "v1"}, nil},
+	{sentenceGoToolchainInIsStagedAs, typeOfRepository, "VersionIsStaged", []any{service.ManifestEcosystemGoToolchain, "v1", "v2"}, nil},
 	{sentenceCommitIsPushed, typeOfRepository, "CommitIsPushed", []any{}, nil},
 	{sentenceMergeRequestIsOpenedInto, typeOfRepository, "MergeRequestIsOpenedInto", []any{"v1"}, nil},
 	{sentenceUsingWorkflow, typeOfEngine, "UsingWorkflow", []any{globOf("v1")}, nil},
@@ -206,8 +203,7 @@ func urlSample(n int) string {
 	return fmt.Sprintf("https://files.local/v%d", n)
 }
 
-// embeds names the interfaces each contract embeds, whose sentences it inherits.
-var embeds = map[reflect.Type][]reflect.Type{
+var embeddedContracts = map[reflect.Type][]reflect.Type{
 	typeOfGitEngine: {typeOfEngine},
 }
 
@@ -234,14 +230,14 @@ func TestSentenceCoversEveryMethod(t *testing.T) {
 func coveredMethods(api reflect.Type) map[string]bool {
 	covered := map[string]bool{}
 	for _, tc := range sentenceCases {
-		if tc.api == api || slices.Contains(embeds[api], tc.api) {
+		if tc.api == api || slices.Contains(embeddedContracts[api], tc.api) {
 			covered[tc.method] = true
 		}
 	}
 	return covered
 }
 
-func TestCoreRequiresAGitEngineForItsSentences(t *testing.T) {
+func TestCoreSentencesRequireAGitEngine(t *testing.T) {
 	for _, tc := range sentenceCases {
 		t.Run(tc.sentence.text, func(t *testing.T) {
 			// Arrange
@@ -252,13 +248,13 @@ func TestCoreRequiresAGitEngineForItsSentences(t *testing.T) {
 			s := tc.sentence
 
 			// Assert
-			assert.Equal(t, wantGitOnly, s.gitOnly)
-			assert.Equal(t, wantMergeRequestStart, s.mergeRequestStart)
+			assert.Equal(t, wantGitOnly, s.needsGitEngine)
+			assert.Equal(t, wantMergeRequestStart, s.needsMergeRequestStarter)
 		})
 	}
 }
 
-func TestCoreIsEverySentence(t *testing.T) {
+func TestCoreSentencesAreEverySentence(t *testing.T) {
 	// Arrange
 	var want []string
 	for _, tc := range sentenceCases {
@@ -267,7 +263,7 @@ func TestCoreIsEverySentence(t *testing.T) {
 
 	// Act
 	var got []string
-	for _, s := range core {
+	for _, s := range coreSentences {
 		got = append(got, s.text)
 	}
 
@@ -279,12 +275,12 @@ func TestCoreSourceDefinitions(t *testing.T) {
 	tests := []struct {
 		name string
 		text string
-		want Definition
+		want SentenceDefinition
 	}{
 		{
 			name: "a sentence without a block",
 			text: sentenceJobStatusShouldBe.text,
-			want: Definition{
+			want: SentenceDefinition{
 				Keyword: "Then", Text: sentenceJobStatusShouldBe.text,
 				Description: sentenceJobStatusShouldBe.description, Example: sentenceJobStatusShouldBe.example, Source: "core",
 			},
@@ -292,7 +288,7 @@ func TestCoreSourceDefinitions(t *testing.T) {
 		{
 			name: "a table's columns, each with its type",
 			text: sentenceJobsShouldBe.text,
-			want: Definition{
+			want: SentenceDefinition{
 				Keyword: "Then", Text: sentenceJobsShouldBe.text,
 				Description: sentenceJobsShouldBe.description, Example: sentenceJobsShouldBe.example, Source: "core",
 				Columns: []Column{
@@ -307,7 +303,7 @@ func TestCoreSourceDefinitions(t *testing.T) {
 		{
 			name: "an entries table, its glob and size typed",
 			text: sentenceArchiveShouldContain.text,
-			want: Definition{
+			want: SentenceDefinition{
 				Keyword: "Then", Text: sentenceArchiveShouldContain.text,
 				Description: sentenceArchiveShouldContain.description, Example: sentenceArchiveShouldContain.example, Source: "core",
 				Columns: []Column{
@@ -320,7 +316,7 @@ func TestCoreSourceDefinitions(t *testing.T) {
 		{
 			name: "a labels table",
 			text: sentenceImageShouldHaveLabels.text,
-			want: Definition{
+			want: SentenceDefinition{
 				Keyword: "Then", Text: sentenceImageShouldHaveLabels.text,
 				Description: sentenceImageShouldHaveLabels.description, Example: sentenceImageShouldHaveLabels.example, Source: "core",
 				Columns: []Column{{Name: "label", Required: true, Type: "string"}, {Name: "value", Type: "string"}},
@@ -329,17 +325,17 @@ func TestCoreSourceDefinitions(t *testing.T) {
 		{
 			name: "a Git-only sentence",
 			text: sentenceWorkflowShouldBeTriggered.text,
-			want: Definition{
+			want: SentenceDefinition{
 				Keyword: "Then", Text: sentenceWorkflowShouldBeTriggered.text,
 				Description: sentenceWorkflowShouldBeTriggered.description, Example: sentenceWorkflowShouldBeTriggered.example, Source: "core",
-				gitOnly: true,
+				needsGitEngine: true,
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			types, err := runtime.NewTypes(nil)
+			types, err := runtime.NewParameterTypes(nil)
 			require.NoError(t, err)
 
 			// Act
@@ -347,7 +343,7 @@ func TestCoreSourceDefinitions(t *testing.T) {
 
 			// Assert
 			require.NoError(t, err)
-			i := slices.IndexFunc(got, func(d Definition) bool { return d.Text == tt.text })
+			i := slices.IndexFunc(got, func(d SentenceDefinition) bool { return d.Text == tt.text })
 			require.GreaterOrEqual(t, i, 0)
 			d := got[i]
 			assert.Equal(t, expression.MustParse(tt.text), d.Declaration.Expression)
@@ -360,7 +356,7 @@ func TestCoreSourceDefinitions(t *testing.T) {
 
 func TestCoreSourceDefinitionsRefusesTypesWithNoCapture(t *testing.T) {
 	// Arrange
-	types := runtime.Types{}
+	types := runtime.ParameterTypes{}
 
 	// Act
 	got, err := coreSource{}.Definitions(t.Context(), types)
@@ -523,12 +519,12 @@ func TestSentenceDeclarations(t *testing.T) {
 			// Arrange
 			s := tc.sentence
 			scope, mocks := scopeOf(typeOfMergeRequestStarter)
-			steps := recorder{}
-			bindErr := loaded(t, gitCI, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), scope)
+			registry := newStepRegistry()
+			bindErr := loaded(t, gitCI, coreSource{}).Bind(registry, runtime.NewBinder(nil, tableDecoders()...), scope)
 
 			// Act
 			pickle := exampleStep(t, s)
-			err := callExample(t, s, steps[s.regexp()], pickle)
+			err := callExample(t, s, stepsOf(registry)[s.regexp()], pickle)
 
 			// Assert
 			require.NoError(t, bindErr, "every method fits its sentence")
@@ -542,12 +538,11 @@ func TestSentenceDeclarations(t *testing.T) {
 	}
 }
 
-// TestSentenceExampleAliasIsAKey: a file downloaded, extracted or saved as an alias is a
-// key of the State, so an example a user copies must give a key the State accepts. A
-// version staged as a string is no key.
+// An alias is a key of the State, so an example a user copies must give one the State accepts.
+// A version staged as a string is no key.
 func TestSentenceExampleAliasIsAKey(t *testing.T) {
 	alias := regexp.MustCompile(`(?:downloaded|extracted|saved) (?:again )?as "\{string\}"`)
-	for _, s := range core {
+	for _, s := range coreSentences {
 		at := alias.FindAllStringIndex(s.text, -1)
 		if at == nil {
 			continue
@@ -645,8 +640,7 @@ func callExample(t *testing.T, s sentence, stepFunc any, step *messages.PickleSt
 	return err
 }
 
-// samples are a valid text of each placeholder the grammar uses but the textual ones,
-// whose sample is v<n> for the n-th placeholder, so each argument can be told apart.
+// A textual placeholder's sample is v<n> for the n-th one, so each argument can be told apart.
 var samples = map[string]string{"int": "1", "status": "SUCCEEDED", "duration": "1m"}
 
 func call(t *testing.T, tc sentenceCase, stepFunc any) error {
@@ -700,7 +694,7 @@ func assertCalls(t *testing.T, tc sentenceCase, stepFunc any, want *mock.Mock, m
 	}
 }
 
-func TestCoreBinds(t *testing.T) {
+func TestCoreSentencesBind(t *testing.T) {
 	tests := []struct {
 		name    string
 		engine  reflect.Type
@@ -714,13 +708,14 @@ func TestCoreBinds(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			scope, mocks := scopeOf(tt.engine)
-			steps := recorder{}
+			registry := newStepRegistry()
 
 			// Act
-			err := loaded(t, gitCI, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), scope)
+			err := loaded(t, gitCI, coreSource{}).Bind(registry, runtime.NewBinder(nil, tableDecoders()...), scope)
 
 			// Assert
 			require.NoError(t, err)
+			steps := stepsOf(registry)
 			want := 0
 			for _, tc := range sentenceCases {
 				stepFunc, bound := steps[tc.sentence.regexp()]
@@ -739,7 +734,7 @@ func TestCoreBinds(t *testing.T) {
 	}
 }
 
-func TestCoreRejectsBeforeTheMethod(t *testing.T) {
+func TestCoreSentencesRejectBeforeTheMethod(t *testing.T) {
 	tests := []struct {
 		name     string
 		sentence sentence
@@ -755,18 +750,18 @@ func TestCoreRejectsBeforeTheMethod(t *testing.T) {
 		{"headers without a header column", sentenceFileIsDownloadedWithHeaders, []any{"https://files.local/a.zip", "a", godogTable([][]string{{"name", "value"}, {"Accept", "x"}})}, step.ErrTable, ""},
 		{"an entry with a size that is not one", sentenceArchiveShouldContain, []any{"a", godogTable([][]string{{"entry", "size"}, {"bin/*", "big"}})}, step.ErrTable, ""},
 		{"an entry with a digest that is not sha256", sentenceArchiveShouldContain, []any{"a", godogTable([][]string{{"entry", "sha256"}, {"bin/*", "abc"}})}, step.ErrTable, ""},
-		{"a checksum file URL with credentials", sentenceFileShouldMatchChecksumFile, []any{"a", "https://u:p@files.local/SUMS"}, service.ErrFileRef, ""},
+		{"a checksum file URL with credentials", sentenceFileShouldMatchChecksumFile, []any{"a", "https://u:p@files.local/SUMS"}, service.ErrInvalidFileRef, ""},
 		{"labels without a label column", sentenceImageShouldHaveLabels, []any{"alpine:3", godogTable([][]string{{"name", "value"}, {"a", "b"}})}, step.ErrTable, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			scope, mocks := scopeOf(typeOfEngine)
-			steps := recorder{}
-			require.NoError(t, loaded(t, argo, coreSource{}).Bind(steps, runtime.NewBinder(nil, decoders()...), scope))
+			registry := newStepRegistry()
+			require.NoError(t, loaded(t, argo, coreSource{}).Bind(registry, runtime.NewBinder(nil, tableDecoders()...), scope))
 
 			// Act
-			_, err := callStep(t, steps[tt.sentence.regexp()], tt.args...)
+			_, err := callStep(t, stepsOf(registry)[tt.sentence.regexp()], tt.args...)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -801,13 +796,13 @@ func TestEnumOf(t *testing.T) {
 	}
 }
 
-func TestOmit(t *testing.T) {
+func TestWithoutTrailingArg(t *testing.T) {
 	ctx := t.Context()
 
 	t.Run("omit0 passes the zero value last", func(t *testing.T) {
 		// Arrange
 		var got []service.Variable
-		f := omit0(func(c context.Context, v []service.Variable) (context.Context, error) { got = v; return c, errBoom })
+		f := withoutTrailingArg(func(c context.Context, v []service.Variable) (context.Context, error) { got = v; return c, errBoom })
 
 		// Act
 		out, err := f(ctx)
@@ -821,7 +816,7 @@ func TestOmit(t *testing.T) {
 		// Arrange
 		var gotJob string
 		var gotVars []service.Variable
-		f := omit1(func(c context.Context, job string, v []service.Variable) (context.Context, error) {
+		f := withoutTrailingArgAfter1(func(c context.Context, job string, v []service.Variable) (context.Context, error) {
 			gotJob, gotVars = job, v
 			return c, nil
 		})
@@ -837,7 +832,7 @@ func TestOmit(t *testing.T) {
 	t.Run("omit2 keeps two arguments", func(t *testing.T) {
 		// Arrange
 		var got []string
-		f := omit2(func(c context.Context, a, b string, v []string) (context.Context, error) {
+		f := withoutTrailingArgAfter2(func(c context.Context, a, b string, v []string) (context.Context, error) {
 			got = append([]string{a, b}, v...)
 			return c, nil
 		})

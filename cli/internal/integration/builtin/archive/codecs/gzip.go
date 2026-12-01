@@ -7,7 +7,7 @@ import (
 	"io"
 )
 
-var magic = []byte("\x1f\x8b")
+var gzipMagic = []byte("\x1f\x8b")
 
 type Gzip struct{}
 
@@ -15,7 +15,7 @@ func (Gzip) Name() string { return "gz" }
 
 func (Gzip) Extension() string { return ".gz" }
 
-func (Gzip) Detect(_ context.Context, head []byte) bool { return bytes.HasPrefix(head, magic) }
+func (Gzip) Detect(_ context.Context, head []byte) bool { return bytes.HasPrefix(head, gzipMagic) }
 
 func (Gzip) NewReader(r io.Reader) (io.ReadCloser, error) {
 	zr, err := gzip.NewReader(r)
@@ -25,8 +25,7 @@ func (Gzip) NewReader(r io.Reader) (io.ReadCloser, error) {
 	return zr, nil
 }
 
-// EntryName is the name the header records, "" for none or for a header longer than
-// head.
+// "" also for a header longer than head.
 func (Gzip) EntryName(head []byte) string {
 	zr, err := gzip.NewReader(bytes.NewReader(head))
 	if err != nil {

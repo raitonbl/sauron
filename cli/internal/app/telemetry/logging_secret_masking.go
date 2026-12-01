@@ -7,10 +7,9 @@ import (
 
 	"go.uber.org/zap/zapcore"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-// secretMaskingWriteSyncer masks mask's secrets in each encoded log line before writing it.
 type secretMaskingWriteSyncer struct {
 	zapcore.WriteSyncer
 	mask *config.SecretMask
@@ -23,7 +22,7 @@ func (w secretMaskingWriteSyncer) Write(line []byte) (int, error) {
 	return len(line), nil
 }
 
-// maskJSONStrings masks each string of the JSON line as it reads unescaped: the encoder escapes
+// Masks each string of the JSON line as it reads unescaped: the encoder escapes
 // a secret's quote, backslash or control character, so the escaped line no longer holds it.
 func maskJSONStrings(line string, mask *config.SecretMask) string {
 	var b strings.Builder

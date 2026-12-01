@@ -9,23 +9,23 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
-	gltest "gitlab.com/gitlab-org/api/client-go/testing"
-	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
-// at returns a time some minutes after a fixed start, for job start and finish times.
-func at(minutes int) *time.Time {
+func minutesAfterStart(minutes int) *time.Time {
 	t := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC).Add(time.Duration(minutes) * time.Minute)
 	return &t
 }
 
-func TestSourceRun(t *testing.T) {
+func TestRunSourceRun(t *testing.T) {
 	tests := []struct {
 		name     string
 		pipeline *gl.Pipeline
@@ -34,7 +34,7 @@ func TestSourceRun(t *testing.T) {
 	}{
 		{name: "a running pipeline", pipeline: &gl.Pipeline{Status: "running"}, want: expect.Run{Status: service.StatusRunning}},
 		{name: "a finished pipeline", pipeline: &gl.Pipeline{Status: "success", Duration: 300}, want: expect.Run{Status: service.StatusSucceeded, Duration: 5 * time.Minute}},
-		{name: "a status with no equivalent", pipeline: &gl.Pipeline{Status: "waiting_for_callback"}, wantErr: ErrNoEquivalentStatus},
+		{name: "a status with no equivalent", pipeline: &gl.Pipeline{Status: "waiting_for_callback"}, wantErr: errNoEquivalentStatus},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -43,7 +43,7 @@ func TestSourceRun(t *testing.T) {
 			expectPipeline(tc, tt.pipeline)
 
 			// Act
-			got, err := source{api}.Run(t.Context(), testPipeline)
+			got, err := runSource{api}.Run(t.Context(), testPipeline)
 
 			// Assert
 			require.NoError(t, err)
@@ -63,8 +63,8 @@ func TestToJob(t *testing.T) {
 	}{
 		{
 			name: "a job in the model",
-			job:  &gl.Job{ID: 3, Name: "lint", Stage: "check", Status: "success", StartedAt: at(0), FinishedAt: at(2), Duration: 90.5},
-			want: expect.Job{ID: 3, Name: "lint", Stage: "check", Status: service.StatusSucceeded, StartedAt: at(0), FinishedAt: at(2), Duration: 90500 * time.Millisecond},
+			job:  &gl.Job{ID: 3, Name: "lint", Stage: "check", Status: "success", StartedAt: minutesAfterStart(0), FinishedAt: minutesAfterStart(2), Duration: 90.5},
+			want: expect.Job{ID: 3, Name: "lint", Stage: "check", Status: service.StatusSucceeded, StartedAt: minutesAfterStart(0), FinishedAt: minutesAfterStart(2), Duration: 90500 * time.Millisecond},
 		},
 		{name: "a manual job", job: &gl.Job{Name: "deploy", Status: "manual"}, manual: map[string]bool{"deploy": true}, want: expect.Job{Name: "deploy", Status: service.StatusWaiting, Start: service.StartManual}},
 		{name: "an automatic job", job: &gl.Job{Name: "lint", Status: "running"}, manual: map[string]bool{"lint": false}, want: expect.Job{Name: "lint", Status: service.StatusRunning, Start: service.StartAuto}},
@@ -75,7 +75,7 @@ func TestToJob(t *testing.T) {
 			job := tt.job
 
 			// Act
-			got := toJob(job, tt.manual)
+			got := runSource{}.toJob(job, tt.manual)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -88,31 +88,30 @@ func TestToJobKeepsAStatusWithNoEquivalent(t *testing.T) {
 	job := &gl.Job{Name: "hook", Status: "waiting_for_callback"}
 
 	// Act
-	got := toJob(job, nil)
+	got := runSource{}.toJob(job, nil)
 
 	// Assert
-	require.ErrorIs(t, got.StatusErr, ErrNoEquivalentStatus)
+	require.ErrorIs(t, got.StatusErr, errNoEquivalentStatus)
 	assert.Empty(t, got.Start, "the start is not read")
 }
 
-func TestSourceLog(t *testing.T) {
+func TestRunSourceLog(t *testing.T) {
 	// Arrange
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v4/projects/7/jobs/1/trace", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("built ok\n"))
-	})
-	api, _ := newStreamingEngine(t, mux)
+	api, tc := newWorkflowEngine(t)
+	tc.rt.On("RoundTrip", request(http.MethodGet, "/api/v4/projects/7/jobs/1/trace")).Return(response(http.StatusOK, nil, "built ok\n"))
 	var got bytes.Buffer
 
 	// Act
-	err := source{api}.Log(t.Context(), testPipeline, expect.Job{ID: 1, Name: "build"}, &got)
+	err := runSource{api}.Log(t.Context(), testPipeline, expect.Job{ID: 1, Name: "build"}, &got)
 
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, "built ok\n", got.String())
 }
 
-func TestSourceLogFails(t *testing.T) {
+func TestRunSourceLogFails(t *testing.T) {
+	failing := &builtinmock.MockBasedWriter{}
+	failing.On("Write", mock.Anything).Return(0, errBoom)
 	tests := []struct {
 		name    string
 		status  int
@@ -120,20 +119,16 @@ func TestSourceLogFails(t *testing.T) {
 		wantErr error
 	}{
 		{name: "the server fails", status: http.StatusNotFound, w: &bytes.Buffer{}, wantErr: gl.ErrNotFound},
-		{name: "the write fails", status: http.StatusOK, w: failingWriter{}, wantErr: errBoom},
+		{name: "the write fails", status: http.StatusOK, w: failing, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			mux := http.NewServeMux()
-			mux.HandleFunc("GET /api/v4/projects/7/jobs/1/trace", func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(tt.status)
-				_, _ = w.Write([]byte("built ok\n"))
-			})
-			api, _ := newStreamingEngine(t, mux)
+			api, tc := newWorkflowEngine(t)
+			tc.rt.On("RoundTrip", request(http.MethodGet, "/api/v4/projects/7/jobs/1/trace")).Return(response(tt.status, nil, "built ok\n"))
 
 			// Act
-			err := source{api}.Log(t.Context(), testPipeline, expect.Job{ID: 1, Name: "build"}, tt.w)
+			err := runSource{api}.Log(t.Context(), testPipeline, expect.Job{ID: 1, Name: "build"}, tt.w)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -142,34 +137,34 @@ func TestSourceLogFails(t *testing.T) {
 	}
 }
 
-func TestSourceFailsToRead(t *testing.T) {
+func TestRunSourceFailsToRead(t *testing.T) {
 	tests := []struct {
 		name    string
-		setup   func(*gltest.TestClient)
-		read    func(context.Context, source) error
+		setup   func(*mockedGitLab)
+		read    func(context.Context, runSource) error
 		wantMsg string
 	}{
 		{
 			name:    "the run",
 			setup:   failPipeline,
-			read:    func(ctx context.Context, s source) error { _, err := s.Run(ctx, testPipeline); return err },
+			read:    func(ctx context.Context, s runSource) error { _, err := s.Run(ctx, testPipeline); return err },
 			wantMsg: "gitlab: pipeline 901",
 		},
 		{
 			name: "the jobs",
-			setup: func(tc *gltest.TestClient) {
-				tc.MockJobs.EXPECT().ListPipelineJobs(testProject.ID, testPipeline, gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errBoom)
+			setup: func(tc *mockedGitLab) {
+				tc.jobs.On("ListPipelineJobs", testProject.ID, testPipeline, mock.Anything, mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 			},
-			read:    func(ctx context.Context, s source) error { _, err := s.Jobs(ctx, testPipeline, false); return err },
+			read:    func(ctx context.Context, s runSource) error { _, err := s.Jobs(ctx, testPipeline, false); return err },
 			wantMsg: "gitlab: jobs of pipeline 901",
 		},
 		{
 			name: "the pipeline read for the jobs start",
-			setup: func(tc *gltest.TestClient) {
+			setup: func(tc *mockedGitLab) {
 				expectJobs(tc, []*gl.Job{{ID: 1, Name: "build"}})
 				failPipeline(tc)
 			},
-			read:    func(ctx context.Context, s source) error { _, err := s.Jobs(ctx, testPipeline, true); return err },
+			read:    func(ctx context.Context, s runSource) error { _, err := s.Jobs(ctx, testPipeline, true); return err },
 			wantMsg: "gitlab: pipeline 901",
 		},
 	}
@@ -180,7 +175,7 @@ func TestSourceFailsToRead(t *testing.T) {
 			tt.setup(tc)
 
 			// Act
-			err := tt.read(t.Context(), source{api})
+			err := tt.read(t.Context(), runSource{api})
 
 			// Assert
 			require.ErrorIs(t, err, errBoom)
@@ -189,17 +184,17 @@ func TestSourceFailsToRead(t *testing.T) {
 	}
 }
 
-func failPipeline(tc *gltest.TestClient) {
-	tc.MockPipelines.EXPECT().GetPipeline(testProject.ID, testPipeline, gomock.Any()).Return(nil, &gl.Response{}, errBoom)
+func failPipeline(tc *mockedGitLab) {
+	tc.pipelines.On("GetPipeline", testProject.ID, testPipeline, mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 }
 
-func TestSourceTriggerFailsToPlay(t *testing.T) {
+func TestRunSourceTriggerFailsToPlay(t *testing.T) {
 	// Arrange
 	api, tc := newWorkflowEngine(t)
-	tc.MockJobs.EXPECT().PlayJob(testProject.ID, int64(5), gomock.Any(), gomock.Any()).Return(nil, &gl.Response{}, errBoom)
+	tc.jobs.On("PlayJob", testProject.ID, int64(5), mock.Anything, mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 
 	// Act
-	err := source{api}.Trigger(t.Context(), testPipeline, []expect.Job{{ID: 5, Name: "deploy"}}, nil)
+	err := runSource{api}.Trigger(t.Context(), testPipeline, []expect.Job{{ID: 5, Name: "deploy"}}, nil)
 
 	// Assert
 	require.ErrorIs(t, err, errBoom)
@@ -265,13 +260,13 @@ func TestEngineJobStatusShouldBe(t *testing.T) {
 
 func TestEngineJobsShouldBe(t *testing.T) {
 	running := []*gl.Job{
-		{Name: "lint", Stage: "check", Status: "success", StartedAt: at(0), FinishedAt: at(2)},
-		{Name: "unit-test", Stage: "test", Status: "running", StartedAt: at(3)},
+		{Name: "lint", Stage: "check", Status: "success", StartedAt: minutesAfterStart(0), FinishedAt: minutesAfterStart(2)},
+		{Name: "unit-test", Stage: "test", Status: "running", StartedAt: minutesAfterStart(3)},
 		{Name: "deploy", Stage: "deploy", Status: "created"},
 	}
 	waiting := []*gl.Job{
 		running[0],
-		{Name: "unit-test", Stage: "test", Status: "success", StartedAt: at(3), FinishedAt: at(9)},
+		{Name: "unit-test", Stage: "test", Status: "success", StartedAt: minutesAfterStart(3), FinishedAt: minutesAfterStart(9)},
 		{Name: "deploy", Stage: "deploy", Status: "manual"},
 	}
 	tests := []struct {
@@ -340,7 +335,7 @@ func TestMatchesRef(t *testing.T) {
 			ref, name := tt.ref, tt.name
 
 			// Act
-			got := matchesRef(ref, name)
+			got := runSource{}.matchesRef(ref, name)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -352,13 +347,11 @@ func TestEngineListJobsReadsEveryPage(t *testing.T) {
 	// Arrange
 	api, tc := newWorkflowEngine(t)
 	build, test := &gl.Job{ID: 1, Name: "build"}, &gl.Job{ID: 2, Name: "test"}
-	gomock.InOrder(
-		tc.MockJobs.EXPECT().
-			ListPipelineJobs(testProject.ID, testPipeline, &gl.ListJobsOptions{PerPage: 100, IncludeRetried: new(false)}, gomock.Any()).
-			Return([]*gl.Job{build}, &gl.Response{NextPage: 2}, nil),
-		tc.MockJobs.EXPECT().
-			ListPipelineJobs(testProject.ID, testPipeline, gomock.Any(), gomock.Any()).
-			Return([]*gl.Job{test}, &gl.Response{}, nil),
+	mock.InOrder(
+		tc.jobs.On("ListPipelineJobs", testProject.ID, testPipeline, &gl.ListJobsOptions{PerPage: 100, IncludeRetried: new(false)}, mock.Anything).
+			Return([]*gl.Job{build}, &gl.Response{NextPage: 2}, nil).Once(),
+		tc.jobs.On("ListPipelineJobs", testProject.ID, testPipeline, mock.Anything, mock.Anything).
+			Return([]*gl.Job{test}, &gl.Response{}, nil).Once(),
 	)
 
 	// Act

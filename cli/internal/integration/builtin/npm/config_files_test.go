@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-// allFiles are one file per kind, each naming the registry of its own.
+// One file per kind, each naming the registry of its own.
 var allFiles = map[string]string{
 	npmrcName:     "registry=https://npmrc.example.com/\n",
 	pnpmrcName:    "registry=https://pnpm.example.com/\n",
@@ -23,7 +23,7 @@ func TestClientReadsOnlyItsSources(t *testing.T) {
 	tests := []struct {
 		name  string
 		files map[string]string
-		// without removes these files from allFiles, to see which source answers next.
+		// Files removed from allFiles, to see which source answers next.
 		without []string
 		client  string
 		want    string

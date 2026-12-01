@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// testChunk is small, so a short text straddles chunk boundaries.
+// Kept small, so a short text straddles chunk boundaries.
 const testChunk = 16
 
 type scanCase struct {
@@ -23,7 +23,7 @@ type scanCase struct {
 	wantErr error
 }
 
-// straddling places text and tail at every offset across the first chunks.
+// Places text and tail at every offset across the first chunks.
 func straddling(text, tail string, want bool) []scanCase {
 	var cases []scanCase
 	for off := range 3 * testChunk {
@@ -55,7 +55,7 @@ func TestContains(t *testing.T) {
 			{name: "a read error", content: iotest.ErrReader(errBoom), wantErr: errBoom},
 			{name: "a read error after a partial text", content: io.MultiReader(strings.NewReader("--need"), iotest.ErrReader(errBoom)), wantErr: errBoom},
 			{name: "found before a read error", content: io.MultiReader(strings.NewReader("--needle"), iotest.ErrReader(errBoom)), want: true},
-			{name: "reads of no bytes", content: &stutter{r: strings.NewReader("--needle")}, want: true},
+			{name: "reads of no bytes", content: &stutteringReader{r: strings.NewReader("--needle")}, want: true},
 		}},
 		{text: "", cases: []scanCase{
 			{name: "an empty text is in every content", content: strings.NewReader("x"), want: true},
@@ -123,13 +123,13 @@ func TestMatches(t *testing.T) {
 	}
 }
 
-// stutter returns no bytes and no error on every other read.
-type stutter struct {
+// Returns no bytes and no error on every other read.
+type stutteringReader struct {
 	r    io.Reader
 	idle bool
 }
 
-func (s *stutter) Read(p []byte) (int, error) {
+func (s *stutteringReader) Read(p []byte) (int, error) {
 	s.idle = !s.idle
 	if s.idle {
 		return 0, nil
@@ -137,24 +137,22 @@ func (s *stutter) Read(p []byte) (int, error) {
 	return s.r.Read(p)
 }
 
-// filler serves '-' forever.
-type filler struct{}
+type endlessReader struct{}
 
-func (filler) Read(p []byte) (int, error) {
+func (endlessReader) Read(p []byte) (int, error) {
 	for i := range p {
 		p[i] = '-'
 	}
 	return len(p), nil
 }
 
-// window fails the test when it is asked for more than max bytes at once.
-type window struct {
+type readSizeGuard struct {
 	t   *testing.T
 	max int
 	r   io.Reader
 }
 
-func (w window) Read(p []byte) (int, error) {
+func (w readSizeGuard) Read(p []byte) (int, error) {
 	if len(p) > w.max {
 		w.t.Errorf("asked for %d bytes at once, more than the window of %d", len(p), w.max)
 	}
@@ -174,7 +172,7 @@ func TestScanHoldsAWindow(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := window{t: t, max: tt.window, r: io.MultiReader(io.LimitReader(filler{}, size), strings.NewReader("needle"))}
+			r := readSizeGuard{t: t, max: tt.window, r: io.MultiReader(io.LimitReader(endlessReader{}, size), strings.NewReader("needle"))}
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 

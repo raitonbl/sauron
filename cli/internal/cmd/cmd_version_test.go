@@ -19,10 +19,10 @@ func TestNewVersionCmd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := NewVersionCmd(build)
+			c := newVersionCmd(build)
 
 			// Act
-			out, err := execute(t, c, tt.args...)
+			out, err := executeCommand(t, c, tt.args...)
 
 			// Assert
 			if tt.wantMsg != "" {

@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 type MockBasedEngine struct {
@@ -97,13 +97,4 @@ func (m *MockBasedEngine) JobLogShouldNotMatch(ctx context.Context, job string, 
 
 func (m *MockBasedEngine) JobShouldHaveTheArtifacts(ctx context.Context, job string, artifacts []string) error {
 	return m.Called(ctx, job, artifacts).Error(0)
-}
-
-// nextContext is the ctx a mocked action returns: the one set with Return, else the
-// one it was given.
-func nextContext(args mock.Arguments, ctx context.Context) context.Context {
-	if next, ok := args.Get(0).(context.Context); ok {
-		return next
-	}
-	return ctx
 }

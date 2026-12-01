@@ -7,14 +7,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-func TestData(t *testing.T) {
+func TestTemplateData(t *testing.T) {
 	at := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 	full := RunContext{
 		Parameters:    map[string]string{"version": "1.2.3"},
-		Configuration: map[string]any{"execution": map[string]any{"concurrency": 1}},
+		Configuration: map[string]any{"execution": map[string]any{"scenario_timeout": "30m0s"}},
 		Repository:    Repository{Kind: "gitlab", URL: "https://gitlab.local"},
 		Engine:        Engine{Name: "argo-prod", Kind: "argo-workflows", URL: "https://argo.local", Namespace: "ci"},
 	}
@@ -42,14 +42,14 @@ func TestData(t *testing.T) {
 			name: "every namespace",
 			rc:   full,
 			writes: func(s *State) {
-				_ = s.WithGitRef(step.GitRef{
+				_ = s.SetGitRef(step.GitRef{
 					Branch: "release/1", SHA: "0123456789abcdef", Event: step.EventMergeRequest, At: at,
 					MergeRequest: step.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
 				})
-				_ = s.WithWorkflow(step.Workflow{ID: "42", URL: "https://gitlab.local/p/42"})
+				_ = s.SetWorkflow(step.Workflow{ID: "42", URL: "https://gitlab.local/p/42"})
 				_ = s.Set("limit", 5*time.Minute)
 				_ = s.Set("tags", []string{"a", "b"})
-				s.WithDir("/tmp/s")
+				s.SetDir("/tmp/s")
 				_ = s.SetFile("report", "report.json")
 			},
 			want: map[string]any{
@@ -75,7 +75,7 @@ func TestData(t *testing.T) {
 			name: "a branch the context named, before a commit",
 			rc:   RunContext{},
 			writes: func(s *State) {
-				_ = s.WithGitRef(step.GitRef{Branch: "main"})
+				_ = s.SetGitRef(step.GitRef{Branch: "main"})
 			},
 			want: map[string]any{
 				"Parameters":    map[string]any{},
@@ -98,7 +98,7 @@ func TestData(t *testing.T) {
 			s.Seal()
 
 			// Act
-			got, err := data(s, tt.rc)
+			got, err := templateData(s, tt.rc)
 
 			// Assert
 			require.NoError(t, err)
@@ -107,9 +107,9 @@ func TestData(t *testing.T) {
 	}
 }
 
-func TestDynamicValues(t *testing.T) {
+func TestDynamicValueFields(t *testing.T) {
 	// Act
-	got := DynamicValues()
+	got := DynamicValueFields()
 
 	// Assert
 	var paths []string
@@ -128,16 +128,16 @@ func TestDynamicValues(t *testing.T) {
 	}
 }
 
-func TestDynamicValueDescriptionsAreUsed(t *testing.T) {
+func TestDynamicValueFieldDescriptionsAreUsed(t *testing.T) {
 	// Arrange
 	paths := map[string]bool{}
-	for _, v := range DynamicValues() {
+	for _, v := range DynamicValueFields() {
 		paths[v.Path] = true
 	}
 
 	// Act
 	var stale []string
-	for path := range dynamicValueDescriptions {
+	for path := range dynamicValueFieldDescriptions {
 		if !paths[path] {
 			stale = append(stale, path)
 		}
@@ -147,7 +147,7 @@ func TestDynamicValueDescriptionsAreUsed(t *testing.T) {
 	assert.Empty(t, stale)
 }
 
-func TestFormatConvertsBack(t *testing.T) {
+func TestFormatValueConvertsBack(t *testing.T) {
 	tests := []struct {
 		placeholder string
 		value       any
@@ -169,7 +169,7 @@ func TestFormatConvertsBack(t *testing.T) {
 			d := single(t, "{"+tt.placeholder+"}")
 
 			// Act
-			got, err := format(tt.value)
+			got, err := formatValue(tt.value)
 
 			// Assert
 			require.NoError(t, err)
@@ -181,7 +181,7 @@ func TestFormatConvertsBack(t *testing.T) {
 	}
 }
 
-func TestFormatRefuses(t *testing.T) {
-	_, err := format(step.Table{})
+func TestFormatValueRefuses(t *testing.T) {
+	_, err := formatValue(step.Table{})
 	assert.ErrorContains(t, err, "is not a placeholder's value")
 }

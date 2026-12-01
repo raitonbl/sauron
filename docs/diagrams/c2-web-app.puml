@@ -1,0 +1,23 @@
+@startuml c2-web-app
+!include <C4/C4_Container>
+!include style.puml
+!include model.puml
+
+LAYOUT_TOP_DOWN()
+title The web app
+
+$ctx_operator()
+
+System_Boundary(sauron, "Sauron") {
+  $ctr_cli()
+  $ctr_webapp()
+  $ctr_report()
+}
+
+Rel_D(ctx_operator, ctr_cli, "Starts sauron", "CLI")
+Rel_R(ctr_cli, ctr_webapp, "Serves, with its data, on loopback", "HTTP")
+Rel(ctx_operator, ctr_webapp, "Uses in a browser", "browser")
+Rel(ctr_cli, ctr_report, "Writes the report directory of each execution", "files")
+
+SHOW_LEGEND()
+@enduml

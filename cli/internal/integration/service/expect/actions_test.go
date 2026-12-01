@@ -9,18 +9,16 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 var errApprovals = errors.New("acme: approvals take no variables")
 
-// newTriggerSource returns a JobTrigger source with jobs matched by member, read as
-// the next poll each time, then the last one again.
-func newTriggerSource(t *testing.T, polls ...[]Job) *MockBasedTriggerSource {
-	src := &MockBasedTriggerSource{}
+func newTriggerSource(t *testing.T, polls ...[]Job) *MockBasedTriggerRunSource {
+	src := &MockBasedTriggerRunSource{}
 	src.Test(t)
 	t.Cleanup(func() { src.AssertExpectations(t) })
-	src.On("Match", mock.Anything, mock.Anything).Return(member).Maybe()
+	src.On("Match", mock.Anything, mock.Anything).Return(matchesJobOrMember).Maybe()
 	src.On("Jobs", mock.Anything, testRun, false).Return(sequence(polls...), nil).Maybe()
 	return src
 }
@@ -72,15 +70,15 @@ func TestExpectationsUserTriggersJobRejections(t *testing.T) {
 	variables := []service.Variable{{Name: "TARGET", Value: "staging"}}
 	tests := []struct {
 		name      string
-		src       func(*testing.T) Source[int64]
+		src       func(*testing.T) RunSource[int64]
 		opts      []Option
 		variables []service.Variable
 		wantErr   error
 		wantMsg   string
 	}{
-		{name: "a source that cannot trigger", src: func(t *testing.T) Source[int64] { return newSource(t) }, wantErr: errNoTrigger, wantMsg: "acme: triggering a job is not supported"},
-		{name: "variables the provider takes none of", src: func(t *testing.T) Source[int64] { return newTriggerSource(t, nil) }, opts: []Option{WithoutTriggerVariables(errApprovals)}, variables: variables, wantErr: errApprovals, wantMsg: "acme: approvals take no variables"},
-		{name: "the job finishes first", src: func(t *testing.T) Source[int64] {
+		{name: "a source that cannot trigger", src: func(t *testing.T) RunSource[int64] { return newSource(t) }, wantErr: errNoTrigger, wantMsg: "acme: triggering a job is not supported"},
+		{name: "variables the provider takes none of", src: func(t *testing.T) RunSource[int64] { return newTriggerSource(t, nil) }, opts: []Option{WithoutTriggerVariables(errApprovals)}, variables: variables, wantErr: errApprovals, wantMsg: "acme: approvals take no variables"},
+		{name: "the job finishes first", src: func(t *testing.T) RunSource[int64] {
 			return newTriggerSource(t, []Job{{Name: "deploy", Status: service.StatusSucceeded}})
 		}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: job deploy: unexpected status: ended SUCCEEDED, expected WAITING"},
 	}

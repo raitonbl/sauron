@@ -1,4 +1,4 @@
-module github.com/delfimarime/sauron/integration-test
+module github.com/raitonbl/sauron/integration-test
 
 go 1.27
 

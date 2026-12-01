@@ -9,16 +9,16 @@ import (
 	gh "github.com/google/go-github/v93/github"
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/gitlab"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/gitlab"
 )
 
 var (
-	ErrNoRepository = errors.New("builtin: the configuration names no repository")
+	errNoRepository = errors.New("builtin: the configuration names no repository")
 )
 
 func newGitlabClient(cfg config.Configuration, hc *http.Client) (*gl.Client, error) {
-	opts := []gl.ClientOptionFunc{gl.WithHTTPClient(gitlab.NewHTTPClient(hc))}
+	opts := []gl.ClientOptionFunc{gl.WithHTTPClient(gitlab.NewTokenSafeHTTPClient(hc))}
 	if cfg.Repository.URL != "" {
 		opts = append(opts, gl.WithBaseURL(cfg.Repository.URL))
 	}

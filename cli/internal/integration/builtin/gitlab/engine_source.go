@@ -10,15 +10,15 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 )
 
-type source struct {
+type runSource struct {
 	e *CI
 }
 
-func (s source) Run(ctx context.Context, pipeline int64) (expect.Run, error) {
+func (s runSource) Run(ctx context.Context, pipeline int64) (expect.Run, error) {
 	p, _, err := s.e.client.Pipelines.GetPipeline(s.e.state.project.ID, pipeline, gl.WithContext(ctx))
 	if err != nil {
 		return expect.Run{}, fmt.Errorf(providerName+": pipeline %d: %w", pipeline, err)
@@ -27,9 +27,8 @@ func (s source) Run(ctx context.Context, pipeline int64) (expect.Run, error) {
 	return expect.Run{Status: st, StatusErr: err, Duration: time.Duration(p.Duration) * time.Second}, nil
 }
 
-// How each starts comes from GraphQL, since the REST API does not say whether a job is manual once it
-// has been played.
-func (s source) Jobs(ctx context.Context, pipeline int64, withStart bool) ([]expect.Job, error) {
+// withStart costs a GraphQL call: REST does not say whether a played job was manual.
+func (s runSource) Jobs(ctx context.Context, pipeline int64, withStart bool) ([]expect.Job, error) {
 	project := s.e.state.project
 	native, err := s.e.listJobs(ctx, project, pipeline)
 	if err != nil {
@@ -37,30 +36,30 @@ func (s source) Jobs(ctx context.Context, pipeline int64, withStart bool) ([]exp
 	}
 	var manual map[string]bool
 	if withStart {
-		if manual, err = s.manual(ctx, project, pipeline); err != nil {
+		if manual, err = s.manualJobsOf(ctx, project, pipeline); err != nil {
 			return nil, err
 		}
 	}
 	jobs := make([]expect.Job, 0, len(native))
 	for _, j := range native {
-		jobs = append(jobs, toJob(j, manual))
+		jobs = append(jobs, s.toJob(j, manual))
 	}
 	return jobs, nil
 }
 
 // The pipeline's IID is read once per pipeline.
-func (s source) manual(ctx context.Context, project *gl.Project, pipeline int64) (map[string]bool, error) {
-	if s.e.state.pipelineIID.pipeline != pipeline {
+func (s runSource) manualJobsOf(ctx context.Context, project *gl.Project, pipeline int64) (map[string]bool, error) {
+	if s.e.state.cachedPipelineIID.pipeline != pipeline {
 		p, _, err := s.e.client.Pipelines.GetPipeline(project.ID, pipeline, gl.WithContext(ctx))
 		if err != nil {
 			return nil, fmt.Errorf(providerName+": pipeline %d: %w", pipeline, err)
 		}
-		s.e.state.pipelineIID.pipeline, s.e.state.pipelineIID.iid = pipeline, p.IID
+		s.e.state.cachedPipelineIID.pipeline, s.e.state.cachedPipelineIID.iid = pipeline, p.IID
 	}
-	return s.e.manualJobs(ctx, project, s.e.state.pipelineIID.iid)
+	return s.e.manualJobs(ctx, project, s.e.state.cachedPipelineIID.iid)
 }
 
-func (s source) Log(ctx context.Context, _ int64, j expect.Job, w io.Writer) error {
+func (s runSource) Log(ctx context.Context, _ int64, j expect.Job, w io.Writer) error {
 	p := fmt.Sprintf("projects/%d/jobs/%d/trace", s.e.state.project.ID, j.ID)
 	req, err := s.e.client.NewRequest(http.MethodGet, p, nil, []gl.RequestOptionFunc{gl.WithContext(ctx)})
 	if err == nil {
@@ -72,12 +71,12 @@ func (s source) Log(ctx context.Context, _ int64, j expect.Job, w io.Writer) err
 	return nil
 }
 
-func (source) Match(ref, name string) bool {
-	return matchesRef(ref, name)
+func (s runSource) Match(ref, name string) bool {
+	return s.matchesRef(ref, name)
 }
 
-// toJob reads a GitLab job in the model. manual is nil when the start is not read.
-func toJob(j *gl.Job, manual map[string]bool) expect.Job {
+// manual is nil when the start is not read.
+func (s runSource) toJob(j *gl.Job, manual map[string]bool) expect.Job {
 	st, err := toStatus(j.Status)
 	job := expect.Job{
 		ID:         j.ID,
@@ -99,7 +98,7 @@ func toJob(j *gl.Job, manual map[string]bool) expect.Job {
 }
 
 // A WAITING job on GitLab is a manual one.
-func (s source) Trigger(ctx context.Context, _ int64, jobs []expect.Job, variables []service.Variable) error {
+func (s runSource) Trigger(ctx context.Context, _ int64, jobs []expect.Job, variables []service.Variable) error {
 	opts := &gl.PlayJobOptions{}
 	if variables != nil {
 		vars := make([]*gl.JobVariableOptions, 0, len(variables))
@@ -130,9 +129,9 @@ func (e *CI) listJobs(ctx context.Context, project *gl.Project, pipeline int64) 
 
 // "unit-test" names the job, or every member of a matrix job: GitLab names them
 // "unit-test: [linux, 18]". "unit-test[linux, 18]" names one member.
-func matchesRef(ref, name string) bool {
-	if r := expect.ParseJobRef(ref); r.Member {
-		return name == r.Name+": ["+r.Values+"]"
+func (s runSource) matchesRef(ref, name string) bool {
+	if r := expect.ParseJobRef(ref); r.IsMatrixMember {
+		return name == r.Name+": ["+r.MatrixValues+"]"
 	}
 	return name == ref || strings.HasPrefix(name, ref+": [")
 }

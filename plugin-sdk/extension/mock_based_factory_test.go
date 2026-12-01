@@ -16,6 +16,11 @@ func (m *MockBasedFactory) Capabilities() []Capability {
 	return capabilities
 }
 
+func (m *MockBasedFactory) Metadata() Metadata {
+	metadata, _ := m.Called().Get(0).(Metadata)
+	return metadata
+}
+
 func (m *MockBasedFactory) Schema() Schema {
 	schema, _ := m.Called().Get(0).(Schema)
 	return schema

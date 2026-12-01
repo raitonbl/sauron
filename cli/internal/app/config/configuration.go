@@ -17,38 +17,38 @@ type Configuration struct {
 	Repository Repository        `mapstructure:"repository"`
 	Engines    map[string]Engine `mapstructure:"engines"`
 	EngineName string            `mapstructure:"-"`
-	// Parameters belong to one run, never to the configuration file.
 	Parameters map[string]string `mapstructure:"-"`
-	// PluginEnvironment holds every <EnvPrefix>_PLUGIN_* variable set, by name; only the
-	// plugin host, which knows the plugins' schemas, resolves them.
+	// Every <EnvPrefix>_PLUGIN_* variable; only the plugin host, which knows the schemas, resolves them.
 	PluginEnvironment map[string]string `mapstructure:"-"`
-	Host              Host              `mapstructure:"-"`
-	// EnvPrefix is the one Load was given, so a message can name a variable it reads.
-	EnvPrefix  string            `mapstructure:"-"`
-	Execution  Execution         `mapstructure:"execution"`
-	Home       string            `mapstructure:"home"`
-	Plugins    map[string]Plugin `mapstructure:"plugins"`
-	Types      map[string]Type   `mapstructure:"types"`
-	Log        Log               `mapstructure:"log"`
-	HTTP       HTTP              `mapstructure:"http"`
-	Archive    Archive           `mapstructure:"archive"`
-	Registries Registries        `mapstructure:"registries"`
+	HostFiles         HostFiles         `mapstructure:"-"`
+	// The one Load was given, so a message can name a variable it reads.
+	EnvPrefix string `mapstructure:"-"`
+	// The most scenarios one run executes at once: a run's, never the file's.
+	Concurrency int               `mapstructure:"-"`
+	Execution   Execution         `mapstructure:"execution"`
+	Home        string            `mapstructure:"home"`
+	Plugins     map[string]Plugin `mapstructure:"plugins"`
+	Types       map[string]Type   `mapstructure:"types"`
+	Log         Log               `mapstructure:"log"`
+	HTTP        HTTP              `mapstructure:"http"`
+	Archive     Archive           `mapstructure:"archive"`
+	Registries  Registries        `mapstructure:"registries"`
+	Web         Web               `mapstructure:"web"`
 }
 
 type Execution struct {
 	ScenarioTimeout      time.Duration `mapstructure:"scenario_timeout"`
 	PostExecutionCleanup Cleanup       `mapstructure:"post_execution_cleanup"`
-	Concurrency          int           `mapstructure:"concurrency"`
 	Commands             Commands      `mapstructure:"commands"`
-	Logs                 Logs          `mapstructure:"logs"`
+	Logs                 JobLogs       `mapstructure:"logs"`
 	Poll                 Poll          `mapstructure:"poll"`
 }
 
-type Logs struct {
+type JobLogs struct {
 	MaxSize Size `mapstructure:"max_size"`
 }
 
-// Poll is how a step waits: the first probe is immediate, the next follows after Initial,
+// How a step waits: the first probe is immediate, the next follows after Initial,
 // and the interval doubles up to Max.
 type Poll struct {
 	Initial time.Duration `mapstructure:"initial"`
@@ -78,8 +78,7 @@ var (
 	identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
-// validate refuses a name of the application's own (<envPrefix>_*), which may hold a
-// secret.
+// A name of the application's own (<envPrefix>_*) is refused: it may hold a secret.
 func (c Commands) validate(envPrefix string) error {
 	errs := make([]error, 0, len(c.Environment))
 	for _, name := range c.Environment {
@@ -108,30 +107,31 @@ func (c Configuration) Engine() (Engine, bool) {
 	return e, ok
 }
 
-// Concurrency is the most scenarios a run executes at once: the execution limit (GOMAXPROCS when not positive),
-// capped by the selected engine's.
-func (c Configuration) Concurrency() int {
-	n := c.Execution.Concurrency
-	if n <= 0 {
-		n = runtime.GOMAXPROCS(0)
-	}
-	if engine, ok := c.Engine(); ok && engine.Concurrency != nil {
-		n = min(n, *engine.Concurrency)
-	}
-	return n
+// The ceiling on the scenarios that run at once, every run counted.
+func MachineConcurrencyLimit() int {
+	return runtime.GOMAXPROCS(0)
 }
 
-// Public holds no token and no plugin settings, which may hold some.
+// The os.MkdirTemp pattern of a report folder the application chooses, named as the home folder is (sauron-report-*).
+func (c Configuration) ReportDirectoryPattern() string {
+	return strings.ToLower(c.EnvPrefix) + "-report-*"
+}
+
 func (c Configuration) Public() map[string]any {
+	return c.prune(c.PublicWithEmpty())
+}
+
+// Holds no token and no plugin settings, which may hold some. Every key stays, so a dynamic value
+// may name one that is not set.
+func (c Configuration) PublicWithEmpty() map[string]any {
 	engines := make(map[string]any, len(c.Engines))
 	for name, e := range c.Engines {
-		engines[name] = map[string]any{"kind": e.Kind, "url": e.URL, "namespace": e.Namespace, "refParameter": e.RefParameter, "$ref": e.Ref}
+		engines[name] = map[string]any{"kind": e.Kind, "url": e.URL, "namespace": e.Namespace, "refParameter": e.GitRefParameter, "$ref": e.Ref}
 	}
 	return map[string]any{
 		"repository": map[string]any{"kind": c.Repository.Kind, "url": c.Repository.URL},
 		"engines":    engines,
 		"execution": map[string]any{
-			"concurrency":            c.Execution.Concurrency,
 			"scenario_timeout":       c.Execution.ScenarioTimeout.String(),
 			"post_execution_cleanup": map[string]any{"enabled": c.Execution.PostExecutionCleanup.Enabled},
 			"commands": map[string]any{
@@ -143,7 +143,28 @@ func (c Configuration) Public() map[string]any {
 	}
 }
 
-// validate leaves to the command that runs scenarios whether a repository or an engine is needed at all.
+// Drops in place, recursively, every key whose value is an empty string, list or map.
+func (c Configuration) prune(m map[string]any) map[string]any {
+	for k, v := range m {
+		switch v := v.(type) {
+		case map[string]any:
+			if len(c.prune(v)) == 0 {
+				delete(m, k)
+			}
+		case string:
+			if v == "" {
+				delete(m, k)
+			}
+		case []string:
+			if len(v) == 0 {
+				delete(m, k)
+			}
+		}
+	}
+	return m
+}
+
+// Leaves to the command that runs scenarios whether a repository or an engine is needed at all.
 func (c Configuration) validate(envPrefix string) error {
 	errs := []error{c.Repository.validate()}
 	var defaults []string
@@ -160,7 +181,7 @@ func (c Configuration) validate(envPrefix string) error {
 		errs = append(errs, fmt.Errorf("engines %s are all default: mark at most one default: true", strings.Join(defaults, ", ")))
 	}
 	errs = append(errs, c.validatePlugins(), c.validateTypes(), c.HTTP.validate(c.Repository),
-		c.Registries.validate(c.HTTP.Servers), c.Execution.validate(), c.Execution.Commands.validate(envPrefix), c.Archive.validate())
+		c.Registries.validate(c.HTTP.Servers), c.Execution.validate(), c.Execution.Commands.validate(envPrefix), c.Archive.validate(), c.Web.validate())
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -176,6 +197,11 @@ func (c Configuration) selectEngine(name string) (string, error) {
 	}
 	for _, n := range slices.Sorted(maps.Keys(c.Engines)) {
 		if c.Engines[n].Default {
+			return n, nil
+		}
+	}
+	if len(c.Engines) == 1 {
+		for n := range c.Engines {
 			return n, nil
 		}
 	}

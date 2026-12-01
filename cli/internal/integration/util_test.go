@@ -13,13 +13,13 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin"
-	builtinmock "github.com/delfimarime/sauron/cli/internal/integration/builtin/mock"
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin"
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 var errBoom = errors.New("boom")
@@ -37,8 +37,8 @@ var (
 	typeOfGitEngine           = reflect.TypeFor[service.GitEngine]()
 	typeOfMergeRequestStarter = reflect.TypeFor[service.MergeRequestStarter]()
 	typeOfDownloader          = reflect.TypeFor[service.Downloader]()
-	typeOfChecksum            = reflect.TypeFor[service.Checksum]()
-	typeOfArchive             = reflect.TypeFor[service.Archive]()
+	typeOfChecksum            = reflect.TypeFor[service.Checksums]()
+	typeOfArchive             = reflect.TypeFor[service.Archives]()
 	typeOfArtifacts           = reflect.TypeFor[service.Artifacts]()
 	typeOfPackages            = reflect.TypeFor[service.Packages]()
 	typeOfFiles               = reflect.TypeFor[service.Files]()
@@ -47,35 +47,35 @@ var (
 	typeOfContainers          = reflect.TypeFor[service.Containers]()
 )
 
-func typesOf(t *testing.T, cfg config.Configuration) runtime.Types {
+func typesOf(t *testing.T, cfg config.Configuration) runtime.ParameterTypes {
 	t.Helper()
-	types, err := newTypes(cfg)
+	types, err := newParameterTypes(cfg)
 	require.NoError(t, err)
 	return types
 }
 
-func declared(t *testing.T, types runtime.Types, plugin string, bind func(Scope) runtime.Invoker, texts ...string) []Definition {
+func declared(t *testing.T, types runtime.ParameterTypes, plugin string, bind func(ScenarioScope) runtime.Invoker, texts ...string) []SentenceDefinition {
 	t.Helper()
-	out := make([]Definition, len(texts))
+	out := make([]SentenceDefinition, len(texts))
 	for i, text := range texts {
 		d, err := runtime.Declare(expression.MustParse(text), types)
 		require.NoError(t, err)
-		out[i] = Definition{Keyword: "Then", Text: text, Source: plugin, Declaration: d, Bind: bind}
+		out[i] = SentenceDefinition{Keyword: "Then", Text: text, Source: plugin, Declaration: d, Bind: bind}
 	}
 	return out
 }
 
-func sourceOf(t *testing.T, definitions []Definition, err error) *MockBasedSource {
+func sourceOf(t *testing.T, definitions []SentenceDefinition, err error) *MockBasedSentenceSource {
 	t.Helper()
-	s := &MockBasedSource{}
+	s := &MockBasedSentenceSource{}
 	s.On("Definitions", mock.Anything, mock.Anything).Return(definitions, err).Once()
 	t.Cleanup(func() { s.AssertExpectations(t) })
 	return s
 }
 
-func loaded(t *testing.T, cfg config.Configuration, sources ...Source) *catalog {
+func loaded(t *testing.T, cfg config.Configuration, sources ...sentenceSource) *sentenceCatalog {
 	t.Helper()
-	c := &catalog{}
+	c := &sentenceCatalog{}
 	require.NoError(t, c.load(t.Context(), cfg, typesOf(t, cfg), sources))
 	return c
 }
@@ -120,16 +120,14 @@ func idleCleaner() *MockBasedCleaner {
 	return c
 }
 
-// scopeOf returns a scope whose driver and tools answer every method, and the mock that
-// answers each contract's methods. A MergeRequestStarter's driver is also a GitEngine,
-// as GitLab's CI is.
-func scopeOf(engine reflect.Type) (Scope, map[reflect.Type]*mock.Mock) {
+// A MergeRequestStarter's driver is also a GitEngine, as GitLab's CI is.
+func scopeOf(engine reflect.Type) (ScenarioScope, map[reflect.Type]*mock.Mock) {
 	repository := &servicemock.MockBasedRepository{}
 	expectEvery(&repository.Mock, typeOfRepository)
 	tools := &builtinmock.MockBasedToolkit{}
 	expectEvery(&tools.MockBasedDownloader.Mock, typeOfDownloader)
-	expectEvery(&tools.MockBasedChecksum.Mock, typeOfChecksum)
-	expectEvery(&tools.MockBasedArchive.Mock, typeOfArchive)
+	expectEvery(&tools.MockBasedChecksums.Mock, typeOfChecksum)
+	expectEvery(&tools.MockBasedArchives.Mock, typeOfArchive)
 	expectEvery(&tools.MockBasedArtifacts.Mock, typeOfArtifacts)
 	expectEvery(&tools.MockBasedPackages.Mock, typeOfPackages)
 	expectEvery(&tools.MockBasedFiles.Mock, typeOfFiles)
@@ -139,8 +137,8 @@ func scopeOf(engine reflect.Type) (Scope, map[reflect.Type]*mock.Mock) {
 	mocks := map[reflect.Type]*mock.Mock{
 		typeOfRepository: &repository.Mock,
 		typeOfDownloader: &tools.MockBasedDownloader.Mock,
-		typeOfChecksum:   &tools.MockBasedChecksum.Mock,
-		typeOfArchive:    &tools.MockBasedArchive.Mock,
+		typeOfChecksum:   &tools.MockBasedChecksums.Mock,
+		typeOfArchive:    &tools.MockBasedArchives.Mock,
 		typeOfArtifacts:  &tools.MockBasedArtifacts.Mock,
 		typeOfPackages:   &tools.MockBasedPackages.Mock,
 		typeOfFiles:      &tools.MockBasedFiles.Mock,
@@ -153,27 +151,36 @@ func scopeOf(engine reflect.Type) (Scope, map[reflect.Type]*mock.Mock) {
 		e := &servicemock.MockBasedEngine{}
 		expectEvery(&e.Mock, typeOfEngine)
 		mocks[typeOfEngine] = &e.Mock
-		return Scope{Driver: driverOf(repository, e, idleCleaner()), Tools: tools}, mocks
+		return ScenarioScope{Driver: driverOf(repository, e, idleCleaner()), Tools: tools}, mocks
 	case typeOfGitEngine, typeOfMergeRequestStarter:
 		e := &servicemock.MockBasedGitEngine{}
 		expectEvery(&e.Mock, typeOfGitEngine)
 		mocks[typeOfEngine], mocks[typeOfGitEngine] = &e.Mock, &e.Mock
 		if engine == typeOfGitEngine {
-			return Scope{Driver: driverOf(repository, e, idleCleaner()), Tools: tools}, mocks
+			return ScenarioScope{Driver: driverOf(repository, e, idleCleaner()), Tools: tools}, mocks
 		}
 		m := &servicemock.MockBasedMergeRequestStarter{}
 		expectEvery(&m.Mock, typeOfMergeRequestStarter)
 		mocks[typeOfMergeRequestStarter] = &m.Mock
-		return Scope{Driver: driverOf(repository, mergeRequestCI{e, m}, idleCleaner()), Tools: tools}, mocks
+		return ScenarioScope{Driver: driverOf(repository, mergeRequestCI{e, m}, idleCleaner()), Tools: tools}, mocks
 	default:
 		panic(fmt.Sprintf("scopeOf: no test driver for %v", engine))
 	}
 }
 
-type recorder map[string]any
+func newStepRegistry() *MockBasedStepRegistry {
+	r := &MockBasedStepRegistry{}
+	r.On("Step", mock.Anything, mock.Anything)
+	return r
+}
 
-func (r recorder) Step(expr, stepFunc any) {
-	r[expr.(*regexp.Regexp).String()] = stepFunc //nolint:forcetypeassert // the catalog passes compiled matchers
+// The step functions r was given, by the pattern of their matcher.
+func stepsOf(r *MockBasedStepRegistry) map[string]any {
+	steps := make(map[string]any, len(r.Calls))
+	for _, call := range r.Calls {
+		steps[call.Arguments.Get(0).(*regexp.Regexp).String()] = call.Arguments.Get(1) //nolint:forcetypeassert // the catalog passes compiled matchers
+	}
+	return steps
 }
 
 func expectEvery(m *mock.Mock, api reflect.Type) {
@@ -203,7 +210,6 @@ func godogTable(rows [][]string) *godog.Table {
 	return t
 }
 
-// callStep calls step as godog does, with t's context first, and returns what it returns.
 func callStep(t *testing.T, step any, args ...any) (context.Context, error) {
 	t.Helper()
 	in := []reflect.Value{reflect.ValueOf(t.Context())}

@@ -3,7 +3,7 @@ package builtin
 import (
 	"context"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 func (t *toolkit) FileShouldHaveChecksum(_ context.Context, file string, alg service.Algorithm, digest string) error {
@@ -11,7 +11,7 @@ func (t *toolkit) FileShouldHaveChecksum(_ context.Context, file string, alg ser
 }
 
 func (t *toolkit) FileShouldMatchChecksumFile(ctx context.Context, file string, sums service.FileRef) error {
-	return t.onFile(file, t.againstSums(ctx, sums))
+	return t.onFile(file, t.checksumFileCheck(ctx, sums))
 }
 
 func (t *toolkit) ChecksumIsSaved(ctx context.Context, alg service.Algorithm, file, key string) (context.Context, error) {
@@ -24,13 +24,13 @@ func (t *toolkit) ChecksumIsSaved(ctx context.Context, alg service.Algorithm, fi
 	})
 }
 
-// againstSums checks a file against the checksum file sums, which is read after the file.
-func (t *toolkit) againstSums(ctx context.Context, sums service.FileRef) func(path string) error {
+// The checksum file is read after the checked file.
+func (t *toolkit) checksumFileCheck(ctx context.Context, sums service.FileRef) func(path string) error {
 	return func(p string) error {
-		s, err := t.ref(ctx, sums)
+		s, err := t.resolveFileRef(ctx, sums)
 		if err != nil {
 			return err
 		}
-		return t.hasher.VerifyFile(p, s)
+		return t.hasher.VerifyAgainstChecksumFile(p, s)
 	}
 }

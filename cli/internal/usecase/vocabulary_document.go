@@ -1,13 +1,17 @@
 package usecase
 
-// The version and kind of the document; cli/api/vocabulary/<version>/ holds its JSON
-// Schema.
+import (
+	"fmt"
+	"io"
+)
+
+// cli/api/vocabulary/<version>/ holds the document's JSON Schema.
 const (
-	vocabularyAPIVersion = "sauron.delfimarime.github.io/v1alpha1"
+	vocabularyAPIVersion = "sauron.raitonbl.github.io/v1alpha1"
 	vocabularyKind       = "Vocabulary"
 )
 
-// Vocabulary is the document: every key is always written but a sentence's block.
+// Every key is always written, except a sentence's block.
 type Vocabulary struct {
 	APIVersion string             `json:"apiVersion" yaml:"apiVersion"`
 	Kind       string             `json:"kind"       yaml:"kind"`
@@ -26,8 +30,7 @@ type VocabularyCLI struct {
 	Hash    string `json:"hash"    yaml:"hash"`
 }
 
-// VocabularySpec is the vocabulary: types sorted by name, dynamic values by path, sentences by
-// keyword (Given, When, Then), then text, then source.
+// Types are sorted by name, dynamic values by path, sentences by keyword (Given, When, Then), then text, then source.
 type VocabularySpec struct {
 	Types         []VocabularyType         `json:"types"         yaml:"types"`
 	DynamicValues []VocabularyDynamicValue `json:"dynamicValues" yaml:"dynamicValues"`
@@ -38,6 +41,7 @@ type VocabularyType struct {
 	Name        string         `json:"name"        yaml:"name"`
 	Description string         `json:"description" yaml:"description"`
 	Schema      map[string]any `json:"schema"      yaml:"schema"`
+	Examples    []string       `json:"examples"    yaml:"examples"`
 	Builtin     bool           `json:"builtin"     yaml:"builtin"`
 }
 
@@ -51,14 +55,13 @@ type VocabularySentence struct {
 	Text        string `json:"text"        yaml:"text"`
 	Description string `json:"description" yaml:"description"`
 	Example     string `json:"example"     yaml:"example"`
-	// Source is core or the name of the plugin that declares the sentence.
+	// Core or the name of the plugin that declares the sentence.
 	Source     string                `json:"source"          yaml:"source"`
 	Parameters []VocabularyParameter `json:"parameters"      yaml:"parameters"`
 	Block      *VocabularyBlock      `json:"block,omitempty" yaml:"block,omitempty"`
 }
 
-// VocabularyParameter is a placeholder of a sentence. Name is the placeholder as written between
-// its braces, and so is Type: a name in Types, or enum:<choices> for the enum type.
+// Name and Type are both the placeholder as written between its braces: a name in Types, or enum:<choices>.
 type VocabularyParameter struct {
 	Name string `json:"name" yaml:"name"`
 	Type string `json:"type" yaml:"type"`
@@ -66,7 +69,7 @@ type VocabularyParameter struct {
 
 type VocabularyBlock struct {
 	Kind string `json:"kind" yaml:"kind"`
-	// Columns are a table's, when known: a plugin's table declares none.
+	// A table's, when known: a plugin's table declares none.
 	Columns []VocabularyColumn `json:"columns,omitempty" yaml:"columns,omitempty"`
 }
 
@@ -79,4 +82,15 @@ type VocabularyColumn struct {
 	Name     string `json:"name"     yaml:"name"`
 	Required bool   `json:"required" yaml:"required"`
 	Type     string `json:"type" yaml:"type"`
+}
+
+// Writes the document indented by two; JSON leaves <, > and & as they are.
+func (v *Vocabulary) Encode(w io.Writer, format string) error {
+	if err := CheckDocumentFormat(format); err != nil {
+		return err
+	}
+	if err := EncodeDocument(w, v, format); err != nil {
+		return fmt.Errorf("encode vocabulary: %w", err)
+	}
+	return nil
 }

@@ -9,25 +9,22 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol"
 )
 
-type launcher func(name, path string) (pluginExtension, error)
+type launcher func(alias, path string) (pluginExtension, error)
 
-// logger receives go-plugin's events and the plugin's own logs; relay, nil when Sauron
-// records no traces, receives the plugin's spans once it is configured; tp records a
-// span per call to it. The process gets none of Sauron's environment, so the repository
-// token never reaches it.
+// The process gets none of Sauron's environment, so the repository token never reaches it.
 func newLauncher(logger hclog.Logger, relay telemetry.Relay, tp trace.TracerProvider) launcher {
-	return func(name, path string) (pluginExtension, error) {
+	return func(alias, path string) (pluginExtension, error) {
 		client := goplugin.NewClient(&goplugin.ClientConfig{
 			HandshakeConfig:  protocol.Handshake,
 			Cmd:              exec.Command(path),
 			AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
 			SkipHostEnv:      true,
 			AutoMTLS:         true,
-			Logger:           logger.Named(name),
+			Logger:           logger.Named(alias),
 			GRPCDialOptions:  []grpc.DialOption{grpc.WithStatsHandler(telemetry.GRPCClientHandler(tp))},
 			Plugins:          goplugin.PluginSet{string(protocol.KindExtension): extensionPlugin{relay: relay}},
 		})

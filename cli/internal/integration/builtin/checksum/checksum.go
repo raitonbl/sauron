@@ -14,21 +14,22 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 var (
-	errAlgorithm = errors.New("checksum: unknown algorithm")
-	errDigest    = errors.New("checksum: digest")
-	errSums      = errors.New("checksum: checksum file")
+	errUnknownAlgorithm = errors.New("checksum: unknown algorithm")
+	errInvalidDigest    = errors.New("checksum: digest")
+	errChecksumFile     = errors.New("checksum: checksum file")
 )
 
 var (
 	hexDigest = regexp.MustCompile(`^[0-9a-fA-F]+$`)
-	// gnuLine is a sha256sum line: the digest, then two spaces or a space and a star.
+	// A sha256sum line: the digest, then two spaces or a space and a star.
 	gnuLine = regexp.MustCompile(`^([0-9a-fA-F]+) [ *](.+)$`)
-	// bsdLine is the BSD form, also written by sha256sum --tag.
+	// The BSD form, also written by sha256sum --tag.
 	bsdLine = regexp.MustCompile(`^[A-Za-z0-9-]+ \((.+)\) = ([0-9a-fA-F]+)$`)
 )
 
@@ -38,11 +39,11 @@ func New() *Hasher {
 	return &Hasher{}
 }
 
-// Sum is the lowercase hex digest of the file at path.
+// Returns the lowercase hex digest of the file at path.
 func (h *Hasher) Sum(path string, alg service.Algorithm) (string, error) {
 	d := alg.New()
 	if d == nil {
-		return "", fmt.Errorf("%w: %q", errAlgorithm, alg)
+		return "", fmt.Errorf("%w: %q", errUnknownAlgorithm, alg)
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -55,27 +56,27 @@ func (h *Hasher) Sum(path string, alg service.Algorithm) (string, error) {
 	return hex.EncodeToString(d.Sum(nil)), nil
 }
 
-// Verify checks the file at path has digest, hex in any case.
+// Checks the file at path has digest, hex in any case.
 func (h *Hasher) Verify(path string, alg service.Algorithm, digest string) error {
 	want := strings.ToLower(strings.TrimSpace(digest))
 	if d := alg.New(); d != nil && (len(want) != 2*d.Size() || !hexDigest.MatchString(want)) {
-		return fmt.Errorf("%w %q: not a %s digest of %d hex digits", errDigest, digest, alg, 2*d.Size())
+		return fmt.Errorf("%w %q: not a %s digest of %d hex digits", errInvalidDigest, digest, alg, 2*d.Size())
 	}
 	got, err := h.Sum(path, alg)
 	if err != nil {
 		return err
 	}
 	if got != want {
-		return fmt.Errorf("checksum: %w: %s has the %s checksum %s, not %s", expect.ErrNotMet, filepath.Base(path), alg, got, want)
+		return &step.MismatchError{Expected: want, Actual: got, Err: fmt.Errorf("checksum: %w: %s has the %s checksum %s, not %s", expect.ErrNotMet, filepath.Base(path), alg, got, want)}
 	}
 	return nil
 }
 
-// VerifyFile checks the file at path against the checksum file at sums: the digest it
-// gives for the path's base name, the algorithm inferred from its length.
-func (h *Hasher) VerifyFile(path, sums string) error {
+// Checks the file at path against the checksum file at checksumFile: the digest it gives for the
+// path's base name, the algorithm inferred from its length.
+func (h *Hasher) VerifyAgainstChecksumFile(path, checksumFile string) error {
 	name := filepath.Base(path)
-	digest, err := digestIn(sums, name)
+	digest, err := h.digestIn(checksumFile, name)
 	if err != nil {
 		return err
 	}
@@ -84,12 +85,11 @@ func (h *Hasher) VerifyFile(path, sums string) error {
 			return h.Verify(path, alg, digest)
 		}
 	}
-	return fmt.Errorf("%w %q for %s: its length is no algorithm's", errDigest, digest, name)
+	return fmt.Errorf("%w %q for %s: its length is no algorithm's", errInvalidDigest, digest, name)
 }
 
-// digestIn is the digest the checksum file at sums gives for name: a bare digest, or the
-// one line, sha256sum or BSD, naming it or a path ending in it.
-func digestIn(sums, name string) (string, error) {
+// A bare digest, or the one sha256sum or BSD line naming name or a path ending in it.
+func (h *Hasher) digestIn(sums, name string) (string, error) {
 	f, err := os.Open(sums)
 	if err != nil {
 		return "", fmt.Errorf("checksum: %w", err)
@@ -110,30 +110,28 @@ func digestIn(sums, name string) (string, error) {
 	}
 	var found []string
 	for _, l := range lines {
-		if e, ok := parseLine(l); ok && path.Base(e.file) == name && !slices.Contains(found, e.digest) {
+		if e, ok := h.parseLine(l); ok && path.Base(e.file) == name && !slices.Contains(found, e.digest) {
 			found = append(found, e.digest)
 		}
 	}
 	switch len(found) {
 	case 0:
-		return "", fmt.Errorf("%w %s: no digest for %s", errSums, filepath.Base(sums), name)
+		return "", fmt.Errorf("%w %s: no digest for %s", errChecksumFile, filepath.Base(sums), name)
 	case 1:
 		return found[0], nil
 	default:
-		return "", fmt.Errorf("%w %s: %d different digests for %s", errSums, filepath.Base(sums), len(found), name)
+		return "", fmt.Errorf("%w %s: %d different digests for %s", errChecksumFile, filepath.Base(sums), len(found), name)
 	}
 }
 
-// entry is a line of a checksum file: a lowercase digest and the file name it is of.
-type entry struct{ digest, file string }
+type checksumLine struct{ digest, file string }
 
-// parseLine reads a sha256sum or BSD line.
-func parseLine(l string) (entry, bool) {
+func (h *Hasher) parseLine(l string) (checksumLine, bool) {
 	if m := gnuLine.FindStringSubmatch(l); m != nil {
-		return entry{strings.ToLower(m[1]), strings.TrimPrefix(m[2], "./")}, true
+		return checksumLine{strings.ToLower(m[1]), strings.TrimPrefix(m[2], "./")}, true
 	}
 	if m := bsdLine.FindStringSubmatch(l); m != nil {
-		return entry{strings.ToLower(m[2]), strings.TrimPrefix(m[1], "./")}, true
+		return checksumLine{strings.ToLower(m[2]), strings.TrimPrefix(m[1], "./")}, true
 	}
-	return entry{}, false
+	return checksumLine{}, false
 }

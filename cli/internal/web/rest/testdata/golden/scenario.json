@@ -1,0 +1,86 @@
+{
+  "id": "01M8GP3WPC7BESTJQ5A2C701EV",
+  "featureId": "01M8GP3VQ0XV756EAVK8JAZM6J",
+  "name": "New push cancels the old pipeline",
+  "tag": [
+    "@gitlab",
+    "@slow"
+  ],
+  "line": 33,
+  "executionGroup": "gitlab",
+  "state": "RUNNING",
+  "pendingDate": "2026-11-28T09:00:00Z",
+  "startDate": "2026-11-28T09:01:22Z",
+  "stepCount": 5,
+  "finishedStepCount": 3,
+  "currentStep": {
+    "index": 3,
+    "keyword": "And",
+    "text": "a second commit is pushed"
+  },
+  "engine": {
+    "branch": "sauron/cancel-old-91c2d0",
+    "commit": "a17c3e9",
+    "commitMessage": "test(sauron): change made by sauron-cli execution nightly (01JDZ8AAAAAAAAAAAAAAAAAAAA)",
+    "commitUrl": "https://gitlab.example/acme/app/-/commit/a17c3e9",
+    "mergeRequest": {
+      "id": 483,
+      "url": "https://gitlab.example/acme/app/-/merge_requests/483"
+    },
+    "gitEvent": "push",
+    "gitEventDate": "2026-11-28T09:00:30Z",
+    "workflow": [
+      {
+        "id": "91851",
+        "url": "https://gitlab.example/acme/app/-/pipelines/91851"
+      },
+      {
+        "id": "91852",
+        "url": "https://gitlab.example/acme/app/-/pipelines/91852"
+      }
+    ]
+  },
+  "step": [
+    {
+      "index": 0,
+      "keyword": "Given",
+      "text": "the project \"acme/app\"",
+      "state": "PASSED",
+      "startDate": "2026-11-28T09:01:22Z",
+      "duration": 1012
+    },
+    {
+      "index": 1,
+      "keyword": "And",
+      "text": "the branch \"main\"",
+      "state": "PASSED",
+      "startDate": "2026-11-28T09:01:24Z",
+      "duration": 1312
+    },
+    {
+      "index": 2,
+      "keyword": "When",
+      "text": "a commit is pushed",
+      "state": "PASSED",
+      "startDate": "2026-11-28T09:01:26Z",
+      "duration": 1612
+    },
+    {
+      "index": 3,
+      "keyword": "And",
+      "text": "a second commit is pushed",
+      "state": "RUNNING",
+      "startDate": "2026-11-28T09:01:28Z",
+      "progress": {
+        "message": "Waiting for gitlab: no workflow found yet",
+        "attempt": 7
+      }
+    },
+    {
+      "index": 4,
+      "keyword": "Then",
+      "text": "the pipeline of the first commit is \"canceled\""
+    }
+  ],
+  "href": "/api/v1/execution/01M8GP3TQRW088ZJQAN1ZWNZ86/scenario/01M8GP3WPC7BESTJQ5A2C701EV"
+}

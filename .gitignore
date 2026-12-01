@@ -251,10 +251,17 @@ go.work
 go.work.sum
 sbom/
 prompt/
+# The web app's bundle (make webapp/build), embedded by the CLI; only .gitkeep is tracked.
+cli/internal/web/app/static/*
+!cli/internal/web/app/static/.gitkeep
 .agents/
-# The site's build output and the vocabulary generated from the CLI (make docs/vocabulary).
+# The site's build output, the vocabulary generated from the CLI (make docs/vocabulary), the commands and
+# configuration keys generated from it (make docs/reference) and the CLI's schemas copied for the site (make docs/api).
 docs/public/
 docs/data/vocabulary/
+docs/data/reference/
+docs/static/api/
 # The bytecode Python writes for the checker's tests (make docs/check).
 docs/scripts/__pycache__/
 /.local/
+.claude/

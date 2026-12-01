@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -13,10 +14,9 @@ import (
 	"github.com/spf13/viper"
 )
 
-// Load decodes the Configuration from, by increasing precedence: the defaults, the optional file,
-// <envPrefix>_* variables (execution.scenario_timeout => SAURON_EXECUTION_SCENARIO_TIMEOUT) and key=value
-// overrides. It checks the structure only: what a command needs beyond it is Require's. Viper never
-// leaves this package.
+// Decodes the Configuration from, by increasing precedence: the defaults, the optional file, <envPrefix>_* variables
+// (execution.scenario_timeout => SAURON_EXECUTION_SCENARIO_TIMEOUT) and key=value overrides.
+// It checks the structure only: what a command needs beyond it is Require's.
 func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	var o options
 	for _, opt := range opts {
@@ -24,12 +24,12 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	}
 	v := viper.New()
 	v.SetEnvPrefix(envPrefix)
-	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
+	v.SetEnvKeyReplacer(envKeyReplacer)
 	v.AutomaticEnv()
 	for key, value := range defaults {
 		v.SetDefault(key, value)
 	}
-	v.SetDefault("home", "~/."+strings.ToLower(envPrefix))
+	v.SetDefault("home", homeDefault(envPrefix))
 	if o.file != "" {
 		if err := mergeFile(v, o.file); err != nil {
 			return Configuration{}, err
@@ -59,12 +59,17 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	return complete(cfg, envPrefix, o)
 }
 
+var envKeyReplacer = strings.NewReplacer(".", "_", "-", "_")
+
 func complete(cfg Configuration, envPrefix string, o options) (Configuration, error) {
 	home, err := expandHome(cfg.Home)
 	if err != nil {
 		return Configuration{}, err
 	}
 	cfg.Home = home
+	if cfg.Web.WorkDirectory, err = workDirectory(cfg.Web.WorkDirectory, home); err != nil {
+		return Configuration{}, err
+	}
 	cfg.EnvPrefix = envPrefix
 	if err := cfg.validate(envPrefix); err != nil {
 		return Configuration{}, err
@@ -74,7 +79,10 @@ func complete(cfg Configuration, envPrefix string, o options) (Configuration, er
 		return Configuration{}, err
 	}
 	cfg.EngineName = name
-	if cfg.Host, err = resolveHost(os.Getenv, os.UserHomeDir, runtime.GOOS); err != nil {
+	if cfg.Concurrency, err = concurrency(o.concurrency); err != nil {
+		return Configuration{}, err
+	}
+	if cfg.HostFiles, err = resolveHostFiles(os.Getenv, os.UserHomeDir, runtime.GOOS); err != nil {
 		return Configuration{}, err
 	}
 	if cfg.Parameters, err = parameters(envPrefix, os.Environ(), o.parameters); err != nil {
@@ -82,6 +90,20 @@ func complete(cfg Configuration, envPrefix string, o options) (Configuration, er
 	}
 	cfg.PluginEnvironment = pluginEnvironment(envPrefix, os.Environ())
 	return cfg, nil
+}
+
+func concurrency(given *int) (int, error) {
+	if given == nil {
+		return 1, nil
+	}
+	switch n := *given; {
+	case n < 1:
+		return 0, fmt.Errorf("%w: concurrency %d: at least 1", ErrInvalid, n)
+	case n > MachineConcurrencyLimit():
+		return 0, fmt.Errorf("%w: concurrency %d: at most %d on this machine", ErrInvalid, n, MachineConcurrencyLimit())
+	default:
+		return n, nil
+	}
 }
 
 func defaultServerKeys(v *viper.Viper) {
@@ -93,12 +115,11 @@ func defaultServerKeys(v *viper.Viper) {
 }
 
 const (
-	apiVersion        = "sauron.delfimarime.github.io/v1alpha1"
+	apiVersion        = "sauron.raitonbl.github.io/v1alpha1"
 	configurationKind = "Configuration"
 )
 
-// mergeFile merges the spec of the file at path into v. Everything but the header is under spec; the
-// environment and the overrides address the same keys without that level.
+// Everything but the header is under spec; the environment and the overrides address the same keys without that level.
 func mergeFile(v *viper.Viper, path string) error {
 	spec, err := readSpec(path)
 	if err != nil {
@@ -116,32 +137,59 @@ func readSpec(path string) (map[string]any, error) {
 	if err := v.ReadInConfig(); err != nil {
 		return nil, fmt.Errorf("config: read %s: %w", path, err)
 	}
-	if got := v.GetString("apiVersion"); got != apiVersion {
-		return nil, fmt.Errorf("%w: %s: apiVersion %q is not %s", ErrInvalid, path, got, apiVersion)
-	}
-	if got := v.GetString("kind"); got != configurationKind {
-		return nil, fmt.Errorf("%w: %s: kind %q is not %s", ErrInvalid, path, got, configurationKind)
-	}
-	for _, key := range slices.Sorted(maps.Keys(v.AllSettings())) {
+	// viper folds every key to lower case; Get keeps a value as the file writes it.
+	doc := map[string]any{"apiVersion": v.Get("apiVersion"), "kind": v.Get("kind"), "spec": v.Get("spec")}
+	for key := range v.AllSettings() {
 		if key != "apiversion" && key != "kind" && key != "spec" {
-			return nil, fmt.Errorf("%w: %s: %s is not apiVersion, kind or spec: every setting goes under spec", ErrInvalid, path, key)
+			doc[key] = v.Get(key)
 		}
 	}
-	switch spec := v.Get("spec").(type) {
+	spec, err := documentSpec(doc, configurationKind)
+	if err == nil && spec != nil {
+		err = checkSpec(spec)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrInvalid, path, err)
+	}
+	return spec, nil
+}
+
+// The spec of a document of kind, nil when it has none: a document holds apiVersion, kind and spec, and nothing else.
+func documentSpec(doc map[string]any, kind string) (map[string]any, error) {
+	if got := textOf(doc["apiVersion"]); got != apiVersion {
+		return nil, fmt.Errorf("apiVersion %q is not %s", got, apiVersion)
+	}
+	if got := textOf(doc["kind"]); got != kind {
+		return nil, fmt.Errorf("kind %q is not %s", got, kind)
+	}
+	for _, key := range slices.Sorted(maps.Keys(doc)) {
+		if key != "apiVersion" && key != "kind" && key != "spec" {
+			return nil, fmt.Errorf("%s is not apiVersion, kind or spec: every setting goes under spec", key)
+		}
+	}
+	switch spec := doc["spec"].(type) {
 	case nil:
 		return nil, nil
 	case map[string]any:
-		if err := checkSpec(spec); err != nil {
-			return nil, fmt.Errorf("%w: %s: %w", ErrInvalid, path, err)
-		}
 		return spec, nil
 	default:
-		return nil, fmt.Errorf("%w: %s: spec is not a mapping", ErrInvalid, path)
+		return nil, errors.New("spec is not a mapping")
 	}
 }
 
-// parameters are those of environ's <envPrefix>_PARAMETER_<NAME> variables, named in lower case,
-// then of given, which win.
+func textOf(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+// Letters, digits and underscores, not starting with a digit.
+func ValidParameterName(name string) bool {
+	return identifier.MatchString(name)
+}
+
+// environ's <envPrefix>_PARAMETER_<NAME> variables, named in lower case, then given, which win.
 func parameters(envPrefix string, environ, given []string) (map[string]string, error) {
 	out := map[string]string{}
 	prefix := envPrefix + "_PARAMETER_"
@@ -153,7 +201,7 @@ func parameters(envPrefix string, environ, given []string) (map[string]string, e
 	}
 	for _, p := range given {
 		name, value, ok := strings.Cut(p, "=")
-		if !ok || !identifier.MatchString(name) {
+		if !ok || !ValidParameterName(name) {
 			return nil, fmt.Errorf("%w: parameter %q is not name=value, with a name of letters, digits and underscores", ErrInvalid, p)
 		}
 		out[name] = value
@@ -161,7 +209,7 @@ func parameters(envPrefix string, environ, given []string) (map[string]string, e
 	return out, nil
 }
 
-// pluginEnvironment is environ's <envPrefix>_PLUGIN_<NAME>_<PATH> variables, by name. Neither
+// The <envPrefix>_PLUGIN_<NAME>_<PATH> variables of environ, by name. Neither
 // viper's <envPrefix>_PLUGINS_* nor go-plugin's cookie <envPrefix>_PLUGIN carries that prefix.
 func pluginEnvironment(envPrefix string, environ []string) map[string]string {
 	out := map[string]string{}
@@ -173,6 +221,18 @@ func pluginEnvironment(envPrefix string, environ []string) map[string]string {
 		}
 	}
 	return out
+}
+
+// The default follows home, made absolute so a relative home is no error of a key nobody set.
+func workDirectory(given, home string) (string, error) {
+	if given == "" {
+		dir, err := filepath.Abs(filepath.Join(home, "collections"))
+		if err != nil {
+			return "", fmt.Errorf("config: web.work_directory: %w", err)
+		}
+		return dir, nil
+	}
+	return expandHome(given)
 }
 
 func expandHome(path string) (string, error) {

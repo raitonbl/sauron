@@ -1,0 +1,41 @@
+{#- The Commands reference's generated parts, from data/reference/commands.yaml (make docs/reference writes it; the
+    build fails without it). part="index": one table of every command, by its path, with its short help.
+    path="<command path>": that command's synopsis, its help (long, else short), its options, then the options its
+    parents pass down when there are any. An unknown path, or neither argument, fails the build. In the help, a
+    paragraph that opens with a tab is a code block, and the leading "#" of a heading line is dropped. Every value is
+    escaped, and the output holds no blank line and no raw newline, so Markdown keeps it one HTML block. -#}
+{% component commands(part: string = "", path: string = "") -%}
+{%- set doc = load_data(path="data/reference/commands.yaml") -%}
+{%- if part == "index" -%}
+<div class="table-scroll"><table class="reference-table"><thead><tr><th>Command</th><th>Description</th></tr></thead><tbody>
+{%- for c in doc.spec.commands -%}
+<tr><td><code>{{ c.path | escape_html }}</code></td><td>{{ c.short | escape_html }}</td></tr>
+{%- endfor -%}
+</tbody></table></div>
+{%- elif part -%}{{ throw(message="commands: unknown part " ~ part) }}
+{%- elif path -%}
+{%- set found = [c for c in doc.spec.commands if c.path == path] -%}
+{%- if not found %}{{ throw(message="commands: unknown path " ~ path) }}{% endif -%}
+{%- set c = found | first -%}
+<div class="command-reference"><pre class="command-reference__synopsis"><code>{{ c.synopsis | escape_html }}</code></pre>
+{%- set help = c.long | default(value=c.short) -%}
+{%- for para in help | trim | split(pat="\n\n") -%}
+{%- if para is starting_with(pat="\t") -%}
+<pre><code>{{ para | trim_start(pat="\t") | replace(from="\n\t", to="\n") | escape_html | replace(from="\n", to="&#10;") }}</code></pre>
+{%- elif para | trim -%}
+<p>{{ para | trim | trim_start(pat="#") | trim | escape_html | replace(from="\n", to=" ") }}</p>
+{%- endif -%}
+{%- endfor -%}
+{%- for group in [["Options", c.flags], ["Options inherited from parent commands", c.inheritedFlags]] -%}
+{%- if group[1] -%}
+<h3 class="command-reference__options">{{ group[0] }}</h3><div class="table-scroll"><table class="reference-table"><thead><tr><th>Flag</th><th>Type</th><th>Default</th><th>Description</th></tr></thead><tbody>
+{%- for f in group[1] -%}
+<tr><td><code>--{{ f.name | escape_html }}</code>{% if f.shorthand | default(value="") %}, <code>-{{ f.shorthand | escape_html }}</code>{% endif %}</td><td><code>{{ f.type | escape_html }}</code></td><td>{% if f.default | default(value="") %}<code>{{ f.default | escape_html }}</code>{% endif %}</td><td>{{ f.usage | escape_html }}</td></tr>
+{%- endfor -%}
+</tbody></table></div>
+{%- endif -%}
+{%- endfor -%}
+</div>
+{%- else -%}{{ throw(message='commands: give part="index" or a path') }}
+{%- endif -%}
+{%- endcomponent commands %}

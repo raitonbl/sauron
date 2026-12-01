@@ -21,9 +21,9 @@ import (
 
 	"golang.org/x/net/http/httpguts"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
 const maxRedirects = 10
@@ -31,35 +31,32 @@ const maxRedirects = 10
 var (
 	errStalledConnect   = errors.New("no connection within http.download.connect_timeout")
 	errStalledRead      = errors.New("nothing read within http.download.read_timeout")
-	errRedirect         = errors.New("redirect")
+	errRedirectRefused  = errors.New("redirect")
 	errCredentialsInURL = errors.New("http: the URL holds credentials: set them in http.servers")
 )
 
-// refused are the step headers that carry credentials, which only a server's security sets.
-var refused = []string{"Authorization", "Proxy-Authorization", "Cookie"}
+var credentialHeaders = []string{"Authorization", "Proxy-Authorization", "Cookie"}
 
 type Downloader struct {
 	client *http.Client
-	// servers are sorted by the length of their prefix, the longest first.
+	// Sorted by the length of their prefix, the longest first.
 	servers         []server
 	connectTimeout  time.Duration
 	readTimeout     time.Duration
 	mavenRepository string
-	// mirrorErr is why the settings file's mirror is unusable: it fails the Maven steps, not the start.
-	mirrorErr error
+	// Why the settings file's mirror is unusable: it fails the Maven steps, not the start.
+	mavenRepositoryErr error
 }
 
-// New reads the netrc file and the Maven settings file once, when a server's security is
-// netrc or maven, and the settings file for the mirror of Maven Central when
-// mavenServer, the server of registries.maven, is empty. A missing settings file is no mirror, and an
-// unusable one is reported by MavenRepository.
-func New(cfg config.HTTP, token, mavenServer string, client *http.Client, netrc, mavenSettings string) (*Downloader, error) {
+// Reads the netrc and the Maven settings files once, and only when a server's security or the Maven
+// Central mirror needs them. An unusable settings file is reported by MavenRepository.
+func New(cfg config.HTTP, token, mavenServer string, client *http.Client, netrc, mavenSettingsPath string) (*Downloader, error) {
 	d := &Downloader{
 		client:         client,
 		connectTimeout: cfg.Download.ConnectTimeout,
 		readTimeout:    cfg.Download.ReadTimeout,
 	}
-	files := newHostFiles(netrc, mavenSettings)
+	files := newHostFiles(netrc, mavenSettingsPath)
 	for _, name := range slices.Sorted(maps.Keys(cfg.Servers)) {
 		s, err := newServer(name, cfg.Servers[name], token, files)
 		if err != nil {
@@ -70,21 +67,21 @@ func New(cfg config.HTTP, token, mavenServer string, client *http.Client, netrc,
 	if mavenServer != "" {
 		d.mavenRepository = cfg.Servers[mavenServer].URL
 	} else if err := d.useMirror(files); err != nil {
-		d.mirrorErr = fmt.Errorf("http: %w", err)
+		d.mavenRepositoryErr = fmt.Errorf("http: %w", err)
 	}
-	slices.SortStableFunc(d.servers, func(a, b server) int { return cmp.Compare(len(b.prefix), len(a.prefix)) })
+	slices.SortStableFunc(d.servers, func(a, b server) int { return cmp.Compare(len(b.pathPrefix), len(a.pathPrefix)) })
 	return d, nil
 }
 
-// MavenRepository is the URL of the Maven repository the host uses: the server of
-// registries.maven, else the mirror of Maven Central in the settings file, else "". It
-// fails when the settings file, which a host may keep for Maven alone, cannot be used.
-func (d *Downloader) MavenRepository() (string, error) { return d.mavenRepository, d.mirrorErr }
+// The server of registries.maven, else the settings file's mirror of Maven Central, else "". Fails
+// when the settings file, which a host may keep for Maven alone, cannot be used.
+func (d *Downloader) MavenRepository() (string, error) {
+	return d.mavenRepository, d.mavenRepositoryErr
+}
 
-// useMirror makes the settings file's mirror of Maven Central the Maven repository, with
-// the credentials of the <server> of its id when there is one. No settings file is no mirror.
+// Also adds the credentials of the mirror's <server>, when its id has one.
 func (d *Downloader) useMirror(files *hostFiles) error {
-	f, err := files.settings.get()
+	f, err := files.mavenSettings.get()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -98,7 +95,7 @@ func (d *Downloader) useMirror(files *hostFiles) error {
 	if err != nil {
 		return fmt.Errorf("maven settings file %q: %w", f.path, err)
 	}
-	if _, err := parseURL(m.url); err != nil {
+	if _, err := d.parseURL(m.url); err != nil {
 		return fmt.Errorf("maven settings file %q: <mirror> %q: %w", f.path, m.id, err)
 	}
 	s, err := serverAt("mirror "+m.id, m.url)
@@ -111,30 +108,30 @@ func (d *Downloader) useMirror(files *hostFiles) error {
 	case err != nil:
 		return err
 	default:
-		s.value = basic(c.login, c.password)
+		s.authValue = basic(c.login, c.password)
 		d.servers = append(d.servers, s)
 	}
 	d.mavenRepository = m.url
 	return nil
 }
 
-// Download makes one attempt: a GET of url, with headers, streamed to w.
+// One attempt, no retry.
 func (d *Downloader) Download(ctx context.Context, rawURL string, headers []service.Header, w io.Writer) error {
 	return d.DownloadAuthorized(ctx, rawURL, "", headers, w)
 }
 
-// DownloadAuthorized is Download with the Authorization a tool read from the host's own
-// files, such as ~/.npmrc: never a step's. A server of http.servers that matches wins.
+// Does what Download does, with the Authorization a tool read from the host's own files, such as
+// ~/.npmrc: never a step's. A server of http.servers that matches wins.
 func (d *Downloader) DownloadAuthorized(ctx context.Context, rawURL, authorization string, headers []service.Header, w io.Writer) error {
-	u, err := parseURL(rawURL)
+	u, err := d.parseURL(rawURL)
 	if err != nil {
 		return err
 	}
 	if !httpguts.ValidHeaderFieldValue(authorization) {
 		return errors.New("http: the registry's credential is not a valid header value")
 	}
-	srv := d.match(u)
-	if err := checkHeaders(headers, srv); err != nil {
+	srv := d.serverFor(u)
+	if err := d.checkHeaders(headers, srv); err != nil {
 		return err
 	}
 	what := "http: GET " + workspace.RedactURL(u.String())
@@ -160,31 +157,31 @@ func (d *Downloader) DownloadAuthorized(ctx context.Context, rawURL, authorizati
 	}
 	switch {
 	case srv != nil:
-		req.Header.Set(srv.header, srv.value)
+		req.Header.Set(srv.authHeader, srv.authValue)
 	case authorization != "":
 		req.Header.Set("Authorization", authorization)
 	}
 
 	res, err := d.clientFor(srv).Do(req)
 	if err != nil {
-		return failed(ctx, attempt, what, err)
+		return d.classifyFailure(ctx, attempt, what, err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return workspace.StatusError(res.StatusCode, fmt.Errorf("%s: %s", what, res.Status))
+		return workspace.ClassifyStatus(res.StatusCode, fmt.Errorf("%s: %s", what, res.Status))
 	}
-	body := &idleReader{r: res.Body, read: func() { wd.arm(d.readTimeout, errStalledRead) }}
-	body.read()
+	body := &watchdogReader{r: res.Body, afterRead: func() { wd.arm(d.readTimeout, errStalledRead) }}
+	body.afterRead()
 	if _, err := io.Copy(w, body); err != nil {
-		if body.err != nil {
-			return failed(ctx, attempt, what, err)
+		if body.firstErr != nil {
+			return d.classifyFailure(ctx, attempt, what, err)
 		}
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	return nil
 }
 
-func parseURL(raw string) (*url.URL, error) {
+func (d *Downloader) parseURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err == nil && u.User != nil {
 		return nil, errCredentialsInURL
@@ -195,7 +192,7 @@ func parseURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func (d *Downloader) match(u *url.URL) *server {
+func (d *Downloader) serverFor(u *url.URL) *server {
 	for i := range d.servers {
 		if d.servers[i].matches(u) {
 			return &d.servers[i]
@@ -204,7 +201,7 @@ func (d *Downloader) match(u *url.URL) *server {
 	return nil
 }
 
-func checkHeaders(headers []service.Header, srv *server) error {
+func (d *Downloader) checkHeaders(headers []service.Header, srv *server) error {
 	for _, h := range headers {
 		name := textproto.CanonicalMIMEHeaderKey(h.Name)
 		switch {
@@ -212,28 +209,28 @@ func checkHeaders(headers []service.Header, srv *server) error {
 			return fmt.Errorf("http: header %q: not a valid name", h.Name)
 		case !httpguts.ValidHeaderFieldValue(h.Value):
 			return fmt.Errorf("http: header %q: not a valid value", name)
-		case slices.Contains(refused, name):
+		case slices.Contains(credentialHeaders, name):
 			return fmt.Errorf("http: header %q: credentials go in http.servers, never in a step", name)
-		case srv != nil && name == srv.header:
+		case srv != nil && name == srv.authHeader:
 			return fmt.Errorf("http: header %q: set by server %q", name, srv.name)
 		}
 	}
 	return nil
 }
 
-// clientFor shares the graph's client, transport included. Go drops Authorization on a
-// redirect to another domain, but not a custom header, so the redirect policy drops the
-// server's credential wherever the server does not match.
+// Shares the graph's client, transport included. Go drops Authorization on a redirect to another
+// domain, but not a custom header, so the redirect policy drops the server's credential wherever
+// the server does not match.
 func (d *Downloader) clientFor(srv *server) *http.Client {
 	c := *d.client
 	next := d.client.CheckRedirect
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if srv != nil && !srv.matches(req.URL) {
-			req.Header.Del(srv.header)
+			req.Header.Del(srv.authHeader)
 		}
 		if next == nil {
 			if len(via) >= maxRedirects {
-				return fmt.Errorf("%w: stopped after %d redirects", errRedirect, maxRedirects)
+				return fmt.Errorf("%w: stopped after %d redirects", errRedirectRefused, maxRedirects)
 			}
 			return nil
 		}
@@ -241,16 +238,16 @@ func (d *Downloader) clientFor(srv *server) *http.Client {
 			if errors.Is(err, http.ErrUseLastResponse) {
 				return err
 			}
-			return fmt.Errorf("%w: %w", errRedirect, err)
+			return fmt.Errorf("%w: %w", errRedirectRefused, err)
 		}
 		return nil
 	}
 	return &c
 }
 
-// failed classifies a failed request or body read: the scenario's ctx ends the step, a
-// stall or a transport error may pass on another attempt, a refused redirect will not.
-func failed(ctx, attempt context.Context, what string, err error) error {
+// Classifies a failed request or body read: the scenario's ctx ends the step, a stall or a
+// transport error may pass on another attempt, a refused redirect will not.
+func (d *Downloader) classifyFailure(ctx, attempt context.Context, what string, err error) error {
 	err = workspace.Redact(err)
 	if ctx.Err() != nil {
 		return fmt.Errorf("%s: %w", what, ctx.Err())
@@ -258,17 +255,17 @@ func failed(ctx, attempt context.Context, what string, err error) error {
 	if cause := context.Cause(attempt); errors.Is(cause, errStalledConnect) || errors.Is(cause, errStalledRead) {
 		return workspace.Retryable(fmt.Errorf("%s: %w", what, cause))
 	}
-	if errors.Is(err, errRedirect) {
+	if errors.Is(err, errRedirectRefused) {
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	return workspace.Retryable(fmt.Errorf("%s: %w", what, err))
 }
 
 type server struct {
-	name                 string
-	scheme, host, prefix string
-	hostname             string
-	header, value        string
+	name                     string
+	scheme, host, pathPrefix string
+	hostname                 string
+	authHeader, authValue    string
 }
 
 func newServer(name string, cfg config.Server, repoToken string, files *hostFiles) (server, error) {
@@ -279,13 +276,13 @@ func newServer(name string, cfg config.Server, repoToken string, files *hostFile
 	sec := cfg.Security
 	switch sec.Type {
 	case config.SecurityBasic:
-		s.value = basic(sec.Username, sec.Password)
+		s.authValue = basic(sec.Username, sec.Password)
 	case config.SecurityBearer:
-		s.value = "Bearer " + sec.Token
+		s.authValue = "Bearer " + sec.Token
 	case config.SecurityHeader:
-		s.header, s.value = textproto.CanonicalMIMEHeaderKey(sec.Header), sec.Value
+		s.authHeader, s.authValue = textproto.CanonicalMIMEHeaderKey(sec.Header), sec.Value
 	case config.SecurityRepository:
-		s.value = "Bearer " + repoToken
+		s.authValue = "Bearer " + repoToken
 	case config.SecurityNetrc:
 		f, err := files.netrc.get()
 		if err != nil {
@@ -295,9 +292,9 @@ func newServer(name string, cfg config.Server, repoToken string, files *hostFile
 		if err != nil {
 			return server{}, err
 		}
-		s.value = basic(c.login, c.password)
+		s.authValue = basic(c.login, c.password)
 	case config.SecurityMaven:
-		f, err := files.settings.get()
+		f, err := files.mavenSettings.get()
 		if err != nil {
 			return server{}, err
 		}
@@ -305,41 +302,29 @@ func newServer(name string, cfg config.Server, repoToken string, files *hostFile
 		if err != nil {
 			return server{}, err
 		}
-		s.value = basic(c.login, c.password)
+		s.authValue = basic(c.login, c.password)
 	default:
 		return server{}, fmt.Errorf("security type %q is unknown", sec.Type)
 	}
 	return s, nil
 }
 
-func serverAt(name, rawURL string) (server, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return server{}, errors.New("url: not an absolute URL")
-	}
-	return server{name: name, scheme: u.Scheme, host: u.Host, hostname: u.Hostname(), prefix: strings.TrimSuffix(u.Path, "/"), header: "Authorization"}, nil
-}
-
-// matches compares the scheme and the host, and the path on a / boundary.
+// The path prefix matches on a / boundary only.
 func (s *server) matches(u *url.URL) bool {
 	if u.Scheme != s.scheme || !strings.EqualFold(u.Host, s.host) {
 		return false
 	}
-	return u.Path == s.prefix || strings.HasPrefix(u.Path, s.prefix+"/")
+	return u.Path == s.pathPrefix || strings.HasPrefix(u.Path, s.pathPrefix+"/")
 }
 
-func basic(username, password string) string {
-	return "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
-}
-
-// watchdog cancels an attempt, with the stall as the cause, when its armed timer fires.
+// Cancels an attempt, with the stall as the cause, when its armed timer fires.
 type watchdog struct {
 	mu     sync.Mutex
 	timer  *time.Timer
 	cancel context.CancelCauseFunc
 }
 
-// arm replaces the running timer; a d of 0 or less is no limit.
+// Replaces the running timer; a d of 0 or less is no limit.
 func (w *watchdog) arm(d time.Duration, cause error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -354,18 +339,29 @@ func (w *watchdog) arm(d time.Duration, cause error) {
 
 func (w *watchdog) stop() { w.arm(0, nil) }
 
-// idleReader calls read after every read of the body, and keeps its first failure.
-type idleReader struct {
-	r    io.Reader
-	read func()
-	err  error
+type watchdogReader struct {
+	r         io.Reader
+	afterRead func()
+	firstErr  error
 }
 
-func (r *idleReader) Read(p []byte) (int, error) {
+func (r *watchdogReader) Read(p []byte) (int, error) {
 	n, err := r.r.Read(p)
-	r.read()
-	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
-		r.err = err
+	r.afterRead()
+	if err != nil && !errors.Is(err, io.EOF) && r.firstErr == nil {
+		r.firstErr = err
 	}
 	return n, err //nolint:wrapcheck // io.Copy compares io.EOF as is
+}
+
+func serverAt(name, rawURL string) (server, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return server{}, errors.New("url: not an absolute URL")
+	}
+	return server{name: name, scheme: u.Scheme, host: u.Host, hostname: u.Hostname(), pathPrefix: strings.TrimSuffix(u.Path, "/"), authHeader: "Authorization"}, nil
+}
+
+func basic(username, password string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
 }

@@ -13,15 +13,14 @@ type Command struct {
 	Env  []string
 }
 
-type RunResult struct {
+type CommandResult struct {
 	ExitCode       int
 	Stdout, Stderr []byte
 }
 
-// Commands runs scenario files and checks the last result: every run, a container's
-// included, replaces it. A run fails only when its program cannot start, an output
-// stream exceeds execution.commands.max_output or the scenario ends; its exit code is
-// for the assertions, which fail when nothing has run yet.
+// Every run, a container's included, replaces the last result. A run fails only when its
+// program cannot start, an output stream exceeds execution.commands.max_output or the
+// scenario ends; its exit code is for the assertions, which fail when nothing has run yet.
 type Commands interface {
 	FileIsRun(ctx context.Context, file string, args []string) (context.Context, error)
 	// With java -jar.
@@ -37,9 +36,8 @@ type Commands interface {
 	ErrorOutputShouldNotMatch(ctx context.Context, re *regexp.Regexp) error
 }
 
-// Containers runs containers with registries.container.provider, pulling the image each
-// time and passing none of the host's environment. A container is named by its alias
-// within the scenario; every one started is removed when the scenario ends.
+// Each run pulls the image and passes none of the host's environment; every container
+// started is removed when the scenario ends.
 type Containers interface {
 	// To completion.
 	ContainerIsRun(ctx context.Context, alias, image string, args []string) (context.Context, error)

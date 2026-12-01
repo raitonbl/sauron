@@ -22,7 +22,7 @@ linters:
       analyze-types: true
     wrapcheck:
       ignore-package-globs:
-        - github.com/delfimarime/sauron/plugin-sdk/*
+        - github.com/raitonbl/sauron/plugin-sdk/*
       # A gRPC status error is returned as is: wrapping it would hide its code from the client.
       extra-ignore-sigs:
         - status.Error(
@@ -34,7 +34,7 @@ linters:
           files:
             - "$all"
           deny:
-            - pkg: github.com/delfimarime/sauron/cli
+            - pkg: github.com/raitonbl/sauron/cli
               desc: plugin-sdk never imports Sauron's cli module
         # godog is the host's test runner: nothing a plugin author imports depends on it.
         godog:
@@ -48,35 +48,35 @@ linters:
           files:
             - "**/pkg/**"
           deny:
-            - pkg: github.com/delfimarime/sauron/plugin-sdk
+            - pkg: github.com/raitonbl/sauron/plugin-sdk
               desc: pkg/ holds libraries with no Sauron concept; it imports no SDK package
         # step is the base of the SDK: what the layers above it are built from.
         step:
           files:
             - "**/step/**"
           deny:
-            - pkg: github.com/delfimarime/sauron/plugin-sdk/extension
+            - pkg: github.com/raitonbl/sauron/plugin-sdk/extension
               desc: step is below extension
-            - pkg: github.com/delfimarime/sauron/plugin-sdk/protocol
+            - pkg: github.com/raitonbl/sauron/plugin-sdk/protocol
               desc: step is below protocol
-            - pkg: github.com/delfimarime/sauron/plugin-sdk/step/expression
+            - pkg: github.com/raitonbl/sauron/plugin-sdk/step/expression
               desc: expression builds on step, never the reverse
         expression:
           files:
             - "**/step/expression/**"
           deny:
-            - pkg: github.com/delfimarime/sauron/plugin-sdk/extension
+            - pkg: github.com/raitonbl/sauron/plugin-sdk/extension
               desc: expression is below extension
-            - pkg: github.com/delfimarime/sauron/plugin-sdk/protocol
+            - pkg: github.com/raitonbl/sauron/plugin-sdk/protocol
               desc: expression is below protocol
         # wire is the model and codec that extension and protocol both serve.
         wire:
           files:
             - "**/internal/wire/**"
           deny:
-            - pkg: github.com/delfimarime/sauron/plugin-sdk/extension
+            - pkg: github.com/raitonbl/sauron/plugin-sdk/extension
               desc: wire is below extension
-            - pkg: github.com/delfimarime/sauron/plugin-sdk/protocol$
+            - pkg: github.com/raitonbl/sauron/plugin-sdk/protocol$
               desc: wire is below protocol; it uses only the generated code
         # testify is for tests and mock packages, never linked into a plugin binary.
         testonly:

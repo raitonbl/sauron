@@ -6,14 +6,14 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/stats"
 
-	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol"
 )
 
-// operations leaves out go-plugin's own services (controller, broker, stdio): they are
+// Leaves out go-plugin's own services (controller, broker, stdio): they are
 // plumbing, and the controller's Shutdown arrives after the trace relay is closed.
-var operations = filters.Not(filters.ServicePrefix("plugin."))
+var exceptGoPluginServices = filters.Not(filters.ServicePrefix("plugin."))
 
 func GRPCClientHandler(tp trace.TracerProvider) stats.Handler {
-	return otelgrpc.NewClientHandler(otelgrpc.WithFilter(operations),
+	return otelgrpc.NewClientHandler(otelgrpc.WithFilter(exceptGoPluginServices),
 		otelgrpc.WithTracerProvider(tp), otelgrpc.WithPropagators(protocol.Propagator()))
 }

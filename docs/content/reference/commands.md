@@ -1,0 +1,162 @@
++++
+title = "Commands"
+description = "The commands of the sauron binary: what each needs, its synopsis and options, its exit status, how it stops on a signal, and what the vocabulary commands print."
+weight = 20
+
+[extra]
+kind = "reference"
+audience = ["operator"]
++++
+
+
+`sauron` with no command starts the web app. You give `run` and `validate` one path, a feature file or a collection, and you pass `--config`, `--set` and `--engine` the same way to every command that loads the configuration. A flag a command does not list is refused as unknown. `help` shows the help of `sauron` or of one command, as `--help` does, and needs nothing.
+
+## Commands {#commands-and-flags}
+
+{{ <commands part="index" /> }}
+
+## sauron {#sauron}
+
+{{ <commands path="sauron" /> }}
+
+Needs: the repository's token, and an engine.
+
+`sauron` serves the web app: see [Web app](@/concepts/web-app.md). It prints the web app's address and, once the server listens, opens it in the default browser; `--no-browser` only prints it. When the browser cannot be opened, it logs a warning and keeps running. `--port` names the port of `127.0.0.1` it listens on, over [`web.port`](@/reference/configuration.md#web); without either it is 7878. It takes no `--parameter`, no `--concurrency` and no argument: an execution made in the web app gives both.
+
+```sh
+sauron --config sauron.yaml
+```
+
+## sauron run {#sauron-run}
+
+{{ <commands path="sauron run" /> }}
+
+Needs: the repository's token, an engine, and, when one is given, a `<report-dir>` that does not exist or is empty.
+
+`sauron run <path> [<report-dir>]` runs the scenarios of one feature file or collection (see [Units of test](@/concepts/units-of-test.md)) and writes their report to `<report-dir>`, or, without one, to a folder it makes (see [Report directory](@/reference/report-directory.md)). It checks the collection first, as `validate` does, and refuses an invalid one before anything starts: it prints the verdict on the error output and exits with status 1. A collection's run then reads its [parameters file](@/reference/configuration.md#parameters-file), gives each parameter with no value its default, and checks every parameter its scenarios use before any scenario starts; one failure or more is one line, and the command exits with status 1: `the run cannot start: parameters.retries: not an integer; parameters.version: needs a value`, the parameters in name order. A feature file's run reads no parameters file, so its parameters are strings with no default.
+- **The error output** carries one plain line per event that matters, with no colour and no table. The first line says the run started: `sauron: RUNNING  3 scenarios in 1 feature`. A line follows each finished scenario: its outcome in capitals, its name, its location (`<file>:<line>`), how many scenarios have finished out of how many there are, and how long it took (`PASSED     Open a merge request  merge_request.feature:3  1/3  12.4s`). A line follows when the run starts draining and when it is cancelled: `sauron: DRAINING  1 running, 2/3 finished, 31.2s`, and `sauron: CANCELLING` in the same form. After `--refresh` of silence, a heartbeat of the same form says how the run is doing, so a long wait never leaves the log silent; its first word is the run's state: `CANCELLING`, `DRAINING` while the run drains, and `RUNNING` otherwise.
+- **The output** carries, once the run has ended, the totals and how long it took: `sauron: FAILED  2 passed, 1 failed  1m5s`, where the first word is the run's state (`COMPLETE`, `FAILED`, `ERRORED` or `STOPPED`) and the counts of errored, skipped and cancelled scenarios follow when they are not zero. Then `Execution: <id>`, the run's id, and `Report: <report-dir>`. A run that fails as a whole prints what ran, then fails; it prints nothing on the output when the run never started.
+- A script reads the report's `overview.yaml`, never these lines. It exits with status 1 when a feature file did not pass.
+- `--refresh <duration>` is the longest silence on the error output before the heartbeat. It must be greater than zero: `--refresh must be greater than zero`.
+- `--concurrency <n>` is the most scenarios that run at once, at least 1 and at most the machine's logical CPUs. A value outside that range fails the command before anything starts: `config: invalid: concurrency 0: at least 1`, `config: invalid: concurrency 9999: at most 12 on this machine` (the number is the machine's). It is a flag of the run: no configuration key sets it.
+- `--parameter name=value` (repeatable) sets one of the run's [parameters](@/concepts/configuration.md#parameters).
+- `--name <name>` names the run, which a [commit message](@/reference/configuration.md#repository) may hold as `.Execution.Name`; without it, the name is the last element of `<path>`'s absolute path, so `sauron run .` takes the current folder's name.
+- `<report-dir>` is optional. One that is given may not be empty: `<report-dir> is empty: every run writes a report`. Without it, once the collection is checked, `run` makes a folder in the system's temporary folder, `sauron-report-` and random digits, readable by your user only, and prints `Report: <dir>` on the error output before the run starts, so a run that stops midway has still said where its report is. The error output carries it because the output holds only the result, once the run has ended. When the run never starts, the folder is removed.
+
+```sh
+sauron run --config sauron.yaml --parameter base=<server URL> --concurrency 4 download.feature <report-dir>
+sauron run --config sauron.yaml download.feature
+```
+
+## sauron validate {#sauron-validate}
+
+{{ <commands path="sauron validate" /> }}
+
+Needs: an engine (see [Which engine runs](@/concepts/configuration.md#which-engine-runs)). No credentials, no call to a Git host or engine. It launches every declared plugin, so their binaries must be there.
+
+{% raw %}
+`sauron validate <path>` checks the feature files of one feature file or collection before anything runs. It prints, on the output, the state word, `OK` or `INVALID`, then one line per problem: `<path>:<line> <TYPE> <reason>`, or `<path> <TYPE> <reason>` when the problem has no line. It calls no Git host or engine and needs no credentials, but it launches every declared plugin to read its sentences and the schema of its settings, and checks the settings against that schema as `run` does, without credentials: a required sensitive setting may be absent (see [`plugins`](@/reference/configuration.md#plugins)). It never calls `Configure`, and the plugin binaries must be there. The problem types are:
+- `SYNTAX`: a file that does not parse;
+- `INVALID-PARAMETERS`: an error of the collection's [parameters file](@/reference/configuration.md#parameters-file), which is listed whenever it exists;
+- `GROUP`: a scenario's group tags that are wrong: a scenario in two groups, or a group name that is not valid;
+- `UNDEFINED-STEP`: a step no sentence matches (`a.feature:6 UNDEFINED-STEP no sentence matches "something nobody defined"`);
+- `UNSUPPORTED-STEP`: a Git-only step, when the engine (the default one, or `--engine`) is not the repository's own CI, and the step `the workflow is started on the merge request` when it is GitHub's own CI;
+- `INVALID-VALUE`: a literal value that its placeholder's type refuses, whatever the type (built-in or [custom](@/reference/language.md#custom-placeholders), in Sauron's sentences or a plugin's), with the message the step would fail with when it runs (`merge_request.feature:2 INVALID-VALUE validate: line 2: scenario "y": "deploy to \"Prod\"": {environment} "Prod": does not match ^[a-z]+$`). A value holding a dynamic value (`{{ }}`) is not checked.
+
+Each file's path and reason are masked as the error output is (see [What is masked](@/reference/telemetry.md#what-is-masked)), so a secret in a step or a folder name reads `***`. A reason is one line. A problem a step shares with the other rows of its scenario outline is reported once. It exits with status 1 when a file is invalid. A path that cannot be read fails it too, and so does a plugin that does not start, whose sentence names a type the configuration does not define (`plugin "<p>": sentence "<s>": runtime: "<s>": {<name>} is not a type the configuration defines`), or whose settings its schema refuses (`plugin "<p>": settings: <path>: <reason>`).
+{% endraw %}
+
+```sh
+sauron validate --config sauron.yaml download.feature
+```
+
+## sauron show vocabulary {#sauron-show-vocabulary}
+
+{{ <commands path="sauron show vocabulary" /> }}
+
+Needs: an engine: `--engine`, else the configuration's `default: true`, else the only engine configured. No credentials.
+
+`sauron show vocabulary` prints what scenarios can be written with the configured repository, engine and plugins, on the standard output: see [The vocabulary](@/reference/commands.md#the-vocabulary). `sauron export vocabulary [path]` writes the same document to `path`, or to the standard output without one; a folder that does not exist is not created, and when the document cannot be encoded nothing is written. Neither needs credentials, and neither checks the plugins' settings nor sends them. `--format json|yaml` chooses the format; any other value is refused before anything starts: `unknown format "html": use json or yaml`.
+
+```sh
+sauron show vocabulary --config sauron.yaml --engine ci --format yaml
+```
+
+## sauron export vocabulary {#sauron-export-vocabulary}
+
+{{ <commands path="sauron export vocabulary" /> }}
+
+Needs: the same as `show vocabulary`.
+
+It writes the document of [The vocabulary](@/reference/commands.md#the-vocabulary).
+
+## sauron export commands {#sauron-export-commands}
+
+{{ <commands path="sauron export commands" /> }}
+
+Its document's JSON Schema is [commands.schema.json](../../api/commands/v1alpha1/commands.schema.json).
+
+## sauron export configuration {#sauron-export-configuration}
+
+{{ <commands path="sauron export configuration" /> }}
+
+Its keys are the table of [Configuration](@/reference/configuration.md#configuration), and its document's JSON Schema is [configuration-keys.schema.json](../../api/configuration-keys/v1alpha1/configuration-keys.schema.json).
+
+## sauron version {#sauron-version}
+
+{{ <commands path="sauron version" /> }}
+
+Needs: nothing: it loads no configuration.
+
+`sauron version` prints the name, version and commit: `sauron 0.0.1-SNAPSHOT (<commit>)`. A build without ldflags is `sauron dev (none)`.
+
+## sauron completion {#sauron-completion}
+
+{{ <commands path="sauron completion" /> }}
+
+Needs: nothing.
+
+Each shell's command is a row of [Commands](@/reference/commands.md#commands-and-flags).
+
+## Exit status {#exit-status}
+
+Every command ends with one of four statuses:
+
+| Status | Meaning |
+|---|---|
+| `0` | It succeeded. |
+| `1` | The command ran and failed: a scenario failed, a feature file is `INVALID` in `validate` or in the check `run` makes first, a plugin did not start, or any other failure once the command started. |
+| `2` | The command line or the configuration was refused before anything ran: a flag or argument the command refuses, an unknown command, `--refresh` that is not greater than zero, a `<report-dir>` given as an empty string, a `--format` the command does not know, a configuration that does not load. |
+| `130` | A signal ended it. It wins over the three others: a run drained by a signal exits 130 even when every scenario that finished passed, and the web app, stopped by any signal, exits 130 too. |
+
+The error line is on the error output, as `Error: <message>`.
+
+## Signals {#signals}
+
+A first signal does one of three things, by what the command is doing.
+
+- **`run`, while its scenarios run.** The first SIGINT drains the run: no further scenario starts, those waiting or not yet started are skipped (outcome `SKIPPED`, reason drained), and those running finish their steps and clean up. A SIGTERM, or a second SIGINT, cancels the run: scenarios that have not started are skipped (reason cancelled, or drained when a drain reached them first), and the step running in each scenario fails, which still cleans up. The next signal ends the process.
+- **The web app, while it serves.** The first SIGINT or SIGTERM refuses new executions and cancels every unfinished execution, with no drain: its running step fails and its cleanup runs. The web app waits for them and exits. A second signal ends the wait, and the command prints `Error: serve: context canceled`. A third signal ends the process at once. After the first signal the web app waits as long as the executions take to clean up; after the second it stops within 15 seconds.
+- **Anywhere else:** `validate`, the vocabulary commands, and `run` or the web app while they start or stop. The first signal cancels the command, and the second ends the process.
+
+Whenever a signal ends the process, or Sauron exits while a step is still stopping, every step's program still running, and every program it started, is killed first: none outlives Sauron. A plugin's process is not covered by this. Every exit caused by a signal has status 130, SIGTERM included.
+
+## The vocabulary {#the-vocabulary}
+
+`sauron show vocabulary` and `sauron export vocabulary [path]` show what scenarios can be written with the configuration: the sentences, every placeholder type and the dynamic values. The web app shows the same on its Vocabulary pages.
+
+- **What it holds:**
+  - the sentences usable with the configured repository and engine: the Git-only sentences are left out when the engine is not the repository's own CI, `the workflow is started on the merge request` also when it is GitHub's own CI, and every declared plugin's sentences are added;
+  - every built-in placeholder type, used or not, and the configuration's custom types;
+  - the dynamic values, listed under [Dynamic values](@/reference/language.md#dynamic-values).
+- **The engine:** it needs one, chosen, or refused when there is none, as [Which engine runs](@/concepts/configuration.md#which-engine-runs) says. `--repository-kind` overrides the repository's kind.
+- **Credentials:** it calls no Git host or engine, needs none, and has no `--repository-url` or `--repository-token`: a repository in the configuration with no token loads all the same.
+- **Plugins:** it launches them and reads their sentences only: it neither checks their settings nor reads a `SAURON_PLUGIN_*` variable, and sends no settings, so a setting a plugin would refuse, or a stale variable, does not stop it.
+- **Outputs**, by `--format`: the [document](@/reference/vocabulary-document.md), in JSON or YAML, indented by two spaces, on the standard output or, with `export` and a path, written to that file. The file is written once the document is encoded, so a failure leaves none behind.
+
+## What's next
+
+- [Language](@/reference/language.md), the sentences you check your steps against
+- {{ <ref id="FEAT-01" /> }}, {{ <ref id="FEAT-02" /> }}, {{ <ref id="FEAT-03" /> }} and {{ <ref id="FEAT-04" /> }}, the features of `run`, `validate` and the vocabulary
+- [First run](@/tutorials/first-run.md), a first walk through the commands
+- [Configuration](@/reference/configuration.md), the settings each command reads

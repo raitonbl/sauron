@@ -97,7 +97,7 @@ func (x Attribute_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Attribute_Type.Descriptor instead.
 func (Attribute_Type) EnumDescriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{5, 0}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{6, 0}
 }
 
 type ValueChange_Action int32
@@ -146,7 +146,7 @@ func (x ValueChange_Action) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ValueChange_Action.Descriptor instead.
 func (ValueChange_Action) EnumDescriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{15, 0}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{16, 0}
 }
 
 type FileChange_Action int32
@@ -195,7 +195,7 @@ func (x FileChange_Action) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FileChange_Action.Descriptor instead.
 func (FileChange_Action) EnumDescriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{16, 0}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{17, 0}
 }
 
 type ConfigureRequest struct {
@@ -396,7 +396,10 @@ type CapabilitiesResponse struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Expressions []*Expression          `protobuf:"bytes,1,rep,name=expressions,proto3" json:"expressions,omitempty"`
 	// The settings Configure takes, by attribute name; empty when it takes none.
-	Schema        map[string]*Attribute `protobuf:"bytes,2,rep,name=schema,proto3" json:"schema,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Schema map[string]*Attribute `protobuf:"bytes,2,rep,name=schema,proto3" json:"schema,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Who the plugin is, as its author declared it; static, like the sentences and the
+	// schema.
+	Metadata      *Metadata `protobuf:"bytes,3,opt,name=metadata,proto3" json:"metadata,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -445,6 +448,88 @@ func (x *CapabilitiesResponse) GetSchema() map[string]*Attribute {
 	return nil
 }
 
+func (x *CapabilitiesResponse) GetMetadata() *Metadata {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+// Metadata is a plugin describing itself. Sauron shows it and records it; it is not
+// the plugin's identity, which is the name the operator gave it in the configuration.
+type Metadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required: the plugin's own name, such as "acme-registry".
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Optional: what the plugin checks, in a sentence or two.
+	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// Required: the plugin's version, free text, such as "1.4.0".
+	Version string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	// Optional: what kind of plugin it is, free text, such as "package", "image" or
+	// "notification".
+	Kind          string `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Metadata) Reset() {
+	*x = Metadata{}
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Metadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Metadata) ProtoMessage() {}
+
+func (x *Metadata) ProtoReflect() protoreflect.Message {
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Metadata.ProtoReflect.Descriptor instead.
+func (*Metadata) Descriptor() ([]byte, []int) {
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Metadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Metadata) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Metadata) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *Metadata) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
 // Attribute is one setting of a plugin's schema. A name is [a-z][a-z0-9_]*, and no two
 // settings read one environment variable (auth.token and auth_token).
 type Attribute struct {
@@ -466,7 +551,7 @@ type Attribute struct {
 
 func (x *Attribute) Reset() {
 	*x = Attribute{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[5]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -478,7 +563,7 @@ func (x *Attribute) String() string {
 func (*Attribute) ProtoMessage() {}
 
 func (x *Attribute) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[5]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -491,7 +576,7 @@ func (x *Attribute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attribute.ProtoReflect.Descriptor instead.
 func (*Attribute) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{5}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Attribute) GetType() Attribute_Type {
@@ -548,7 +633,7 @@ type Expression struct {
 
 func (x *Expression) Reset() {
 	*x = Expression{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[6]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -560,7 +645,7 @@ func (x *Expression) String() string {
 func (*Expression) ProtoMessage() {}
 
 func (x *Expression) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[6]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -573,7 +658,7 @@ func (x *Expression) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Expression.ProtoReflect.Descriptor instead.
 func (*Expression) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{6}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Expression) GetPattern() string {
@@ -616,7 +701,7 @@ type OperationRequest struct {
 
 func (x *OperationRequest) Reset() {
 	*x = OperationRequest{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[7]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -628,7 +713,7 @@ func (x *OperationRequest) String() string {
 func (*OperationRequest) ProtoMessage() {}
 
 func (x *OperationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[7]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -641,7 +726,7 @@ func (x *OperationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperationRequest.ProtoReflect.Descriptor instead.
 func (*OperationRequest) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{7}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *OperationRequest) GetInput() *Input {
@@ -681,7 +766,7 @@ type Argument struct {
 
 func (x *Argument) Reset() {
 	*x = Argument{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[8]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -693,7 +778,7 @@ func (x *Argument) String() string {
 func (*Argument) ProtoMessage() {}
 
 func (x *Argument) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[8]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -706,7 +791,7 @@ func (x *Argument) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Argument.ProtoReflect.Descriptor instead.
 func (*Argument) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{8}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Argument) GetValue() isArgument_Value {
@@ -905,7 +990,7 @@ type ArgumentList struct {
 
 func (x *ArgumentList) Reset() {
 	*x = ArgumentList{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[9]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -917,7 +1002,7 @@ func (x *ArgumentList) String() string {
 func (*ArgumentList) ProtoMessage() {}
 
 func (x *ArgumentList) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[9]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -930,7 +1015,7 @@ func (x *ArgumentList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArgumentList.ProtoReflect.Descriptor instead.
 func (*ArgumentList) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{9}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ArgumentList) GetValues() []*Argument {
@@ -952,7 +1037,7 @@ type Date struct {
 
 func (x *Date) Reset() {
 	*x = Date{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[10]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -964,7 +1049,7 @@ func (x *Date) String() string {
 func (*Date) ProtoMessage() {}
 
 func (x *Date) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[10]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -977,7 +1062,7 @@ func (x *Date) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Date.ProtoReflect.Descriptor instead.
 func (*Date) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{10}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Date) GetYear() int32 {
@@ -1012,7 +1097,7 @@ type Table struct {
 
 func (x *Table) Reset() {
 	*x = Table{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[11]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1024,7 +1109,7 @@ func (x *Table) String() string {
 func (*Table) ProtoMessage() {}
 
 func (x *Table) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[11]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1037,7 +1122,7 @@ func (x *Table) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Table.ProtoReflect.Descriptor instead.
 func (*Table) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{11}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Table) GetHeader() []string {
@@ -1063,7 +1148,7 @@ type TableRow struct {
 
 func (x *TableRow) Reset() {
 	*x = TableRow{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[12]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1075,7 +1160,7 @@ func (x *TableRow) String() string {
 func (*TableRow) ProtoMessage() {}
 
 func (x *TableRow) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[12]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1088,7 +1173,7 @@ func (x *TableRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TableRow.ProtoReflect.Descriptor instead.
 func (*TableRow) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{12}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *TableRow) GetCells() []string {
@@ -1109,7 +1194,7 @@ type DocString struct {
 
 func (x *DocString) Reset() {
 	*x = DocString{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[13]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1121,7 +1206,7 @@ func (x *DocString) String() string {
 func (*DocString) ProtoMessage() {}
 
 func (x *DocString) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[13]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1134,7 +1219,7 @@ func (x *DocString) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DocString.ProtoReflect.Descriptor instead.
 func (*DocString) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{13}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DocString) GetContent() string {
@@ -1161,14 +1246,18 @@ type OperationResponse struct {
 	Changes []*ValueChange `protobuf:"bytes,3,rep,name=changes,proto3" json:"changes,omitempty"`
 	// What the operation did to the scenario's files, in order. Sauron applies them after
 	// the value changes, before the step ends.
-	FileChanges   []*FileChange `protobuf:"bytes,4,rep,name=file_changes,json=fileChanges,proto3" json:"file_changes,omitempty"`
+	FileChanges []*FileChange `protobuf:"bytes,4,rep,name=file_changes,json=fileChanges,proto3" json:"file_changes,omitempty"`
+	// What the check expected and what it found, when it failed on a mismatch; empty
+	// otherwise, as for a timeout or a transport error. error still says why.
+	Expected      string `protobuf:"bytes,5,opt,name=expected,proto3" json:"expected,omitempty"`
+	Actual        string `protobuf:"bytes,6,opt,name=actual,proto3" json:"actual,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OperationResponse) Reset() {
 	*x = OperationResponse{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[14]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1180,7 +1269,7 @@ func (x *OperationResponse) String() string {
 func (*OperationResponse) ProtoMessage() {}
 
 func (x *OperationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[14]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1193,7 +1282,7 @@ func (x *OperationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperationResponse.ProtoReflect.Descriptor instead.
 func (*OperationResponse) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{14}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *OperationResponse) GetError() string {
@@ -1217,6 +1306,20 @@ func (x *OperationResponse) GetFileChanges() []*FileChange {
 	return nil
 }
 
+func (x *OperationResponse) GetExpected() string {
+	if x != nil {
+		return x.Expected
+	}
+	return ""
+}
+
+func (x *OperationResponse) GetActual() string {
+	if x != nil {
+		return x.Actual
+	}
+	return ""
+}
+
 // ValueChange is one change an operation made to the scenario's shared values.
 type ValueChange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1232,7 +1335,7 @@ type ValueChange struct {
 
 func (x *ValueChange) Reset() {
 	*x = ValueChange{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[15]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1244,7 +1347,7 @@ func (x *ValueChange) String() string {
 func (*ValueChange) ProtoMessage() {}
 
 func (x *ValueChange) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[15]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1257,7 +1360,7 @@ func (x *ValueChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValueChange.ProtoReflect.Descriptor instead.
 func (*ValueChange) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{15}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ValueChange) GetKey() string {
@@ -1297,7 +1400,7 @@ type FileChange struct {
 
 func (x *FileChange) Reset() {
 	*x = FileChange{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[16]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1309,7 +1412,7 @@ func (x *FileChange) String() string {
 func (*FileChange) ProtoMessage() {}
 
 func (x *FileChange) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[16]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1322,7 +1425,7 @@ func (x *FileChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChange.ProtoReflect.Descriptor instead.
 func (*FileChange) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{16}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *FileChange) GetName() string {
@@ -1366,7 +1469,7 @@ type Input struct {
 
 func (x *Input) Reset() {
 	*x = Input{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[17]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1378,7 +1481,7 @@ func (x *Input) String() string {
 func (*Input) ProtoMessage() {}
 
 func (x *Input) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[17]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1391,7 +1494,7 @@ func (x *Input) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Input.ProtoReflect.Descriptor instead.
 func (*Input) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{17}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Input) GetValues() map[string]*Argument {
@@ -1443,7 +1546,7 @@ type GitRef struct {
 
 func (x *GitRef) Reset() {
 	*x = GitRef{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[18]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1455,7 +1558,7 @@ func (x *GitRef) String() string {
 func (*GitRef) ProtoMessage() {}
 
 func (x *GitRef) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[18]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1468,7 +1571,7 @@ func (x *GitRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitRef.ProtoReflect.Descriptor instead.
 func (*GitRef) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{18}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GitRef) GetBranch() string {
@@ -1516,7 +1619,7 @@ type MergeRequest struct {
 
 func (x *MergeRequest) Reset() {
 	*x = MergeRequest{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[19]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1528,7 +1631,7 @@ func (x *MergeRequest) String() string {
 func (*MergeRequest) ProtoMessage() {}
 
 func (x *MergeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[19]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1541,7 +1644,7 @@ func (x *MergeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeRequest.ProtoReflect.Descriptor instead.
 func (*MergeRequest) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{19}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *MergeRequest) GetId() int64 {
@@ -1568,7 +1671,7 @@ type Workflow struct {
 
 func (x *Workflow) Reset() {
 	*x = Workflow{}
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[20]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1580,7 +1683,7 @@ func (x *Workflow) String() string {
 func (*Workflow) ProtoMessage() {}
 
 func (x *Workflow) ProtoReflect() protoreflect.Message {
-	mi := &file_sauron_extension_v1_extension_proto_msgTypes[20]
+	mi := &file_sauron_extension_v1_extension_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1593,7 +1696,7 @@ func (x *Workflow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Workflow.ProtoReflect.Descriptor instead.
 func (*Workflow) Descriptor() ([]byte, []int) {
-	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{20}
+	return file_sauron_extension_v1_extension_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Workflow) GetId() string {
@@ -1624,13 +1727,19 @@ const file_sauron_extension_v1_extension_proto_rawDesc = "" +
 	"Diagnostic\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"\x15\n" +
-	"\x13CapabilitiesRequest\"\x83\x02\n" +
+	"\x13CapabilitiesRequest\"\xbe\x02\n" +
 	"\x14CapabilitiesResponse\x12A\n" +
 	"\vexpressions\x18\x01 \x03(\v2\x1f.sauron.extension.v1.ExpressionR\vexpressions\x12M\n" +
-	"\x06schema\x18\x02 \x03(\v25.sauron.extension.v1.CapabilitiesResponse.SchemaEntryR\x06schema\x1aY\n" +
+	"\x06schema\x18\x02 \x03(\v25.sauron.extension.v1.CapabilitiesResponse.SchemaEntryR\x06schema\x129\n" +
+	"\bmetadata\x18\x03 \x01(\v2\x1d.sauron.extension.v1.MetadataR\bmetadata\x1aY\n" +
 	"\vSchemaEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x124\n" +
-	"\x05value\x18\x02 \x01(\v2\x1e.sauron.extension.v1.AttributeR\x05value:\x028\x01\"\xc5\x03\n" +
+	"\x05value\x18\x02 \x01(\v2\x1e.sauron.extension.v1.AttributeR\x05value:\x028\x01\"n\n" +
+	"\bMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion\x12\x12\n" +
+	"\x04kind\x18\x04 \x01(\tR\x04kind\"\xc5\x03\n" +
 	"\tAttribute\x127\n" +
 	"\x04type\x18\x01 \x01(\x0e2#.sauron.extension.v1.Attribute.TypeR\x04type\x12\x1a\n" +
 	"\brequired\x18\x02 \x01(\bR\brequired\x12\x1c\n" +
@@ -1687,11 +1796,13 @@ const file_sauron_extension_v1_extension_proto_rawDesc = "" +
 	"\tDocString\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12\x1d\n" +
 	"\n" +
-	"media_type\x18\x02 \x01(\tR\tmediaType\"\xb6\x01\n" +
+	"media_type\x18\x02 \x01(\tR\tmediaType\"\xea\x01\n" +
 	"\x11OperationResponse\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12:\n" +
 	"\achanges\x18\x03 \x03(\v2 .sauron.extension.v1.ValueChangeR\achanges\x12B\n" +
-	"\ffile_changes\x18\x04 \x03(\v2\x1f.sauron.extension.v1.FileChangeR\vfileChangesJ\x04\b\x01\x10\x02R\x05input\"\xd9\x01\n" +
+	"\ffile_changes\x18\x04 \x03(\v2\x1f.sauron.extension.v1.FileChangeR\vfileChanges\x12\x1a\n" +
+	"\bexpected\x18\x05 \x01(\tR\bexpected\x12\x16\n" +
+	"\x06actual\x18\x06 \x01(\tR\x06actualJ\x04\b\x01\x10\x02R\x05input\"\xd9\x01\n" +
 	"\vValueChange\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x123\n" +
 	"\x05value\x18\x02 \x01(\v2\x1d.sauron.extension.v1.ArgumentR\x05value\x12?\n" +
@@ -1738,7 +1849,7 @@ const file_sauron_extension_v1_extension_proto_rawDesc = "" +
 	"\x03url\x18\x02 \x01(\tR\x03url2\xd3\x01\n" +
 	"\x10ExtensionService\x12Z\n" +
 	"\tConfigure\x12%.sauron.extension.v1.ConfigureRequest\x1a&.sauron.extension.v1.ConfigureResponse\x12c\n" +
-	"\fCapabilities\x12(.sauron.extension.v1.CapabilitiesRequest\x1a).sauron.extension.v1.CapabilitiesResponseB?Z=github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpbb\x06proto3"
+	"\fCapabilities\x12(.sauron.extension.v1.CapabilitiesRequest\x1a).sauron.extension.v1.CapabilitiesResponseB<Z:github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpbb\x06proto3"
 
 var (
 	file_sauron_extension_v1_extension_proto_rawDescOnce sync.Once
@@ -1753,7 +1864,7 @@ func file_sauron_extension_v1_extension_proto_rawDescGZIP() []byte {
 }
 
 var file_sauron_extension_v1_extension_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_sauron_extension_v1_extension_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_sauron_extension_v1_extension_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_sauron_extension_v1_extension_proto_goTypes = []any{
 	(Attribute_Type)(0),           // 0: sauron.extension.v1.Attribute.Type
 	(ValueChange_Action)(0),       // 1: sauron.extension.v1.ValueChange.Action
@@ -1763,70 +1874,72 @@ var file_sauron_extension_v1_extension_proto_goTypes = []any{
 	(*Diagnostic)(nil),            // 5: sauron.extension.v1.Diagnostic
 	(*CapabilitiesRequest)(nil),   // 6: sauron.extension.v1.CapabilitiesRequest
 	(*CapabilitiesResponse)(nil),  // 7: sauron.extension.v1.CapabilitiesResponse
-	(*Attribute)(nil),             // 8: sauron.extension.v1.Attribute
-	(*Expression)(nil),            // 9: sauron.extension.v1.Expression
-	(*OperationRequest)(nil),      // 10: sauron.extension.v1.OperationRequest
-	(*Argument)(nil),              // 11: sauron.extension.v1.Argument
-	(*ArgumentList)(nil),          // 12: sauron.extension.v1.ArgumentList
-	(*Date)(nil),                  // 13: sauron.extension.v1.Date
-	(*Table)(nil),                 // 14: sauron.extension.v1.Table
-	(*TableRow)(nil),              // 15: sauron.extension.v1.TableRow
-	(*DocString)(nil),             // 16: sauron.extension.v1.DocString
-	(*OperationResponse)(nil),     // 17: sauron.extension.v1.OperationResponse
-	(*ValueChange)(nil),           // 18: sauron.extension.v1.ValueChange
-	(*FileChange)(nil),            // 19: sauron.extension.v1.FileChange
-	(*Input)(nil),                 // 20: sauron.extension.v1.Input
-	(*GitRef)(nil),                // 21: sauron.extension.v1.GitRef
-	(*MergeRequest)(nil),          // 22: sauron.extension.v1.MergeRequest
-	(*Workflow)(nil),              // 23: sauron.extension.v1.Workflow
-	nil,                           // 24: sauron.extension.v1.CapabilitiesResponse.SchemaEntry
-	nil,                           // 25: sauron.extension.v1.Attribute.AttributesEntry
-	nil,                           // 26: sauron.extension.v1.Input.ValuesEntry
-	nil,                           // 27: sauron.extension.v1.Input.FilesEntry
-	(*structpb.Struct)(nil),       // 28: google.protobuf.Struct
-	(*durationpb.Duration)(nil),   // 29: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 30: google.protobuf.Timestamp
+	(*Metadata)(nil),              // 8: sauron.extension.v1.Metadata
+	(*Attribute)(nil),             // 9: sauron.extension.v1.Attribute
+	(*Expression)(nil),            // 10: sauron.extension.v1.Expression
+	(*OperationRequest)(nil),      // 11: sauron.extension.v1.OperationRequest
+	(*Argument)(nil),              // 12: sauron.extension.v1.Argument
+	(*ArgumentList)(nil),          // 13: sauron.extension.v1.ArgumentList
+	(*Date)(nil),                  // 14: sauron.extension.v1.Date
+	(*Table)(nil),                 // 15: sauron.extension.v1.Table
+	(*TableRow)(nil),              // 16: sauron.extension.v1.TableRow
+	(*DocString)(nil),             // 17: sauron.extension.v1.DocString
+	(*OperationResponse)(nil),     // 18: sauron.extension.v1.OperationResponse
+	(*ValueChange)(nil),           // 19: sauron.extension.v1.ValueChange
+	(*FileChange)(nil),            // 20: sauron.extension.v1.FileChange
+	(*Input)(nil),                 // 21: sauron.extension.v1.Input
+	(*GitRef)(nil),                // 22: sauron.extension.v1.GitRef
+	(*MergeRequest)(nil),          // 23: sauron.extension.v1.MergeRequest
+	(*Workflow)(nil),              // 24: sauron.extension.v1.Workflow
+	nil,                           // 25: sauron.extension.v1.CapabilitiesResponse.SchemaEntry
+	nil,                           // 26: sauron.extension.v1.Attribute.AttributesEntry
+	nil,                           // 27: sauron.extension.v1.Input.ValuesEntry
+	nil,                           // 28: sauron.extension.v1.Input.FilesEntry
+	(*structpb.Struct)(nil),       // 29: google.protobuf.Struct
+	(*durationpb.Duration)(nil),   // 30: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 31: google.protobuf.Timestamp
 }
 var file_sauron_extension_v1_extension_proto_depIdxs = []int32{
-	28, // 0: sauron.extension.v1.ConfigureRequest.settings:type_name -> google.protobuf.Struct
+	29, // 0: sauron.extension.v1.ConfigureRequest.settings:type_name -> google.protobuf.Struct
 	5,  // 1: sauron.extension.v1.ConfigureResponse.diagnostics:type_name -> sauron.extension.v1.Diagnostic
-	9,  // 2: sauron.extension.v1.CapabilitiesResponse.expressions:type_name -> sauron.extension.v1.Expression
-	24, // 3: sauron.extension.v1.CapabilitiesResponse.schema:type_name -> sauron.extension.v1.CapabilitiesResponse.SchemaEntry
-	0,  // 4: sauron.extension.v1.Attribute.type:type_name -> sauron.extension.v1.Attribute.Type
-	25, // 5: sauron.extension.v1.Attribute.attributes:type_name -> sauron.extension.v1.Attribute.AttributesEntry
-	20, // 6: sauron.extension.v1.OperationRequest.input:type_name -> sauron.extension.v1.Input
-	11, // 7: sauron.extension.v1.OperationRequest.arguments:type_name -> sauron.extension.v1.Argument
-	29, // 8: sauron.extension.v1.Argument.duration:type_name -> google.protobuf.Duration
-	30, // 9: sauron.extension.v1.Argument.timestamp:type_name -> google.protobuf.Timestamp
-	13, // 10: sauron.extension.v1.Argument.date:type_name -> sauron.extension.v1.Date
-	12, // 11: sauron.extension.v1.Argument.list:type_name -> sauron.extension.v1.ArgumentList
-	14, // 12: sauron.extension.v1.Argument.table:type_name -> sauron.extension.v1.Table
-	16, // 13: sauron.extension.v1.Argument.doc_string:type_name -> sauron.extension.v1.DocString
-	11, // 14: sauron.extension.v1.ArgumentList.values:type_name -> sauron.extension.v1.Argument
-	15, // 15: sauron.extension.v1.Table.rows:type_name -> sauron.extension.v1.TableRow
-	18, // 16: sauron.extension.v1.OperationResponse.changes:type_name -> sauron.extension.v1.ValueChange
-	19, // 17: sauron.extension.v1.OperationResponse.file_changes:type_name -> sauron.extension.v1.FileChange
-	11, // 18: sauron.extension.v1.ValueChange.value:type_name -> sauron.extension.v1.Argument
-	1,  // 19: sauron.extension.v1.ValueChange.action:type_name -> sauron.extension.v1.ValueChange.Action
-	2,  // 20: sauron.extension.v1.FileChange.action:type_name -> sauron.extension.v1.FileChange.Action
-	26, // 21: sauron.extension.v1.Input.values:type_name -> sauron.extension.v1.Input.ValuesEntry
-	21, // 22: sauron.extension.v1.Input.git_ref:type_name -> sauron.extension.v1.GitRef
-	23, // 23: sauron.extension.v1.Input.workflow:type_name -> sauron.extension.v1.Workflow
-	27, // 24: sauron.extension.v1.Input.files:type_name -> sauron.extension.v1.Input.FilesEntry
-	30, // 25: sauron.extension.v1.GitRef.at:type_name -> google.protobuf.Timestamp
-	22, // 26: sauron.extension.v1.GitRef.merge_request:type_name -> sauron.extension.v1.MergeRequest
-	8,  // 27: sauron.extension.v1.CapabilitiesResponse.SchemaEntry.value:type_name -> sauron.extension.v1.Attribute
-	8,  // 28: sauron.extension.v1.Attribute.AttributesEntry.value:type_name -> sauron.extension.v1.Attribute
-	11, // 29: sauron.extension.v1.Input.ValuesEntry.value:type_name -> sauron.extension.v1.Argument
-	3,  // 30: sauron.extension.v1.ExtensionService.Configure:input_type -> sauron.extension.v1.ConfigureRequest
-	6,  // 31: sauron.extension.v1.ExtensionService.Capabilities:input_type -> sauron.extension.v1.CapabilitiesRequest
-	4,  // 32: sauron.extension.v1.ExtensionService.Configure:output_type -> sauron.extension.v1.ConfigureResponse
-	7,  // 33: sauron.extension.v1.ExtensionService.Capabilities:output_type -> sauron.extension.v1.CapabilitiesResponse
-	32, // [32:34] is the sub-list for method output_type
-	30, // [30:32] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	10, // 2: sauron.extension.v1.CapabilitiesResponse.expressions:type_name -> sauron.extension.v1.Expression
+	25, // 3: sauron.extension.v1.CapabilitiesResponse.schema:type_name -> sauron.extension.v1.CapabilitiesResponse.SchemaEntry
+	8,  // 4: sauron.extension.v1.CapabilitiesResponse.metadata:type_name -> sauron.extension.v1.Metadata
+	0,  // 5: sauron.extension.v1.Attribute.type:type_name -> sauron.extension.v1.Attribute.Type
+	26, // 6: sauron.extension.v1.Attribute.attributes:type_name -> sauron.extension.v1.Attribute.AttributesEntry
+	21, // 7: sauron.extension.v1.OperationRequest.input:type_name -> sauron.extension.v1.Input
+	12, // 8: sauron.extension.v1.OperationRequest.arguments:type_name -> sauron.extension.v1.Argument
+	30, // 9: sauron.extension.v1.Argument.duration:type_name -> google.protobuf.Duration
+	31, // 10: sauron.extension.v1.Argument.timestamp:type_name -> google.protobuf.Timestamp
+	14, // 11: sauron.extension.v1.Argument.date:type_name -> sauron.extension.v1.Date
+	13, // 12: sauron.extension.v1.Argument.list:type_name -> sauron.extension.v1.ArgumentList
+	15, // 13: sauron.extension.v1.Argument.table:type_name -> sauron.extension.v1.Table
+	17, // 14: sauron.extension.v1.Argument.doc_string:type_name -> sauron.extension.v1.DocString
+	12, // 15: sauron.extension.v1.ArgumentList.values:type_name -> sauron.extension.v1.Argument
+	16, // 16: sauron.extension.v1.Table.rows:type_name -> sauron.extension.v1.TableRow
+	19, // 17: sauron.extension.v1.OperationResponse.changes:type_name -> sauron.extension.v1.ValueChange
+	20, // 18: sauron.extension.v1.OperationResponse.file_changes:type_name -> sauron.extension.v1.FileChange
+	12, // 19: sauron.extension.v1.ValueChange.value:type_name -> sauron.extension.v1.Argument
+	1,  // 20: sauron.extension.v1.ValueChange.action:type_name -> sauron.extension.v1.ValueChange.Action
+	2,  // 21: sauron.extension.v1.FileChange.action:type_name -> sauron.extension.v1.FileChange.Action
+	27, // 22: sauron.extension.v1.Input.values:type_name -> sauron.extension.v1.Input.ValuesEntry
+	22, // 23: sauron.extension.v1.Input.git_ref:type_name -> sauron.extension.v1.GitRef
+	24, // 24: sauron.extension.v1.Input.workflow:type_name -> sauron.extension.v1.Workflow
+	28, // 25: sauron.extension.v1.Input.files:type_name -> sauron.extension.v1.Input.FilesEntry
+	31, // 26: sauron.extension.v1.GitRef.at:type_name -> google.protobuf.Timestamp
+	23, // 27: sauron.extension.v1.GitRef.merge_request:type_name -> sauron.extension.v1.MergeRequest
+	9,  // 28: sauron.extension.v1.CapabilitiesResponse.SchemaEntry.value:type_name -> sauron.extension.v1.Attribute
+	9,  // 29: sauron.extension.v1.Attribute.AttributesEntry.value:type_name -> sauron.extension.v1.Attribute
+	12, // 30: sauron.extension.v1.Input.ValuesEntry.value:type_name -> sauron.extension.v1.Argument
+	3,  // 31: sauron.extension.v1.ExtensionService.Configure:input_type -> sauron.extension.v1.ConfigureRequest
+	6,  // 32: sauron.extension.v1.ExtensionService.Capabilities:input_type -> sauron.extension.v1.CapabilitiesRequest
+	4,  // 33: sauron.extension.v1.ExtensionService.Configure:output_type -> sauron.extension.v1.ConfigureResponse
+	7,  // 34: sauron.extension.v1.ExtensionService.Capabilities:output_type -> sauron.extension.v1.CapabilitiesResponse
+	33, // [33:35] is the sub-list for method output_type
+	31, // [31:33] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_sauron_extension_v1_extension_proto_init() }
@@ -1834,7 +1947,7 @@ func file_sauron_extension_v1_extension_proto_init() {
 	if File_sauron_extension_v1_extension_proto != nil {
 		return
 	}
-	file_sauron_extension_v1_extension_proto_msgTypes[8].OneofWrappers = []any{
+	file_sauron_extension_v1_extension_proto_msgTypes[9].OneofWrappers = []any{
 		(*Argument_Text)(nil),
 		(*Argument_Integer)(nil),
 		(*Argument_Number)(nil),
@@ -1853,7 +1966,7 @@ func file_sauron_extension_v1_extension_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sauron_extension_v1_extension_proto_rawDesc), len(file_sauron_extension_v1_extension_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   25,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

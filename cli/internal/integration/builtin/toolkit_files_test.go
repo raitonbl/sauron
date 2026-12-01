@@ -7,15 +7,15 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func TestToolkitFiles(t *testing.T) {
 	notes := func(_ toolkitMocks, s *runtime.State) { scenarioFile(s, "notes", "release 1.0.0\n") }
 	digit := regexp.MustCompile(`\d+\.\d+`)
-	run(t, []toolkitCase{
+	runToolkitCases(t, []toolkitCase{
 		{
 			name:  "a file contains a text",
 			setup: notes,

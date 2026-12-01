@@ -4,33 +4,56 @@ import (
 	"os"
 
 	"go.uber.org/fx"
+	"go.uber.org/fx/fxevent"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
 
-func NewFxOptions() fx.Option {
-	return fx.Options(
+type Option func(*fxOptions)
+
+type fxOptions struct {
+	tracing bool
+}
+
+func NewFxOption(opts ...Option) fx.Option {
+	var o fxOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	graph := fx.Options(
 		fx.Provide(
-			newStderr,
-			fx.Annotate(newLogger, fx.ParamTags(``, ``, ``, ``, `optional:"true"`)),
+			fx.Annotate(newLockedStderr, fx.ResultTags(`name:"stderr"`)),
 			newRelay,
-			newHTTPClientOption,
-			newTracer,
 			newTracerProvider,
-			newSpanTracer,
+			newTracer,
 		),
 		fx.WithLogger(newFxEventLogger),
 	)
+	if o.tracing {
+		return fx.Options(graph, fx.Provide(newTraceFileRouter, newLoggerWithTraceFiles, newHookedRecordingTracing))
+	}
+	return fx.Options(graph, fx.Provide(newLogger, newNoopTracing))
 }
 
-// WithTracing records the spans that the tracer of NewFxOptions drops: each goes to its trace's
-// file through the TraceFileRouter it provides, and to the console when OTEL_TRACES_EXPORTER is console.
-func WithTracing() fx.Option {
-	return fx.Options(
-		fx.Provide(newTraceFileRouter),
-		fx.Decorate(newRecordingTracer),
-	)
+// Records the spans the default tracer drops: each goes to its trace's file and, when
+// OTEL_TRACES_EXPORTER is console, to stderr. The logger also writes to the trace files.
+func WithTracing() Option {
+	return func(o *fxOptions) { o.tracing = true }
 }
 
-func newStderr() zapcore.WriteSyncer {
+func newHookedRecordingTracing(lc fx.Lifecycle, in recordingTracingParams) *tracing {
+	t := newRecordingTracing(in)
+	lc.Append(fx.Hook{OnStart: t.start, OnStop: t.stop})
+	return t
+}
+
+// Logs fx's events at debug, so they show only with log.level=debug; its errors stay at error.
+func newFxEventLogger(logger *zap.Logger) fxevent.Logger {
+	l := &fxevent.ZapLogger{Logger: logger.Named("fx")}
+	l.UseLogLevel(zapcore.DebugLevel)
+	return l
+}
+
+func newLockedStderr() zapcore.WriteSyncer {
 	return zapcore.Lock(os.Stderr)
 }

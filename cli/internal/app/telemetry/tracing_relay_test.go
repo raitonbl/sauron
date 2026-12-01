@@ -83,14 +83,14 @@ func TestRelayInto(t *testing.T) {
 		{
 			name:    "a malformed id is rejected",
 			spans:   relayed(&tracepb.Span{TraceId: []byte{1}, SpanId: relaySpanID}),
-			wantErr: errSpanID,
+			wantErr: errMalformedSpanID,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			exporter := tracetest.NewInMemoryExporter()
-			relay := relayInto(sdktrace.NewSimpleSpanProcessor(exporter))
+			relay := relayInto(broadcastingSpanProcessor{sdktrace.NewSimpleSpanProcessor(exporter)})
 
 			// Act
 			err := relay(t.Context(), tt.spans)

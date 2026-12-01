@@ -9,141 +9,173 @@ import (
 )
 
 const (
-	tracesFile   = "traces.jsonl"
-	logsFileName = "logs.jsonl"
+	tracesFileName = "traces.jsonl"
+	logsFileName   = "logs.jsonl"
 )
 
-// TraceFileRouter writes each span to the traces.jsonl, and each log line to the logs.jsonl,
-// of its trace's folder while that trace is open, and else to the run's, which the trace id ""
-// opens at the report's root. Spans that end before the run's files open are held, and written
-// to traces.jsonl first; a log line of that time is dropped. A write that fails is not returned
-// to the span's processor or the logger, which would print it on stderr: the next Open, Close or
-// stop returns it, so it fails the run.
+// Appends each span and each log line to the traces.jsonl and logs.jsonl of its trace's folder
+// while that trace is open, else of the run's, which the trace id "" opens. A file and its folder
+// are made with their first line. Spans that end before the run's folder opens are held; a log line
+// of that time is dropped. A failed write is returned by the next Open, Close or stop, so it fails
+// the run instead of being printed by the logger. A trace's progress lines go to the report
+// OnProgress gave it, until the trace closes.
 type TraceFileRouter struct {
-	mu    sync.Mutex
-	files map[string]*os.File
-	logs  map[string]*os.File
-	held  [][]byte
-	// writeErr is the first write failure since one was last returned.
-	writeErr error
+	// Apart from mu, so a report that waits on its reader never holds up the log files.
+	progressMu      sync.RWMutex
+	progress        map[string]func(message string, attempt int)
+	mu              sync.Mutex
+	dirs            map[string]string
+	traceFiles      map[string]*os.File
+	logFiles        map[string]*os.File
+	heldSpanLines   [][]byte
+	pendingWriteErr error
 }
 
 func newTraceFileRouter() *TraceFileRouter {
-	return &TraceFileRouter{files: map[string]*os.File{}, logs: map[string]*os.File{}}
+	return &TraceFileRouter{
+		progress: map[string]func(string, int){}, dirs: map[string]string{}, traceFiles: map[string]*os.File{}, logFiles: map[string]*os.File{},
+	}
 }
 
-// Open makes dir, with its parents, and its traces.jsonl and logs.jsonl. An open trace's earlier files are closed.
+// Routes traceID's lines to dir, closing the files of its earlier folder.
 func (r *TraceFileRouter) Open(traceID, dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("telemetry: %w", err)
-	}
-	traces, err := openAppend(filepath.Join(dir, tracesFile))
-	if err != nil {
-		return err
-	}
-	logs, err := openAppend(filepath.Join(dir, logsFileName))
-	if err != nil {
-		return errors.Join(err, closeFile(traces))
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	errs := []error{r.takeWriteErr(), r.closeFolder(traceID)}
-	r.files[traceID], r.logs[traceID] = traces, logs
+	errs := []error{r.closeFolder(traceID)}
+	r.dirs[traceID] = dir
 	if traceID == "" {
-		for _, line := range r.held {
-			errs = append(errs, writeLine(traces, line))
+		for _, line := range r.heldSpanLines {
+			r.writeTo(r.traceFiles, tracesFileName, "", line)
 		}
-		r.held = nil
+		r.heldSpanLines = nil
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, r.takeWriteErr())...)
 }
 
-// Close closes traceID's files; its later spans and log lines go to the run's.
+func (r *TraceFileRouter) OnProgress(traceID string, report func(message string, attempt int)) {
+	r.progressMu.Lock()
+	defer r.progressMu.Unlock()
+	r.progress[traceID] = report
+}
+
+func (r *TraceFileRouter) reportProgress(traceID, message string, attempt int) {
+	r.progressMu.RLock()
+	defer r.progressMu.RUnlock()
+	if report, ok := r.progress[traceID]; ok {
+		report(message, attempt)
+	}
+}
+
+// Closes traceID's files; its later spans and log lines go to the run's, and its progress nowhere.
+// It returns once no report of traceID's is running.
 func (r *TraceFileRouter) Close(traceID string) error {
+	r.progressMu.Lock()
+	delete(r.progress, traceID)
+	r.progressMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return errors.Join(r.takeWriteErr(), r.closeFolder(traceID))
 }
 
 func (r *TraceFileRouter) takeWriteErr() error {
-	err := r.writeErr
-	r.writeErr = nil
+	err := r.pendingWriteErr
+	r.pendingWriteErr = nil
 	return err
 }
 
 func (r *TraceFileRouter) keepWriteErr(err error) {
-	if r.writeErr == nil {
-		r.writeErr = err
+	if r.pendingWriteErr == nil {
+		r.pendingWriteErr = err
 	}
 }
 
 func (r *TraceFileRouter) closeFolder(traceID string) error {
-	traces, logs := r.files[traceID], r.logs[traceID]
-	delete(r.files, traceID)
-	delete(r.logs, traceID)
-	return errors.Join(closeFile(traces), closeFile(logs))
+	traces, logs := r.traceFiles[traceID], r.logFiles[traceID]
+	delete(r.dirs, traceID)
+	delete(r.traceFiles, traceID)
+	delete(r.logFiles, traceID)
+	return errors.Join(r.closeFile(traces), r.closeFile(logs))
 }
 
-func (r *TraceFileRouter) write(traceID string, line []byte) {
+func (r *TraceFileRouter) writeSpan(traceID string, line []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	f, ok := routed(r.files, traceID)
+	id, ok := r.openFolderID(traceID)
 	if !ok {
-		r.held = append(r.held, line)
+		r.heldSpanLines = append(r.heldSpanLines, line)
 		return
 	}
-	r.keepWriteErr(writeLine(f, line))
+	r.writeTo(r.traceFiles, tracesFileName, id, line)
 }
 
 func (r *TraceFileRouter) writeLog(traceID string, line []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if f, ok := routed(r.logs, traceID); ok {
-		r.keepWriteErr(writeLine(f, line))
+	if id, ok := r.openFolderID(traceID); ok {
+		r.writeTo(r.logFiles, logsFileName, id, line)
 	}
 }
 
-// routed is traceID's file, else the run's.
-func routed(files map[string]*os.File, traceID string) (*os.File, bool) {
-	if f, ok := files[traceID]; ok {
-		return f, true
+// Falls back to the run's folder, ""; false when that is not open either.
+func (r *TraceFileRouter) openFolderID(traceID string) (string, bool) {
+	if _, ok := r.dirs[traceID]; ok {
+		return traceID, true
 	}
-	f, ok := files[""]
-	return f, ok
+	_, ok := r.dirs[""]
+	return "", ok
 }
 
-// close closes every file, the run's included, and drops the spans held for it.
-func (r *TraceFileRouter) close() error {
+func (r *TraceFileRouter) writeTo(files map[string]*os.File, name, id string, line []byte) {
+	f, ok := files[id]
+	if !ok {
+		var err error
+		if f, err = r.openAppend(r.dirs[id], name); err != nil {
+			r.keepWriteErr(err)
+			return
+		}
+		files[id] = f
+	}
+	r.keepWriteErr(r.writeLine(f, line))
+}
+
+func (r *TraceFileRouter) closeAll() error {
+	r.progressMu.Lock()
+	clear(r.progress)
+	r.progressMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	errs := make([]error, 0, 1+len(r.files)+len(r.logs))
+	clear(r.dirs)
+	errs := make([]error, 0, 1+len(r.traceFiles)+len(r.logFiles))
 	errs = append(errs, r.takeWriteErr())
-	for _, files := range []map[string]*os.File{r.files, r.logs} {
+	for _, files := range []map[string]*os.File{r.traceFiles, r.logFiles} {
 		for _, f := range files {
-			errs = append(errs, closeFile(f))
+			errs = append(errs, r.closeFile(f))
 		}
 		clear(files)
 	}
-	r.held = nil
+	r.heldSpanLines = nil
 	return errors.Join(errs...)
 }
 
-func openAppend(path string) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+func (r *TraceFileRouter) openAppend(dir, name string) (*os.File, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("telemetry: %w", err)
+	}
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: %w", err)
 	}
 	return f, nil
 }
 
-func writeLine(f *os.File, line []byte) error {
+func (r *TraceFileRouter) writeLine(f *os.File, line []byte) error {
 	if _, err := f.Write(line); err != nil {
 		return fmt.Errorf("telemetry: %w", err)
 	}
 	return nil
 }
 
-func closeFile(f *os.File) error {
+func (r *TraceFileRouter) closeFile(f *os.File) error {
 	if f == nil {
 		return nil
 	}

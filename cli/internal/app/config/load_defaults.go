@@ -1,6 +1,9 @@
 package config
 
-import "runtime"
+import (
+	"runtime"
+	"strings"
+)
 
 // The repository keys default to empty so the environment (<PREFIX>_REPOSITORY_KIND, _URL, _TOKEN)
 // can set them: viper reads the environment only for keys it knows.
@@ -8,9 +11,9 @@ var defaults = map[string]any{
 	"repository.kind":                          "",
 	"repository.url":                           "",
 	"repository.token":                         "",
+	"repository.commit_message":                "test(sauron): change made by sauron-cli execution {{ .Execution.Name }} ({{ .Execution.ID }})",
 	"execution.scenario_timeout":               "30m",
 	"execution.post_execution_cleanup.enabled": true,
-	"execution.concurrency":                    1,
 	"log.level":                                "info",
 	"http.tls.ca_file":                         "",
 	"http.tls.insecure_skip_verify":            false,
@@ -32,7 +35,7 @@ var defaults = map[string]any{
 	"registries.npm.client":                    ClientAuto,
 	"registries.container.provider":            ProviderDocker,
 	"registries.container.pull_wait":           "1m",
-	"registries.container.platform":            "linux/" + runtime.GOARCH,
+	"registries.container.platform":            platformDefault(runtime.GOARCH),
 	"execution.commands.environment":           []string{},
 	"execution.commands.max_output":            "1MiB",
 	"execution.logs.max_size":                  "64MiB",
@@ -45,9 +48,19 @@ var defaults = map[string]any{
 	"registries.npm.backoff":                   "2s",
 	"registries.container.max_attempts":        3,
 	"registries.container.backoff":             "2s",
+	"web.work_directory":                       "",
+	"web.port":                                 DefaultWebPort,
 }
 
-// serverKeys default to empty so the environment can set them (<PREFIX>_HTTP_SERVERS_<NAME>_SECURITY_PASSWORD).
+// Default to empty so the environment can set them (<PREFIX>_HTTP_SERVERS_<NAME>_SECURITY_PASSWORD).
 var serverKeys = []string{
 	"url", "security.type", "security.username", "security.password", "security.token", "security.header", "security.value", "security.server",
+}
+
+func platformDefault(arch string) string {
+	return "linux/" + arch
+}
+
+func homeDefault(envPrefix string) string {
+	return "~/." + strings.ToLower(envPrefix)
 }

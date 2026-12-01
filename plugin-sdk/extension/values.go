@@ -1,8 +1,8 @@
 package extension
 
 import (
-	"github.com/delfimarime/sauron/plugin-sdk/internal/wire"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/internal/wire"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 // The scenario's shared values as an operation reads and changes them, and one change.

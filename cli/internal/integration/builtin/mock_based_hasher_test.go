@@ -3,7 +3,7 @@ package builtin
 import (
 	"github.com/stretchr/testify/mock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 type MockBasedHasher struct {
@@ -19,6 +19,6 @@ func (m *MockBasedHasher) Verify(path string, alg service.Algorithm, digest stri
 	return m.Called(path, alg, digest).Error(0)
 }
 
-func (m *MockBasedHasher) VerifyFile(path, sums string) error {
-	return m.Called(path, sums).Error(0)
+func (m *MockBasedHasher) VerifyAgainstChecksumFile(path, checksumFile string) error {
+	return m.Called(path, checksumFile).Error(0)
 }

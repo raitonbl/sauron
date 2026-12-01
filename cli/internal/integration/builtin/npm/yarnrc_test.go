@@ -8,11 +8,11 @@ import (
 	"go.uber.org/zap"
 )
 
-func yarnChain(t *testing.T, content, registryEnv, tokenEnv string) chain {
+func yarnChain(t *testing.T, content, registryEnv, tokenEnv string) configChain {
 	t.Helper()
 	s, err := parseYarnrcYML("/home/.yarnrc.yml", []byte(content), registryEnv, tokenEnv)
 	require.NoError(t, err)
-	return chain{sources: []source{s}, log: zap.NewNop()}
+	return configChain{sources: []configSource{s}, log: zap.NewNop()}
 }
 
 func TestYarnrcYMLRegistry(t *testing.T) {
@@ -198,7 +198,7 @@ func TestYarnrcClassic(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := chain{sources: []source{entriesSource("/home/.yarnrc", parseYarnrc(file), tt.env)}, log: zap.NewNop()}
+			c := configChain{sources: []configSource{sourceFromNpmrcEntries("/home/.yarnrc", parseYarnClassicRc(file), tt.env)}, log: zap.NewNop()}
 
 			// Act
 			got, err := c.registry(tt.scope)
@@ -210,7 +210,7 @@ func TestYarnrcClassic(t *testing.T) {
 	}
 }
 
-func TestParseYarnrc(t *testing.T) {
+func TestParseYarnClassicRc(t *testing.T) {
 	tests := []struct {
 		name string
 		data string
@@ -224,7 +224,7 @@ func TestParseYarnrc(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := parseYarnrc(tt.data)
+			got := parseYarnClassicRc(tt.data)
 
 			// Assert
 			assert.Equal(t, tt.want, got)

@@ -7,7 +7,6 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 )
 
-// MockBasedClient is otlptrace.Client.
 type MockBasedClient struct {
 	mock.Mock
 }

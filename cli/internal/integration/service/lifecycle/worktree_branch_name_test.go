@@ -7,15 +7,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestBranchName(t *testing.T) {
+func TestRandomBranchName(t *testing.T) {
 	tests := []struct {
 		glob    string
 		wantLen int
 	}{
-		{"release/*", len("release/") + suffixLength},
-		{"sauron/*/fix", len("sauron//fix") + suffixLength},
+		{"release/*", len("release/") + wildcardLength},
+		{"sauron/*/fix", len("sauron//fix") + wildcardLength},
 		{"v?.?", len("v1.2")},
-		{"feature-*-*", len("feature--") + 2*suffixLength},
+		{"feature-*-*", len("feature--") + 2*wildcardLength},
 		{"develop", len("develop")},
 	}
 	for _, tt := range tests {
@@ -24,7 +24,7 @@ func TestBranchName(t *testing.T) {
 			g := mustGlob(t, tt.glob)
 
 			// Act
-			got, err := branchName(g)
+			got, err := (&Worktree{}).randomBranchName(g)
 
 			// Assert
 			require.NoError(t, err)
@@ -34,13 +34,13 @@ func TestBranchName(t *testing.T) {
 	}
 }
 
-func TestBranchNameIsRandom(t *testing.T) {
+func TestRandomBranchNameIsRandom(t *testing.T) {
 	// Arrange
 	g := mustGlob(t, "release/*")
 
 	// Act
-	a, errA := branchName(g)
-	b, errB := branchName(g)
+	a, errA := (&Worktree{}).randomBranchName(g)
+	b, errB := (&Worktree{}).randomBranchName(g)
 
 	// Assert
 	require.NoError(t, errA)
@@ -48,7 +48,7 @@ func TestBranchNameIsRandom(t *testing.T) {
 	assert.NotEqual(t, a, b)
 }
 
-func TestBranchNameRejectsAGlob(t *testing.T) {
+func TestRandomBranchNameRejectsAGlob(t *testing.T) {
 	tests := []struct {
 		glob    string
 		wantMsg string
@@ -70,7 +70,7 @@ func TestBranchNameRejectsAGlob(t *testing.T) {
 			g := mustGlob(t, tt.glob)
 
 			// Act
-			_, err := branchName(g)
+			_, err := (&Worktree{}).randomBranchName(g)
 
 			// Assert
 			require.ErrorIs(t, err, errInvalidBranch)

@@ -1,4 +1,4 @@
-apiVersion: sauron.delfimarime.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1alpha1
 kind: Configuration
 spec:
   repository:

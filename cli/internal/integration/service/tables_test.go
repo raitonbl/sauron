@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func TestReadVariables(t *testing.T) {
@@ -99,28 +99,28 @@ func TestReadJobRows(t *testing.T) {
 	}
 }
 
-func TestReadEntries(t *testing.T) {
+func TestReadEntryRows(t *testing.T) {
 	size := func(n step.Size) *step.Size { return &n }
 	digest := "9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08"
 	tests := []struct {
 		name    string
 		table   step.Table
-		want    []Entry
+		want    []EntryRow
 		wantErr error
 		wantMsg string
 	}{
 		{
 			name:  "every column",
 			table: gherkinTable([]string{"entry", "size", "sha256"}, []string{"bin/*", "2KiB", digest}),
-			want:  []Entry{{Glob: globOf(t, "bin/*"), Size: size(2048), SHA256: strings.ToLower(digest)}},
+			want:  []EntryRow{{Glob: mustGlob(t, "bin/*"), Size: size(2048), SHA256: strings.ToLower(digest)}},
 		},
 		{
 			name:  "an entry alone, in order",
 			table: gherkinTable([]string{"entry"}, []string{"README.md"}, []string{"LICENSE"}),
-			want:  []Entry{{Glob: globOf(t, "README.md")}, {Glob: globOf(t, "LICENSE")}},
+			want:  []EntryRow{{Glob: mustGlob(t, "README.md")}, {Glob: mustGlob(t, "LICENSE")}},
 		},
-		{name: "an empty size", table: gherkinTable([]string{"entry", "size"}, []string{"a", ""}), want: []Entry{{Glob: globOf(t, "a")}}},
-		{name: "a size of nothing", table: gherkinTable([]string{"entry", "size"}, []string{"a", "0B"}), want: []Entry{{Glob: globOf(t, "a"), Size: size(0)}}},
+		{name: "an empty size", table: gherkinTable([]string{"entry", "size"}, []string{"a", ""}), want: []EntryRow{{Glob: mustGlob(t, "a")}}},
+		{name: "a size of nothing", table: gherkinTable([]string{"entry", "size"}, []string{"a", "0B"}), want: []EntryRow{{Glob: mustGlob(t, "a"), Size: size(0)}}},
 		{name: "no table", wantErr: step.ErrTable, wantMsg: "step: invalid table: a table is required"},
 		{name: "no entry column", table: gherkinTable([]string{"size"}, []string{"1B"}), wantErr: step.ErrTable, wantMsg: `step: invalid table: the "entry" column is required`},
 		{name: "an unsupported glob", table: gherkinTable([]string{"entry"}, []string{"[ab]"}), wantErr: step.ErrTable, wantMsg: `step: invalid table: entry [ab]: step: unsupported glob: "[ab]": only * and ? are supported`},
@@ -134,7 +134,7 @@ func TestReadEntries(t *testing.T) {
 			entries := tt.table
 
 			// Act
-			got, err := ReadEntries(entries)
+			got, err := ReadEntryRows(entries)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -209,8 +209,7 @@ func TestReadLabels(t *testing.T) {
 	}
 }
 
-// globOf is s as a step.Glob, which it must be.
-func globOf(t *testing.T, s string) step.Glob {
+func mustGlob(t *testing.T, s string) step.Glob {
 	t.Helper()
 	g, err := step.ParseGlob(s)
 	require.NoError(t, err)

@@ -7,8 +7,8 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,14 +22,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The fixtures: a book is a folder holding many feature files, under testdata/book/<name>;
+// The fixtures: a collection is a folder holding many feature files, under testdata/collection/<name>;
 // a singleton is one feature file on its own, under testdata/singleton.
 const (
-	bookSmoke       = "testdata/book/smoke"
+	collectionSmoke = "testdata/collection/smoke"
 	singletonBroken = "testdata/singleton/broken.feature"
-	// singletonDownload downloads {{ .Parameters.base }}/app.zip and checks it.
+	// Downloads {{ .Parameters.base }}/app.zip and checks it.
 	singletonDownload = "testdata/singleton/download.feature"
-	// unreachable is a configuration whose repository is a local port nothing listens on.
+	// Holds a step no sentence matches.
+	singletonUndefined = "testdata/singleton/undefined.feature"
+	// A configuration whose repository is a local port nothing listens on.
 	unreachable = "testdata/sauron.yaml"
 )
 
@@ -60,42 +62,44 @@ func TestVersion(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	tests := []struct {
-		name    string
-		args    []string
-		want    []string
-		wantErr bool
+		name     string
+		args     []string
+		want     []string
+		wantCode int
 	}{
 		{
-			name: "a book: each of its feature files",
-			args: []string{"validate", bookSmoke},
-			want: []string{"ok       " + bookSmoke + "/merge_request.feature", "ok       " + bookSmoke + "/release.feature"},
+			name: "a collection: each of its feature files",
+			args: []string{"validate", "--config", unreachable, collectionSmoke},
+			want: []string{"OK\n"},
 		},
 		{
-			name: "one feature of a book given directly",
-			args: []string{"validate", bookSmoke + "/release.feature"},
-			want: []string{"ok       " + bookSmoke + "/release.feature (1 scenarios)"},
+			name: "one feature of a collection given directly",
+			args: []string{"validate", "--config", unreachable, collectionSmoke + "/release.feature"},
+			want: []string{"OK\n"},
 		},
 		{
-			name:    "singleton feature with a syntax error",
-			args:    []string{"validate", singletonBroken},
-			want:    []string{"invalid  " + singletonBroken},
-			wantErr: true,
+			name:     "singleton feature with a syntax error",
+			args:     []string{"validate", "--config", unreachable, singletonBroken},
+			want:     []string{"INVALID\nbroken.feature:5 SYNTAX "},
+			wantCode: 1,
 		},
 		{
-			name:    "one path only",
-			args:    []string{"validate", bookSmoke, singletonBroken},
-			want:    []string{"accepts 1 arg(s), received 2"},
-			wantErr: true,
+			name:     "a step no sentence matches",
+			args:     []string{"validate", "--config", unreachable, singletonUndefined},
+			want:     []string{"INVALID\nundefined.feature:4 UNDEFINED-STEP "},
+			wantCode: 1,
+		},
+		{
+			name:     "one path only",
+			args:     []string{"validate", collectionSmoke, singletonBroken},
+			want:     []string{"accepts 1 arg(s), received 2"},
+			wantCode: 2,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			out, err := sauron(t, tt.args...)
-			if tt.wantErr {
-				require.Error(t, err, out)
-			} else {
-				require.NoError(t, err, out)
-			}
+			require.Equal(t, tt.wantCode, exitCode(err), out)
 			for _, w := range tt.want {
 				assert.Contains(t, out, w)
 			}
@@ -112,32 +116,57 @@ func TestRunWritesReport(t *testing.T) {
 	}
 
 	// Act
-	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "unused_secret=p4ram-value", bookSmoke, report)
+	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "unused_secret=p4ram-value", collectionSmoke, report)
 
 	// Assert
 	// The repository is unreachable, so every scenario fails.
-	require.Error(t, err, out)
+	require.Equal(t, 1, exitCode(err), out)
+	assert.Contains(t, out, "sauron: FAILED  0 passed, 2 failed")
 	assert.Contains(t, out, "Report: "+report)
+	assert.Regexp(t, `(?m)^Execution: [0-9A-Z]{26}$`, out)
+	assert.Regexp(t, finishedLine(collectionSmoke+"/merge_request.feature", 3, "FAILED"), out)
+	assert.Regexp(t, finishedLine(collectionSmoke+"/release.feature", 3, "FAILED"), out)
 	run := readFile(t, filepath.Join(report, "overview.yaml"))
-	assert.Regexp(t, `(?m)^kind: RunReport$`, run)
-	assert.Regexp(t, `(?m)^status: finished$`, run)
-	assert.Regexp(t, `(?m)^verdict: failed$`, run)
+	assert.Regexp(t, `(?m)^kind: ExecutionReport$`, run)
+	assert.Regexp(t, `(?m)^state: FAILED$`, run)
+	assert.Contains(t, run, "parameters: {project: group/app, unused_secret: p4ram-value, version: 1.0.0}", "a parameter is not a secret; the collection's defaults fill the others")
 	for _, dir := range scenarios {
-		assert.Regexp(t, `(?m)^outcome: failed$`, readFile(t, filepath.Join(dir, "overview.yaml")))
+		assert.Regexp(t, `(?m)^state: FAILED$`, readFile(t, filepath.Join(dir, "scenario.yaml")))
 		assert.FileExists(t, filepath.Join(dir, "bdd.txt"))
+		assert.NoFileExists(t, filepath.Join(dir, "logs.jsonl"), "at info a scenario logs nothing, so the file is never created")
 	}
 	bdd := readFile(t, filepath.Join(scenarios[0], "bdd.txt"))
 	assert.Contains(t, bdd, "Scenario: Deploy waits for a manual trigger")
 	assert.Contains(t, bdd, `  And the branch "develop"`, "a step's keyword as written")
-	require.NoError(t, filepath.WalkDir(report, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		content := readFile(t, path)
-		assert.NotContains(t, content, "unused_secret", "no parameter in %s", path)
-		assert.NotContains(t, content, "p4ram-value", "no parameter in %s", path)
-		return nil
-	}))
+}
+
+func TestRunRefusesAParameterItsTypeRefuses(t *testing.T) {
+	// Arrange
+	report := filepath.Join(t.TempDir(), "report")
+
+	// Act
+	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "project=Group/App", collectionSmoke, report)
+
+	// Assert
+	require.Equal(t, 1, exitCode(err), out)
+	assert.Contains(t, out, "the run cannot start: parameters.project: does not match ^[a-z]+/[a-z]+$")
+	assert.NotRegexp(t, `(?m)^FAILED `, out)
+	assert.NoDirExists(t, report)
+}
+
+func TestRunRefusesAnInvalidFeature(t *testing.T) {
+	// Arrange
+	report := filepath.Join(t.TempDir(), "report")
+
+	// Act
+	out, err := sauron(t, "run", "--config", unreachable, singletonUndefined, report)
+
+	// Assert
+	require.Equal(t, 1, exitCode(err), out)
+	assert.Contains(t, out, "INVALID\n")
+	assert.Contains(t, out, "UNDEFINED-STEP")
+	assert.NotRegexp(t, `(?m)^FAILED `, out)
+	assert.NoDirExists(t, report)
 }
 
 func readFile(t *testing.T, path string) string {
@@ -147,7 +176,7 @@ func readFile(t *testing.T, path string) string {
 	return string(content)
 }
 
-// release is a zip archive holding bin/app and VERSION.
+// A zip archive holding bin/app and VERSION.
 func release(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -162,18 +191,19 @@ func release(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// row matches the table row of the scenario of feature at line, with its status. The output
-// holds the progress rows of stderr and the final table of stdout: either matches.
-func row(feature string, line int, status string) string {
-	return fmt.Sprintf(`%s:%d +<none> +%s +\d+/\d+ +\S+`, regexp.QuoteMeta(feature), line, status)
+// Matches the line of the scenario of feature at line, finished with status.
+func finishedLine(feature string, line int, status string) string {
+	return fmt.Sprintf(`(?m)^%s +.+  %s:%d  \d+/\d+  \S+$`, status, regexp.QuoteMeta(feature), line)
 }
 
 func TestRunDownloadsAndChecksAFile(t *testing.T) {
 	tests := []struct {
-		name    string
-		sums    func(archive []byte) string
-		want    []string
-		wantErr bool
+		name string
+		sums func(archive []byte) string
+		want []string
+		// Held by the report's overview.yaml.
+		wantReport string
+		wantErr    bool
 	}{
 		{
 			name: "the archive matches its checksum file",
@@ -181,13 +211,14 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 				sum := sha256.Sum256(archive)
 				return hex.EncodeToString(sum[:]) + "  app.zip\n"
 			},
-			want: []string{row(singletonDownload, 3, "Passed"), `1/1 scenarios {3}1 passed`},
+			want: []string{finishedLine(singletonDownload, 3, "PASSED"), `sauron: COMPLETE  1 passed, 0 failed`},
 		},
 		{
-			name:    "the archive does not match its checksum file",
-			sums:    func([]byte) string { return hex.EncodeToString(make([]byte, sha256.Size)) + "  app.zip\n" },
-			want:    []string{row(singletonDownload, 3, "Failed"), `Failures:`, "app.zip has the sha256 checksum", `1/1 scenarios {3}1 failed`},
-			wantErr: true,
+			name:       "the archive does not match its checksum file",
+			sums:       func([]byte) string { return hex.EncodeToString(make([]byte, sha256.Size)) + "  app.zip\n" },
+			want:       []string{finishedLine(singletonDownload, 3, "FAILED"), `sauron: FAILED  0 passed, 1 failed`},
+			wantReport: "app.zip has the sha256 checksum",
+			wantErr:    true,
 		},
 	}
 	for _, tt := range tests {
@@ -205,9 +236,10 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 			})
 			srv := httptest.NewServer(mux)
 			t.Cleanup(srv.Close)
+			report := t.TempDir()
 
 			// Act
-			out, err := sauron(t, "run", "--config", unreachable, "--parameter", "base="+srv.URL, singletonDownload, t.TempDir())
+			out, err := sauron(t, "run", "--config", unreachable, "--parameter", "base="+srv.URL, singletonDownload, report)
 
 			// Assert
 			if tt.wantErr {
@@ -218,7 +250,92 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 			for _, w := range tt.want {
 				assert.Regexp(t, w, out)
 			}
+			assert.Contains(t, readFile(t, filepath.Join(report, "overview.yaml")), tt.wantReport)
 			assert.Equal(t, int32(1), downloads.Load(), "a URL is downloaded once per scenario")
 		})
 	}
+}
+
+func TestShowVocabulary(t *testing.T) {
+	tests := []struct {
+		name   string
+		format string
+		want   string
+	}{
+		{name: "json", format: "json", want: `"kind": "Vocabulary"`},
+		{name: "yaml", format: "yaml", want: "kind: Vocabulary"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			out, err := sauron(t, "show", "vocabulary", "--config", unreachable, "--format", tt.format)
+
+			// Assert
+			require.NoError(t, err, out)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}
+
+func TestExportVocabularyToAFilePrintsNothing(t *testing.T) {
+	// Arrange
+	path := filepath.Join(t.TempDir(), "v.yaml")
+
+	// Act
+	out, err := sauron(t, "export", "vocabulary", "--config", unreachable, "--format", "yaml", path)
+
+	// Assert
+	require.NoError(t, err, out)
+	assert.Empty(t, out)
+	assert.Contains(t, readFile(t, path), "kind: Vocabulary")
+}
+
+func TestExportVocabularyWithoutAPathPrintsTheDocument(t *testing.T) {
+	out, err := sauron(t, "export", "vocabulary", "--config", unreachable, "--format", "yaml")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "kind: Vocabulary")
+}
+
+func TestVocabularyCommandIsGone(t *testing.T) {
+	out, err := sauron(t, "vocabulary", "--config", unreachable)
+	require.Equal(t, 2, exitCode(err), out)
+	assert.Contains(t, out, "unknown command")
+}
+
+func TestExportCommandsPrintsEveryCommand(t *testing.T) {
+	out, err := sauron(t, "export", "commands", "--format", "yaml")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "kind: Commands\n")
+	assert.Contains(t, out, "path: sauron run\n")
+}
+
+func TestExportConfigurationPrintsNoSecret(t *testing.T) {
+	// Arrange
+	t.Setenv("SAURON_REPOSITORY_TOKEN", "canary-7f3")
+
+	// Act
+	out, err := sauron(t, "export", "configuration", "--format", "yaml")
+
+	// Assert
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, "canary-7f3")
+	assert.Contains(t, out, "secret: true\n")
+}
+
+func TestExportConfigurationRefusesAConfigFlag(t *testing.T) {
+	out, err := sauron(t, "export", "configuration", "--config", "x")
+	require.Equal(t, 2, exitCode(err), out)
+	assert.Contains(t, out, "unknown flag: --config")
+}
+
+// The exit status of the process that returned err: 0 for nil, -1 when it did not exit.
+func exitCode(err error) int {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.ExitCode()
+	}
+	if err != nil {
+		return -1
+	}
+	return 0
 }

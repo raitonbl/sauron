@@ -6,35 +6,21 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
-	gltest "gitlab.com/gitlab-org/api/client-go/testing"
-	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
-
-// newStreamingEngine is newWorkflowEngine on a real client, so that what it streams
-// with NewRequest and Do is served by mux, in-process; its Jobs and Pipelines services
-// are tc's mocks.
-func newStreamingEngine(t *testing.T, mux *http.ServeMux) (*CI, *gltest.TestClient) {
-	t.Helper()
-	tc := gltest.NewTestClient(t)
-	c, err := gl.NewClient("token", gl.WithBaseURL("https://gitlab.test/api/v4"), gl.WithHTTPClient(NewHTTPClient(&http.Client{Transport: inProcess{mux}})))
-	require.NoError(t, err)
-	c.Jobs, c.Pipelines = tc.MockJobs, tc.MockPipelines
-	api := NewCI(c, openState(t))
-	api.state.project = testProject
-	started(t, api)
-	return api, tc
-}
 
 func TestEngineWorkflowArtifactIsUnsupported(t *testing.T) {
 	// Arrange
@@ -44,7 +30,7 @@ func TestEngineWorkflowArtifactIsUnsupported(t *testing.T) {
 	_, err := api.WorkflowArtifact(t.Context(), "dist")
 
 	// Assert
-	require.ErrorIs(t, err, ErrUnsupported)
+	require.ErrorIs(t, err, errUnsupported)
 }
 
 func TestEngineJobArtifacts(t *testing.T) {
@@ -141,13 +127,13 @@ func TestEngineJobArtifactsFetch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
-				mux, requests := http.NewServeMux(), 0
-				mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				requests := 0
+				api, tc := newWorkflowEngine(t)
+				tc.rt.On("RoundTrip", mock.Anything).Return(func(r *http.Request) (*http.Response, error) {
 					requests++
 					assert.Equal(t, tt.path, r.URL.EscapedPath())
-					_, _ = w.Write([]byte("PK-app"))
+					return response(http.StatusOK, nil, "PK-app")(r)
 				})
-				api, tc := newStreamingEngine(t, mux)
 				expectJobs(tc, []*gl.Job{{ID: 1, Name: "build", Status: "success"}})
 				artifacts, err := tt.find(api, ctx)
 				require.NoError(t, err)
@@ -193,13 +179,12 @@ func TestEngineJobArtifactsFetchFails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
-				mux, requests := http.NewServeMux(), 0
-				mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+				requests := 0
+				api, tc := newWorkflowEngine(t)
+				tc.rt.On("RoundTrip", mock.Anything).Return(func(r *http.Request) (*http.Response, error) {
 					requests++
-					w.WriteHeader(tt.status)
-					_, _ = w.Write([]byte("PK-app"))
+					return response(tt.status, nil, "PK-app")(r)
 				})
-				api, tc := newStreamingEngine(t, mux)
 				expectJobs(tc, []*gl.Job{{ID: 1, Name: "build", Status: "success"}})
 				artifacts, err := tt.find(api, ctx)
 				require.NoError(t, err)
@@ -219,8 +204,9 @@ func TestEngineJobArtifactsFetchFails(t *testing.T) {
 	}
 }
 
-// TestEngineStreamBody runs on a socket: only a real body shows how client-go copies it.
-func TestEngineStreamBody(t *testing.T) {
+func TestEngineStreamTruncatedBody(t *testing.T) {
+	failing := &builtinmock.MockBasedWriter{}
+	failing.On("Write", mock.Anything).Return(0, errBoom)
 	tests := []struct {
 		name          string
 		w             io.Writer
@@ -228,22 +214,27 @@ func TestEngineStreamBody(t *testing.T) {
 		wantRetryable bool
 	}{
 		{name: "a body cut short", w: &bytes.Buffer{}, wantErr: io.ErrUnexpectedEOF, wantRetryable: true},
-		{name: "a write that fails", w: failingWriter{}, wantErr: errBoom},
+		{name: "a write that fails", w: failing, wantErr: errBoom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Length", "10")
-				_, _ = w.Write([]byte("PK"))
-			}))
-			t.Cleanup(srv.Close)
-			c, err := gl.NewClient("token", gl.WithBaseURL(srv.URL+"/api/v4"), gl.WithHTTPClient(NewHTTPClient(srv.Client())))
-			require.NoError(t, err)
-			api := NewCI(c, openState(t))
+			tc := newMockedGitLab(t)
+			tc.rt.On("RoundTrip", mock.Anything).Return(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode:    http.StatusOK,
+					Status:        "200 OK",
+					Proto:         "HTTP/1.1",
+					Header:        http.Header{},
+					Body:          &chunkedBody{parts: []string{"PK"}, end: io.ErrUnexpectedEOF},
+					ContentLength: 10,
+					Request:       r,
+				}, nil
+			})
+			api := NewCI(tc.client, openState(t))
 
 			// Act
-			err = api.stream(t.Context(), "projects/7/jobs/1/artifacts", tt.w)
+			err := api.stream(t.Context(), "projects/7/jobs/1/artifacts", tt.w)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -268,15 +259,15 @@ func TestEngineJobArtifactsRedirect(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
 				var gotToken, gotReferer string
-				mux := http.NewServeMux()
-				mux.HandleFunc("/api/v4/projects/7/jobs/1/artifacts", func(w http.ResponseWriter, r *http.Request) {
-					http.Redirect(w, r, tt.location, http.StatusFound)
-				})
-				mux.HandleFunc("/blob", func(w http.ResponseWriter, r *http.Request) {
+				api, tc := newWorkflowEngine(t)
+				target, err := url.Parse(tt.location)
+				require.NoError(t, err)
+				tc.rt.On("RoundTrip", request(http.MethodGet, "gitlab.test/api/v4/projects/7/jobs/1/artifacts")).
+					Return(response(http.StatusFound, http.Header{"Location": {tt.location}}, ""))
+				tc.rt.On("RoundTrip", request(http.MethodGet, target.Host+target.Path)).Return(func(r *http.Request) (*http.Response, error) {
 					gotToken, gotReferer = r.Header.Get("Private-Token"), r.Header.Get("Referer")
-					_, _ = w.Write([]byte("PK-app"))
+					return response(http.StatusOK, nil, "PK-app")(r)
 				})
-				api, tc := newStreamingEngine(t, mux)
 				expectJobs(tc, []*gl.Job{{ID: 1, Name: "build", Status: "success"}})
 				artifacts, err := api.JobArtifacts(ctx, "build")
 				require.NoError(t, err)
@@ -313,7 +304,7 @@ func TestEngineWorkflowArtifactsAreUnsupported(t *testing.T) {
 			err := tt.sentence(api)
 
 			// Assert
-			require.ErrorIs(t, err, ErrUnsupported)
+			require.ErrorIs(t, err, errUnsupported)
 			assert.ErrorContains(t, err, "artifacts belong to jobs")
 		})
 	}
@@ -346,15 +337,13 @@ func TestEngineJobShouldHaveArtifacts(t *testing.T) {
 				api, tc := newWorkflowEngine(t)
 				expectJobs(tc, tt.polls...)
 				for path := range tt.stored {
-					tc.MockJobs.EXPECT().
-						DownloadSingleArtifactsFile(testProject.ID, int64(1), path, gomock.Any()).
+					tc.jobs.On("DownloadSingleArtifactsFile", testProject.ID, int64(1), path, mock.Anything).
 						Return(bytes.NewReader(nil), &gl.Response{}, nil).
-						AnyTimes()
+						Maybe()
 				}
-				tc.MockJobs.EXPECT().
-					DownloadSingleArtifactsFile(testProject.ID, int64(1), gomock.Any(), gomock.Any()).
+				tc.jobs.On("DownloadSingleArtifactsFile", testProject.ID, int64(1), mock.Anything, mock.Anything).
 					Return(nil, &gl.Response{}, gl.ErrNotFound).
-					AnyTimes()
+					Maybe()
 
 				// Act
 				err := tt.sentence(api, ctx)

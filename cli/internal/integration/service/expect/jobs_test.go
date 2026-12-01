@@ -6,16 +6,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
 )
 
-func TestSelect(t *testing.T) {
+func TestSelectJobs(t *testing.T) {
 	// Arrange
 	jobs := []Job{{Name: "test: [a]"}, {Name: "test: [b]"}, {Name: "lint"}}
 
 	// Act
-	got := selectJobs(jobs, "test", member)
+	got := Expectations[int64]{}.selectJobs(jobs, "test", matchesJobOrMember)
 
 	// Assert
 	assert.Equal(t, []Job{{Name: "test: [a]"}, {Name: "test: [b]"}}, got)
@@ -39,7 +39,7 @@ func TestAllFinished(t *testing.T) {
 			jobs := tt.jobs
 
 			// Act
-			err := AllFinished(jobs)
+			err := Expectations[int64]{}.allFinished(jobs)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -68,7 +68,7 @@ func TestAllJobsReached(t *testing.T) {
 			jobs := tt.jobs
 
 			// Act
-			err := allJobs(jobs, reached(service.StatusWaiting))
+			err := Expectations[int64]{}.allJobs(jobs, Expectations[int64]{}.reached(service.StatusWaiting))
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -85,8 +85,8 @@ func TestParseJobRef(t *testing.T) {
 		want JobRef
 	}{
 		{ref: "build", want: JobRef{Name: "build"}},
-		{ref: "build[linux, 18]", want: JobRef{Name: "build", Values: "linux, 18", Member: true}},
-		{ref: "build[]", want: JobRef{Name: "build", Member: true}},
+		{ref: "build[linux, 18]", want: JobRef{Name: "build", MatrixValues: "linux, 18", IsMatrixMember: true}},
+		{ref: "build[]", want: JobRef{Name: "build", IsMatrixMember: true}},
 		{ref: "build[linux", want: JobRef{Name: "build[linux"}},
 		{ref: "build]", want: JobRef{Name: "build]"}},
 		{ref: "[linux]", want: JobRef{Name: "[linux]"}},

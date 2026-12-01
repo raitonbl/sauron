@@ -5,13 +5,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
-	"go.uber.org/mock/gomock"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
@@ -45,16 +45,16 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			api, tc := newEngineOn(t, s)
 			api.state.project = &gl.Project{ID: testProject.ID, DefaultBranch: "main"}
 			if tt.ref != nil {
-				require.NoError(t, s.WithGitRef(*tt.ref))
+				require.NoError(t, s.SetGitRef(*tt.ref))
 			}
-			tc.MockPipelines.EXPECT().CreatePipeline(testProject.ID, tt.want, gomock.Any()).Return(&gl.Pipeline{ID: testPipeline}, &gl.Response{}, nil)
+			tc.pipelines.On("CreatePipeline", testProject.ID, tt.want, mock.Anything).Return(&gl.Pipeline{ID: testPipeline}, &gl.Response{}, nil).Once()
 
 			// Act
 			_, err := api.WorkflowIsStartedOnBranch(t.Context(), tt.variables)
 
 			// Assert
 			require.NoError(t, err)
-			require.NoError(t, api.Require())
+			require.NoError(t, api.RequireRun())
 			assert.Equal(t, testPipeline, pipelineOf(t, api), "the started workflow spends the earlier event")
 			expectCanceled(tc)
 			require.NoError(t, api.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup cancels the started pipeline")
@@ -91,9 +91,9 @@ func TestEngineWorkflowIsStartedOnCommit(t *testing.T) {
 			// Arrange
 			s := openState(t)
 			api, tc := newEngineOn(t, s)
-			require.NoError(t, s.WithGitRef(pushed))
+			require.NoError(t, s.SetGitRef(pushed))
 			want := &gl.CreatePipelineOptions{Ref: new("develop")}
-			tc.MockPipelines.EXPECT().CreatePipeline(testProject.ID, want, gomock.Any()).Return(&gl.Pipeline{ID: testPipeline, SHA: tt.sha}, &gl.Response{}, nil)
+			tc.pipelines.On("CreatePipeline", testProject.ID, want, mock.Anything).Return(&gl.Pipeline{ID: testPipeline, SHA: tt.sha}, &gl.Response{}, nil).Once()
 
 			// Act
 			_, err := api.WorkflowIsStartedOnCommit(t.Context(), nil)
@@ -123,7 +123,7 @@ func TestEngineWorkflowIsStartedOnCommitRejections(t *testing.T) {
 			s := openState(t)
 			api, _ := newEngineOn(t, s)
 			if tt.ref != nil {
-				require.NoError(t, s.WithGitRef(*tt.ref))
+				require.NoError(t, s.SetGitRef(*tt.ref))
 			}
 
 			// Act
@@ -139,8 +139,8 @@ func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
 	// Arrange
 	s := openState(t)
 	api, tc := newEngineOn(t, s)
-	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "feature", MergeRequest: step.MergeRequest{ID: 42}}))
-	tc.MockMergeRequests.EXPECT().CreateMergeRequestPipeline(testProject.ID, int64(42), gomock.Any()).Return(&gl.PipelineInfo{ID: testPipeline}, &gl.Response{}, nil)
+	require.NoError(t, s.SetGitRef(step.GitRef{Branch: "feature", MergeRequest: step.MergeRequest{ID: 42}}))
+	tc.mergeRequests.On("CreateMergeRequestPipeline", testProject.ID, int64(42), mock.Anything).Return(&gl.PipelineInfo{ID: testPipeline}, &gl.Response{}, nil).Once()
 
 	// Act
 	_, err := api.WorkflowIsStartedOnMergeRequest(t.Context())
@@ -155,13 +155,13 @@ func TestEngineWorkflowIsStartedOnMergeRequestRejectsNone(t *testing.T) {
 	// No expectations are set: the action must fail before calling GitLab.
 	s := openState(t)
 	api, _ := newEngineOn(t, s)
-	require.NoError(t, s.WithGitRef(step.GitRef{Branch: "develop"}))
+	require.NoError(t, s.SetGitRef(step.GitRef{Branch: "develop"}))
 
 	// Act
 	_, err := api.WorkflowIsStartedOnMergeRequest(t.Context())
 
 	// Assert
-	require.ErrorIs(t, err, ErrNoMergeRequest)
+	require.ErrorIs(t, err, errNoMergeRequest)
 }
 
 func TestEngineUserTriggersJob(t *testing.T) {
@@ -202,7 +202,7 @@ func TestEngineUserTriggersJob(t *testing.T) {
 				api, tc := newWorkflowEngine(t)
 				expectJobs(tc, tt.polls...)
 				for id, opts := range tt.wantPlay {
-					tc.MockJobs.EXPECT().PlayJob(testProject.ID, id, opts, gomock.Any()).Return(&gl.Job{ID: id}, &gl.Response{}, nil)
+					tc.jobs.On("PlayJob", testProject.ID, id, opts, mock.Anything).Return(&gl.Job{ID: id}, &gl.Response{}, nil).Once()
 				}
 
 				// Act

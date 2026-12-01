@@ -51,10 +51,10 @@ func TestFileRefUnmarshalText(t *testing.T) {
 		{name: "an alias", text: "sums", want: FileRef{Alias: "sums"}},
 		{name: "an https URL", text: "https://nexus.local/app.sha256", want: FileRef{URL: "https://nexus.local/app.sha256"}},
 		{name: "an http URL", text: "http://nexus.local/app.sha256", want: FileRef{URL: "http://nexus.local/app.sha256"}},
-		{name: "nothing", text: "", wantErr: ErrFileRef, wantMsg: "service: file reference: neither an alias nor a URL"},
-		{name: "another scheme", text: "ftp://nexus.local/app.sha256", wantErr: ErrFileRef, wantMsg: `service: file reference "ftp://nexus.local/app.sha256": not an http or https URL`},
-		{name: "a URL without a host", text: "https:///app.sha256", wantErr: ErrFileRef, wantMsg: `service: file reference "https:///app.sha256": not an http or https URL`},
-		{name: "credentials, never quoted", text: "https://bob:secret@nexus.local/app.sha256", wantErr: ErrFileRef, wantMsg: "service: file reference: the URL holds credentials: set them in http.servers"},
+		{name: "nothing", text: "", wantErr: ErrInvalidFileRef, wantMsg: "service: file reference: neither an alias nor a URL"},
+		{name: "another scheme", text: "ftp://nexus.local/app.sha256", wantErr: ErrInvalidFileRef, wantMsg: `service: file reference "ftp://nexus.local/app.sha256": not an http or https URL`},
+		{name: "a URL without a host", text: "https:///app.sha256", wantErr: ErrInvalidFileRef, wantMsg: `service: file reference "https:///app.sha256": not an http or https URL`},
+		{name: "credentials, never quoted", text: "https://bob:secret@nexus.local/app.sha256", wantErr: ErrInvalidFileRef, wantMsg: "service: file reference: the URL holds credentials: set them in http.servers"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

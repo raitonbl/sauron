@@ -7,95 +7,97 @@ import (
 	"os"
 	"regexp"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-// A textCheck reads content and says what it fails to do, "" when it holds.
-type textCheck func(content io.Reader) (string, error)
+// A textCheck reads content and says how it fails, nil when it holds; notMet gives the
+// failure its reason.
+type textCheck func(content io.Reader) (*step.MismatchError, error)
 
-func contains(text string) textCheck {
-	return func(content io.Reader) (string, error) {
+func (t *toolkit) contains(text string) textCheck {
+	return func(content io.Reader) (*step.MismatchError, error) {
 		found, err := workspace.Contains(content, text)
-		return verdict(found, err, fmt.Sprintf("does not contain %q", text))
+		return t.failureUnlessHeld(found, err, fmt.Sprintf("contains %q", text), fmt.Sprintf("does not contain %q", text))
 	}
 }
 
-func notContains(text string) textCheck {
-	return func(content io.Reader) (string, error) {
+func (t *toolkit) notContains(text string) textCheck {
+	return func(content io.Reader) (*step.MismatchError, error) {
 		found, err := workspace.Contains(content, text)
-		return verdict(!found, err, fmt.Sprintf("contains %q", text))
+		return t.failureUnlessHeld(!found, err, fmt.Sprintf("does not contain %q", text), fmt.Sprintf("contains %q", text))
 	}
 }
 
-func matches(re *regexp.Regexp) textCheck {
-	return func(content io.Reader) (string, error) {
+func (t *toolkit) matches(re *regexp.Regexp) textCheck {
+	return func(content io.Reader) (*step.MismatchError, error) {
 		found, err := workspace.Matches(content, re)
-		return verdict(found, err, "does not match `"+re.String()+"`")
+		return t.failureUnlessHeld(found, err, "matches `"+re.String()+"`", "does not match `"+re.String()+"`")
 	}
 }
 
-func notMatches(re *regexp.Regexp) textCheck {
-	return func(content io.Reader) (string, error) {
+func (t *toolkit) notMatches(re *regexp.Regexp) textCheck {
+	return func(content io.Reader) (*step.MismatchError, error) {
 		found, err := workspace.Matches(content, re)
-		return verdict(!found, err, "matches `"+re.String()+"`")
+		return t.failureUnlessHeld(!found, err, "does not match `"+re.String()+"`", "matches `"+re.String()+"`")
 	}
 }
 
-// verdict is failed unless the check held; a read that failed decides nothing.
-func verdict(held bool, err error, failed string) (string, error) {
+func (t *toolkit) failureUnlessHeld(held bool, err error, expected, actual string) (*step.MismatchError, error) {
 	if err != nil || held {
-		return "", err
+		return nil, err
 	}
-	return failed, nil
+	return &step.MismatchError{Expected: expected, Actual: actual}, nil
 }
 
-func notMet(what, failure string) error {
-	if failure == "" {
+func (t *toolkit) notMet(what string, failure *step.MismatchError) error {
+	if failure == nil {
 		return nil
 	}
-	return fmt.Errorf("%w: %s %s", expect.ErrNotMet, what, failure)
+	failure.Err = fmt.Errorf("%w: %s %s", expect.ErrNotMet, what, failure.Actual)
+	return failure
 }
 
-func checkText(what string, content io.Reader, check textCheck) error {
+func (t *toolkit) checkText(what string, content io.Reader, check textCheck) error {
 	failure, err := check(content)
 	if err != nil {
 		return err
 	}
-	return notMet(what, failure)
+	return t.notMet(what, failure)
 }
 
-func (t *toolkit) onText(alias string, check textCheck) error {
+func (t *toolkit) onFileText(alias string, check textCheck) error {
 	return t.onFile(alias, func(p string) error {
-		failure, err := checkFile(p, check)
+		failure, err := t.checkFile(p, check)
 		if err != nil {
 			return fmt.Errorf("builtin: file %s: %w", alias, err)
 		}
-		return notMet("file "+alias, failure)
+		return t.notMet("file "+alias, failure)
 	})
 }
 
-func checkFile(p string, check textCheck) (string, error) {
+func (t *toolkit) checkFile(p string, check textCheck) (*step.MismatchError, error) {
 	f, err := os.Open(p) //nolint:gosec // a scenario file, named by the State
 	if err != nil {
-		return "", err //nolint:wrapcheck // onText names the file
+		return nil, err //nolint:wrapcheck // onFileText names the file
 	}
 	defer func() { _ = f.Close() }()
 	return check(f)
 }
 
 func (t *toolkit) FileShouldContain(_ context.Context, file, text string) error {
-	return t.onText(file, contains(text))
+	return t.onFileText(file, t.contains(text))
 }
 
 func (t *toolkit) FileShouldNotContain(_ context.Context, file, text string) error {
-	return t.onText(file, notContains(text))
+	return t.onFileText(file, t.notContains(text))
 }
 
 func (t *toolkit) FileShouldMatch(_ context.Context, file string, re *regexp.Regexp) error {
-	return t.onText(file, matches(re))
+	return t.onFileText(file, t.matches(re))
 }
 
 func (t *toolkit) FileShouldNotMatch(_ context.Context, file string, re *regexp.Regexp) error {
-	return t.onText(file, notMatches(re))
+	return t.onFileText(file, t.notMatches(re))
 }

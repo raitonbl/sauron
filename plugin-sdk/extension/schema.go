@@ -1,6 +1,6 @@
 package extension
 
-import "github.com/delfimarime/sauron/plugin-sdk/internal/wire"
+import "github.com/raitonbl/sauron/plugin-sdk/internal/wire"
 
 // Schema declares the settings a Factory takes, by attribute name at every level. A
 // name is [a-z][a-z0-9_]*, and no two settings may read one environment variable

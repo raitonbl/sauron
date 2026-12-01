@@ -10,35 +10,33 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
 )
 
 const providerName = "gitlab"
 
 var (
-	ErrNoProject   = errors.New(providerName + ": no project: the scenario needs `Given the project …` first")
-	ErrUnsupported = errors.New(providerName + ": not supported")
+	errNoProject   = errors.New(providerName + ": no project: the scenario needs `Given the project …` first")
+	errUnsupported = errors.New(providerName + ": not supported")
 )
 
-// maxRedirects is the limit of Go's default redirect policy.
+// The limit of Go's default redirect policy.
 const maxRedirects = 10
 
-// offHost are the headers a redirect off GitLab drops: the token, of each kind client-go
-// sends, and the Referer, which names the API path.
-var offHost = []string{"Private-Token", "Job-Token", "Authorization", "Referer"}
+// The token, of each kind client-go sends, and the Referer, which names the API path.
+var headersDroppedOffHost = []string{"Private-Token", "Job-Token", "Authorization", "Referer"}
 
-// NewHTTPClient is hc, its transport shared, with a redirect policy that keeps GitLab's
-// token where the request was sent. Go drops Authorization on a redirect to another
-// domain, but not PRIVATE-TOKEN, and GitLab redirects an artifact's download to its object
-// storage.
-func NewHTTPClient(hc *http.Client) *http.Client {
+// Shares hc's transport. Go drops Authorization on a redirect to another domain, but not
+// PRIVATE-TOKEN, and GitLab redirects an artifact's download to its object storage: the redirect policy
+// drops the token off the host it was sent to.
+func NewTokenSafeHTTPClient(hc *http.Client) *http.Client {
 	c := *hc
 	next := hc.CheckRedirect
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if origin := via[0].URL; req.URL.Scheme != origin.Scheme || !strings.EqualFold(req.URL.Host, origin.Host) {
-			for _, h := range offHost {
+			for _, h := range headersDroppedOffHost {
 				req.Header.Del(h)
 			}
 		}
@@ -60,30 +58,28 @@ type Repository struct {
 	state  *state
 }
 
-// CI embeds the scenario's *Repository, so the CI and the repository share the
-// worktree, the client and the provider's state.
+// Shares the embedded Repository's worktree, client and state.
 type CI struct {
 	*Repository
 	expect.Expectations[int64]
-	*lifecycle.Runs[int64, search]
+	*lifecycle.RunTracker[int64, runQuery]
 }
 
 func NewRepository(client *gl.Client, shared service.RepositoryState) *Repository {
 	r := &Repository{client: client, state: &state{}}
-	r.Worktree = lifecycle.NewWorktree(providerName, host{r}, shared)
+	r.Worktree = lifecycle.NewWorktree(providerName, worktreeHost{r}, shared)
 	return r
 }
 
-// Cleanup undoes what the scenario created, the last first: it cancels the pipelines
-// still running and deletes the branches it created, and closes the merge requests it
-// opened when opts asks for it. The CI shares it, with the repository's state.
+// Undoes what the scenario created, the last first: cancels pipelines still running, deletes its
+// branches, and closes its merge requests when opts asks. The CI shares it.
 func (r *Repository) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error {
 	return r.state.undo.Run(ctx, opts)
 }
 
 func NewCI(client *gl.Client, shared service.CIState, opts ...expect.Option) *CI {
 	c := &CI{Repository: NewRepository(client, shared)}
-	c.Runs = lifecycle.NewRunsWithFinder[int64, search](providerName, finder{c}, shared)
-	c.Expectations = expect.New[int64](providerName, c.Runs, source{c}, shared, opts...)
+	c.RunTracker = lifecycle.NewRunTrackerWithFinder[int64, runQuery](providerName, runFinder{c}, shared)
+	c.Expectations = expect.New[int64](providerName, c.RunTracker, runSource{c}, shared, opts...)
 	return c
 }

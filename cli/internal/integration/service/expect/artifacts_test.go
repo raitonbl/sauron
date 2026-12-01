@@ -9,11 +9,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
 )
 
-func TestExpectationsAwaitArtifacts(t *testing.T) {
+func TestExpectationsAwaitWorkflowArtifacts(t *testing.T) {
 	errList := errors.New("acme: cannot list")
 	tests := []struct {
 		name    string
@@ -43,7 +43,7 @@ func TestExpectationsAwaitArtifacts(t *testing.T) {
 				}
 
 				// Act
-				err := x.AwaitArtifacts(ctx, []string{"report", "sbom"}, list)
+				err := x.AwaitWorkflowArtifacts(ctx, []string{"report", "sbom"}, list)
 
 				// Assert
 				require.ErrorIs(t, err, tt.wantErr)
@@ -55,12 +55,12 @@ func TestExpectationsAwaitArtifacts(t *testing.T) {
 	}
 }
 
-func TestExpectationsAwaitArtifactsRequiresTheWorkflow(t *testing.T) {
+func TestExpectationsAwaitWorkflowArtifactsRequiresTheWorkflow(t *testing.T) {
 	// Arrange
-	x := New[int64]("acme", noProject(t), newSource(t), folder(t.TempDir()))
+	x := New[int64]("acme", newLocatorWithoutProject(t), newSource(t), newFolder(t.TempDir()))
 
 	// Act
-	err := x.AwaitArtifacts(t.Context(), []string{"report"}, nil)
+	err := x.AwaitWorkflowArtifacts(t.Context(), []string{"report"}, nil)
 
 	// Assert
 	require.ErrorIs(t, err, errNoProject)

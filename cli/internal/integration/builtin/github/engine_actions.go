@@ -7,11 +7,11 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
-// dispatchSlack is how far before a dispatch a run it caused may be stamped, when
-// GitHub does not return the run and Sauron has to find it.
+// How far before a dispatch a run it caused may be stamped, when GitHub does not return the run and
+// Sauron has to find it.
 const dispatchSlack = time.Minute
 
 func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []service.Variable) (context.Context, error) {
@@ -51,25 +51,25 @@ func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []service.
 // GitHub returns the run; an older Enterprise Server does not, and the run is then found by its
 // workflow, branch and, when known, commit, and dispatch returns 0.
 func (e *CI) dispatch(ctx context.Context, branch, sha string, variables []service.Variable) (int64, error) {
-	wf, err := e.dispatched(ctx)
+	wf, err := e.workflowToDispatch(ctx)
 	if err != nil {
 		return 0, err
 	}
 	sent := time.Now()
-	body := gh.CreateWorkflowDispatchEventRequest{Ref: branch, Inputs: inputsOf(variables), ReturnRunDetails: new(true)}
+	body := gh.CreateWorkflowDispatchEventRequest{Ref: branch, Inputs: e.inputsOf(variables), ReturnRunDetails: new(true)}
 	details, _, err := e.client.Actions.CreateWorkflowDispatchEventByID(ctx, e.state.owner, e.state.name, wf.GetID(), body)
 	if err != nil {
 		return 0, fmt.Errorf(providerName+": dispatch %q on %q: %w", wf.GetName(), branch, err)
 	}
 	if run := details.GetWorkflowRunID(); run != 0 {
-		return run, e.Started(run, wf.GetName(), details.GetHTMLURL())
+		return run, e.RunStarted(run, wf.GetName(), details.GetHTMLURL())
 	}
-	t := search{event: eventDispatch, sha: sha, branch: branch, workflow: wf.GetID(), after: sent.Add(-dispatchSlack)}
-	e.Expect(t)
+	t := runQuery{event: eventDispatch, sha: sha, branch: branch, workflow: wf.GetID(), after: sent.Add(-dispatchSlack)}
+	e.SearchForRun(t)
 	return 0, nil
 }
 
-func (e *CI) dispatched(ctx context.Context) (*gh.Workflow, error) {
+func (e *CI) workflowToDispatch(ctx context.Context) (*gh.Workflow, error) {
 	wfs, err := collect(e.client.Actions.ListWorkflowsIter(ctx, e.state.owner, e.state.name, &gh.ListOptions{PerPage: 100}))
 	if err != nil {
 		return nil, fmt.Errorf(providerName+": workflows: %w", err)
@@ -81,14 +81,14 @@ func (e *CI) dispatched(ctx context.Context) (*gh.Workflow, error) {
 			active, names = append(active, wf), append(names, wf.GetName())
 		}
 	}
-	i, err := e.One(names)
+	i, err := e.IndexOfUsedWorkflow(names)
 	if err != nil {
 		return nil, err
 	}
 	return active[i], nil
 }
 
-func inputsOf(variables []service.Variable) map[string]any {
+func (e *CI) inputsOf(variables []service.Variable) map[string]any {
 	if variables == nil {
 		return nil
 	}

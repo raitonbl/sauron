@@ -15,7 +15,7 @@ go 1.22
 require example.com/lib v1.0.0
 `
 
-func TestGoVersion(t *testing.T) {
+func TestSetGoVersion(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
@@ -45,7 +45,7 @@ func TestGoVersion(t *testing.T) {
 	}
 }
 
-func TestGoToolchain(t *testing.T) {
+func TestSetGoToolchain(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string

@@ -3,8 +3,8 @@ package integration
 import (
 	"context"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 var (
@@ -13,7 +13,7 @@ var (
 		keyword:     keywordGiven,
 		description: "Selects the workflow by a glob over its name (a GitLab pipeline name, a GitHub Actions workflow name, an Argo workflow template): the one a start starts and the run the expectations check. Sauron never picks one when several match; an empty glob selects every run.",
 		example:     `using workflow "release-*"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.UsingWorkflow) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.UsingWorkflow) },
 	}
 
 	sentenceWorkflowIsStartedOnBranch = sentence{
@@ -21,8 +21,8 @@ var (
 		keyword:     keywordWhen,
 		description: "Starts the workflow on the branch the scenario works on, or on the repository's default branch when it names none (Argo needs a named branch). A new branch must have been created by a commit or a merge request first; a run still going after the scenario is canceled.",
 		example:     "the workflow is started on the branch",
-		bind: func(s Scope) runtime.Invoker {
-			return runtime.Method(omit0(s.Driver.WorkflowIsStartedOnBranch))
+		bind: func(s ScenarioScope) runtime.Invoker {
+			return runtime.Method(withoutTrailingArg(s.Driver.WorkflowIsStartedOnBranch))
 		},
 	}
 	sentenceWorkflowIsStartedOnBranchWithVariables = sentence{
@@ -34,7 +34,7 @@ var (
   | name        | value   |
   | ENVIRONMENT | staging |
   | DRY_RUN     | true    |`,
-		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowIsStartedOnBranch) },
+		bind: func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowIsStartedOnBranch) },
 	}
 
 	sentenceWorkflowIsStartedOnCommit = sentence{
@@ -42,8 +42,8 @@ var (
 		keyword:     keywordWhen,
 		description: "Starts the workflow on the commit the scenario made. GitLab and GitHub start it on the commit's branch and fail if the branch has moved past the commit; Argo receives the commit's SHA.",
 		example:     "the workflow is started on the commit",
-		bind: func(s Scope) runtime.Invoker {
-			return runtime.Method(omit0(s.Driver.WorkflowIsStartedOnCommit))
+		bind: func(s ScenarioScope) runtime.Invoker {
+			return runtime.Method(withoutTrailingArg(s.Driver.WorkflowIsStartedOnCommit))
 		},
 	}
 	sentenceWorkflowIsStartedOnCommitWithVariables = sentence{
@@ -54,7 +54,7 @@ var (
 		example: `the workflow is started on the commit with the variables:
   | name        | value   |
   | ENVIRONMENT | staging |`,
-		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowIsStartedOnCommit) },
+		bind: func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowIsStartedOnCommit) },
 	}
 
 	sentenceUserTriggersJob = sentence{
@@ -62,7 +62,9 @@ var (
 		keyword:     keywordWhen,
 		description: "Starts a job that waits for a person: GitLab plays the manual job, GitHub approves its deployment, Argo resumes the suspended step. It waits until the job is WAITING, and fails at once if the job reaches a final status first.",
 		example:     `a user triggers job "deploy-production"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(omit1(s.Driver.UserTriggersJob)) },
+		bind: func(s ScenarioScope) runtime.Invoker {
+			return runtime.Method(withoutTrailingArgAfter1(s.Driver.UserTriggersJob))
+		},
 	}
 	sentenceUserTriggersJobWithVariables = sentence{
 		text:        `a user triggers job "{string}" with the variables {table}`,
@@ -72,7 +74,7 @@ var (
 		example: `a user triggers job "deploy-production" with the variables:
   | name    | value |
   | VERSION | 1.4.0 |`,
-		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.UserTriggersJob) },
+		bind: func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.UserTriggersJob) },
 	}
 
 	sentenceWorkflowStatusShouldBe = sentence{
@@ -80,28 +82,28 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the workflow has the status, up to the scenario timeout. It fails at once when the workflow ends with another status, or stops at WAITING for a person when another status is expected.",
 		example:     "the workflow status should be SUCCEEDED",
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowStatusShouldBe) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowStatusShouldBe) },
 	}
 	sentenceWorkflowShouldTakeAtMost = sentence{
 		text:        `the workflow should take at most {duration}`,
 		keyword:     keywordThen,
 		description: "Waits until the workflow has finished, then checks it took no longer than the duration.",
 		example:     "the workflow should take at most 15m",
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldTakeAtMost) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldTakeAtMost) },
 	}
 	sentenceWorkflowShouldTakeAtLeast = sentence{
 		text:        `the workflow should take at least {duration}`,
 		keyword:     keywordThen,
 		description: "Waits until the workflow has finished, then checks it took at least the duration.",
 		example:     "the workflow should take at least 30s",
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldTakeAtLeast) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldTakeAtLeast) },
 	}
 	sentenceWorkflowShouldHaveAnArtifact = sentence{
 		text:        `the workflow should have an artifact "{string}"`,
 		keyword:     keywordThen,
 		description: "Waits until the workflow has finished, then checks it has an artifact with the name (on Argo, a global output, which needs an artifact repository). GitLab keeps artifacts on jobs, so it fails there.",
 		example:     `the workflow should have an artifact "test-report"`,
-		bind: func(s Scope) runtime.Invoker {
+		bind: func(s ScenarioScope) runtime.Invoker {
 			return runtime.Method(func(ctx context.Context, artifact string) error {
 				return s.Driver.WorkflowShouldHaveTheArtifacts(ctx, []string{artifact})
 			})
@@ -116,7 +118,7 @@ var (
   | artifact      |
   | test-report   |
   | coverage-html |`,
-		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldHaveTheArtifacts) },
+		bind: func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.WorkflowShouldHaveTheArtifacts) },
 	}
 
 	sentenceJobsShouldBe = sentence{
@@ -129,7 +131,7 @@ var (
   | build  |             | AUTO   | SUCCEEDED |
   | test   | build       | AUTO   | SUCCEEDED |
   | deploy | build, test | MANUAL | WAITING   |`,
-		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobsShouldBe) },
+		bind: func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobsShouldBe) },
 	}
 	sentenceJobsShouldBeExactly = sentence{
 		text:        `the jobs should be exactly {table}`,
@@ -140,7 +142,7 @@ var (
   | name  | status    |
   | lint  | SUCCEEDED |
   | build | SUCCEEDED |`,
-		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobsShouldBeExactly) },
+		bind: func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobsShouldBeExactly) },
 	}
 
 	sentenceJobShouldExist = sentence{
@@ -148,70 +150,70 @@ var (
 		keyword:     keywordThen,
 		description: "Waits until the workflow has a job with the name. A matrix job's name covers every member; \"unit-test[linux, 18]\" names one.",
 		example:     `job "unit-test" should exist`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldExist) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldExist) },
 	}
 	sentenceNoJobShouldExist = sentence{
 		text:        `no job "{string}" should exist`,
 		keyword:     keywordThen,
 		description: "Waits for the workflow, then checks once that it has no job with the name, since the engine creates a workflow's jobs with it.",
 		example:     `no job "deploy-production" should exist`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.NoJobShouldExist) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.NoJobShouldExist) },
 	}
 	sentenceJobStatusShouldBe = sentence{
 		text:        `job "{string}" status should be {status}`,
 		keyword:     keywordThen,
 		description: "Waits until the job has the status, failing at once when it ends with another or stops at WAITING for a person. Every member of a matrix job must reach it; \"unit-test[linux, 18]\" names one member.",
 		example:     `job "unit-test" status should be SUCCEEDED`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobStatusShouldBe) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobStatusShouldBe) },
 	}
 	sentenceJobShouldTakeAtMost = sentence{
 		text:        `job "{string}" should take at most {duration}`,
 		keyword:     keywordThen,
 		description: "Waits until the job, every member of a matrix job, has finished, then checks it took no longer than the duration.",
 		example:     `job "build" should take at most 5m`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldTakeAtMost) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldTakeAtMost) },
 	}
 	sentenceJobShouldTakeAtLeast = sentence{
 		text:        `job "{string}" should take at least {duration}`,
 		keyword:     keywordThen,
 		description: "Waits until the job, every member of a matrix job, has finished, then checks it took at least the duration.",
 		example:     `job "integration-test" should take at least 1m`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldTakeAtLeast) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldTakeAtLeast) },
 	}
 	sentenceJobLogShouldContain = sentence{
 		text:        `job "{string}" log should contain "{string}"`,
 		keyword:     keywordThen,
 		description: "Waits for the job to finish, then holds if its log contains the text.",
 		example:     `job "publish" log should contain "Published 1.4.0"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldContain) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldContain) },
 	}
 	sentenceJobLogShouldNotContain = sentence{
 		text:        `job "{string}" log should not contain "{string}"`,
 		keyword:     keywordThen,
 		description: "Waits for the job to finish, then holds if its log does not contain the text.",
 		example:     `job "unit-test" log should not contain "FAIL"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldNotContain) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldNotContain) },
 	}
 	sentenceJobLogShouldMatch = sentence{
 		text:        `job "{string}" log should match "{regexp}"`,
 		keyword:     keywordThen,
 		description: "Waits for the job to finish, then holds if its log matches the regular expression (Go RE2 syntax).",
 		example:     `job "unit-test" log should match "coverage: \d+\.\d+% of statements"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldMatch) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldMatch) },
 	}
 	sentenceJobLogShouldNotMatch = sentence{
 		text:        `job "{string}" log should not match "{regexp}"`,
 		keyword:     keywordThen,
 		description: "Waits for the job to finish, then holds if its log does not match the regular expression (Go RE2 syntax).",
 		example:     `job "unit-test" log should not match "panic: .+"`,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldNotMatch) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobLogShouldNotMatch) },
 	}
 	sentenceJobShouldHaveAnArtifact = sentence{
 		text:        `job "{string}" should have an artifact "{string}"`,
 		keyword:     keywordThen,
 		description: "Waits until the job has finished, then checks it has the artifact: a file path among its artifacts on GitLab, an output artifact on Argo. GitHub ties artifacts to the workflow, so it fails there.",
 		example:     `job "build" should have an artifact "dist/app.tar.gz"`,
-		bind: func(s Scope) runtime.Invoker {
+		bind: func(s ScenarioScope) runtime.Invoker {
 			return runtime.Method(func(ctx context.Context, job, artifact string) error {
 				return s.Driver.JobShouldHaveTheArtifacts(ctx, job, []string{artifact})
 			})
@@ -226,36 +228,36 @@ var (
   | artifact        |
   | dist/app.tar.gz |
   | dist/checksums  |`,
-		bind: func(s Scope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldHaveTheArtifacts) },
+		bind: func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Driver.JobShouldHaveTheArtifacts) },
 	}
 )
 
 var (
 	sentenceWorkflowIsStartedOnMergeRequest = sentence{
-		text:              `the workflow is started on the merge request`,
-		keyword:           keywordWhen,
-		description:       "Starts a merge request pipeline for the scenario's merge request, opened or named before. GitLab's own CI only; GitHub cannot start a run on a pull request, so push a commit to it instead.",
-		example:           "the workflow is started on the merge request",
-		gitOnly:           true,
-		mergeRequestStart: true,
-		bind: func(s Scope) runtime.Invoker {
+		text:                     `the workflow is started on the merge request`,
+		keyword:                  keywordWhen,
+		description:              "Starts a merge request pipeline for the scenario's merge request, opened or named before. GitLab's own CI only; GitHub cannot start a run on a pull request, so push a commit to it instead.",
+		example:                  "the workflow is started on the merge request",
+		needsGitEngine:           true,
+		needsMergeRequestStarter: true,
+		bind: func(s ScenarioScope) runtime.Invoker {
 			return runtime.Method(mergeRequestStarter(s).WorkflowIsStartedOnMergeRequest)
 		},
 	}
 	sentenceWorkflowShouldBeTriggered = sentence{
-		text:        `a workflow should be triggered`,
-		keyword:     keywordThen,
-		description: "Waits until the engine has started a workflow on the scenario's last Git event, a push or a merge request, up to the scenario timeout. Git engines only, the repository's own CI.",
-		example:     "a workflow should be triggered",
-		gitOnly:     true,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(gitEngine(s).WorkflowShouldBeTriggered) },
+		text:           `a workflow should be triggered`,
+		keyword:        keywordThen,
+		description:    "Waits until the engine has started a workflow on the scenario's last Git event, a push or a merge request, up to the scenario timeout. Git engines only, the repository's own CI.",
+		example:        "a workflow should be triggered",
+		needsGitEngine: true,
+		bind:           func(s ScenarioScope) runtime.Invoker { return runtime.Method(gitEngine(s).WorkflowShouldBeTriggered) },
 	}
 	sentenceNoWorkflowShouldBeTriggered = sentence{
-		text:        `no workflow should be triggered`,
-		keyword:     keywordThen,
-		description: "Holds when no workflow appears on the scenario's last Git event before the scenario timeout, so it waits out the remaining time; it fails as soon as one appears. Git engines only, the repository's own CI.",
-		example:     "no workflow should be triggered",
-		gitOnly:     true,
-		bind:        func(s Scope) runtime.Invoker { return runtime.Method(gitEngine(s).NoWorkflowShouldBeTriggered) },
+		text:           `no workflow should be triggered`,
+		keyword:        keywordThen,
+		description:    "Holds when no workflow appears on the scenario's last Git event before the scenario timeout, so it waits out the remaining time; it fails as soon as one appears. Git engines only, the repository's own CI.",
+		example:        "no workflow should be triggered",
+		needsGitEngine: true,
+		bind:           func(s ScenarioScope) runtime.Invoker { return runtime.Method(gitEngine(s).NoWorkflowShouldBeTriggered) },
 	}
 )

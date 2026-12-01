@@ -5,7 +5,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/delfimarime/sauron/cli/internal/cmd"
+	"github.com/raitonbl/sauron/cli/internal/cmd"
 )
 
 var (
@@ -15,8 +15,10 @@ var (
 )
 
 func main() {
-	ctx, drain := escalatingSignals(context.Background(), os.Interrupt, syscall.SIGTERM)
-	if err := cmd.New(AppName, AppVersion, AppHash, cmd.WithDrain(drain)).ExecuteContext(ctx); err != nil {
-		os.Exit(1)
+	var state cmd.ProcessState
+	ctx, drain := escalatingSignals(context.Background(), state.Activity, forcedExit(&state), os.Interrupt, syscall.SIGTERM)
+	err := cmd.New(AppName, AppVersion, AppHash, cmd.WithDrain(drain, &state)).ExecuteContext(ctx)
+	if status := exitStatus(err, signalled(ctx, drain)); status != 0 {
+		killStepGroupsAndExit(&state, status)
 	}
 }

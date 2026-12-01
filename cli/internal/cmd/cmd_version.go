@@ -6,10 +6,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-func NewVersionCmd(build config.BuildInfo) *cobra.Command {
+func newVersionCmd(build config.BuildInfo) *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the commit the binary was built from",
@@ -22,7 +22,7 @@ func NewVersionCmd(build config.BuildInfo) *cobra.Command {
 
 func version(out io.Writer, build config.BuildInfo) error {
 	if _, err := fmt.Fprintf(out, "%s %s (%s)\n", build.Name, build.Version, build.Hash); err != nil {
-		return fmt.Errorf("print version: %w", err)
+		return asFailure(fmt.Errorf("print version: %w", err))
 	}
 	return nil
 }

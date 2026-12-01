@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func TestWorkspaceFetch(t *testing.T) {
@@ -121,7 +121,7 @@ func TestWorkspaceFetch(t *testing.T) {
 			w := New(files, tt.opts)
 
 			// Act
-			got, err := w.Fetch(t.Context(), Source{Key: "key", Name: tt.fileName}, tt.alias, writes(tt.content, &attempts, tt.errs))
+			got, err := w.Fetch(t.Context(), Source{Key: "key", Name: tt.fileName}, tt.alias, fetchWriting(tt.content, &attempts, tt.errs))
 
 			// Assert
 			assert.Equal(t, tt.wantAttempts, attempts)
@@ -283,7 +283,7 @@ func TestWorkspaceFetchReuse(t *testing.T) {
 				if c.again {
 					fetch = w.FetchAgain
 				}
-				got, err := fetch(t.Context(), Source{Key: c.key, Name: "app.zip"}, c.alias, writes("zip", &fetches, nil))
+				got, err := fetch(t.Context(), Source{Key: c.key, Name: "app.zip"}, c.alias, fetchWriting("zip", &fetches, nil))
 				require.NoError(t, err)
 				folders = append(folders, filepath.Base(filepath.Dir(got)))
 			}
@@ -299,9 +299,7 @@ func TestWorkspaceFetchReuse(t *testing.T) {
 	}
 }
 
-// TestWorkspaceExtract checks an entry written from disk is not bounded by the download
-// limit, and is reused like any fetch.
-func TestWorkspaceExtract(t *testing.T) {
+func TestWorkspaceExtractIsUnboundedAndReused(t *testing.T) {
 	// Arrange
 	dir := t.TempDir()
 	files := newFileState(t)
@@ -312,9 +310,9 @@ func TestWorkspaceExtract(t *testing.T) {
 	src := Source{Key: "zip:a!lib/core.jar", Name: "lib/core.jar"}
 
 	// Act
-	first, err := w.Extract(t.Context(), src, "core", writes("123456789", &writesCount, nil))
+	first, err := w.Extract(t.Context(), src, "core", fetchWriting("123456789", &writesCount, nil))
 	require.NoError(t, err)
-	second, err := w.Extract(t.Context(), src, "core", writes("123456789", &writesCount, nil))
+	second, err := w.Extract(t.Context(), src, "core", fetchWriting("123456789", &writesCount, nil))
 
 	// Assert
 	require.NoError(t, err)

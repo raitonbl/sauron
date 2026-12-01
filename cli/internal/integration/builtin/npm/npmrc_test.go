@@ -8,9 +8,9 @@ import (
 	"go.uber.org/zap"
 )
 
-// npmrcChain is the one .npmrc, with registryEnv as $NPM_CONFIG_REGISTRY.
-func npmrcChain(content, registryEnv string) chain {
-	return chain{sources: []source{entriesSource("/home/.npmrc", parseNpmrc(content), registryEnv)}, log: zap.NewNop()}
+// registryEnv stands for $NPM_CONFIG_REGISTRY.
+func npmrcChain(content, registryEnv string) configChain {
+	return configChain{sources: []configSource{sourceFromNpmrcEntries("/home/.npmrc", parseNpmrc(content), registryEnv)}, log: zap.NewNop()}
 }
 
 func TestNpmrcRegistry(t *testing.T) {

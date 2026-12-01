@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	file           = "sauron.yaml"
+	configFile     = "sauron.yaml"
 	pluginsFile    = "plugins.yaml"
 	parametersFile = "parameters.yaml"
 	headerOnlyFile = "header-only.yaml"
@@ -35,7 +35,9 @@ const (
 	httpFile       = "http.yaml"
 	registriesFile = "registries.yaml"
 	limitsFile     = "limits.yaml"
-	noCapFile      = "no-cap.yaml"
+	removedKeyFile = "removed-key.yaml"
+	removedArgoKey = "removed-argo-key.yaml"
+	removedRefKey  = "removed-ref-key.yaml"
 	extraKeysFile  = "extra-keys.yaml"
 )
 
@@ -49,12 +51,10 @@ const engineSpec = `  engines:
       url: https://argo.local
       refParameter: git-ref
       namespace: ci
-      concurrency: %d
 `
 
-// refusedForms are the files whose spec says a value in another type than its field
-// declares; each is refused, with the key path and the type expected in the error.
-var refusedForms = []struct {
+// Each is refused with the key path and the type expected in the error.
+var wrongTypeSpecs = []struct {
 	name    string
 	file    string
 	spec    string
@@ -77,8 +77,8 @@ var refusedForms = []struct {
 	{"text for a minLength", "refused-minlength-text.yaml", "types:\n  x:\n    type: string\n    minLength: \"3\"\n", "'types[x].minLength' expected type 'int', got unconvertible type 'string'"},
 	{"a boolean for a minimum", "refused-minimum-bool.yaml", "types:\n  x:\n    type: integer\n    minimum: true\n", "'types[x].minimum' expected type 'float64', got unconvertible type 'bool'"},
 	{"a fraction for a minLength", "refused-minlength-fraction.yaml", "types:\n  x:\n    type: string\n    minLength: 2.5\n", "'types[x].minLength' 2.5 is not an integer"},
-	{"text for a concurrency", "refused-concurrency-text.yaml", "execution:\n  concurrency: \"2\"\n", "'execution.concurrency' expected type 'int', got unconvertible type 'string'"},
-	{"a fraction for a concurrency", "refused-concurrency-fraction.yaml", "execution:\n  concurrency: 2.5\n", "'execution.concurrency' 2.5 is not an integer"},
+	{"text for a max_entries", "refused-max-entries-text.yaml", "archive:\n  max_entries: \"2\"\n", "'archive.max_entries' expected type 'int', got unconvertible type 'string'"},
+	{"a fraction for a max_entries", "refused-max-entries-fraction.yaml", "archive:\n  max_entries: 2.5\n", "'archive.max_entries' 2.5 is not an integer"},
 	{"text for a cleanup flag", "refused-enabled-text.yaml", "execution:\n  post_execution_cleanup:\n    enabled: \"false\"\n", "'execution.post_execution_cleanup.enabled' expected type 'bool', got unconvertible type 'string'"},
 	{"a number for a url", "refused-url-number.yaml", "repository:\n  url: 7\n", "'repository.url' expected type 'string', got unconvertible type 'int'"},
 	{"a boolean for a kind", "refused-kind-bool.yaml", "repository:\n  kind: true\n", "'repository.kind' expected type 'string', got unconvertible type 'bool'"},
@@ -98,13 +98,14 @@ var refusedForms = []struct {
 	{"a number for a max_output", "refused-max-output-number.yaml", "execution:\n  commands:\n    max_output: 1024\n", "'execution.commands.max_output' expected a size written as text, such as 1GiB, got 1024"},
 }
 
-const header = "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Configuration\n"
+const defaultCommitMessage = "test(sauron): change made by sauron-cli execution {{ .Execution.Name }} ({{ .Execution.ID }})"
 
-// configDir writes the configuration files under a new temporary directory and returns it.
-func configDir(t *testing.T) string {
+const header = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Configuration\n"
+
+func writeConfigurationFiles(t *testing.T) string {
 	t.Helper()
 	files := map[string]string{
-		file: header + `spec:
+		configFile: header + `spec:
   repository:
     kind: gitlab
     url: https://gitlab.local
@@ -134,11 +135,11 @@ func configDir(t *testing.T) string {
 		parametersFile: header + "spec:\n  parameters:\n    version: 1.0\n",
 		extraKeysFile:  header + "spec:\n  timeout: 5m\n  execution:\n    timeout: 5m\n",
 		headerOnlyFile: header,
-		flatFile:       "execution:\n  concurrency: 2\n",
-		oldVersionFile: "apiVersion: sauron.delfimarime.github.io/v1alpha0\nkind: Configuration\nspec: {}\n",
-		otherKindFile:  "apiVersion: sauron.delfimarime.github.io/v1alpha1\nkind: Vocabulary\nspec: {}\n",
-		noKindFile:     "apiVersion: sauron.delfimarime.github.io/v1alpha1\nspec: {}\n",
-		strayKeyFile:   header + "execution:\n  concurrency: 2\n",
+		flatFile:       "execution:\n  scenario_timeout: 5m\n",
+		oldVersionFile: "apiVersion: sauron.raitonbl.github.io/v1alpha0\nkind: Configuration\nspec: {}\n",
+		otherKindFile:  "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Vocabulary\nspec: {}\n",
+		noKindFile:     "apiVersion: sauron.raitonbl.github.io/v1alpha1\nspec: {}\n",
+		strayKeyFile:   header + "execution:\n  scenario_timeout: 5m\n",
 		scalarSpecFile: header + "spec: nope\n",
 		typesFile: header + `spec:
   types:
@@ -207,14 +208,16 @@ func configDir(t *testing.T) string {
   repository:
     kind: gitlab
     url: https://gitlab.local
-` + fmt.Sprintf(engineSpec, 1) + `  execution:
+` + engineSpec + `  execution:
     logs:
       max_size: 8MiB
     poll:
       initial: 500ms
       max: 2s
 `,
-		noCapFile: header + "spec:\n  repository:\n    kind: gitlab\n    url: https://gitlab.local\n" + fmt.Sprintf(engineSpec, 0),
+		removedKeyFile: header + "spec:\n  execution:\n    concurrency: 2\n",
+		removedArgoKey: header + "spec:\n  repository:\n    kind: gitlab\n    url: https://gitlab.local\n" + engineSpec + "      concurrency: 1\n",
+		removedRefKey:  header + "spec:\n  repository:\n    kind: gitlab\n    url: https://gitlab.local\n  engines:\n    ci:\n      $ref: repository\n      concurrency: 1\n",
 		registriesFile: header + `spec:
   registries:
     maven:
@@ -248,14 +251,13 @@ func configDir(t *testing.T) string {
           type: bearer
 `,
 	}
-	for _, f := range refusedForms {
-		files[f.file] = header + "spec:\n" + indent(f.spec)
+	for _, f := range wrongTypeSpecs {
+		files[f.file] = header + "spec:\n" + underSpec(f.spec)
 	}
 	return writeFiles(t, files)
 }
 
-// indent puts every line of a spec one level under spec:.
-func indent(spec string) string {
+func underSpec(spec string) string {
 	lines := strings.SplitAfter(spec, "\n")
 	for i, l := range lines {
 		if l != "" {
@@ -283,34 +285,34 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "file over defaults, unknown engine keys kept as settings",
-			opts: []Option{WithFile(file)},
+			opts: []Option{WithFile(configFile)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, 20*time.Minute, cfg.Execution.ScenarioTimeout)
-				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local", Token: "from-file"}, cfg.Repository)
+				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local", Token: "from-file", CommitMessage: defaultCommitMessage}, cfg.Repository)
 				assert.Equal(t, Engine{Ref: RefRepository, Default: true}, cfg.Engines["gitlab-ci"])
 				assert.Equal(t, "gitlab-ci", cfg.EngineName, "the default engine")
-				assert.Equal(t, Engine{Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref"}, cfg.Engines["argo-prod"])
+				assert.Equal(t, Engine{Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", GitRefParameter: "git-ref"}, cfg.Engines["argo-prod"])
 			},
 		},
 		{
 			name: "repository from the environment, over the file",
 			env:  map[string]string{"SAURON_REPOSITORY_TOKEN": "from-env", "SAURON_REPOSITORY_URL": "https://other.local"},
-			opts: []Option{WithFile(file)},
+			opts: []Option{WithFile(configFile)},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://other.local", Token: "from-env"}, cfg.Repository)
+				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://other.local", Token: "from-env", CommitMessage: defaultCommitMessage}, cfg.Repository)
 			},
 		},
 		{
 			name: "repository with no file at all",
 			env:  map[string]string{"SAURON_REPOSITORY_KIND": "github", "SAURON_REPOSITORY_TOKEN": "t"},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Repository{Kind: KindGitHub, Token: "t"}, cfg.Repository)
+				assert.Equal(t, Repository{Kind: KindGitHub, Token: "t", CommitMessage: defaultCommitMessage}, cfg.Repository)
 			},
 		},
 		{
 			name: "environment under the application's prefix over the file",
 			env:  map[string]string{"SAURON_EXECUTION_SCENARIO_TIMEOUT": "45m", "SAURON_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "false"},
-			opts: []Option{WithFile(file)},
+			opts: []Option{WithFile(configFile)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, 45*time.Minute, cfg.Execution.ScenarioTimeout)
 				assert.False(t, cfg.Execution.PostExecutionCleanup.Enabled)
@@ -326,13 +328,13 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "--engine over the default",
-			opts: []Option{WithFile(file), WithEngine("argo-prod")},
+			opts: []Option{WithFile(configFile), WithEngine("argo-prod")},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, "argo-prod", cfg.EngineName)
 			},
 		},
-		{name: "--engine names no engine", opts: []Option{WithFile(file), WithEngine("jenkins")}, wantMsg: `config: invalid: engine "jenkins" is not configured; the engines are: argo-prod, gitlab-ci`},
-		{name: "two defaults", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.default=true")}, wantMsg: "config: invalid: engines argo-prod, gitlab-ci are all default"},
+		{name: "--engine names no engine", opts: []Option{WithFile(configFile), WithEngine("jenkins")}, wantMsg: `config: invalid: engine "jenkins" is not configured; the engines are: argo-prod, gitlab-ci`},
+		{name: "two defaults", opts: []Option{WithFile(configFile), WithOverrides("engines.argo-prod.default=true")}, wantMsg: "config: invalid: engines argo-prod, gitlab-ci are all default"},
 		{
 			name: "home defaults under the user's home",
 			want: func(t *testing.T, cfg Configuration) {
@@ -348,19 +350,57 @@ func TestLoad(t *testing.T) {
 			want: func(t *testing.T, cfg Configuration) {
 				user, err := os.UserHomeDir()
 				require.NoError(t, err)
-				assert.Equal(t, "/etc/netrc", cfg.Host.Netrc)
-				assert.Equal(t, filepath.Join(user, "m2.xml"), cfg.Host.MavenSettings)
-				assert.Equal(t, filepath.Join(user, ".yarnrc"), cfg.Host.Yarnrc)
+				assert.Equal(t, "/etc/netrc", cfg.HostFiles.Netrc)
+				assert.Equal(t, filepath.Join(user, "m2.xml"), cfg.HostFiles.MavenSettings)
+				assert.Equal(t, filepath.Join(user, ".yarnrc"), cfg.HostFiles.Yarnrc)
 			},
 		},
 		{
 			name: "no home directory is no host file, not a failure",
 			env:  map[string]string{"HOME": "", "SAURON_HOME": "/opt/sauron"},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Host{}, cfg.Host)
+				assert.Equal(t, HostFiles{}, cfg.HostFiles)
 				assert.Equal(t, "/opt/sauron", cfg.Home)
 			},
 		},
+		{
+			name: "the work directory defaults under home",
+			env:  map[string]string{"SAURON_HOME": "/opt/sauron"},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, filepath.Join("/opt/sauron", "collections"), cfg.Web.WorkDirectory)
+			},
+		},
+		{
+			name: "the work directory under a relative home is made absolute",
+			env:  map[string]string{"SAURON_HOME": "state"},
+			want: func(t *testing.T, cfg Configuration) {
+				wd, err := os.Getwd()
+				require.NoError(t, err)
+				assert.Equal(t, filepath.Join(wd, "state", "collections"), cfg.Web.WorkDirectory)
+			},
+		},
+		{
+			name: "the work directory from the environment, ~ expanded",
+			env:  map[string]string{"SAURON_WEB_WORK_DIRECTORY": "~/suites"},
+			want: func(t *testing.T, cfg Configuration) {
+				user, err := os.UserHomeDir()
+				require.NoError(t, err)
+				assert.Equal(t, filepath.Join(user, "suites"), cfg.Web.WorkDirectory)
+			},
+		},
+		{
+			name: "the work directory from an override",
+			opts: []Option{WithOverrides("web.work_directory=/srv/collections")},
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, "/srv/collections", cfg.Web.WorkDirectory) },
+		},
+		{name: "a relative work directory", opts: []Option{WithOverrides("web.work_directory=collections")}, wantMsg: `config: invalid: web.work_directory "collections": not an absolute path or one under ~/`},
+		{name: "the web port defaults to 7878", want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 7878, cfg.Web.Port) }},
+		{
+			name: "the web port from the environment",
+			env:  map[string]string{"SAURON_WEB_PORT": "7880"},
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 7880, cfg.Web.Port) },
+		},
+		{name: "web port 0", opts: []Option{WithOverrides("web.port=0")}, wantMsg: "config: invalid: web.port 0: must be between 1 and 65535"},
 		{
 			name: "home from the environment",
 			env:  map[string]string{"SAURON_HOME": "/opt/sauron"},
@@ -403,18 +443,18 @@ func TestLoad(t *testing.T) {
 			opts: []Option{WithFile(headerOnlyFile)},
 			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 30*time.Minute, cfg.Execution.ScenarioTimeout) },
 		},
-		{name: "a file without the header", opts: []Option{WithFile(flatFile)}, wantMsg: `config: invalid: flat.yaml: apiVersion "" is not sauron.delfimarime.github.io/v1alpha1`},
-		{name: "another apiVersion", opts: []Option{WithFile(oldVersionFile)}, wantMsg: `config: invalid: old-version.yaml: apiVersion "sauron.delfimarime.github.io/v1alpha0" is not sauron.delfimarime.github.io/v1alpha1`},
+		{name: "a file without the header", opts: []Option{WithFile(flatFile)}, wantMsg: `config: invalid: flat.yaml: apiVersion "" is not sauron.raitonbl.github.io/v1alpha1`},
+		{name: "another apiVersion", opts: []Option{WithFile(oldVersionFile)}, wantMsg: `config: invalid: old-version.yaml: apiVersion "sauron.raitonbl.github.io/v1alpha0" is not sauron.raitonbl.github.io/v1alpha1`},
 		{name: "another kind", opts: []Option{WithFile(otherKindFile)}, wantMsg: `config: invalid: other-kind.yaml: kind "Vocabulary" is not Configuration`},
 		{name: "no kind", opts: []Option{WithFile(noKindFile)}, wantMsg: `config: invalid: no-kind.yaml: kind "" is not Configuration`},
 		{name: "a setting outside spec", opts: []Option{WithFile(strayKeyFile)}, wantMsg: `config: invalid: stray-key.yaml: execution is not apiVersion, kind or spec: every setting goes under spec`},
 		{name: "spec that is not a mapping", opts: []Option{WithFile(scalarSpecFile)}, wantMsg: "config: invalid: scalar-spec.yaml: spec is not a mapping"},
 		{
 			name: "environment and overrides keep their paths, with no spec level",
-			env:  map[string]string{"SAURON_EXECUTION_CONCURRENCY": "3"},
-			opts: []Option{WithFile(file), WithOverrides("log.level=debug")},
+			env:  map[string]string{"SAURON_ARCHIVE_MAX_ENTRIES": "3"},
+			opts: []Option{WithFile(configFile), WithOverrides("log.level=debug")},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, 3, cfg.Execution.Concurrency)
+				assert.Equal(t, 3, cfg.Archive.MaxEntries)
 				assert.Equal(t, "debug", cfg.Log.Level)
 			},
 		},
@@ -439,25 +479,25 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "numbers as text, from the overrides",
-			opts: []Option{WithFile(typesFile), WithOverrides("types.replicas.minimum=3", "types.environment.minlength=2", "execution.concurrency=2")},
+			opts: []Option{WithFile(typesFile), WithOverrides("types.replicas.minimum=3", "types.environment.minlength=2", "archive.max_entries=2")},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, new(3.0), cfg.Types["replicas"].Minimum)
 				assert.Equal(t, new(2), cfg.Types["environment"].MinLength)
-				assert.Equal(t, 2, cfg.Execution.Concurrency)
+				assert.Equal(t, 2, cfg.Archive.MaxEntries)
 			},
 		},
 		{
 			name: "numbers, booleans and durations as text, from the environment",
 			env: map[string]string{
 				"SAURON_TYPES_REPLICAS_MINIMUM": "3", "SAURON_TYPES_ENVIRONMENT_MINLENGTH": "2",
-				"SAURON_EXECUTION_CONCURRENCY": "2", "SAURON_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "false",
+				"SAURON_ARCHIVE_MAX_ENTRIES": "2", "SAURON_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED": "false",
 				"SAURON_EXECUTION_SCENARIO_TIMEOUT": "5m",
 			},
 			opts: []Option{WithFile(typesFile)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, new(3.0), cfg.Types["replicas"].Minimum)
 				assert.Equal(t, new(2), cfg.Types["environment"].MinLength)
-				assert.Equal(t, 2, cfg.Execution.Concurrency)
+				assert.Equal(t, 2, cfg.Archive.MaxEntries)
 				assert.False(t, cfg.Execution.PostExecutionCleanup.Enabled)
 				assert.Equal(t, 5*time.Minute, cfg.Execution.ScenarioTimeout)
 			},
@@ -491,13 +531,13 @@ func TestLoad(t *testing.T) {
 		{name: "missing file", opts: []Option{WithFile("absent.yaml")}, wantMsg: "config: read absent.yaml"},
 		{name: "override without '='", opts: []Option{WithOverrides("execution.scenario_timeout")}, wantMsg: `config: override "execution.scenario_timeout" is not key=value`},
 		{name: "override without key", opts: []Option{WithOverrides("=5m")}, wantMsg: `config: override "=5m" is not key=value`},
-		{name: "text that is no integer, from the overrides", opts: []Option{WithOverrides("execution.concurrency=many")}, wantMsg: "'execution.concurrency' cannot parse value as 'int'"},
+		{name: "text that is no integer, from the overrides", opts: []Option{WithOverrides("archive.max_entries=many")}, wantMsg: "'archive.max_entries' cannot parse value as 'int'"},
 		{name: "text that is no integer in a type, from the overrides", opts: []Option{WithFile(typesFile), WithOverrides("types.x.minlength=abc")}, wantMsg: "'types[x].minLength' cannot parse value as 'int'"},
 		{name: "text that is no number in a type, from the overrides", opts: []Option{WithFile(typesFile), WithOverrides("types.replicas.minimum=low")}, wantMsg: "'types[replicas].minimum' cannot parse value as 'float64'"},
 		{
 			name:    "text that is no integer, from the environment",
-			env:     map[string]string{"SAURON_EXECUTION_CONCURRENCY": "many"},
-			wantMsg: "'execution.concurrency' cannot parse value as 'int'",
+			env:     map[string]string{"SAURON_ARCHIVE_MAX_ENTRIES": "many"},
+			wantMsg: "'archive.max_entries' cannot parse value as 'int'",
 		},
 		{
 			name:    "text that is no integer in a type, from the environment",
@@ -514,7 +554,7 @@ func TestLoad(t *testing.T) {
 			name: "a repository without token loads: credentials are a command's requirement",
 			opts: []Option{WithOverrides("repository.kind=gitlab", "repository.url=https://gitlab.local")},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local"}, cfg.Repository)
+				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local", CommitMessage: defaultCommitMessage}, cfg.Repository)
 			},
 		},
 		{
@@ -634,7 +674,7 @@ func TestLoad(t *testing.T) {
 		{
 			name: "execution and engine defaults",
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Logs{MaxSize: 64 << 20}, cfg.Execution.Logs)
+				assert.Equal(t, JobLogs{MaxSize: 64 << 20}, cfg.Execution.Logs)
 				assert.Equal(t, Poll{Initial: time.Second, Max: 5 * time.Second}, cfg.Execution.Poll)
 			},
 		},
@@ -642,24 +682,24 @@ func TestLoad(t *testing.T) {
 			name: "execution and engine from the file",
 			opts: []Option{WithFile(limitsFile)},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Logs{MaxSize: 8 << 20}, cfg.Execution.Logs)
+				assert.Equal(t, JobLogs{MaxSize: 8 << 20}, cfg.Execution.Logs)
 				assert.Equal(t, Poll{Initial: 500 * time.Millisecond, Max: 2 * time.Second}, cfg.Execution.Poll)
-				assert.Equal(t, new(1), cfg.Engines["argo-prod"].Concurrency)
-				assert.Nil(t, cfg.Engines["gitlab-ci"].Concurrency, "unset adds no cap")
 			},
 		},
 		{
 			name: "execution from the environment",
 			env:  map[string]string{"SAURON_EXECUTION_LOGS_MAX_SIZE": "1MiB", "SAURON_EXECUTION_POLL_INITIAL": "2s", "SAURON_EXECUTION_POLL_MAX": "10s"},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Logs{MaxSize: 1 << 20}, cfg.Execution.Logs)
+				assert.Equal(t, JobLogs{MaxSize: 1 << 20}, cfg.Execution.Logs)
 				assert.Equal(t, Poll{Initial: 2 * time.Second, Max: 10 * time.Second}, cfg.Execution.Poll)
 			},
 		},
 		{name: "a log size of none, from the overrides", opts: []Option{WithOverrides("execution.logs.max_size=0B")}, wantMsg: "config: invalid: execution.logs.max_size 0: must be positive"},
 		{name: "a first interval over the longest, from the overrides", opts: []Option{WithOverrides("execution.poll.initial=1m")}, wantMsg: "config: invalid: execution.poll.initial 1m0s: more than execution.poll.max 5s"},
 		{name: "no saved entry size, from the overrides", opts: []Option{WithOverrides("archive.max_saved_entry_size=0B")}, wantMsg: "config: invalid: archive.max_saved_entry_size 0: must be positive"},
-		{name: "an engine capped at none, from the file", opts: []Option{WithFile(noCapFile)}, wantMsg: `config: invalid: engine "argo-prod": concurrency 0: at least 1`},
+		{name: "a removed key: the execution's concurrency", opts: []Option{WithFile(removedKeyFile)}, wantMsg: "config: invalid: unknown keys execution.concurrency"},
+		{name: "a removed key: an engine's concurrency", opts: []Option{WithFile(removedArgoKey)}, wantMsg: `config: invalid: engine "argo-prod": unknown keys concurrency`},
+		{name: "a removed key: the repository's CI's concurrency", opts: []Option{WithFile(removedRefKey)}, wantMsg: `engine "ci": $ref: repository takes no other key, found concurrency`},
 		{name: "a registry server not declared", opts: []Option{WithOverrides("registries.maven.server=nexus")}, wantMsg: `config: invalid: registries.maven.server "nexus": not a server of http.servers`},
 		{name: "the npm client from the environment", env: map[string]string{"SAURON_REGISTRIES_NPM_CLIENT": "yarn"}, want: func(t *testing.T, cfg Configuration) {
 			assert.Equal(t, ClientYarn, cfg.Registries.Npm.Client)
@@ -671,7 +711,7 @@ func TestLoad(t *testing.T) {
 		{
 			name:    "credentials in the repository's url, from the environment, never quoted",
 			env:     map[string]string{"SAURON_REPOSITORY_URL": "https://oauth2:" + secretPwd + "@gitlab.local"},
-			opts:    []Option{WithFile(file)},
+			opts:    []Option{WithFile(configFile)},
 			wantMsg: "config: invalid: repository.url: holds credentials: set repository.token",
 		},
 		{
@@ -681,15 +721,15 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name:    "credentials in an engine's url, never quoted",
-			opts:    []Option{WithFile(file), WithOverrides("engines.argo-prod.url=https://u:" + secretPwd + "@argo.local")},
+			opts:    []Option{WithFile(configFile), WithOverrides("engines.argo-prod.url=https://u:" + secretPwd + "@argo.local")},
 			wantMsg: `config: invalid: engine "argo-prod": url: holds credentials: set token`,
 		},
-		{name: "a malformed engine", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.refParameter=")}, wantMsg: `config: invalid: engine "argo-prod": refParameter is required`},
+		{name: "a malformed engine", opts: []Option{WithFile(configFile), WithOverrides("engines.argo-prod.refParameter=")}, wantMsg: `config: invalid: engine "argo-prod": refParameter is required`},
 		{name: "unknown keys in the file, by their paths", opts: []Option{WithFile(extraKeysFile)}, wantMsg: "config: invalid: unknown keys execution.timeout, timeout"},
 		{name: "an unknown key from the overrides", opts: []Option{WithOverrides("execution.timeout=5m")}, wantMsg: "config: invalid: unknown keys execution.timeout"},
 		{name: "an unknown key of a server, from the overrides", opts: []Option{WithFile(httpFile), WithOverrides("http.servers.nexus.security.realm=r")}, wantMsg: "config: invalid: unknown keys http.servers[nexus].security.realm"},
 		{name: "an unknown key of a plugin, outside its settings", opts: []Option{WithFile(pluginsFile), WithOverrides("plugins.nexus.version=1")}, wantMsg: "config: invalid: unknown keys plugins[nexus].version"},
-		{name: "an engine's unknown key, the engine's own error", opts: []Option{WithFile(file), WithOverrides("engines.argo-prod.timeout=5m")}, wantMsg: `config: invalid: engine "argo-prod": unknown keys timeout`},
+		{name: "an engine's unknown key, the engine's own error", opts: []Option{WithFile(configFile), WithOverrides("engines.argo-prod.timeout=5m")}, wantMsg: `config: invalid: engine "argo-prod": unknown keys timeout`},
 		{name: "a custom type's unknown keyword, the type's own error", opts: []Option{WithFile(typesFile), WithOverrides("types.replicas.multipleof=2")}, wantMsg: `config: invalid: type "replicas": unknown keywords multipleof`},
 		{name: "parameters from the overrides", opts: []Option{WithOverrides("parameters.version=1")}, wantMsg: "config: invalid: parameters belong to a run"},
 		{
@@ -709,7 +749,7 @@ func TestLoad(t *testing.T) {
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
-			t.Chdir(configDir(t))
+			t.Chdir(writeConfigurationFiles(t))
 
 			// Act
 			cfg, err := Load("SAURON", tt.opts...)
@@ -726,11 +766,49 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-func TestLoadRefusesWrongTypes(t *testing.T) {
-	for _, tt := range refusedForms {
+func TestLoadConcurrency(t *testing.T) {
+	maxConcurrency := MachineConcurrencyLimit()
+	tests := []struct {
+		name    string
+		opts    []Option
+		want    int
+		wantMsg string
+	}{
+		{name: "none given is one", want: 1},
+		{name: "the machine's ceiling", opts: []Option{WithConcurrency(maxConcurrency)}, want: maxConcurrency},
+		{
+			name:    "above the machine's ceiling",
+			opts:    []Option{WithConcurrency(maxConcurrency + 1)},
+			wantMsg: fmt.Sprintf("concurrency %d: at most %d on this machine", maxConcurrency+1, maxConcurrency),
+		},
+		{name: "none", opts: []Option{WithConcurrency(0)}, wantMsg: "concurrency 0: at least 1"},
+		{name: "below none", opts: []Option{WithConcurrency(-1)}, wantMsg: "concurrency -1: at least 1"},
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			t.Chdir(configDir(t))
+			clearHostEnv(t)
+
+			// Act
+			cfg, err := Load("SAURON", tt.opts...)
+
+			// Assert
+			if tt.wantMsg != "" {
+				require.ErrorIs(t, err, ErrInvalid)
+				assert.ErrorContains(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, cfg.Concurrency)
+		})
+	}
+}
+
+func TestLoadRefusesWrongTypes(t *testing.T) {
+	for _, tt := range wrongTypeSpecs {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			t.Chdir(writeConfigurationFiles(t))
 
 			// Act
 			_, err := Load("SAURON", WithFile(tt.file))
@@ -739,6 +817,35 @@ func TestLoadRefusesWrongTypes(t *testing.T) {
 			require.ErrorIs(t, err, ErrInvalid)
 			assert.ErrorContains(t, err, tt.file)
 			assert.ErrorContains(t, err, tt.wantMsg)
+		})
+	}
+}
+
+func TestValidParameterName(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{name: "version", want: true},
+		{name: "_x1", want: true},
+		{name: "Version_2", want: true},
+		{name: "1version", want: false},
+		{name: "", want: false},
+		{name: "a-b", want: false},
+		{name: "a.b", want: false},
+		{name: "é", want: false},
+		{name: "a b", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			name := tt.name
+
+			// Act
+			got := ValidParameterName(name)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

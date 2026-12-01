@@ -49,11 +49,11 @@ func TestReadHostFile(t *testing.T) {
 	}
 }
 
-func TestOnce(t *testing.T) {
+func TestCachedRead(t *testing.T) {
 	// Arrange
 	reads := 0
 	var failures []error
-	o := once[int]{read: func() (int, error) {
+	o := cachedRead[int]{read: func() (int, error) {
 		reads++
 		if len(failures) > 0 {
 			err := failures[0]

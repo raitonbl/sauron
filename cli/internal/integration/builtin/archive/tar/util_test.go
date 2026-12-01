@@ -8,13 +8,13 @@ import (
 	"io"
 	"testing"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/archive"
 	"github.com/stretchr/testify/require"
 )
 
 var errBoom = errors.New("boom")
 
-// member is one entry of a tar a test builds; a zero type is a regular file.
+// A zero type is a regular file.
 type member struct {
 	name     string
 	body     string
@@ -45,9 +45,9 @@ func tarOf(t *testing.T, members ...member) []byte {
 	return buf.Bytes()
 }
 
-// v7Of is a tar of the file "a.txt" whose header has no ustar magic, as the tars before
-// POSIX wrote, with a checksum computed by sum. A high byte after the name's end makes
-// the unsigned and the signed sums differ.
+// A tar of the file "a.txt" whose header has no ustar magic, as the tars before POSIX wrote, with a
+// checksum computed by sum. A high byte after the name's end makes the unsigned and the signed sums
+// differ.
 func v7Of(t *testing.T, sum func(block []byte) int64) []byte {
 	t.Helper()
 	data := tarOf(t, member{name: "a.txt", body: "x", mode: 0o644})

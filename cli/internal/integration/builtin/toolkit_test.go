@@ -6,9 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,20 +15,24 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/container"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/image"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/maven"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/npm"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/process"
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/container"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/image"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/maven"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/npm"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 func TestAwaitProbesOnThePollSchedule(t *testing.T) {
@@ -121,7 +123,7 @@ func TestNewToolkitFactory(t *testing.T) {
 	ws := workspace.New(s, workspace.Options{})
 
 	// Act
-	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(procgroup.Registry), zap.NewNop())
 	require.NoError(t, err)
 	tk, ok := factory(ws, s, s, source).(*toolkit)
 	require.True(t, ok)
@@ -134,8 +136,8 @@ func TestNewToolkitFactory(t *testing.T) {
 	assert.NotNil(t, tk.downloader)
 	assert.NotNil(t, tk.hasher)
 	assert.NotNil(t, tk.archiver)
-	assert.Equal(t, int64(1<<20), tk.maxSaved)
-	assert.Len(t, tk.poll, 1)
+	assert.Equal(t, int64(1<<20), tk.maxSavedEntrySize)
+	assert.Len(t, tk.poll, 2, "the interval and the progress")
 	mavenResolver, ok := tk.registries[service.PackageEcosystemMaven].resolver.(retryingResolver)
 	require.True(t, ok)
 	assert.IsType(t, &maven.Resolver{}, mavenResolver.resolver)
@@ -145,10 +147,10 @@ func TestNewToolkitFactory(t *testing.T) {
 	require.True(t, ok)
 	assert.IsType(t, &npm.Registry{}, npmResolver.resolver)
 	assert.Equal(t, 2*time.Minute, tk.registries[service.PackageEcosystemNPM].pullWait)
-	images, ok := tk.images.(retryingImages)
+	images, ok := tk.images.(retryingImageReader)
 	require.True(t, ok)
 	assert.IsType(t, &image.Reader{}, images.imageReader)
-	assert.Equal(t, 3*time.Minute, tk.imageWait)
+	assert.Equal(t, 3*time.Minute, tk.imagePullWait)
 	assert.IsType(t, &process.Runner{}, tk.runner)
 	assert.Same(t, tk.runner, other.runner, "the tools are built once")
 	assert.IsType(t, &container.Containers{}, tk.containers)
@@ -160,11 +162,11 @@ func TestNewToolkitFactoryUnusableMavenSettingsFailOnlyMaven(t *testing.T) {
 	// Arrange
 	settings := filepath.Join(t.TempDir(), "settings.xml")
 	require.NoError(t, os.WriteFile(settings, []byte("<settings>"), 0o600))
-	cfg := config.Configuration{Host: config.Host{MavenSettings: settings}}
+	cfg := config.Configuration{HostFiles: config.HostFiles{MavenSettings: settings}}
 	s := openState(t)
 
 	// Act
-	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(procgroup.Registry), zap.NewNop())
 	require.NoError(t, err)
 	tk, ok := factory(workspace.New(s, workspace.Options{}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
 	require.True(t, ok)
@@ -180,7 +182,7 @@ func TestNewToolkitFactoryRefusesAPlatformThatDoesNotParse(t *testing.T) {
 	cfg := config.Configuration{Registries: config.Registries{Container: config.ContainerRegistry{Platform: "linux"}}}
 
 	// Act
-	_, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+	_, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(procgroup.Registry), zap.NewNop())
 
 	// Assert
 	assert.EqualError(t, err, `image: platform "linux": want os/arch[/variant]`)
@@ -227,9 +229,8 @@ func TestToolkitCleanup(t *testing.T) {
 	}
 }
 
-// helloClass is the class file of `class Hello`, whose main prints "hello", written by
-// hand so no JDK builds the tests: version 52 (Java 8), no constructor, no branch, so
-// it needs no stack map.
+// Returns the class file of `class Hello`, whose main prints "hello", written by hand so no JDK
+// builds the tests: version 52 (Java 8), no constructor, no branch, so it needs no stack map.
 func helloClass() []byte {
 	var b bytes.Buffer
 	u2 := func(v int) { b.WriteByte(byte(v >> 8)); b.WriteByte(byte(v)) }
@@ -291,24 +292,25 @@ func helloClass() []byte {
 	return b.Bytes()
 }
 
-func mavenRepository(t *testing.T, jar []byte) *httptest.Server {
+func mavenRepository(t *testing.T, jar []byte) (*http.Client, string) {
 	t.Helper()
 	const path = "/org/example/hello/1.0.0/hello-1.0.0.jar"
 	sum := sha256.Sum256(jar)
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(jar) })
-	mux.HandleFunc("GET "+path+".sha256", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, hex.EncodeToString(sum[:])+"  hello-1.0.0.jar\n")
+	rt := &builtinmock.MockBasedRoundTripper{}
+	rt.Test(t)
+	rt.On("RoundTrip", request(http.MethodGet, path)).Return(func(r *http.Request) (*http.Response, error) {
+		return bodyResponse(http.StatusOK, "", string(jar))(r)
 	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
+	rt.On("RoundTrip", request(http.MethodGet, path+".sha256")).Return(
+		bodyResponse(http.StatusOK, "", hex.EncodeToString(sum[:])+"  hello-1.0.0.jar\n"))
+	rt.On("RoundTrip", mock.Anything).Return(bodyResponse(http.StatusNotFound, "", ""))
+	return &http.Client{Transport: rt}, "https://maven.test"
 }
 
-// requireJava skips the test unless a java on PATH runs, as macOS's stub does not without a JDK.
+// Skips the test unless a java on PATH runs, as macOS's stub does not without a JDK.
 func requireJava(t *testing.T, cfg config.Commands) {
 	t.Helper()
-	res, err := process.New(cfg, "SAURON").Run(t.Context(), service.Command{Path: "java", Args: []string{"-version"}})
+	res, err := process.New(cfg, "SAURON", new(procgroup.Registry)).Run(t.Context(), service.Command{Path: "java", Args: []string{"-version"}})
 	if err != nil || res.ExitCode != 0 {
 		t.Skip("no java runs on this host")
 	}
@@ -356,16 +358,16 @@ func TestToolkitEndToEnd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			srv := mavenRepository(t, jar)
+			client, repoURL := mavenRepository(t, jar)
 			cfg := config.Configuration{
-				HTTP:       config.HTTP{Servers: map[string]config.Server{"repo": {URL: srv.URL, Security: config.Security{Type: config.SecurityBearer, Token: "t"}}}},
+				HTTP:       config.HTTP{Servers: map[string]config.Server{"repo": {URL: repoURL, Security: config.Security{Type: config.SecurityBearer, Token: "t"}}}},
 				Registries: config.Registries{Maven: config.Registry{Server: "repo"}, Container: config.ContainerRegistry{Provider: config.ProviderDocker}},
 				Execution:  config.Execution{Commands: commands},
 			}
-			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, srv.Client(), zap.NewNop())
+			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, client, new(procgroup.Registry), zap.NewNop())
 			require.NoError(t, err)
 			s := openState(t)
-			s.WithDir(t.TempDir())
+			s.SetDir(t.TempDir())
 			tt.setup(t, s)
 			tk := factory(workspace.New(s, workspace.Options{MaxAttempts: 1}), s, s, &servicemock.MockBasedArtifactSource{})
 

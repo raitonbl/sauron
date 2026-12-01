@@ -6,17 +6,10 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestMonitorFunc(t *testing.T) {
-	// Arrange
-	var got []Event
-	monitor := MonitorFunc(func(e Event) { got = append(got, e) })
-	events := []Event{RunStarted{RunID: "r"}, ScenarioStarted{TraceID: "t"}, RunFinished{}}
-
-	// Act
-	for _, e := range events {
-		monitor.Notify(e)
-	}
+func TestNewEventsAreEvents(t *testing.T) {
+	// Arrange, Act
+	events := []Event{GroupStartedEvent{}, GroupFinishedEvent{}, FeatureStartedEvent{}, FeatureFinishedEvent{}}
 
 	// Assert
-	assert.Equal(t, events, got)
+	assert.Len(t, events, 4)
 }

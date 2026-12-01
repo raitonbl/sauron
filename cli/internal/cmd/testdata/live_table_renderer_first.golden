@@ -1,9 +1,0 @@
-NAME                   FEATURE              GROUP    STATUS      STEP   AGE
-Answers on /health     smoke.feature:3      <none>   Pending     0/2    -
-Deploys on tag         deploy.feature:12    db       Pending     0/3    -
-Tags the release       release.feature:5    <none>   Pending     0/1    -
-Rolls back a bad tag   rollback.feature:8   <none>   Pending     0/2    -
-Publishes a snapshot   publish.feature:44   <none>   Pending     0/1    -
-Notifies the channel   notify.feature:9     <none>   Pending     0/1    -
-Cleans the cache       cache.feature:2      <none>   Pending     0/1    -
-0/7 scenarios   0 running, 7 pending   0s

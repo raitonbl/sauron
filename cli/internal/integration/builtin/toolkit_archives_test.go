@@ -17,23 +17,24 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/runtime"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	servicemock "github.com/delfimarime/sauron/cli/internal/integration/service/mock"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func TestToolkitArchive(t *testing.T) {
-	entries := []service.Entry{{SHA256: "abc"}}
+	entries := []service.EntryRow{{SHA256: "abc"}}
 	readme := func(content string) func(m toolkitMocks, s *runtime.State) {
 		return func(m toolkitMocks, s *runtime.State) {
 			m.archiver.On("Read", mock.Anything, scenarioFile(s, "dist", "zip"), "README.md", mock.Anything).Return(content, nil).Once()
 		}
 	}
-	run(t, []toolkitCase{
+	runToolkitCases(t, []toolkitCase{
 		{
 			name: "an entry the archive has",
 			setup: func(m toolkitMocks, s *runtime.State) {
@@ -169,9 +170,9 @@ func TestToolkitArchive(t *testing.T) {
 			},
 		},
 		{
-			name:     "an entry of archive.max_saved_entry_size is saved",
-			maxSaved: 5,
-			setup:    readme("1.4.0"),
+			name:              "an entry of archive.max_saved_entry_size is saved",
+			maxSavedEntrySize: 5,
+			setup:             readme("1.4.0"),
 			act: func(ctx context.Context, tk *toolkit) error {
 				_, err := tk.ArchiveEntryIsSaved(ctx, "dist", "README.md", "version")
 				return err
@@ -183,9 +184,9 @@ func TestToolkitArchive(t *testing.T) {
 			},
 		},
 		{
-			name:     "an entry over archive.max_saved_entry_size is not saved",
-			maxSaved: 5,
-			setup:    readme("1.4.10"),
+			name:              "an entry over archive.max_saved_entry_size is not saved",
+			maxSavedEntrySize: 5,
+			setup:             readme("1.4.10"),
 			act: func(ctx context.Context, tk *toolkit) error {
 				_, err := tk.ArchiveEntryIsSaved(ctx, "dist", "README.md", "version")
 				return err
@@ -208,7 +209,7 @@ func TestToolkitArchive(t *testing.T) {
 		{
 			name: "an entry extracted as a scenario file",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.archiver.On("Extract", mock.Anything, scenarioFile(s, "dist", "zip"), "config/app.yaml", mock.Anything).Run(writes("replicas: 2", 3)).Return(nil).Once()
+				m.archiver.On("Extract", mock.Anything, scenarioFile(s, "dist", "zip"), "config/app.yaml", mock.Anything).Run(writesToArg("replicas: 2", 3)).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				_, err := tk.ArchiveEntryIsExtracted(ctx, "dist", "config/app.yaml", "conf")
@@ -231,8 +232,8 @@ func TestToolkitArchive(t *testing.T) {
 		{
 			name: "a downloaded file's entries",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.downloader.On("Download", mock.Anything, appURL, []service.Header(nil), mock.Anything).Run(writes("zip", 3)).Return(nil).Once()
-				m.archiver.On("ShouldContain", mock.Anything, fetched(s, "1", "app.zip"), entries).Return(nil).Once()
+				m.downloader.On("Download", mock.Anything, appURL, []service.Header(nil), mock.Anything).Run(writesToArg("zip", 3)).Return(nil).Once()
+				m.archiver.On("ShouldContain", mock.Anything, fetchedFilePath(s, "1", "app.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.DownloadedArchiveShouldContain(ctx, appURL, "app", entries)
@@ -242,8 +243,8 @@ func TestToolkitArchive(t *testing.T) {
 		{
 			name: "a downloaded file's entries, exactly",
 			setup: func(m toolkitMocks, s *runtime.State) {
-				m.downloader.On("Download", mock.Anything, appURL, []service.Header(nil), mock.Anything).Run(writes("zip", 3)).Return(nil).Once()
-				m.archiver.On("ShouldContainExactly", mock.Anything, fetched(s, "1", "app.zip"), entries).Return(nil).Once()
+				m.downloader.On("Download", mock.Anything, appURL, []service.Header(nil), mock.Anything).Run(writesToArg("zip", 3)).Return(nil).Once()
+				m.archiver.On("ShouldContainExactly", mock.Anything, fetchedFilePath(s, "1", "app.zip"), entries).Return(nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
 				return tk.DownloadedArchiveShouldContainExactly(ctx, appURL, "app", entries)
@@ -262,8 +263,7 @@ func TestToolkitArchive(t *testing.T) {
 	})
 }
 
-// The tests below drive the toolkit's archive sentences through the engine, with the
-// formats newToolkitFactory wires and real archives built in memory.
+// Below: the real engine and the formats newToolkitFactory wires, on archives built in memory.
 
 func tarOf(t *testing.T, members ...member) []byte {
 	t.Helper()
@@ -295,19 +295,19 @@ func fixture(t *testing.T, name string) []byte {
 	return b
 }
 
-func rows(t *testing.T, globs ...string) []service.Entry {
+func rows(t *testing.T, globs ...string) []service.EntryRow {
 	t.Helper()
-	entries := make([]service.Entry, len(globs))
+	entries := make([]service.EntryRow, len(globs))
 	for i, g := range globs {
 		glob, err := step.ParseGlob(g)
 		require.NoError(t, err)
-		entries[i] = service.Entry{Glob: glob}
+		entries[i] = service.EntryRow{Glob: glob}
 	}
 	return entries
 }
 
-// sized is a row of the glob that has every match's content read, as a size is checked.
-func sized(t *testing.T, glob string) []service.Entry {
+// A size row makes the engine read every match's content.
+func sizeCheckingRows(t *testing.T, glob string) []service.EntryRow {
 	t.Helper()
 	e := rows(t, glob)
 	size := step.Size(1)
@@ -315,8 +315,7 @@ func sized(t *testing.T, glob string) []service.Entry {
 	return e
 }
 
-// archiveToolkit is a toolkit from the factory, as the initializer builds it, with the
-// archive written to the scenario's folder as file and named dist.
+// The archive is written to the scenario's folder as file and aliased dist.
 func archiveToolkit(t *testing.T, limits config.Archive, file string, content []byte) (*toolkit, *runtime.State) {
 	t.Helper()
 	s := archiveState(t, file, content)
@@ -326,7 +325,7 @@ func archiveToolkit(t *testing.T, limits config.Archive, file string, content []
 func archiveState(t *testing.T, file string, content []byte) *runtime.State {
 	t.Helper()
 	s := openState(t)
-	s.WithDir(t.TempDir())
+	s.SetDir(t.TempDir())
 	p := filepath.Join(s.Dir(), file)
 	require.NoError(t, os.WriteFile(p, content, 0o600))
 	require.NoError(t, s.SetFile("dist", p))
@@ -335,7 +334,7 @@ func archiveState(t *testing.T, file string, content []byte) *runtime.State {
 
 func archiveFactory(t *testing.T, limits config.Archive) ToolkitFactory {
 	t.Helper()
-	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, config.BuildInfo{Name: "sauron"}, &http.Client{}, zap.NewNop())
+	factory, err := newToolkitFactory(config.Configuration{Archive: limits}, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(procgroup.Registry), zap.NewNop())
 	require.NoError(t, err)
 	return factory
 }
@@ -435,7 +434,7 @@ func TestToolkitArchiveRefused(t *testing.T) {
 			tk, _ := archiveToolkit(t, tt.limits, tt.file, tt.content)
 
 			// Act
-			err := tk.ArchiveShouldContain(t.Context(), "dist", sized(t, "*"))
+			err := tk.ArchiveShouldContain(t.Context(), "dist", sizeCheckingRows(t, "*"))
 
 			// Assert
 			assert.ErrorContains(t, err, tt.wantMsg)
@@ -467,9 +466,8 @@ func TestToolkitArchiveEmptyTar(t *testing.T) {
 	}
 }
 
-// TestToolkitArchiveChecks checks an archive's check is reused within its scenario, keyed
-// by path, size and mtime: the file is rewritten unsafe, at the same size, between steps.
-func TestToolkitArchiveChecks(t *testing.T) {
+// The file is rewritten unsafe, at the same size, between the two steps.
+func TestToolkitArchiveCheckIsReused(t *testing.T) {
 	sameMtime := func(t *testing.T, path string, mtime time.Time) {
 		require.NoError(t, os.Chtimes(path, mtime, mtime))
 	}
@@ -477,16 +475,14 @@ func TestToolkitArchiveChecks(t *testing.T) {
 		require.NoError(t, os.Chtimes(path, mtime, mtime.Add(time.Hour)))
 	}
 	tests := []struct {
-		name string
-		// mtime sets the rewritten file's mtime from the one it had.
-		mtime func(t *testing.T, path string, mtime time.Time)
-		// pick is the scenario that runs the second step.
-		pick    func(first, second *toolkit) *toolkit
-		wantMsg string
+		name              string
+		setMtime          func(t *testing.T, path string, mtime time.Time)
+		secondStepToolkit func(first, second *toolkit) *toolkit
+		wantMsg           string
 	}{
-		{name: "its scenario reuses the check while size and mtime hold", mtime: sameMtime, pick: func(first, _ *toolkit) *toolkit { return first }},
-		{name: "its scenario checks a file of another mtime again", mtime: laterMtime, pick: func(first, _ *toolkit) *toolkit { return first }, wantMsg: "unsafe entry"},
-		{name: "another scenario makes its own check", mtime: sameMtime, pick: func(_, second *toolkit) *toolkit { return second }, wantMsg: "unsafe entry"},
+		{name: "its scenario reuses the check while size and mtime hold", setMtime: sameMtime, secondStepToolkit: func(first, _ *toolkit) *toolkit { return first }},
+		{name: "its scenario checks a file of another mtime again", setMtime: laterMtime, secondStepToolkit: func(first, _ *toolkit) *toolkit { return first }, wantMsg: "unsafe entry"},
+		{name: "another scenario makes its own check", setMtime: sameMtime, secondStepToolkit: func(_, second *toolkit) *toolkit { return second }, wantMsg: "unsafe entry"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -500,10 +496,10 @@ func TestToolkitArchiveChecks(t *testing.T) {
 			info, err := os.Stat(path)
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(path, tarOf(t, member{name: "../evil", body: "x"}), 0o600))
-			tt.mtime(t, path, info.ModTime())
+			tt.setMtime(t, path, info.ModTime())
 
 			// Act
-			err = tt.pick(first, second).ArchiveShouldContainEntry(t.Context(), "dist", "ab/evil")
+			err = tt.secondStepToolkit(first, second).ArchiveShouldContainEntry(t.Context(), "dist", "ab/evil")
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -515,9 +511,7 @@ func TestToolkitArchiveChecks(t *testing.T) {
 	}
 }
 
-// TestToolkitArchiveContext checks the step's ctx reaches the engine: a cancelled step
-// stops before the archive's first entry.
-func TestToolkitArchiveContext(t *testing.T) {
+func TestToolkitArchiveStopsOnDoneContext(t *testing.T) {
 	tests := []struct {
 		name string
 		act  func(ctx context.Context, tk *toolkit) error

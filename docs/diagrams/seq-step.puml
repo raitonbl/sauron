@@ -14,7 +14,7 @@ $cmp_int_initializer()
 Boundary_End()
 $ctr_report()
 
-Rel(cmp_run_execution, cmp_run_execution, "StepStarted to the monitors")
+Rel(cmp_run_execution, cmp_run_execution, "StepStartedEvent to the monitors")
 Rel(cmp_run_execution, ctr_report, "rewrite the files the event changed")
 Rel(cmp_run_execution, cmp_int_runtime, "call the step function with the step's text values and its block")
 Rel(cmp_int_runtime, cmp_int_runtime, "open the State's step scope; fill each dynamic value")
@@ -25,7 +25,7 @@ else every value converts
   Rel(cmp_int_runtime, cmp_int_providers, "invoke the sentence's method on the driver")
   note right of cmp_int_providers: calls the API of the Git host or the engine\nwith the scenario's ctx, as it is
   opt the step changes the engine facts
-    Rel(cmp_int_initializer, cmp_run_execution, "as soon as the State is written: report the facts, ScenarioFactsChanged")
+    Rel(cmp_int_initializer, cmp_run_execution, "as soon as the State is written: report the facts, ScenarioEngineActivityChangedEvent")
     Rel(cmp_run_execution, ctr_report, "rewrite the scenario's overview.yaml")
   end
   opt an expectation
@@ -34,6 +34,6 @@ else every value converts
 end
 Rel(cmp_int_runtime, cmp_int_runtime, "seal the State")
 Rel(cmp_int_runtime, cmp_run_execution, "the step's error, or none")
-Rel(cmp_run_execution, cmp_run_execution, "StepFinished to the monitors")
+Rel(cmp_run_execution, cmp_run_execution, "StepFinishedEvent to the monitors")
 Rel(cmp_run_execution, ctr_report, "rewrite the files the event changed")
 @enduml

@@ -3,8 +3,7 @@ package runtime
 import (
 	"reflect"
 
-	"github.com/delfimarime/sauron/plugin-sdk/step"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 var (
@@ -36,7 +35,7 @@ func WithDecoder[From, To any](decode func(From) (To, error)) Option {
 }
 
 func (b *Binder) decodersOf(d Declaration, fn reflect.Type) ([]decodeFunc, []reflect.Type) {
-	types := valueTypes(d)
+	types := d.valueTypes()
 	decoders := make([]decodeFunc, fn.NumIn()-1)
 	params := make([]reflect.Type, fn.NumIn()-1)
 	for i := range params {
@@ -49,28 +48,4 @@ func (b *Binder) decodersOf(d Declaration, fn reflect.Type) ([]decodeFunc, []ref
 		}
 	}
 	return decoders, params
-}
-
-func valueTypes(d Declaration) []reflect.Type {
-	types := make([]reflect.Type, 0, len(d.Parameters)+1)
-	for _, p := range d.Parameters {
-		types = append(types, p.GoType())
-	}
-	switch d.Block {
-	case expression.TableBlock:
-		types = append(types, typeOfTable)
-	case expression.DocStringBlock:
-		types = append(types, typeOfDocString)
-	}
-	return types
-}
-
-func valueName(d Declaration, i int) string {
-	if i < len(d.Parameters) {
-		return d.Parameters[i].Name
-	}
-	if d.Block == expression.TableBlock {
-		return "table"
-	}
-	return "docstring"
 }

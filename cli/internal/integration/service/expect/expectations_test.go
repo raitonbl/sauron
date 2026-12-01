@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
 )
 
 func TestExpectationsWorkflowStatusShouldBe(t *testing.T) {
@@ -184,7 +184,7 @@ func TestExpectationsAwaitFinishedJobs(t *testing.T) {
 func TestExpectationsRequireFailsAtOnce(t *testing.T) {
 	// Arrange
 	src := newSource(t)
-	x := New[int64]("acme", noProject(t), src, folder(t.TempDir()))
+	x := New[int64]("acme", newLocatorWithoutProject(t), src, newFolder(t.TempDir()))
 
 	// Act
 	err := x.JobStatusShouldBe(t.Context(), "build", "SUCCEEDED")
@@ -276,8 +276,8 @@ func TestExpectationsJobShouldExist(t *testing.T) {
 func TestExpectationsJobLogShould(t *testing.T) {
 	done := Job{Name: "build", Status: service.StatusSucceeded}
 	running := Job{Name: "build", Status: service.StatusRunning}
-	logs := func(log string) func(*MockBasedSource) {
-		return func(src *MockBasedSource) {
+	logs := func(log string) func(*MockBasedRunSource) {
+		return func(src *MockBasedRunSource) {
 			src.On("Log", mock.Anything, testRun, done, mock.Anything).Return(log, nil).Once()
 		}
 	}
@@ -285,21 +285,21 @@ func TestExpectationsJobLogShould(t *testing.T) {
 		name     string
 		sentence func(Expectations[int64], context.Context, string, string) error
 		job      Job
-		setup    func(*MockBasedSource)
+		setup    func(*MockBasedRunSource)
 		wantErr  error
 		wantMsg  string
 	}{
 		{name: "contain: finished with it", sentence: Expectations[int64].JobLogShouldContain, job: done, setup: logs("built ok")},
 		{name: "contain: finished without it", sentence: Expectations[int64].JobLogShouldContain, job: done, setup: logs("failed"), wantErr: ErrNotMet, wantMsg: `acme: expectation not met: job build finished and its log does not contain "built ok"`},
-		{name: "contain: never finishes", sentence: Expectations[int64].JobLogShouldContain, job: running, setup: func(*MockBasedSource) {}, wantErr: watch.ErrExpired, wantMsg: `acme: watch: expired: context deadline exceeded: job "build" is RUNNING`},
+		{name: "contain: never finishes", sentence: Expectations[int64].JobLogShouldContain, job: running, setup: func(*MockBasedRunSource) {}, wantErr: watch.ErrExpired, wantMsg: `acme: watch: expired: context deadline exceeded: job "build" is RUNNING`},
 		{name: "not contain: finished without it", sentence: Expectations[int64].JobLogShouldNotContain, job: done, setup: logs("failed")},
 		{name: "not contain: finished with it", sentence: Expectations[int64].JobLogShouldNotContain, job: done, setup: logs("built ok"), wantErr: ErrNotMet, wantMsg: `acme: expectation not met: job build log should not contain "built ok"`},
-		{name: "not contain: never finishes", sentence: Expectations[int64].JobLogShouldNotContain, job: running, setup: func(*MockBasedSource) {}, wantErr: watch.ErrExpired, wantMsg: `acme: watch: expired: context deadline exceeded: job "build" is RUNNING`},
-		{name: "match: finished with a match", sentence: matching(Expectations[int64].JobLogShouldMatch), job: done, setup: logs("built ok")},
-		{name: "match: finished without it", sentence: matching(Expectations[int64].JobLogShouldMatch), job: done, setup: logs("failed"), wantErr: ErrNotMet, wantMsg: `acme: expectation not met: job build finished and its log does not match "built ok"`},
-		{name: "not match: finished without it", sentence: matching(Expectations[int64].JobLogShouldNotMatch), job: done, setup: logs("failed")},
-		{name: "not match: finished with a match", sentence: matching(Expectations[int64].JobLogShouldNotMatch), job: done, setup: logs("built ok"), wantErr: ErrNotMet, wantMsg: `acme: expectation not met: job build log should not match "built ok"`},
-		{name: "contain: a job waiting for a user", sentence: Expectations[int64].JobLogShouldContain, job: Job{Name: "build", Status: service.StatusWaiting}, setup: func(*MockBasedSource) {}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: job build: unexpected status: WAITING, waiting for a user"},
+		{name: "not contain: never finishes", sentence: Expectations[int64].JobLogShouldNotContain, job: running, setup: func(*MockBasedRunSource) {}, wantErr: watch.ErrExpired, wantMsg: `acme: watch: expired: context deadline exceeded: job "build" is RUNNING`},
+		{name: "match: finished with a match", sentence: asTextSentence(Expectations[int64].JobLogShouldMatch), job: done, setup: logs("built ok")},
+		{name: "match: finished without it", sentence: asTextSentence(Expectations[int64].JobLogShouldMatch), job: done, setup: logs("failed"), wantErr: ErrNotMet, wantMsg: `acme: expectation not met: job build finished and its log does not match "built ok"`},
+		{name: "not match: finished without it", sentence: asTextSentence(Expectations[int64].JobLogShouldNotMatch), job: done, setup: logs("failed")},
+		{name: "not match: finished with a match", sentence: asTextSentence(Expectations[int64].JobLogShouldNotMatch), job: done, setup: logs("built ok"), wantErr: ErrNotMet, wantMsg: `acme: expectation not met: job build log should not match "built ok"`},
+		{name: "contain: a job waiting for a user", sentence: Expectations[int64].JobLogShouldContain, job: Job{Name: "build", Status: service.StatusWaiting}, setup: func(*MockBasedRunSource) {}, wantErr: service.ErrUnexpectedStatus, wantMsg: "acme: job build: unexpected status: WAITING, waiting for a user"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -349,7 +349,7 @@ func TestExpectationsReadLog(t *testing.T) {
 	tests := []struct {
 		name    string
 		dir     func(t *testing.T) string
-		setup   func(*MockBasedSource)
+		setup   func(*MockBasedRunSource)
 		want    bool
 		wantErr error
 		wantMsg string
@@ -357,7 +357,7 @@ func TestExpectationsReadLog(t *testing.T) {
 		{
 			name: "a log at the limit",
 			dir:  func(t *testing.T) string { return t.TempDir() },
-			setup: func(src *MockBasedSource) {
+			setup: func(src *MockBasedRunSource) {
 				src.On("Log", mock.Anything, testRun, done, mock.Anything).Return("built ok", nil)
 			},
 			want: true,
@@ -365,7 +365,7 @@ func TestExpectationsReadLog(t *testing.T) {
 		{
 			name: "a log one byte over the limit",
 			dir:  func(t *testing.T) string { return t.TempDir() },
-			setup: func(src *MockBasedSource) {
+			setup: func(src *MockBasedRunSource) {
 				src.On("Log", mock.Anything, testRun, done, mock.Anything).Return("built ok!", nil)
 			},
 			wantErr: errLogTooLarge,
@@ -374,7 +374,7 @@ func TestExpectationsReadLog(t *testing.T) {
 		{
 			name: "the source fails",
 			dir:  func(t *testing.T) string { return t.TempDir() },
-			setup: func(src *MockBasedSource) {
+			setup: func(src *MockBasedRunSource) {
 				src.On("Log", mock.Anything, testRun, done, mock.Anything).Return("", errBoom)
 			},
 			wantErr: errBoom,
@@ -382,7 +382,7 @@ func TestExpectationsReadLog(t *testing.T) {
 		{
 			name:    "a scenario with no folder",
 			dir:     func(*testing.T) string { return "" },
-			setup:   func(*MockBasedSource) {},
+			setup:   func(*MockBasedRunSource) {},
 			wantErr: errNoFolder,
 		},
 	}
@@ -391,7 +391,7 @@ func TestExpectationsReadLog(t *testing.T) {
 			// Arrange
 			src := newSource(t)
 			tt.setup(src)
-			x := New[int64]("acme", newLocator(t), src, folder(tt.dir(t)), WithLogLimit(limit))
+			x := New[int64]("acme", newLocator(t), src, newFolder(tt.dir(t)), WithLogLimit(limit))
 			contains := func(r io.Reader) (bool, error) { return workspace.Contains(r, "built ok") }
 
 			// Act
@@ -421,7 +421,7 @@ func TestExpectationsReadLogKeepsNoFile(t *testing.T) {
 		_, err = io.WriteString(w, "built ok")
 		return err
 	})
-	x := New[int64]("acme", newLocator(t), src, folder(dir))
+	x := New[int64]("acme", newLocator(t), src, newFolder(dir))
 
 	// Act
 	got, err := x.readLog(t.Context(), testRun, done, func(r io.Reader) (bool, error) { return workspace.Contains(r, "built ok") })
@@ -432,8 +432,7 @@ func TestExpectationsReadLogKeepsNoFile(t *testing.T) {
 	assert.NoFileExists(t, written, "the log is removed once read")
 }
 
-// matching adapts a regexp sentence to the text one: it compiles the text.
-func matching(sentence func(Expectations[int64], context.Context, string, *regexp.Regexp) error) func(Expectations[int64], context.Context, string, string) error {
+func asTextSentence(sentence func(Expectations[int64], context.Context, string, *regexp.Regexp) error) func(Expectations[int64], context.Context, string, string) error {
 	return func(x Expectations[int64], ctx context.Context, job, text string) error {
 		return sentence(x, ctx, job, regexp.MustCompile(text))
 	}
@@ -494,13 +493,13 @@ func TestExpectationsWorkflowShouldBeTriggered(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, ctx context.Context) {
 				// Arrange
-				l := &MockBasedLocator{}
+				l := &MockBasedRunLocator{}
 				l.Test(t)
 				t.Cleanup(func() { l.AssertExpectations(t) })
-				l.On("Require").Return(nil)
+				l.On("RequireRun").Return(nil)
 				look := sequence(tt.looks...)
-				l.On("Current", mock.Anything).Return(func() (int64, error) { return testRun, look() })
-				x := New[int64]("acme", l, newSource(t), folder(t.TempDir()))
+				l.On("CurrentRun", mock.Anything).Return(func() (int64, error) { return testRun, look() })
+				x := New[int64]("acme", l, newSource(t), newFolder(t.TempDir()))
 
 				// Act
 				err := tt.sentence(x, ctx)
@@ -526,15 +525,15 @@ func TestExpectationsWorkflowShouldBeTriggeredRequiresARun(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			l := noProject(t)
-			x := New[int64]("acme", l, newSource(t), folder(t.TempDir()))
+			l := newLocatorWithoutProject(t)
+			x := New[int64]("acme", l, newSource(t), newFolder(t.TempDir()))
 
 			// Act
 			err := tt.sentence(x, t.Context())
 
 			// Assert
 			require.ErrorIs(t, err, errNoProject)
-			l.AssertNotCalled(t, "Current", mock.Anything)
+			l.AssertNotCalled(t, "CurrentRun", mock.Anything)
 		})
 	}
 }
@@ -542,15 +541,15 @@ func TestExpectationsWorkflowShouldBeTriggeredRequiresARun(t *testing.T) {
 func TestExpectationsReadTheLocatedRun(t *testing.T) {
 	inBubble(t, func(t *testing.T, ctx context.Context) {
 		// Arrange
-		l := &MockBasedLocator{}
+		l := &MockBasedRunLocator{}
 		l.Test(t)
 		t.Cleanup(func() { l.AssertExpectations(t) })
-		l.On("Require").Return(nil)
-		l.On("Current", mock.Anything).Return(int64(0), watch.NotYet("no workflow found yet")).Once()
-		l.On("Current", mock.Anything).Return(testRun, nil)
+		l.On("RequireRun").Return(nil)
+		l.On("CurrentRun", mock.Anything).Return(int64(0), watch.NotYet("no workflow found yet")).Once()
+		l.On("CurrentRun", mock.Anything).Return(testRun, nil)
 		src := newSource(t)
 		src.On("Run", mock.Anything, testRun).Return(Run{Status: service.StatusSucceeded}, nil).Once()
-		x := New[int64]("acme", l, src, folder(t.TempDir()))
+		x := New[int64]("acme", l, src, newFolder(t.TempDir()))
 
 		// Act
 		err := x.WorkflowStatusShouldBe(ctx, "SUCCEEDED")
@@ -591,12 +590,12 @@ func TestExpectationsWithPoll(t *testing.T) {
 				// Arrange
 				start := time.Now()
 				var calls []time.Duration
-				l := &MockBasedLocator{}
+				l := &MockBasedRunLocator{}
 				l.Test(t)
 				t.Cleanup(func() { l.AssertExpectations(t) })
-				l.On("Require").Return(nil)
+				l.On("RequireRun").Return(nil)
 				locate := sequence(append(tt.locate, nil)...)
-				l.On("Current", mock.Anything).Return(func() (int64, error) {
+				l.On("CurrentRun", mock.Anything).Return(func() (int64, error) {
 					calls = append(calls, time.Since(start))
 					return testRun, locate()
 				})
@@ -604,7 +603,7 @@ func TestExpectationsWithPoll(t *testing.T) {
 				for _, r := range tt.runs {
 					src.On("Run", mock.Anything, testRun).Return(r, nil).Once()
 				}
-				x := New[int64]("acme", l, src, folder(t.TempDir()), WithPoll(time.Second, 5*time.Second))
+				x := New[int64]("acme", l, src, newFolder(t.TempDir()), WithPoll(time.Second, 5*time.Second))
 
 				// Act
 				err := tt.sentence(x, ctx)

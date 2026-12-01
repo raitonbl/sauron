@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
 func TestNewRunContext(t *testing.T) {
@@ -14,10 +14,10 @@ func TestNewRunContext(t *testing.T) {
 		Repository: config.Repository{Kind: config.KindGitLab, URL: "https://gitlab.local", Token: "secret"},
 		Engines: map[string]config.Engine{
 			"gitlab-ci": {Ref: config.RefRepository},
-			"argo-prod": {Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", RefParameter: "git-ref", Token: "secret"},
+			"argo-prod": {Kind: config.KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", GitRefParameter: "git-ref", Token: "secret"},
 		},
 		Execution: config.Execution{
-			ScenarioTimeout: 30 * time.Minute, Concurrency: 1, PostExecutionCleanup: config.Cleanup{Enabled: true},
+			ScenarioTimeout: 30 * time.Minute, PostExecutionCleanup: config.Cleanup{Enabled: true},
 			Commands: config.Commands{Environment: []string{"JAVA_HOME"}, MaxOutput: 1 << 20},
 		},
 		Registries: config.Registries{
@@ -35,7 +35,7 @@ func TestNewRunContext(t *testing.T) {
 			"argo-prod": map[string]any{"kind": "argo-workflows", "url": "https://argo.local", "namespace": "ci", "refParameter": "git-ref", "$ref": ""},
 		},
 		"execution": map[string]any{
-			"scenario_timeout": "30m0s", "concurrency": 1, "post_execution_cleanup": map[string]any{"enabled": true},
+			"scenario_timeout": "30m0s", "post_execution_cleanup": map[string]any{"enabled": true},
 			"commands": map[string]any{"environment": []string{"JAVA_HOME"}, "max_output": int64(1 << 20)},
 		},
 		"registries": map[string]any{

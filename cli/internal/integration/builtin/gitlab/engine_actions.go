@@ -7,11 +7,11 @@ import (
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 var (
-	ErrNoMergeRequest = errors.New(providerName + ": no merge request: the context names none and the scenario opened none")
+	errNoMergeRequest = errors.New(providerName + ": no merge request: the context names none and the scenario opened none")
 )
 
 func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []service.Variable) (context.Context, error) {
@@ -27,7 +27,7 @@ func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []service.
 	if err != nil {
 		return ctx, err
 	}
-	return ctx, e.Started(p.ID, p.Name, p.WebURL)
+	return ctx, e.RunStarted(p.ID, p.Name, p.WebURL)
 }
 
 // GitLab starts pipelines on a branch, not a commit: it creates one on the commit's
@@ -45,7 +45,7 @@ func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []service.
 	if err != nil {
 		return ctx, err
 	}
-	if err := e.Started(p.ID, p.Name, p.WebURL); err != nil {
+	if err := e.RunStarted(p.ID, p.Name, p.WebURL); err != nil {
 		return ctx, err
 	}
 	return ctx, e.CheckHead(p.ID, p.SHA, ref.SHA)
@@ -58,13 +58,13 @@ func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Conte
 	}
 	ref := e.GitRef()
 	if ref.MergeRequest.ID == 0 {
-		return ctx, ErrNoMergeRequest
+		return ctx, errNoMergeRequest
 	}
 	p, _, err := e.client.MergeRequests.CreateMergeRequestPipeline(project.ID, ref.MergeRequest.ID, gl.WithContext(ctx))
 	if err != nil {
 		return ctx, fmt.Errorf(providerName+": pipeline of merge request !%d: %w", ref.MergeRequest.ID, err)
 	}
-	return ctx, e.Started(p.ID, p.Name, p.WebURL)
+	return ctx, e.RunStarted(p.ID, p.Name, p.WebURL)
 }
 
 func (e *CI) createPipeline(ctx context.Context, project *gl.Project, branch string, variables []service.Variable) (*gl.Pipeline, error) {

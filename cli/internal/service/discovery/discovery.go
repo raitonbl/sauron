@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,15 +14,15 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
-	"github.com/delfimarime/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 const featureExtension = ".feature"
 
 var (
-	errNotFeature = errors.New("discovery: not a feature file")
-	errEmptyBook  = errors.New("discovery: book holds no feature file")
+	errNotFeature      = errors.New("discovery: not a feature file")
+	errEmptyCollection = errors.New("discovery: collection holds no feature file")
 )
 
 type discoveryService struct {
@@ -32,7 +33,7 @@ func newDiscoveryService(tracer trace.Tracer) service.DiscoveryService {
 	return &discoveryService{tracer: tracer}
 }
 
-func (d *discoveryService) Discover(ctx context.Context, path string) (sources []service.Source, err error) {
+func (d *discoveryService) Discover(ctx context.Context, root *os.Root, path string) (sources []service.FeatureSource, err error) {
 	_, span := d.tracer.Start(
 		ctx, "discover", trace.WithAttributes(attribute.String("sauron.path", path)),
 	)
@@ -40,41 +41,50 @@ func (d *discoveryService) Discover(ctx context.Context, path string) (sources [
 		span.SetAttributes(attribute.Int("sauron.number_of_features", len(sources)))
 		telemetry.End(span, err)
 	}()
-	return d.discover(path)
+	return d.discover(root, path)
 }
 
-func (d *discoveryService) discover(path string) ([]service.Source, error) {
+func (d *discoveryService) discover(root *os.Root, path string) ([]service.FeatureSource, error) {
 	path = filepath.Clean(path)
-	info, err := os.Stat(path)
+	name, stat, readDir := path, os.Stat, os.ReadDir
+	if root != nil {
+		rel, err := filepath.Rel(root.Name(), path)
+		if err != nil || !filepath.IsLocal(rel) {
+			return nil, fmt.Errorf("discovery: %s is outside %s", path, root.Name())
+		}
+		name, stat = rel, root.Stat
+		readDir = func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(root.FS(), filepath.ToSlash(name)) }
+	}
+	info, err := stat(name)
 	if err != nil {
 		return nil, fmt.Errorf("discovery: %w", err)
 	}
 	if info.IsDir() {
-		return d.discoverBook(path)
+		entries, err := readDir(name)
+		if err != nil {
+			return nil, fmt.Errorf("discovery: read collection %s: %w", path, err)
+		}
+		return d.discoverCollection(root, path, entries)
 	}
 	if !d.isFeature(path) {
 		return nil, fmt.Errorf("%w: %s (expected *%s)", errNotFeature, path, featureExtension)
 	}
-	return []service.Source{{Path: path}}, nil
+	return []service.FeatureSource{{Path: path, Root: root}}, nil
 }
 
-// discoverBook does not read subdirectories.
-func (d *discoveryService) discoverBook(dir string) ([]service.Source, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("discovery: read book %s: %w", dir, err)
-	}
-	book := filepath.Base(dir)
-	var sources []service.Source
+// Does not read subdirectories.
+func (d *discoveryService) discoverCollection(root *os.Root, dir string, entries []fs.DirEntry) ([]service.FeatureSource, error) {
+	collection := filepath.Base(dir)
+	var sources []service.FeatureSource
 	for _, entry := range entries {
 		if !entry.IsDir() && d.isFeature(entry.Name()) {
-			sources = append(sources, service.Source{Path: filepath.Join(dir, entry.Name()), Book: book})
+			sources = append(sources, service.FeatureSource{Path: filepath.Join(dir, entry.Name()), Collection: collection, Root: root})
 		}
 	}
 	if len(sources) == 0 {
-		return nil, fmt.Errorf("%w: %s", errEmptyBook, dir)
+		return nil, fmt.Errorf("%w: %s", errEmptyCollection, dir)
 	}
-	slices.SortFunc(sources, func(a, b service.Source) int { return cmp.Compare(a.Path, b.Path) })
+	slices.SortFunc(sources, func(a, b service.FeatureSource) int { return cmp.Compare(a.Path, b.Path) })
 	return sources, nil
 }
 

@@ -5,15 +5,17 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	gltest "gitlab.com/gitlab-org/api/client-go/testing"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+
+	builtinmock "github.com/raitonbl/sauron/cli/internal/integration/builtin/mock"
 )
 
 func TestContracts(t *testing.T) {
 	// Arrange
-	client := gltest.NewTestClient(t).Client
+	client := newMockedGitLab(t).client
 
 	// Act
 	r, c := NewRepository(client, openState(t)), NewCI(client, openState(t))
@@ -27,7 +29,7 @@ func TestContracts(t *testing.T) {
 
 func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
 	// Arrange
-	client := gltest.NewTestClient(t).Client
+	client := newMockedGitLab(t).client
 
 	// Act
 	a, b := NewRepository(client, openState(t)), NewRepository(client, openState(t))
@@ -37,7 +39,7 @@ func TestNewRepositoryGivesEachValueItsOwnState(t *testing.T) {
 	assert.NotSame(t, a.state, b.state)
 }
 
-func TestNewHTTPClient(t *testing.T) {
+func TestNewTokenSafeHTTPClient(t *testing.T) {
 	tests := []struct {
 		name       string
 		policy     func(*http.Request, []*http.Request) error
@@ -50,8 +52,10 @@ func TestNewHTTPClient(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			loop := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/again", http.StatusFound) })
-			hc := NewHTTPClient(&http.Client{Transport: inProcess{loop}, CheckRedirect: tt.policy})
+			rt := &builtinmock.MockBasedRoundTripper{}
+			rt.Test(t)
+			rt.On("RoundTrip", mock.Anything).Return(response(http.StatusFound, http.Header{"Location": {"/again"}}, ""))
+			hc := NewTokenSafeHTTPClient(&http.Client{Transport: rt, CheckRedirect: tt.policy})
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://gitlab.test/api/v4/x", nil)
 			require.NoError(t, err)
 

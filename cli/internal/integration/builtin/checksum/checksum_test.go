@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 )
 
 // The digests of "hello\n".
@@ -63,7 +63,7 @@ func TestHasherSumRefuses(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "an unknown algorithm", alg: "crc32", file: hello, wantErr: errAlgorithm, wantMsg: `checksum: unknown algorithm: "crc32"`},
+		{name: "an unknown algorithm", alg: "crc32", file: hello, wantErr: errUnknownAlgorithm, wantMsg: `checksum: unknown algorithm: "crc32"`},
 		{name: "a missing file", alg: service.AlgorithmSHA256, file: missing, wantErr: fs.ErrNotExist, wantMsg: "checksum: open "},
 	}
 	for _, tt := range tests {
@@ -113,8 +113,8 @@ func TestHasherVerifyRefuses(t *testing.T) {
 		wantErr error
 	}{
 		{name: "another digest", alg: service.AlgorithmSHA256, digest: strings.Repeat("0", 64), wantErr: expect.ErrNotMet},
-		{name: "a digest of another algorithm", alg: service.AlgorithmSHA256, digest: helloMD5, wantErr: errDigest},
-		{name: "a digest that is not hex", alg: service.AlgorithmMD5, digest: strings.Repeat("z", 32), wantErr: errDigest},
+		{name: "a digest of another algorithm", alg: service.AlgorithmSHA256, digest: helloMD5, wantErr: errInvalidDigest},
+		{name: "a digest that is not hex", alg: service.AlgorithmMD5, digest: strings.Repeat("z", 32), wantErr: errInvalidDigest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -131,7 +131,7 @@ func TestHasherVerifyRefuses(t *testing.T) {
 	}
 }
 
-func TestHasherVerifyFile(t *testing.T) {
+func TestHasherVerifyAgainstChecksumFile(t *testing.T) {
 	tests := []struct {
 		name string
 		sums string
@@ -151,7 +151,7 @@ func TestHasherVerifyFile(t *testing.T) {
 			sums := writeFile(t, "SHA256SUMS", tt.sums)
 
 			// Act
-			err := New().VerifyFile(p, sums)
+			err := New().VerifyAgainstChecksumFile(p, sums)
 
 			// Assert
 			require.NoError(t, err)
@@ -159,17 +159,17 @@ func TestHasherVerifyFile(t *testing.T) {
 	}
 }
 
-func TestHasherVerifyFileRefuses(t *testing.T) {
+func TestHasherVerifyAgainstChecksumFileRefuses(t *testing.T) {
 	tests := []struct {
 		name    string
 		sums    func(t *testing.T) string
 		wantErr error
 	}{
 		{name: "another digest for the file", sums: sumsOf(strings.Repeat("0", 64) + "  app.zip\n"), wantErr: expect.ErrNotMet},
-		{name: "no digest for the file", sums: sumsOf(helloSHA256 + "  other.zip\n"), wantErr: errSums},
-		{name: "two digests for the file", sums: sumsOf(helloSHA256 + "  a/app.zip\n" + strings.Repeat("0", 64) + "  b/app.zip\n"), wantErr: errSums},
-		{name: "a digest of no algorithm", sums: sumsOf("abcd  app.zip\n"), wantErr: errDigest},
-		{name: "an empty file", sums: sumsOf(""), wantErr: errSums},
+		{name: "no digest for the file", sums: sumsOf(helloSHA256 + "  other.zip\n"), wantErr: errChecksumFile},
+		{name: "two digests for the file", sums: sumsOf(helloSHA256 + "  a/app.zip\n" + strings.Repeat("0", 64) + "  b/app.zip\n"), wantErr: errChecksumFile},
+		{name: "a digest of no algorithm", sums: sumsOf("abcd  app.zip\n"), wantErr: errInvalidDigest},
+		{name: "an empty file", sums: sumsOf(""), wantErr: errChecksumFile},
 		{name: "a missing checksum file", sums: missing, wantErr: fs.ErrNotExist},
 	}
 	for _, tt := range tests {
@@ -179,7 +179,7 @@ func TestHasherVerifyFileRefuses(t *testing.T) {
 			sums := tt.sums(t)
 
 			// Act
-			err := New().VerifyFile(p, sums)
+			err := New().VerifyAgainstChecksumFile(p, sums)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)

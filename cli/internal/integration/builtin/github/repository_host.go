@@ -6,21 +6,21 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
 )
 
 // A pull request plays the merge request. Branches are read as Git refs, whose missing
 // ones GitHub answers with a 404.
-type host struct {
+type worktreeHost struct {
 	r *Repository
 }
 
-func (h host) Require() error {
+func (h worktreeHost) RequireProject() error {
 	_, err := h.r.state.requireProject()
 	return err
 }
 
-func (h host) BranchExists(ctx context.Context, name string) (bool, error) {
+func (h worktreeHost) BranchExists(ctx context.Context, name string) (bool, error) {
 	_, resp, err := h.r.client.Git.GetRef(ctx, h.r.state.owner, h.r.state.name, "heads/"+name)
 	switch {
 	case err == nil:
@@ -32,25 +32,25 @@ func (h host) BranchExists(ctx context.Context, name string) (bool, error) {
 	}
 }
 
-func (h host) MergeRequest(ctx context.Context, id int64) (lifecycle.MergeRequest, error) {
+func (h worktreeHost) MergeRequest(ctx context.Context, id int64) (lifecycle.MergeRequest, error) {
 	pr, _, err := h.r.client.PullRequests.Get(ctx, h.r.state.owner, h.r.state.name, int(id))
 	if err != nil {
 		return lifecycle.MergeRequest{}, fmt.Errorf(providerName+": pull request #%d: %w", id, err)
 	}
-	return toMergeRequest(pr), nil
+	return h.toMergeRequest(pr), nil
 }
 
-func (h host) OpenMergeRequest(ctx context.Context, source, target string) (lifecycle.MergeRequest, error) {
+func (h worktreeHost) OpenMergeRequest(ctx context.Context, source, target string) (lifecycle.MergeRequest, error) {
 	body := gh.CreatePullRequest{Title: new(lifecycle.MergeRequestTitle(source, target)), Head: source, Base: target}
 	pr, _, err := h.r.client.PullRequests.Create(ctx, h.r.state.owner, h.r.state.name, body)
 	if err != nil {
 		return lifecycle.MergeRequest{}, fmt.Errorf(providerName+": pull request from %q into %q: %w", source, target, err)
 	}
 	h.r.state.undo.PushMergeRequest(h.closePullRequest(h.r.state.owner, h.r.state.name, pr.GetNumber()))
-	return toMergeRequest(pr), nil
+	return h.toMergeRequest(pr), nil
 }
 
-func (h host) closePullRequest(owner, name string, number int) func(context.Context) error {
+func (h worktreeHost) closePullRequest(owner, name string, number int) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if _, _, err := h.r.client.PullRequests.Edit(ctx, owner, name, number, &gh.PullRequest{State: new("closed")}); err != nil {
 			return fmt.Errorf(providerName+": close pull request #%d: %w", number, err)
@@ -59,7 +59,7 @@ func (h host) closePullRequest(owner, name string, number int) func(context.Cont
 	}
 }
 
-func (h host) Read(ctx context.Context, path, ref string) (lifecycle.File, error) {
+func (h worktreeHost) Read(ctx context.Context, path, ref string) (lifecycle.File, error) {
 	f, _, resp, err := h.r.client.Repositories.GetContents(ctx, h.r.state.owner, h.r.state.name, path, &gh.RepositoryContentGetOptions{Ref: ref})
 	if isNotFound(resp, err) {
 		return lifecycle.File{}, fmt.Errorf("file %q on %q: %w", path, ref, lifecycle.ErrFileNotFound)
@@ -77,17 +77,16 @@ func (h host) Read(ctx context.Context, path, ref string) (lifecycle.File, error
 	return lifecycle.File{Exists: true, Content: content}, nil
 }
 
-// Commit makes the commit through Git's data: a tree over the last commit of branch
-// (or, for a new branch, of start), a commit on it, and the branch moved, or created,
-// to it. The branch moves only forward, so GitHub rejects the commit if someone pushed
-// to it in between.
-func (h host) Commit(ctx context.Context, branch, start string, changes []lifecycle.Change) (lifecycle.Commit, error) {
+// Made through Git's data: a tree over the last commit of branch (or of start, for a new branch), a
+// commit on it, and the branch moved or created. The branch moves only forward, so GitHub rejects the
+// commit if someone pushed in between.
+func (h worktreeHost) Commit(ctx context.Context, branch, start, message string, changes []lifecycle.Change) (lifecycle.Commit, error) {
 	owner, name := h.r.state.owner, h.r.state.name
 	from := branch
 	if start != "" {
 		from = start
 	}
-	parent, err := h.head(ctx, from)
+	parent, err := h.headCommit(ctx, from)
 	if err != nil {
 		return lifecycle.Commit{}, err
 	}
@@ -99,7 +98,7 @@ func (h host) Commit(ctx context.Context, branch, start string, changes []lifecy
 	if err != nil {
 		return lifecycle.Commit{}, fmt.Errorf(providerName+": tree on %q: %w", from, err)
 	}
-	commit := gh.Commit{Message: new(lifecycle.CommitMessage), Tree: tree, Parents: []*gh.Commit{{SHA: parent.SHA}}}
+	commit := gh.Commit{Message: new(message), Tree: tree, Parents: []*gh.Commit{{SHA: parent.SHA}}}
 	c, _, err := h.r.client.Git.CreateCommit(ctx, owner, name, commit, nil)
 	if err != nil {
 		return lifecycle.Commit{}, fmt.Errorf(providerName+": commit to %q: %w", branch, err)
@@ -107,10 +106,10 @@ func (h host) Commit(ctx context.Context, branch, start string, changes []lifecy
 	if err := h.moveBranch(ctx, branch, start != "", c.GetSHA()); err != nil {
 		return lifecycle.Commit{}, err
 	}
-	return lifecycle.Commit{SHA: c.GetSHA(), At: c.GetCommitter().GetDate().Time}, nil
+	return lifecycle.Commit{SHA: c.GetSHA(), URL: c.GetHTMLURL(), At: c.GetCommitter().GetDate().Time}, nil
 }
 
-func (h host) head(ctx context.Context, branch string) (*gh.Commit, error) {
+func (h worktreeHost) headCommit(ctx context.Context, branch string) (*gh.Commit, error) {
 	ref, _, err := h.r.client.Git.GetRef(ctx, h.r.state.owner, h.r.state.name, "heads/"+branch)
 	if err != nil {
 		return nil, fmt.Errorf(providerName+": branch %q: %w", branch, err)
@@ -122,9 +121,7 @@ func (h host) head(ctx context.Context, branch string) (*gh.Commit, error) {
 	return c, nil
 }
 
-// moveBranch points branch at sha: a new branch is created there, an existing one
-// moves.
-func (h host) moveBranch(ctx context.Context, branch string, isNew bool, sha string) error {
+func (h worktreeHost) moveBranch(ctx context.Context, branch string, isNew bool, sha string) error {
 	owner, name := h.r.state.owner, h.r.state.name
 	if isNew {
 		if _, _, err := h.r.client.Git.CreateRef(ctx, owner, name, gh.CreateRef{Ref: "refs/heads/" + branch, SHA: sha}); err != nil {
@@ -140,7 +137,7 @@ func (h host) moveBranch(ctx context.Context, branch string, isNew bool, sha str
 	return nil
 }
 
-func (h host) deleteBranch(owner, name, branch string) func(context.Context) error {
+func (h worktreeHost) deleteBranch(owner, name, branch string) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if _, err := h.r.client.Git.DeleteRef(ctx, owner, name, "heads/"+branch); err != nil {
 			return fmt.Errorf(providerName+": delete branch %q: %w", branch, err)
@@ -149,14 +146,14 @@ func (h host) deleteBranch(owner, name, branch string) func(context.Context) err
 	}
 }
 
-func toMergeRequest(pr *gh.PullRequest) lifecycle.MergeRequest {
+func (h worktreeHost) toMergeRequest(pr *gh.PullRequest) lifecycle.MergeRequest {
 	return lifecycle.MergeRequest{
 		ID:           int64(pr.GetNumber()),
 		URL:          pr.GetHTMLURL(),
 		SourceBranch: pr.GetHead().GetRef(),
 		Open:         pr.GetState() == "open",
 		State:        pr.GetState(),
-		SHA:          pr.GetHead().GetSHA(),
-		At:           pr.GetCreatedAt().Time,
+		HeadSHA:      pr.GetHead().GetSHA(),
+		OpenedAt:     pr.GetCreatedAt().Time,
 	}
 }

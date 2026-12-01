@@ -8,8 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/delfimarime/sauron/plugin-sdk/internal/wire"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/internal/wire"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func TestEncodeRequest(t *testing.T) {
@@ -53,6 +54,7 @@ func TestDecodeResponse(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "a check that fails", resp: &extensionpb.OperationResponse{Error: "no such image"}, want: Response{Error: errors.New("no such image")}},
+		{name: "a check that fails on a mismatch", resp: &extensionpb.OperationResponse{Error: "job deploy failed", Expected: "SUCCEEDED", Actual: "FAILED"}, want: Response{Error: &step.MismatchError{Expected: "SUCCEEDED", Actual: "FAILED", Err: errors.New("job deploy failed")}}},
 		{name: "a change with no known action", resp: &extensionpb.OperationResponse{Changes: []*extensionpb.ValueChange{{Key: "x"}}}, wantErr: true},
 	}
 	for _, tt := range tests {

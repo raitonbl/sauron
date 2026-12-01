@@ -5,28 +5,27 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	gl "gitlab.com/gitlab-org/api/client-go"
-	gltest "gitlab.com/gitlab-org/api/client-go/testing"
-	"go.uber.org/mock/gomock"
 )
 
-// expectManualJobs makes the GraphQL manual jobs query of pipeline #12 answer body,
-// decoded as GitLab's JSON would be.
-func expectManualJobs(tc *gltest.TestClient, body string, err error) {
+// Answers the manual-jobs query of pipeline #12 with body, decoded as GitLab's JSON would be.
+func expectManualJobs(tc *mockedGitLab, body string, err error) {
 	want := gl.GraphQLQuery{
 		Query:     manualJobsQuery,
 		Variables: map[string]any{"project": testProject.PathWithNamespace, "pipeline": "12"},
 	}
-	tc.MockGraphQL.EXPECT().
-		Do(want, gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ gl.GraphQLQuery, resp any, _ ...gl.RequestOptionFunc) (*gl.Response, error) {
-			if err != nil {
-				return nil, err
-			}
-			return &gl.Response{}, json.Unmarshal([]byte(body), resp)
-		}).
-		AnyTimes()
+	call := tc.graphQL.On("Do", want, mock.Anything, mock.Anything).Maybe()
+	if err != nil {
+		call.Return((*gl.Response)(nil), err)
+		return
+	}
+	call.Run(func(args mock.Arguments) {
+		if err := json.Unmarshal([]byte(body), args.Get(1)); err != nil {
+			panic(err)
+		}
+	}).Return(&gl.Response{}, nil)
 }
 
 func TestEngineManualJobs(t *testing.T) {
@@ -44,7 +43,7 @@ func TestEngineManualJobs(t *testing.T) {
 			want: map[string]bool{"build": false, "deploy": true},
 		},
 		{name: "GitLab cannot be reached", err: errBoom, wantErr: errBoom},
-		{name: "the query fails", body: `{"errors":[{"message":"bad field"},{"message":"bad arg"}]}`, wantErr: ErrGraphQL, wantMsg: "bad field; bad arg"},
+		{name: "the query fails", body: `{"errors":[{"message":"bad field"},{"message":"bad arg"}]}`, wantErr: errGraphQL, wantMsg: "bad field; bad arg"},
 		{name: "no such pipeline", body: `{"data":{"project":{"pipeline":null}}}`, wantErr: gl.ErrNotFound},
 		{name: "no such project", body: `{"data":{"project":null}}`, wantErr: gl.ErrNotFound},
 	}

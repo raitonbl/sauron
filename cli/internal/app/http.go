@@ -8,32 +8,20 @@ import (
 	"net/url"
 	"strings"
 
-	"go.uber.org/fx"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	"golang.org/x/net/http/httpproxy"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 )
 
-// newHTTPClient has no timeout of its own: each request's ctx bounds it.
-func newHTTPClient(in struct {
-	fx.In
-	Config  config.Configuration
-	Logger  *zap.Logger
-	Options []func(*http.Client) `group:"http.client"`
-}) (*http.Client, error) {
-	transport, err := newTransport(in.Config.HTTP, in.Logger)
-	if err != nil {
-		return nil, err
-	}
-	c := &http.Client{Transport: transport}
-	for _, configure := range in.Options {
-		configure(c)
-	}
-	return c, nil
+// No client timeout: each request's ctx bounds it.
+func newHTTPClient(transport *http.Transport, logger *zap.Logger, tp trace.TracerProvider) *http.Client {
+	return &http.Client{Transport: telemetry.HTTPTransport(transport, logger, tp)}
 }
 
-// newTransport clones http.DefaultTransport, so the shared default is never changed.
+// Clones http.DefaultTransport, so the shared default is never changed.
 func newTransport(cfg config.HTTP, logger *zap.Logger) (*http.Transport, error) {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	tlsConfig, err := newTLSConfig(cfg.TLS)
@@ -50,7 +38,7 @@ func newTransport(cfg config.HTTP, logger *zap.Logger) (*http.Transport, error) 
 	return t, nil
 }
 
-// newTLSConfig trusts ca_file besides the system's roots, never instead of them.
+// Trusts ca_file besides the system's roots, never instead of them.
 func newTLSConfig(c config.TLS) (*tls.Config, error) {
 	tc := &tls.Config{InsecureSkipVerify: c.InsecureSkipVerify} //nolint:gosec // asked for, and warned about at startup
 	if c.CAFile == "" {
@@ -71,9 +59,8 @@ func newTLSConfig(c config.TLS) (*tls.Config, error) {
 	return tc, nil
 }
 
-// newProxy reads the environment's proxy when the configuration names none; one it names
-// replaces the environment's entirely, no_proxy included. The environment is read here,
-// not once per process as http.ProxyFromEnvironment does.
+// A proxy the configuration names replaces the environment's entirely, no_proxy included. The
+// environment is read on each call, not once per process as http.ProxyFromEnvironment does.
 func newProxy(p config.Proxy) (func(*http.Request) (*url.URL, error), error) {
 	pc := httpproxy.FromEnvironment()
 	if p.URL != "" {

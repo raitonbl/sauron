@@ -1,4 +1,4 @@
-base_url = "https://delfimarime.github.io/sauron"
+base_url = "https://raitonbl.github.io/sauron"
 title = "Sauron"
 description = "A CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary."
 default_language = "en"
@@ -23,30 +23,47 @@ include_content = true
 internal_level = "error"
 external_level = "warn"
 # scripts/check.py checks every repository link against the working tree (rule R10).
-skip_prefixes = ["https://github.com/Delfimarime/sauron"]
+skip_prefixes = ["https://github.com/raitonbl/sauron"]
 
 [extra]
 # The repository: check.py recognises a repository link by it.
-github = "https://github.com/Delfimarime/sauron"
+github = "https://github.com/raitonbl/sauron"
 
 [extra.devlab.footer]
 # "Sauron " and the version in cli/package.json (check.py R10).
 note = "Sauron 0.0.1"
-links = [{ name = "GitHub", path = "https://github.com/Delfimarime/sauron", icon = "github" }]
+links = [{ name = "GitHub", path = "https://github.com/raitonbl/sauron", icon = "github" }]
+
+[extra.devlab.brand]
+show_logo_mark = true
+logo_mark_path = "logo.png"
+logo_text = "sauron"
 
 [extra.devlab.navigation]
 links = [
   { name = "Home", path = "/" },
-  { collection = "introduction" },
-  { collection = "use" },
-  { collection = "architecture" },
+  { collection = "getting-started" },
+  { collection = "concepts" },
+  { collection = "tasks" },
+  { collection = "tutorials" },
+  { collection = "reference" },
+  { collection = "specification" },
 ]
 
-[extra.devlab.collections.introduction]
-section = "introduction/_index.md"
+[extra.devlab.collections.getting-started]
+section = "getting-started/_index.md"
 
-[extra.devlab.collections.use]
-section = "use/_index.md"
+[extra.devlab.collections.concepts]
+section = "concepts/_index.md"
 
-[extra.devlab.collections.architecture]
-section = "architecture/_index.md"
+[extra.devlab.collections.tasks]
+section = "tasks/_index.md"
+
+[extra.devlab.collections.tutorials]
+section = "tutorials/_index.md"
+
+[extra.devlab.collections.reference]
+section = "reference/_index.md"
+
+[extra.devlab.collections.specification]
+section = "specification/_index.md"

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/archive"
 )
 
 const (
@@ -25,9 +25,9 @@ type Format struct{}
 
 func (Format) Name() string { return "tar" }
 
-// Detect accepts a ustar or GNU magic, else a first block that is a v7 header, known by
-// its checksum, or all zeros, which is an empty tar.
-func (Format) Detect(_ context.Context, head []byte) bool {
+// Accepts a ustar or GNU magic, else a first block that is a v7 header, known by its checksum, or
+// all zeros, which is an empty tar.
+func (f Format) Detect(_ context.Context, head []byte) bool {
 	if len(head) >= magicOffset+len(magic) && bytes.HasPrefix(head[magicOffset:], []byte(magic)) {
 		return true
 	}
@@ -35,12 +35,11 @@ func (Format) Detect(_ context.Context, head []byte) bool {
 		return false
 	}
 	block := head[:blockSize]
-	return bytes.Equal(block, make([]byte, blockSize)) || validChecksum(block)
+	return bytes.Equal(block, make([]byte, blockSize)) || f.validChecksum(block)
 }
 
-// validChecksum is whether the header's checksum field matches its bytes, summed as
-// unsigned or as signed bytes, as archive/tar accepts either.
-func validChecksum(block []byte) bool {
+// Summed as unsigned or as signed bytes, as archive/tar accepts either.
+func (f Format) validChecksum(block []byte) bool {
 	field := strings.Trim(string(block[checksumOffset:checksumOffset+checksumSize]), " \x00")
 	want, err := strconv.ParseInt(field, 8, 64)
 	if err != nil {
@@ -64,7 +63,7 @@ func (f Format) Open(ctx context.Context, r io.ReaderAt, size int64, budget *arc
 	return f.OpenStream(ctx, io.NewSectionReader(r, 0, size), budget)
 }
 
-// OpenStream inflates nothing, so it leaves the budget to the engine's reads.
+// Inflates nothing, so it leaves the budget to the engine's reads.
 func (Format) OpenStream(_ context.Context, r io.Reader, _ *archive.Budget) (archive.Reader, error) {
 	return reader{r: tar.NewReader(r)}, nil
 }
@@ -82,7 +81,7 @@ func (t reader) Walk(fn func(e archive.Entry, content io.Reader) error) error {
 		if err != nil {
 			return err //nolint:wrapcheck // open names the archive
 		}
-		e := archive.Entry{Name: h.Name, Mode: mode(h), Meta: h.Typeflag == tar.TypeXGlobalHeader}
+		e := archive.Entry{Name: h.Name, Mode: t.mode(h), Meta: h.Typeflag == tar.TypeXGlobalHeader}
 		if err := fn(e, t.r); err != nil {
 			return err
 		}
@@ -91,9 +90,8 @@ func (t reader) Walk(fn func(e archive.Entry, content io.Reader) error) error {
 
 func (reader) Close() error { return nil }
 
-// mode maps the entry's type to fs.FileMode's type bits. What the engine has no
-// word for, a hard link included, is fs.ModeIrregular, which it refuses.
-func mode(h *tar.Header) fs.FileMode {
+// What the engine has no word for, a hard link included, is fs.ModeIrregular, which it refuses.
+func (t reader) mode(h *tar.Header) fs.FileMode {
 	perm := fs.FileMode(h.Mode).Perm() //nolint:gosec // permission bits only
 	switch h.Typeflag {
 	case tar.TypeReg, tar.TypeCont, tar.TypeGNUSparse:

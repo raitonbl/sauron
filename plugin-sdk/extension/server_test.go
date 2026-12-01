@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"testing"
@@ -16,12 +17,14 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/delfimarime/sauron/plugin-sdk/internal/relay"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/plugin-sdk/internal/relay"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 const imagePath = "/acme.registry.v1.RegistryService/ImageShouldExist"
+
+var validMetadata = Metadata{Name: "acme-registry", Version: "1.4.0"}
 
 func TestNewGRPCPlugin(t *testing.T) {
 	tests := []struct {
@@ -29,7 +32,8 @@ func TestNewGRPCPlugin(t *testing.T) {
 		opts         []Option
 		capabilities []Capability
 		schema       Schema
-		wantErr      string
+		metadata     Metadata
+		wantErr      []string
 	}{
 		{
 			name: "a service of operations",
@@ -47,13 +51,13 @@ func TestNewGRPCPlugin(t *testing.T) {
 			name:    "a schema with a sensitive list, refused at start",
 			opts:    []Option{WithService("acme.registry.v1.RegistryService", (*registry)(nil))},
 			schema:  Schema{"hosts": {Type: TypeStringList, Sensitive: true}},
-			wantErr: `schema: attribute "hosts": a list of strings cannot be sensitive`,
+			wantErr: []string{`schema: attribute "hosts": a list of strings cannot be sensitive`},
 		},
 		{
 			name:    "a schema whose two settings read one variable, refused at start",
 			opts:    []Option{WithService("acme.registry.v1.RegistryService", (*registry)(nil))},
 			schema:  Schema{"auth_token": {Type: TypeString}, "auth": {Type: TypeObject, Attributes: Schema{"token": {Type: TypeString, Sensitive: true}}}},
-			wantErr: `schema: attributes "auth.token" and "auth_token" read one variable, SAURON_PLUGIN_<NAME>_AUTH_TOKEN`,
+			wantErr: []string{`schema: attributes "auth.token" and "auth_token" read one variable, SAURON_PLUGIN_<NAME>_AUTH_TOKEN`},
 		},
 		{
 			name: "a sentence whose operation's parameters take its values",
@@ -62,11 +66,34 @@ func TestNewGRPCPlugin(t *testing.T) {
 				Expression: expression.MustParse(`the image "{string}" should be at most {size}`), Operation: sizePath,
 			}},
 		},
-		{name: "no service", wantErr: "extension: no service"},
+		{
+			name:     "a plugin with no description",
+			opts:     []Option{WithService("acme.registry.v1.RegistryService", (*registry)(nil))},
+			metadata: Metadata{Name: "acme-registry", Version: "1.4.0"},
+		},
+		{
+			name:     "a plugin with no name, refused at start",
+			opts:     []Option{WithService("acme.registry.v1.RegistryService", (*registry)(nil))},
+			metadata: Metadata{Version: "1.4.0"},
+			wantErr:  []string{"extension: metadata: name is required"},
+		},
+		{
+			name:     "a plugin with no version, refused at start",
+			opts:     []Option{WithService("acme.registry.v1.RegistryService", (*registry)(nil))},
+			metadata: Metadata{Name: "acme-registry"},
+			wantErr:  []string{"extension: metadata: version is required"},
+		},
+		{
+			name:     "a plugin with no name or version, refused at start",
+			opts:     []Option{WithService("acme.registry.v1.RegistryService", (*registry)(nil))},
+			metadata: Metadata{Description: "x"},
+			wantErr:  []string{"extension: metadata: name is required", "extension: metadata: version is required"},
+		},
+		{name: "no service", wantErr: []string{"extension: no service"}},
 		{
 			name:    "a wrong service",
 			opts:    []Option{WithService("acme.registry.v1.RegistryService", (*MockBasedExtension)(nil))},
-			wantErr: "has no operation",
+			wantErr: []string{"has no operation"},
 		},
 		{
 			name: "a sentence its operation's parameters cannot take",
@@ -74,7 +101,7 @@ func TestNewGRPCPlugin(t *testing.T) {
 			capabilities: []Capability{{
 				Expression: expression.MustParse(`the image "{string}" should be at most {bool}`), Operation: sizePath,
 			}},
-			wantErr: `extension: sentence "the image \"{string}\" should be at most {bool}": operation ` + sizePath + `: `,
+			wantErr: []string{`extension: sentence "the image \"{string}\" should be at most {bool}": operation ` + sizePath + `: `},
 		},
 	}
 	for _, tt := range tests {
@@ -83,13 +110,16 @@ func TestNewGRPCPlugin(t *testing.T) {
 			factory := &MockBasedFactory{}
 			factory.On("Capabilities").Return(tt.capabilities).Maybe()
 			factory.On("Schema").Return(tt.schema).Maybe()
+			factory.On("Metadata").Return(cmp.Or(tt.metadata, validMetadata)).Maybe()
 
 			// Act
 			p, err := NewGRPCPlugin(factory, tt.opts...)
 
 			// Assert
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+			if len(tt.wantErr) > 0 {
+				for _, fragment := range tt.wantErr {
+					assert.ErrorContains(t, err, fragment)
+				}
 				assert.Nil(t, p)
 				return
 			}
@@ -99,6 +129,7 @@ func TestNewGRPCPlugin(t *testing.T) {
 			assert.Len(t, got.services, 1)
 			assert.Equal(t, tt.capabilities, got.capabilities)
 			assert.Equal(t, tt.schema, got.schema)
+			assert.Equal(t, cmp.Or(tt.metadata, validMetadata), got.metadata)
 		})
 	}
 }
@@ -156,6 +187,9 @@ func TestGRPCPluginClose(t *testing.T) {
 func TestGrpcServerConfigure(t *testing.T) {
 	settings, err := structpb.NewStruct(map[string]any{"url": "https://nexus.local"})
 	require.NoError(t, err)
+	// nowhere is a connection gRPC opens lazily, so it is never dialled.
+	nowhere, err := grpc.NewClient("passthrough:///nowhere", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
 	tests := []struct {
 		name      string
 		setup     func(*MockBasedFactory)
@@ -202,7 +236,7 @@ func TestGrpcServerConfigure(t *testing.T) {
 				f.On("New", mock.Anything, mock.Anything).Return(&registry{}, nil)
 			},
 			brokerID:  3,
-			broker:    fakeDialer{},
+			broker:    dialing(t, nowhere, nil),
 			want:      []*extensionpb.Diagnostic{},
 			wantRelay: true,
 		},
@@ -216,7 +250,7 @@ func TestGrpcServerConfigure(t *testing.T) {
 			name:     "a broker that cannot dial",
 			setup:    func(*MockBasedFactory) {},
 			brokerID: 3,
-			broker:   fakeDialer{err: errBoom},
+			broker:   dialing(t, nil, errBoom),
 			wantCode: codes.Unavailable,
 		},
 		{
@@ -260,9 +294,11 @@ func TestGrpcServerCapabilities(t *testing.T) {
 		name         string
 		capabilities []Capability
 		schema       Schema
+		metadata     Metadata
 		configured   bool
 		want         []*extensionpb.Expression
 		wantSchema   map[string]*extensionpb.Attribute
+		wantMetadata *extensionpb.Metadata
 	}{
 		{
 			name: "the factory's sentences and schema, before Configure",
@@ -272,27 +308,37 @@ func TestGrpcServerCapabilities(t *testing.T) {
 				Description: "The image exists.",
 				Example:     `the image "alpine" should exist`,
 			}},
-			schema: Schema{"url": {Type: TypeString, Required: true, Description: "The registry."}},
+			schema:   Schema{"url": {Type: TypeString, Required: true, Description: "The registry."}},
+			metadata: Metadata{Name: "acme-registry", Description: "Checks images.", Version: "1.4.0"},
 			want: []*extensionpb.Expression{{
 				Pattern:     `the image "{string}" should exist`,
 				Operation:   imagePath,
 				Description: "The image exists.",
 				Example:     `the image "alpine" should exist`,
 			}},
-			wantSchema: map[string]*extensionpb.Attribute{"url": {Type: extensionpb.Attribute_TYPE_STRING, Required: true, Description: "The registry."}},
+			wantSchema:   map[string]*extensionpb.Attribute{"url": {Type: extensionpb.Attribute_TYPE_STRING, Required: true, Description: "The registry."}},
+			wantMetadata: &extensionpb.Metadata{Name: "acme-registry", Description: "Checks images.", Version: "1.4.0"},
 		},
 		{
 			name:         "the same sentences once configured",
 			capabilities: []Capability{{Expression: expression.MustParse(`the image "{string}" should exist`), Operation: imagePath}},
+			metadata:     Metadata{Name: "acme-registry", Description: "Checks images.", Version: "1.4.0"},
 			configured:   true,
 			want:         []*extensionpb.Expression{{Pattern: `the image "{string}" should exist`, Operation: imagePath}},
+			wantMetadata: &extensionpb.Metadata{Name: "acme-registry", Description: "Checks images.", Version: "1.4.0"},
 		},
-		{name: "no sentence", want: []*extensionpb.Expression{}},
+		{
+			name:         "no description",
+			metadata:     Metadata{Name: "acme-registry", Version: "1.4.0"},
+			want:         []*extensionpb.Expression{},
+			wantMetadata: &extensionpb.Metadata{Name: "acme-registry", Version: "1.4.0"},
+		},
+		{name: "no sentence", want: []*extensionpb.Expression{}, wantMetadata: &extensionpb.Metadata{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			s := &grpcServer{capabilities: tt.capabilities, schema: tt.schema}
+			s := &grpcServer{capabilities: tt.capabilities, schema: tt.schema, metadata: tt.metadata}
 			if tt.configured {
 				s.ext = &registry{}
 			}
@@ -308,6 +354,7 @@ func TestGrpcServerCapabilities(t *testing.T) {
 			}
 			gotSchema := &extensionpb.CapabilitiesResponse{Schema: resp.GetSchema()}
 			assert.True(t, proto.Equal(&extensionpb.CapabilitiesResponse{Schema: tt.wantSchema}, gotSchema), "schema: %v", resp.GetSchema())
+			assert.True(t, proto.Equal(tt.wantMetadata, resp.GetMetadata()), "metadata: %v", resp.GetMetadata())
 		})
 	}
 }
@@ -484,12 +531,11 @@ func TestGrpcServerClose(t *testing.T) {
 
 var errBoom = errors.New("boom")
 
-// fakeDialer dials a connection to nowhere, which gRPC opens lazily, or fails with err.
-type fakeDialer struct{ err error }
-
-func (d fakeDialer) Dial(uint32) (*grpc.ClientConn, error) {
-	if d.err != nil {
-		return nil, d.err
-	}
-	return grpc.NewClient("passthrough:///nowhere", grpc.WithTransportCredentials(insecure.NewCredentials()))
+// dialing is a broker whose Dial of id 3 gives conn and err, checked at the test's end.
+func dialing(t *testing.T, conn *grpc.ClientConn, err error) *MockBasedDialer {
+	t.Helper()
+	d := &MockBasedDialer{}
+	d.On("Dial", uint32(3)).Return(conn, err).Once()
+	t.Cleanup(func() { d.AssertExpectations(t) })
+	return d
 }

@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 func TestSecretMask(t *testing.T) {
@@ -127,6 +129,43 @@ func TestSecretMaskMaskError(t *testing.T) {
 				return
 			}
 			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestSecretMaskMaskErrorMasksAMismatch(t *testing.T) {
+	tests := []struct {
+		name         string
+		err          error
+		wantMsg      string
+		wantMismatch []string
+	}{
+		{
+			name:         "a secret in the values only",
+			err:          &step.MismatchError{Expected: "glpat-repository", Actual: "other", Err: errors.New("the token differs")},
+			wantMsg:      "the token differs",
+			wantMismatch: []string{"***", "other"},
+		},
+		{
+			name:         "a secret in the values and the reason, wrapped",
+			err:          fmt.Errorf("gitlab: %w", &step.MismatchError{Expected: "a", Actual: "glpat-repository", Err: errors.New("got glpat-repository")}),
+			wantMsg:      "gitlab: got ***",
+			wantMismatch: []string{"a", "***"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			mask := NewSecretMask(Configuration{Repository: Repository{Token: "glpat-repository"}})
+
+			// Act
+			err := mask.MaskError(tt.err)
+
+			// Assert
+			assert.EqualError(t, err, tt.wantMsg)
+			mismatch, ok := errors.AsType[*step.MismatchError](err)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantMismatch, []string{mismatch.Expected, mismatch.Actual})
 		})
 	}
 }

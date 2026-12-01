@@ -1,0 +1,64 @@
+import type { JSX, ReactNode } from "react";
+import type { Scenario } from "../api/types";
+import { Breadcrumb } from "../components/breadcrumb";
+import { ConnectionBanner } from "../components/connection-banner";
+import type { ScenarioLive } from "../hooks/use-scenario";
+import { displayName, featureName } from "../lib/execution";
+import type { Route } from "../lib/route";
+import type { ExecutionView } from "../state/execution";
+import { ExecutionRemoved } from "./execution-removed";
+
+interface ScenarioFrameProps {
+  live: ScenarioLive;
+  executionId: string;
+  // The scenario's sub-page, drawn as the breadcrumb's last item.
+  page?: "Logs" | "Traces";
+  render: (scenario: Scenario, view: ExecutionView) => ReactNode;
+}
+
+function trail(
+  view: ExecutionView,
+  scenario: Scenario,
+  executionId: string,
+  page: string | undefined,
+): { label: string; to?: Route }[] {
+  const feature = view.features.find((f) => f.id === scenario.featureId);
+  const scenarioRoute: Route = { page: "scenario", executionId, scenarioId: scenario.id };
+  return [
+    { label: "Home", to: { page: "home" } },
+    { label: displayName(view.execution), to: { page: "execution", executionId } },
+    ...(feature === undefined
+      ? []
+      : [
+          {
+            label: featureName(feature),
+            to: { page: "feature", executionId, featureId: feature.id } as Route,
+          },
+        ]),
+    page === undefined ? { label: scenario.name } : { label: scenario.name, to: scenarioRoute },
+    ...(page === undefined ? [] : [{ label: page }]),
+  ];
+}
+
+export function ScenarioFrame({
+  live,
+  executionId,
+  page,
+  render,
+}: ScenarioFrameProps): JSX.Element {
+  const { view, scenario } = live;
+  if (view?.removed === true) {
+    return <ExecutionRemoved />;
+  }
+  return (
+    <div className="home">
+      <ConnectionBanner live={live.live} />
+      {view !== undefined && scenario !== undefined && (
+        <>
+          <Breadcrumb items={trail(view, scenario, executionId, page)} />
+          {render(scenario, view)}
+        </>
+      )}
+    </div>
+  );
+}

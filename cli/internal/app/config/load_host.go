@@ -9,7 +9,7 @@ import (
 
 // A file need not exist: what a missing one means is the tool's to say. Without a home
 // directory the files under it are "", which is a missing file.
-type Host struct {
+type HostFiles struct {
 	Netrc         string
 	MavenSettings string
 	Npmrc         string
@@ -18,7 +18,7 @@ type Host struct {
 	YarnrcYML     string
 }
 
-func resolveHost(getenv func(string) string, home func() (string, error), goos string) (Host, error) {
+func resolveHostFiles(getenv func(string) string, home func() (string, error), goos string) (HostFiles, error) {
 	dir, homeErr := home()
 	if homeErr != nil {
 		dir = ""
@@ -38,7 +38,7 @@ func resolveHost(getenv func(string) string, home func() (string, error), goos s
 		err = cmp.Or(err, absErr)
 		return abs
 	}
-	h := Host{
+	h := HostFiles{
 		Netrc:         variable("NETRC", underHome(".netrc")),
 		MavenSettings: variable("MAVEN_SETTINGS", underHome(".m2", "settings.xml")),
 		Npmrc:         variable("NPM_CONFIG_USERCONFIG", underHome(".npmrc")),
@@ -47,12 +47,11 @@ func resolveHost(getenv func(string) string, home func() (string, error), goos s
 		YarnrcYML:     underHome(".yarnrc.yml"),
 	}
 	if err != nil {
-		return Host{}, fmt.Errorf("config: host: %w", err)
+		return HostFiles{}, fmt.Errorf("config: host: %w", err)
 	}
 	return h, nil
 }
 
-// under is elem below home, or "" when there is no home directory.
 func under(home string, elem ...string) string {
 	if home == "" {
 		return ""
@@ -60,8 +59,7 @@ func under(home string, elem ...string) string {
 	return filepath.Join(append([]string{home}, elem...)...)
 }
 
-// pnpmRCPath is pnpm's global rc, which needs the home directory only without
-// $XDG_CONFIG_HOME.
+// pnpm's global rc needs the home directory only without $XDG_CONFIG_HOME.
 func pnpmRCPath(goos, xdg, home string) string {
 	switch {
 	case xdg != "":

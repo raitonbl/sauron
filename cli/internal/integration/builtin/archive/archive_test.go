@@ -10,14 +10,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 )
 
 func TestArchiverSafety(t *testing.T) {
@@ -25,42 +26,43 @@ func TestArchiverSafety(t *testing.T) {
 	tests := []struct {
 		name    string
 		limits  config.Archive
-		format  fake
+		members []member
+		openErr error
+		walkErr error
 		content string
 		wantErr error
 	}{
-		{name: "a safe archive", format: fake{members: standard}},
-		{name: "an empty archive", format: fake{}, wantErr: expect.ErrNotMet},
-		{name: "not a supported archive", format: fake{members: standard}, content: "hello, world", wantErr: errUnsupported},
-		{name: "a file too short for the magic bytes", format: fake{members: standard}, content: "FA", wantErr: errUnsupported},
-		{name: "a parent folder", format: fake{members: []member{readme, {name: "../evil"}}}, wantErr: errUnsafeEntry},
-		{name: "a nested parent folder", format: fake{members: []member{readme, {name: "a/../../evil"}}}, wantErr: errUnsafeEntry},
-		{name: "a parent folder that cleans away", format: fake{members: []member{readme, {name: "a/../b"}}}, wantErr: errUnsafeEntry},
-		{name: "a parent folder with backslashes", format: fake{members: []member{readme, {name: `a\..\..\evil`}}}, wantErr: errUnsafeEntry},
-		{name: "an absolute path", format: fake{members: []member{readme, {name: "/etc/passwd"}}}, wantErr: errUnsafeEntry},
-		{name: "a drive letter", format: fake{members: []member{readme, {name: "C:/evil"}}}, wantErr: errUnsafeEntry},
-		{name: "a symbolic link", format: fake{members: []member{readme, {name: "link", mode: fs.ModeSymlink | 0o777}}}, wantErr: errUnsafeEntry},
-		{name: "a hard link", format: fake{members: []member{readme, {name: "link", mode: fs.ModeIrregular}}}, wantErr: errUnsafeEntry},
-		{name: "a device", format: fake{members: []member{readme, {name: "dev", mode: fs.ModeDevice}}}, wantErr: errUnsafeEntry},
-		{name: "a character device", format: fake{members: []member{readme, {name: "tty", mode: fs.ModeDevice | fs.ModeCharDevice}}}, wantErr: errUnsafeEntry},
-		{name: "a named pipe", format: fake{members: []member{readme, {name: "fifo", mode: fs.ModeNamedPipe}}}, wantErr: errUnsafeEntry},
-		{name: "a socket", format: fake{members: []member{readme, {name: "sock", mode: fs.ModeSocket}}}, wantErr: errUnsafeEntry},
-		{name: "too many entries", limits: config.Archive{MaxEntries: 2}, format: fake{members: standard}, wantErr: errTooManyEntries},
-		{name: "exactly max_entries", limits: config.Archive{MaxEntries: 3}, format: fake{members: standard}},
-		{name: "metadata counts toward max_entries", limits: config.Archive{MaxEntries: 3}, format: fake{members: append([]member{{name: "g", meta: true}}, standard...)}, wantErr: errTooManyEntries},
-		{name: "metadata is not checked as an entry", format: fake{members: []member{{name: "../g", mode: fs.ModeIrregular, meta: true}, readme}}},
-		{name: "metadata is not an entry", format: fake{members: []member{{name: "README.md", meta: true}}}, wantErr: expect.ErrNotMet},
-		{name: "an archive the format cannot open", format: fake{openErr: errBoom}, wantErr: errBoom},
-		{name: "an archive the format cannot walk", format: fake{members: standard, walkErr: errBoom}, wantErr: errBoom},
+		{name: "a safe archive", members: standard},
+		{name: "an empty archive", wantErr: expect.ErrNotMet},
+		{name: "not a supported archive", members: standard, content: "hello, world", wantErr: errUnsupported},
+		{name: "a file too short for the magic bytes", members: standard, content: "FA", wantErr: errUnsupported},
+		{name: "a parent folder", members: []member{readme, {name: "../evil"}}, wantErr: errUnsafeEntry},
+		{name: "a nested parent folder", members: []member{readme, {name: "a/../../evil"}}, wantErr: errUnsafeEntry},
+		{name: "a parent folder that cleans away", members: []member{readme, {name: "a/../b"}}, wantErr: errUnsafeEntry},
+		{name: "a parent folder with backslashes", members: []member{readme, {name: `a\..\..\evil`}}, wantErr: errUnsafeEntry},
+		{name: "an absolute path", members: []member{readme, {name: "/etc/passwd"}}, wantErr: errUnsafeEntry},
+		{name: "a drive letter", members: []member{readme, {name: "C:/evil"}}, wantErr: errUnsafeEntry},
+		{name: "a symbolic link", members: []member{readme, {name: "link", mode: fs.ModeSymlink | 0o777}}, wantErr: errUnsafeEntry},
+		{name: "a hard link", members: []member{readme, {name: "link", mode: fs.ModeIrregular}}, wantErr: errUnsafeEntry},
+		{name: "a device", members: []member{readme, {name: "dev", mode: fs.ModeDevice}}, wantErr: errUnsafeEntry},
+		{name: "a character device", members: []member{readme, {name: "tty", mode: fs.ModeDevice | fs.ModeCharDevice}}, wantErr: errUnsafeEntry},
+		{name: "a named pipe", members: []member{readme, {name: "fifo", mode: fs.ModeNamedPipe}}, wantErr: errUnsafeEntry},
+		{name: "a socket", members: []member{readme, {name: "sock", mode: fs.ModeSocket}}, wantErr: errUnsafeEntry},
+		{name: "too many entries", limits: config.Archive{MaxEntries: 2}, members: standard, wantErr: errTooManyEntries},
+		{name: "exactly max_entries", limits: config.Archive{MaxEntries: 3}, members: standard},
+		{name: "metadata counts toward max_entries", limits: config.Archive{MaxEntries: 3}, members: append([]member{{name: "g", meta: true}}, standard...), wantErr: errTooManyEntries},
+		{name: "metadata is not checked as an entry", members: []member{{name: "../g", mode: fs.ModeIrregular, meta: true}, readme}},
+		{name: "metadata is not an entry", members: []member{{name: "README.md", meta: true}}, wantErr: expect.ErrNotMet},
+		{name: "an archive the format cannot open", openErr: errBoom, wantErr: errBoom},
+		{name: "an archive the format cannot walk", members: standard, walkErr: errBoom, wantErr: errBoom},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
-			tc.format.name, tc.format.magic = "fake", "FAKE"
 			if tc.content == "" {
 				tc.content = "FAKE"
 			}
-			a, path := New(tc.limits, tc.format), writeFile(t, tc.content)
+			a, path := New(tc.limits, newFormat("fake", "FAKE", walking(tc.members, tc.walkErr), tc.openErr)), writeFile(t, tc.content)
 
 			// Act
 			err := a.ShouldContainEntry(t.Context(), path, "README.md")
@@ -76,8 +78,6 @@ func TestArchiverSafety(t *testing.T) {
 	}
 }
 
-// TestArchiverBudget checks one operation draws on one max_extracted_size budget, across
-// every walk it makes, with what a format inflates counted once.
 func TestArchiverBudget(t *testing.T) {
 	entry := func(ctx context.Context, a *Archiver, path string) error {
 		return a.ShouldContainEntry(ctx, path, "README.md")
@@ -89,7 +89,7 @@ func TestArchiverBudget(t *testing.T) {
 		name     string
 		limits   config.Archive
 		inflated string
-		// members are standard's when nil.
+		// Standard's members when nil.
 		members []member
 		op      func(ctx context.Context, a *Archiver, path string) error
 		wantErr error
@@ -102,7 +102,7 @@ func TestArchiverBudget(t *testing.T) {
 		{name: "no limit", inflated: "hello", op: extract},
 		{
 			name: "an entry a streaming format makes up without inflating counts its bytes", limits: config.Archive{MaxExtractedSize: 8}, inflated: "x",
-			members: []member{{name: "README.md", body: "made-up zeros", hole: true}}, op: extract, wantErr: errTooLarge,
+			members: []member{{name: "README.md", content: strings.NewReader("made-up zeros")}}, op: extract, wantErr: errTooLarge,
 		},
 	}
 	for _, tc := range tests {
@@ -112,7 +112,7 @@ func TestArchiverBudget(t *testing.T) {
 			if members == nil {
 				members = standard
 			}
-			a := New(tc.limits, fake{name: "fake", magic: "FAKE", members: members, inflated: tc.inflated})
+			a := New(tc.limits, newFormat("fake", "FAKE", inflating(tc.inflated, members, nil), nil))
 			path := writeFile(t, "FAKE")
 
 			// Act
@@ -141,8 +141,8 @@ func TestArchiverMissingFile(t *testing.T) {
 }
 
 func TestArchiverDetect(t *testing.T) {
-	listing := fake{name: "listing", magic: "AB", members: standard}
-	empty := fake{name: "empty", magic: "A"}
+	listing := newFormat("listing", "AB", walking(standard, nil), nil)
+	empty := newFormat("empty", "A", walking(nil, nil), nil)
 	tests := []struct {
 		name    string
 		formats []Format
@@ -151,17 +151,17 @@ func TestArchiverDetect(t *testing.T) {
 	}{
 		{name: "the first format that accepts", formats: []Format{listing, empty}},
 		{name: "in the order given", formats: []Format{empty, listing}, wantErr: expect.ErrNotMet},
-		{name: "a format that refuses is skipped", formats: []Format{fake{name: "other", magic: "Z"}, listing}},
-		{name: "the whole file once no head is accepted", formats: []Format{fake{name: "other", magic: "Z"}, tail{name: "tail", magic: "Z", members: standard, accept: true}}},
-		{name: "every head before the whole file", formats: []Format{tail{name: "tail", magic: "Z", accept: true}, listing}},
+		{name: "a format that refuses is skipped", formats: []Format{newFormat("other", "Z", walking(nil, nil), nil), listing}},
+		{name: "the whole file once no head is accepted", formats: []Format{newFormat("other", "Z", walking(nil, nil), nil), newTailDetector("tail", "Z", true, walking(standard, nil))}},
+		{name: "every head before the whole file", formats: []Format{newTailDetector("tail", "Z", true, walking(nil, nil)), listing}},
 		{
 			name:    "a whole file no format accepts",
-			formats: []Format{tail{name: "zip", magic: "Z"}, fake{name: "tar", magic: "T"}},
+			formats: []Format{newTailDetector("zip", "Z", false, walking(nil, nil)), newFormat("tar", "T", walking(nil, nil), nil)},
 			wantErr: errUnsupported, wantMsg: "not a supported archive (zip, tar)",
 		},
 		{
 			name:    "no format accepts",
-			formats: []Format{fake{name: "zip", magic: "Z"}, fake{name: "tar", magic: "T"}},
+			formats: []Format{newFormat("zip", "Z", walking(nil, nil), nil), newFormat("tar", "T", walking(nil, nil), nil)},
 			wantErr: errUnsupported, wantMsg: "not a supported archive (zip, tar)",
 		},
 	}
@@ -199,7 +199,7 @@ func TestArchiverShouldContainEntry(t *testing.T) {
 		{name: "a name that cleans", members: []member{{name: "bin//app"}}, entry: "bin/app"},
 		{name: "a file named with a trailing /", members: []member{{name: "bin/app/"}}, entry: "bin/app"},
 		{name: "a directory without a trailing /", members: []member{{name: "bin", mode: fs.ModeDir}}, entry: "bin", wantErr: expect.ErrNotMet},
-		{name: "the contents are not read", members: []member{{name: "bin/app", readErr: errBoom}}, entry: "bin/app"},
+		{name: "the contents are not read", members: []member{{name: "bin/app", content: iotest.ErrReader(errBoom)}}, entry: "bin/app"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -252,50 +252,50 @@ func TestArchiverShouldContain(t *testing.T) {
 		name    string
 		limits  config.Archive
 		members []member
-		rows    func(t *testing.T) []service.Entry
+		rows    func(t *testing.T) []service.EntryRow
 		wantErr error
 	}{
-		{name: "every row matches", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "README.md", new(int64(5)), sum("hello"))}
+		{name: "every row matches", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/*", nil, ""), row(t, "README.md", new(int64(5)), sum("hello"))}
 		}},
-		{name: "a subset of the entries", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*.md", nil, "")}
+		{name: "a subset of the entries", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*.md", nil, "")}
 		}},
-		{name: "a glob matching no entry", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "*.txt", nil, "")}
+		{name: "a glob matching no entry", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/*", nil, ""), row(t, "*.txt", nil, "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "a glob matching only a directory", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/", nil, "")}
+		{name: "a glob matching only a directory", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/", nil, "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "a size that differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", new(int64(6)), "")}
+		{name: "a size that differs", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", new(int64(6)), "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "a digest that differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", nil, sum("bye"))}
+		{name: "a digest that differs", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", nil, sum("bye"))}
 		}, wantErr: expect.ErrNotMet},
-		{name: "a size and digest held by one of the matches", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*", new(int64(6)), sum("binary"))}
+		{name: "a size and digest held by one of the matches", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*", new(int64(6)), sum("binary"))}
 		}},
-		{name: "the last of two entries of one name", members: []member{{name: "README.md", body: "bye"}, {name: "./README.md", body: "hello"}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", new(int64(5)), sum("hello"))}
+		{name: "the last of two entries of one name", members: []member{{name: "README.md", body: "bye"}, {name: "./README.md", body: "hello"}}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", new(int64(5)), sum("hello"))}
 		}},
-		{name: "not the first of two entries of one name", members: []member{{name: "README.md", body: "hello"}, {name: "README.md", body: "bye"}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", new(int64(5)), "")}
+		{name: "not the first of two entries of one name", members: []member{{name: "README.md", body: "hello"}, {name: "README.md", body: "bye"}}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", new(int64(5)), "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "the content read across rows over max_extracted_size", limits: config.Archive{MaxExtractedSize: 10}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/app", new(int64(6)), ""), row(t, "README.md", new(int64(5)), "")}
+		{name: "the content read across rows over max_extracted_size", limits: config.Archive{MaxExtractedSize: 10}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/app", new(int64(6)), ""), row(t, "README.md", new(int64(5)), "")}
 		}, wantErr: errTooLarge},
-		{name: "an entry read once for several rows", limits: config.Archive{MaxExtractedSize: 6}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/app", new(int64(6)), ""), row(t, "bin/*", nil, sum("binary"))}
+		{name: "an entry read once for several rows", limits: config.Archive{MaxExtractedSize: 6}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/app", new(int64(6)), ""), row(t, "bin/*", nil, sum("binary"))}
 		}},
-		{name: "a glob alone reads nothing", limits: config.Archive{MaxExtractedSize: 1}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*", nil, "")}
+		{name: "a glob alone reads nothing", limits: config.Archive{MaxExtractedSize: 1}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*", nil, "")}
 		}},
-		{name: "an entry no row checks is not read", members: []member{{name: "bin/app", readErr: errBoom}, {name: "README.md", body: "hello"}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "*.md", new(int64(5)), "")}
+		{name: "an entry no row checks is not read", members: []member{{name: "bin/app", content: iotest.ErrReader(errBoom)}, {name: "README.md", body: "hello"}}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/*", nil, ""), row(t, "*.md", new(int64(5)), "")}
 		}},
-		{name: "an entry that fails to read", members: []member{{name: "README.md", readErr: errBoom}}, rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", new(int64(5)), "")}
+		{name: "an entry that fails to read", members: []member{{name: "README.md", content: iotest.ErrReader(errBoom)}}, rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", new(int64(5)), "")}
 		}, wantErr: errBoom},
 	}
 	for _, tc := range tests {
@@ -322,23 +322,23 @@ func TestArchiverShouldContain(t *testing.T) {
 func TestArchiverShouldContainExactly(t *testing.T) {
 	tests := []struct {
 		name    string
-		rows    func(t *testing.T) []service.Entry
+		rows    func(t *testing.T) []service.EntryRow
 		wantErr error
 	}{
-		{name: "every entry matched, the directory ignored", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/app", nil, ""), row(t, "README.md", nil, "")}
+		{name: "every entry matched, the directory ignored", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/app", nil, ""), row(t, "README.md", nil, "")}
 		}},
-		{name: "one glob for every entry", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*", nil, "")}
+		{name: "one glob for every entry", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*", nil, "")}
 		}},
-		{name: "an entry matched by no row", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, "")}
+		{name: "an entry matched by no row", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/*", nil, "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "an entry whose glob matches but whose size differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "bin/*", nil, ""), row(t, "*", new(int64(6)), "")}
+		{name: "an entry whose glob matches but whose size differs", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "bin/*", nil, ""), row(t, "*", new(int64(6)), "")}
 		}, wantErr: expect.ErrNotMet},
-		{name: "a row matching no entry", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*", nil, ""), row(t, "*.txt", nil, "")}
+		{name: "a row matching no entry", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*", nil, ""), row(t, "*.txt", nil, "")}
 		}, wantErr: expect.ErrNotMet},
 	}
 	for _, tc := range tests {
@@ -362,17 +362,17 @@ func TestArchiverShouldContainExactly(t *testing.T) {
 func TestArchiverShouldNotContain(t *testing.T) {
 	tests := []struct {
 		name    string
-		rows    func(t *testing.T) []service.Entry
+		rows    func(t *testing.T) []service.EntryRow
 		wantErr error
 	}{
-		{name: "no row matches", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*.txt", nil, ""), row(t, "bin/", nil, "")}
+		{name: "no row matches", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*.txt", nil, ""), row(t, "bin/", nil, "")}
 		}},
-		{name: "a glob matching with a size that differs", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "README.md", new(int64(1)), "")}
+		{name: "a glob matching with a size that differs", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "README.md", new(int64(1)), "")}
 		}},
-		{name: "a row that matches", rows: func(t *testing.T) []service.Entry {
-			return []service.Entry{row(t, "*.txt", nil, ""), row(t, "bin/*", nil, sum("binary"))}
+		{name: "a row that matches", rows: func(t *testing.T) []service.EntryRow {
+			return []service.EntryRow{row(t, "*.txt", nil, ""), row(t, "bin/*", nil, sum("binary"))}
 		}, wantErr: expect.ErrNotMet},
 	}
 	for _, tc := range tests {
@@ -400,7 +400,7 @@ func TestArchiverRead(t *testing.T) {
 		limits  config.Archive
 		members []member
 		entry   string
-		// read is how much use reads, all of it when 0; useErr is what use returns after.
+		// Bytes use reads, all of them when 0; useErr is what use returns after.
 		read    int64
 		useErr  error
 		want    string
@@ -415,9 +415,9 @@ func TestArchiverRead(t *testing.T) {
 		{name: "a bomb over the limit", limits: config.Archive{MaxExtractedSize: 1 << 10}, members: []member{{name: "bomb", body: zeros}}, entry: "bomb", wantErr: errTooLarge},
 		{name: "a bomb declaring fewer bytes than it holds", limits: config.Archive{MaxExtractedSize: 1 << 10}, members: []member{{name: "bomb", body: zeros}}, entry: "bomb", wantErr: errTooLarge},
 		{name: "an unsafe entry elsewhere", members: []member{{name: "README.md", body: "x"}, {name: "../evil"}}, entry: "README.md", wantErr: errUnsafeEntry},
-		{name: "only the entry is read", members: []member{{name: "a", readErr: errBoom}, {name: "README.md", body: "hello"}, {name: "b", readErr: errBoom}}, entry: "README.md", want: "hello"},
+		{name: "only the entry is read", members: []member{{name: "a", content: iotest.ErrReader(errBoom)}, {name: "README.md", body: "hello"}, {name: "b", content: iotest.ErrReader(errBoom)}}, entry: "README.md", want: "hello"},
 		{name: "the last of two entries of one name", members: []member{{name: "README.md", body: "bye"}, {name: "./README.md", body: "hello"}}, entry: "README.md", want: "hello"},
-		{name: "an entry that fails to read", members: []member{{name: "README.md", readErr: errBoom}}, entry: "README.md", wantErr: errBoom, wantMsg: "README.md: boom"},
+		{name: "an entry that fails to read", members: []member{{name: "README.md", content: iotest.ErrReader(errBoom)}}, entry: "README.md", wantErr: errBoom, wantMsg: "README.md: boom"},
 		{name: "use may stop before the end", entry: "README.md", read: 2, want: "he"},
 		{name: "use stopping within max_extracted_size of a larger entry", limits: config.Archive{MaxExtractedSize: 4}, entry: "README.md", read: 2, want: "he"},
 		{name: "use failing names the entry", entry: "README.md", useErr: errBoom, wantErr: errBoom, wantMsg: "README.md: boom"},
@@ -489,19 +489,18 @@ func TestArchiverExtract(t *testing.T) {
 
 func TestArchiverContext(t *testing.T) {
 	tests := []struct {
-		name string
-		// members are given the context's cancel, which they may call before the archive is read.
+		name    string
 		members func(cancel context.CancelFunc) []member
 		wantMsg string
 	}{
 		{name: "a context cancelled before the call stops before the first entry",
 			members: func(cancel context.CancelFunc) []member {
 				cancel()
-				return []member{{name: "README.md", readErr: errBoom}}
+				return []member{{name: "README.md", content: iotest.ErrReader(errBoom)}}
 			}},
 		{name: "a context cancelled during an entry's read stops that read", wantMsg: "a: context canceled",
 			members: func(cancel context.CancelFunc) []member {
-				return []member{{name: "a", body: "x", onRead: cancel}, {name: "README.md", readErr: errBoom}}
+				return []member{{name: "a", content: cancelling(cancel)}, {name: "README.md", content: iotest.ErrReader(errBoom)}}
 			}},
 	}
 	for _, tc := range tests {
@@ -512,7 +511,7 @@ func TestArchiverContext(t *testing.T) {
 			a, path := arrange(t, config.Archive{}, tc.members(cancel)...)
 
 			// Act
-			err := a.ShouldContain(ctx, path, []service.Entry{row(t, "*", new(int64(1)), "")})
+			err := a.ShouldContain(ctx, path, []service.EntryRow{row(t, "*", new(int64(1)), "")})
 
 			// Assert
 			require.ErrorIs(t, err, context.Canceled)
@@ -535,7 +534,7 @@ func TestArchiverCache(t *testing.T) {
 	}
 	table := func(size *int64) operation {
 		return func(ctx context.Context, a *Archiver, path string) error {
-			return a.ShouldContain(ctx, path, []service.Entry{row(t, "*.md", size, "")})
+			return a.ShouldContain(ctx, path, []service.EntryRow{row(t, "*.md", size, "")})
 		}
 	}
 	cancelled := func(op operation) operation {
@@ -558,14 +557,15 @@ func TestArchiverCache(t *testing.T) {
 	}
 	unsafe := []member{{name: "README.md", body: "x"}, {name: "../evil"}}
 	tests := []struct {
-		name          string
-		limits        config.Archive
-		format        fake
-		first, second operation
-		// change, when set, changes the file between the two operations.
-		change    func(t *testing.T, path string)
-		wantWalks int
-		wantErr   error
+		name                    string
+		limits                  config.Archive
+		inflated                string
+		members                 []member
+		walkErr                 error
+		first, second           operation
+		changeBetweenOperations func(t *testing.T, path string)
+		wantWalks               int
+		wantErr                 error
 	}{
 		{name: "an entry sentence reuses the check", first: entry, second: entry},
 		{name: "a table of names reuses the check", first: entry, second: table(nil)},
@@ -573,39 +573,38 @@ func TestArchiverCache(t *testing.T) {
 		{name: "Read reuses the check and walks once, to the entry", first: entry, second: extract("README.md"), wantWalks: 1},
 		{name: "Read's own check is reused", first: extract("README.md"), second: extract("README.md"), wantWalks: 1},
 		{name: "a missing entry is known without a walk", first: entry, second: extract("absent"), wantErr: expect.ErrNotMet},
-		{name: "an unsafe archive stays refused without a walk", format: fake{members: unsafe}, first: entry, second: extract("README.md"), wantErr: errUnsafeEntry},
+		{name: "an unsafe archive stays refused without a walk", members: unsafe, first: entry, second: extract("README.md"), wantErr: errUnsafeEntry},
 		{name: "too many entries stay refused without a walk", limits: config.Archive{MaxEntries: 2}, first: entry, second: entry, wantErr: errTooManyEntries},
-		{name: "an archive inflating past the budget stays refused", limits: config.Archive{MaxExtractedSize: 4}, format: fake{inflated: "hello"}, first: entry, second: entry, wantErr: errTooLarge},
+		{name: "an archive inflating past the budget stays refused", limits: config.Archive{MaxExtractedSize: 4}, inflated: "hello", first: entry, second: entry, wantErr: errTooLarge},
 		{
-			name: "a reused check still counts toward the budget", limits: config.Archive{MaxExtractedSize: 14}, format: fake{inflated: "hello"},
+			name: "a reused check still counts toward the budget", limits: config.Archive{MaxExtractedSize: 14}, inflated: "hello",
 			first: entry, second: extract("README.md"), wantWalks: 1, wantErr: errTooLarge,
 		},
-		{name: "a reused check within the budget", limits: config.Archive{MaxExtractedSize: 15}, format: fake{inflated: "hello"}, first: entry, second: extract("README.md"), wantWalks: 1},
-		{name: "a file of another size is checked again", first: entry, change: resized, second: entry, wantWalks: 1},
-		{name: "a file of another mtime is checked again", first: entry, change: touched, second: entry, wantWalks: 1},
-		{name: "a walk that failed otherwise is walked again", format: fake{walkErr: errBoom}, first: entry, second: entry, wantWalks: 1, wantErr: errBoom},
+		{name: "a reused check within the budget", limits: config.Archive{MaxExtractedSize: 15}, inflated: "hello", first: entry, second: extract("README.md"), wantWalks: 1},
+		{name: "a file of another size is checked again", first: entry, changeBetweenOperations: resized, second: entry, wantWalks: 1},
+		{name: "a file of another mtime is checked again", first: entry, changeBetweenOperations: touched, second: entry, wantWalks: 1},
+		{name: "a walk that failed otherwise is walked again", walkErr: errBoom, first: entry, second: entry, wantWalks: 1, wantErr: errBoom},
 		{name: "a check the context stopped is walked again", first: cancelled(entry), second: entry, wantWalks: 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
-			walks := 0
-			tc.format.name, tc.format.magic, tc.format.walks = "fake", "FAKE", &walks
-			if tc.format.members == nil {
-				tc.format.members = standard
+			if tc.members == nil {
+				tc.members = standard
 			}
-			a, path := New(tc.limits, tc.format), writeFile(t, "FAKE")
+			format := newFormat("fake", "FAKE", inflating(tc.inflated, tc.members, tc.walkErr), nil)
+			a, path := New(tc.limits, format), writeFile(t, "FAKE")
 			_ = tc.first(t.Context(), a, path)
-			if tc.change != nil {
-				tc.change(t, path)
+			if tc.changeBetweenOperations != nil {
+				tc.changeBetweenOperations(t, path)
 			}
-			walks = 0
+			format.Calls = nil
 
 			// Act
 			err := tc.second(t.Context(), a, path)
 
 			// Assert
-			assert.Equal(t, tc.wantWalks, walks)
+			format.AssertNumberOfCalls(t, "Open", tc.wantWalks)
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
 				assert.True(t, strings.HasPrefix(err.Error(), "archive: "+path+": "), err.Error())
@@ -618,16 +617,15 @@ func TestArchiverCache(t *testing.T) {
 
 func TestArchiverCacheIsPerArchiver(t *testing.T) {
 	// Arrange
-	walks := 0
-	format := fake{name: "fake", magic: "FAKE", members: standard, walks: &walks}
+	format := newFormat("fake", "FAKE", walking(standard, nil), nil)
 	path := writeFile(t, "FAKE")
 	require.NoError(t, New(config.Archive{}, format).ShouldContainEntry(t.Context(), path, "README.md"))
-	walks = 0
+	format.Calls = nil
 
 	// Act
 	err := New(config.Archive{}, format).ShouldContainEntry(t.Context(), path, "README.md")
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, 1, walks)
+	format.AssertNumberOfCalls(t, "Open", 1)
 }

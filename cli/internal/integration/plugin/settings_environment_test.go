@@ -5,23 +5,23 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
 )
 
 func TestVariablePrefix(t *testing.T) {
 	tests := []struct {
-		name   string
-		plugin string
-		want   string
+		name  string
+		alias string
+		want  string
 	}{
-		{name: "a plain name", plugin: "vault", want: "SAURON_PLUGIN_VAULT_"},
-		{name: "a dash and an underscore both read _", plugin: "my-vault_2", want: "SAURON_PLUGIN_MY_VAULT_2_"},
-		{name: "a character outside A-Z and 0-9 reads _", plugin: "vaulté", want: "SAURON_PLUGIN_VAULT__"},
+		{name: "a plain name", alias: "vault", want: "SAURON_PLUGIN_VAULT_"},
+		{name: "a dash and an underscore both read _", alias: "my-vault_2", want: "SAURON_PLUGIN_MY_VAULT_2_"},
+		{name: "a character outside A-Z and 0-9 reads _", alias: "vaulté", want: "SAURON_PLUGIN_VAULT__"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := variablePrefix("SAURON", tt.plugin)
+			got := (&grpcRegistry{}).variablePrefix("SAURON", tt.alias)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -52,8 +52,8 @@ func TestIndexEnvironment(t *testing.T) {
 				"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token", "SAURON_PLUGIN_VAULT_HOSTS": "a,b", "SAURON_PLUGIN_MY_DEPLOYER_URL": "https://deploy.local",
 			},
 			want: map[string]pluginVariables{
-				"vault":       {text: map[string]string{"auth.token": "s3cret-token", "hosts": "a,b"}},
-				"my-deployer": {text: map[string]string{"url": "https://deploy.local"}},
+				"vault":       {textByPath: map[string]string{"auth.token": "s3cret-token", "hosts": "a,b"}},
+				"my-deployer": {textByPath: map[string]string{"url": "https://deploy.local"}},
 			},
 		},
 		{name: "no variable set", schemas: map[string]extension.Schema{"vault": vault}, want: map[string]pluginVariables{}},
@@ -91,8 +91,8 @@ func TestIndexEnvironment(t *testing.T) {
 			},
 			environ: map[string]string{"SAURON_PLUGIN_VAULT_AUTH_TOKEN": "s3cret-token", "SAURON_PLUGIN_VAULT_RETRIES": "3"},
 			want: map[string]pluginVariables{
-				"vault":      {text: map[string]string{"retries": "3"}, refused: []string{"auth.token"}},
-				"vault_auth": {refused: []string{"token"}},
+				"vault":      {textByPath: map[string]string{"retries": "3"}, refusedPaths: []string{"auth.token"}},
+				"vault_auth": {refusedPaths: []string{"token"}},
 			},
 			wantMsg: `SAURON_PLUGIN_VAULT_AUTH_TOKEN names plugin "vault" attribute auth.token and plugin "vault_auth" attribute token`,
 		},
@@ -104,14 +104,14 @@ func TestIndexEnvironment(t *testing.T) {
 				"a_b":   {Type: extension.TypeObject, Attributes: extension.Schema{"c": {Type: extension.TypeStringList}}},
 			}},
 			environ: map[string]string{"SAURON_PLUGIN_VAULT_A_B_C": "s3cret-token"},
-			want:    map[string]pluginVariables{"vault": {refused: []string{"a.b_c", "a_b.c", "a_b_c"}}},
+			want:    map[string]pluginVariables{"vault": {refusedPaths: []string{"a.b_c", "a_b.c", "a_b_c"}}},
 			wantMsg: `SAURON_PLUGIN_VAULT_A_B_C names plugin "vault" attribute a.b_c, plugin "vault" attribute a_b.c and plugin "vault" attribute a_b_c`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got, err := indexEnvironment("SAURON", tt.schemas, tt.environ)
+			got, err := (&grpcRegistry{}).indexEnvironment("SAURON", tt.schemas, tt.environ)
 
 			// Assert
 			if tt.wantMsg != "" {

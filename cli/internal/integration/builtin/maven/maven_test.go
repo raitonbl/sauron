@@ -1,46 +1,52 @@
 package maven
 
 import (
-	"context"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/workspace"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
 const repo = "https://repo.test"
 
 var errServer = errors.New("500 Internal Server Error")
 
-// repository is an in-memory downloader that serves files by path, and records the paths
-// asked; a path mapped to "!" fails.
-type repository struct {
-	files map[string]string
-	hits  []string
+// A path mapped to "!" fails; a path not mapped is not found.
+func newRepository(t *testing.T, files map[string]string) *MockBasedDownloader {
+	t.Helper()
+	d := &MockBasedDownloader{}
+	d.Test(t)
+	for path, body := range files {
+		call := d.On("Download", mock.Anything, repo+path, mock.Anything, mock.Anything)
+		if body == "!" {
+			call.Return(errServer)
+			continue
+		}
+		call.Return(func(w io.Writer) error {
+			_, err := io.WriteString(w, body)
+			return err
+		})
+	}
+	d.On("Download", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(service.ErrNotFound)
+	return d
 }
 
-func (r *repository) Download(_ context.Context, url string, _ []service.Header, w io.Writer) error {
-	path := strings.TrimPrefix(url, repo)
-	r.hits = append(r.hits, path)
-	body, ok := r.files[path]
-	switch {
-	case !ok:
-		return fmt.Errorf("GET %s: %w", url, service.ErrNotFound)
-	case body == "!":
-		return errServer
+func downloadedPaths(d *MockBasedDownloader) []string {
+	paths := make([]string, 0, len(d.Calls))
+	for _, call := range d.Calls {
+		paths = append(paths, strings.TrimPrefix(call.Arguments.String(1), repo))
 	}
-	_, err := io.WriteString(w, body)
-	return err
+	return paths
 }
 
 func sum256(s string) string { d := sha256.Sum256([]byte(s)); return hex.EncodeToString(d[:]) }
@@ -54,7 +60,7 @@ func metadata(snapshot string, versions ...string) string {
 	return s + "</snapshotVersions></versioning></metadata>"
 }
 
-func TestParse(t *testing.T) {
+func TestParseCoordinate(t *testing.T) {
 	tests := []struct {
 		name string
 		in   string
@@ -68,7 +74,7 @@ func TestParse(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got, err := parse(tt.in)
+			got, err := (&Resolver{}).parseCoordinate(tt.in)
 
 			// Assert
 			require.NoError(t, err)
@@ -77,7 +83,7 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func TestParseRefuses(t *testing.T) {
+func TestParseCoordinateRefuses(t *testing.T) {
 	tests := []struct {
 		name    string
 		in      string
@@ -96,7 +102,7 @@ func TestParseRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			_, err := parse(tt.in)
+			_, err := (&Resolver{}).parseCoordinate(tt.in)
 
 			// Assert
 			require.ErrorIs(t, err, errCoordinate)
@@ -170,7 +176,7 @@ func TestResolve(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := New(repo, &repository{files: tt.files})
+			r := New(repo, newRepository(t, tt.files))
 
 			// Act
 			got, err := r.Resolve(t.Context(), tt.coordinate)
@@ -194,7 +200,7 @@ func TestResolveWaitsForAMissingFile(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := New(repo, &repository{})
+			r := New(repo, newRepository(t, nil))
 
 			// Act
 			_, err := r.Resolve(t.Context(), tt.coordinate)
@@ -250,7 +256,7 @@ func TestResolveRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := New(repo, &repository{files: tt.files})
+			r := New(repo, newRepository(t, tt.files))
 
 			// Act
 			_, err := r.Resolve(t.Context(), tt.coordinate)
@@ -299,14 +305,14 @@ func TestResolveSidecar(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := &repository{files: tt.files}
+			r := newRepository(t, tt.files)
 
 			// Act
 			got, err := New(repo, r).Resolve(t.Context(), "org.acme:app:1.0")
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantHits, r.hits)
+			assert.Equal(t, tt.wantHits, downloadedPaths(r))
 			h, want := got.Verify()
 			assert.Equal(t, tt.wantSize, h.Size())
 			assert.Equal(t, tt.wantWant, hex.EncodeToString(want))
@@ -317,7 +323,7 @@ func TestResolveSidecar(t *testing.T) {
 func TestResolveWithNoSidecarChecksNothing(t *testing.T) {
 	// Arrange
 	const jar = "/org/acme/app/1.0/app-1.0.jar"
-	r := &repository{files: map[string]string{jar: "bytes"}}
+	r := newRepository(t, map[string]string{jar: "bytes"})
 
 	// Act
 	got, err := New(repo, r).Resolve(t.Context(), "org.acme:app:1.0")
@@ -325,7 +331,7 @@ func TestResolveWithNoSidecarChecksNothing(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	assert.Nil(t, got.Verify)
-	assert.Equal(t, []string{jar, jar + ".sha512", jar + ".sha256", jar + ".sha1"}, r.hits)
+	assert.Equal(t, []string{jar, jar + ".sha512", jar + ".sha256", jar + ".sha1"}, downloadedPaths(r))
 }
 
 func TestResolveRefusesASidecar(t *testing.T) {
@@ -339,15 +345,15 @@ func TestResolveRefusesASidecar(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "a sidecar that is not a digest", files: map[string]string{jar: body, jar + ".sha512": "not a digest"}, wantErr: errSidecar, wantMsg: ".sha512"},
-		{name: "a sidecar of the wrong length", files: map[string]string{jar: body, jar + ".sha512": sum256(body)}, wantErr: errSidecar, wantMsg: ".sha512"},
+		{name: "a sidecar that is not a digest", files: map[string]string{jar: body, jar + ".sha512": "not a digest"}, wantErr: errChecksumFile, wantMsg: ".sha512"},
+		{name: "a sidecar of the wrong length", files: map[string]string{jar: body, jar + ".sha512": sum256(body)}, wantErr: errChecksumFile, wantMsg: ".sha512"},
 		{name: "a sidecar that fails is not skipped", files: map[string]string{jar: body, jar + ".sha512": "!"}, wantErr: errServer, wantMsg: "maven: 500 Internal Server Error"},
 		{name: "a sidecar over the read limit", files: map[string]string{jar: body, jar + ".sha512": strings.Repeat("0", maxRead+1)}, wantErr: workspace.ErrTooLarge, wantMsg: "maven: "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			r := New(repo, &repository{files: tt.files})
+			r := New(repo, newRepository(t, tt.files))
 
 			// Act
 			_, err := r.Resolve(t.Context(), "org.acme:app:1.0")
@@ -366,16 +372,16 @@ func TestNew(t *testing.T) {
 		repository string
 		want       string
 	}{
-		{name: "defaults to Maven Central", want: Central},
+		{name: "defaults to Maven Central", want: mavenCentralURL},
 		{name: "drops a trailing slash", repository: "https://nexus.local/repository/maven-public/", want: "https://nexus.local/repository/maven-public"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := New(tt.repository, &repository{})
+			got := New(tt.repository, newRepository(t, nil))
 
 			// Assert
-			assert.Equal(t, tt.want, got.base)
+			assert.Equal(t, tt.want, got.repositoryURL)
 		})
 	}
 }

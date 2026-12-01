@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 const stagedPackageJSON = `{"name": "web", "version": "1.0.0"}`
@@ -21,15 +21,15 @@ func TestWorktreeFileIsStagedWith(t *testing.T) {
 		want    []Change
 		wantErr error
 	}{
-		{name: "a file on the branch", branch: func(w *Worktree) { onBranch(w, "develop") }, content: step.DocString{Content: "1.0.0"}, want: staged},
-		{name: "a file on the merge request's branch", branch: func(w *Worktree) { onMergeRequest(w, 4, "feature") }, content: step.DocString{Content: "1.0.0"}, want: staged},
-		{name: "no branch", branch: func(*Worktree) {}, content: step.DocString{Content: "1.0.0"}, wantErr: ErrNoBranch},
+		{name: "a file on the branch", branch: func(w *Worktree) { onBranch(w, "develop") }, content: step.DocString{Content: "1.0.0"}, want: stagedChanges},
+		{name: "a file on the merge request's branch", branch: func(w *Worktree) { onMergeRequest(w, 4, "feature") }, content: step.DocString{Content: "1.0.0"}, want: stagedChanges},
+		{name: "no branch", branch: func(*Worktree) {}, content: step.DocString{Content: "1.0.0"}, wantErr: errNoBranch},
 		{name: "an empty doc string empties the file", branch: func(w *Worktree) { onBranch(w, "develop") }, want: []Change{{Path: "VERSION"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			// No host call is expected: a host that is no WorktreeStater is not asked about the file.
+			// No host call is expected: a host that is no worktreeStater is not asked about the file.
 			fx := newWorktree(t)
 			tt.branch(fx.worktree)
 			ctx := t.Context()
@@ -93,19 +93,19 @@ func TestWorktreeFileIsStagedWithPassesTheStaterError(t *testing.T) {
 func TestWorktreeVersionIsStaged(t *testing.T) {
 	tests := []struct {
 		name     string
-		eco      service.Ecosystem
+		eco      service.ManifestEcosystem
 		path     string
 		readPath string
 		version  string
 		read     string
 		want     string
 	}{
-		{name: "the maven project version", eco: service.EcosystemMaven, readPath: "pom.xml", version: "2.0.0", read: "<project><version>1.0.0</version></project>", want: "<project><version>2.0.0</version></project>"},
-		{name: "the maven project version in a path", eco: service.EcosystemMaven, path: "core/pom.xml", readPath: "core/pom.xml", version: "2.0.0", read: "<project><version>1.0.0</version></project>", want: "<project><version>2.0.0</version></project>"},
-		{name: "the go version", eco: service.EcosystemGo, readPath: "go.mod", version: "1.24", read: "module m\n\ngo 1.22\n", want: "module m\n\ngo 1.24\n"},
-		{name: "the go version in a path", eco: service.EcosystemGo, path: "api/go.mod", readPath: "api/go.mod", version: "1.24", read: "module m\n\ngo 1.22\n", want: "module m\n\ngo 1.24\n"},
-		{name: "the go toolchain", eco: service.EcosystemGoToolchain, readPath: "go.mod", version: "go1.24.2", read: "module m\n\ngo 1.22\n", want: "module m\n\ngo 1.22\n\ntoolchain go1.24.2\n"},
-		{name: "the go toolchain in a path", eco: service.EcosystemGoToolchain, path: "api/go.mod", readPath: "api/go.mod", version: "go1.24.2", read: "module m\n\ngo 1.22\n", want: "module m\n\ngo 1.22\n\ntoolchain go1.24.2\n"},
+		{name: "the maven project version", eco: service.ManifestEcosystemMaven, readPath: "pom.xml", version: "2.0.0", read: "<project><version>1.0.0</version></project>", want: "<project><version>2.0.0</version></project>"},
+		{name: "the maven project version in a path", eco: service.ManifestEcosystemMaven, path: "core/pom.xml", readPath: "core/pom.xml", version: "2.0.0", read: "<project><version>1.0.0</version></project>", want: "<project><version>2.0.0</version></project>"},
+		{name: "the go version", eco: service.ManifestEcosystemGo, readPath: "go.mod", version: "1.24", read: "module m\n\ngo 1.22\n", want: "module m\n\ngo 1.24\n"},
+		{name: "the go version in a path", eco: service.ManifestEcosystemGo, path: "api/go.mod", readPath: "api/go.mod", version: "1.24", read: "module m\n\ngo 1.22\n", want: "module m\n\ngo 1.24\n"},
+		{name: "the go toolchain", eco: service.ManifestEcosystemGoToolchain, readPath: "go.mod", version: "go1.24.2", read: "module m\n\ngo 1.22\n", want: "module m\n\ngo 1.22\n\ntoolchain go1.24.2\n"},
+		{name: "the go toolchain in a path", eco: service.ManifestEcosystemGoToolchain, path: "api/go.mod", readPath: "api/go.mod", version: "go1.24.2", read: "module m\n\ngo 1.22\n", want: "module m\n\ngo 1.22\n\ntoolchain go1.24.2\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -198,7 +198,7 @@ func TestWorktreeVersionIsStagedNPM(t *testing.T) {
 			}
 
 			// Act
-			_, err := fx.worktree.VersionIsStaged(t.Context(), service.EcosystemNPM, tt.path, "2.0.0")
+			_, err := fx.worktree.VersionIsStaged(t.Context(), service.ManifestEcosystemNPM, tt.path, "2.0.0")
 
 			// Assert
 			require.NoError(t, err)
@@ -219,7 +219,7 @@ func TestWorktreeNPMLockfileBuildsOnWhatIsStaged(t *testing.T) {
 	fx.host.On("Read", mock.Anything, "npm-shrinkwrap.json", "develop").Return(nil, ErrFileNotFound)
 
 	// Act
-	_, err := fx.worktree.VersionIsStaged(t.Context(), service.EcosystemNPM, "", "2.0.0")
+	_, err := fx.worktree.VersionIsStaged(t.Context(), service.ManifestEcosystemNPM, "", "2.0.0")
 
 	// Assert
 	require.NoError(t, err)
@@ -229,7 +229,6 @@ func TestWorktreeNPMLockfileBuildsOnWhatIsStaged(t *testing.T) {
 	}, fx.worktree.changes)
 }
 
-// lockfileOf is the read of a lockfile that exists, with content.
 func lockfileOf(content string) func() (File, error) {
 	return func() (File, error) { return File{Exists: true, Content: content}, nil }
 }
@@ -256,7 +255,7 @@ func TestWorktreeNPMLockfileRejections(t *testing.T) {
 			fx.host.On("Read", mock.Anything, "npm-shrinkwrap.json", "develop").Return(nil, ErrFileNotFound).Maybe()
 
 			// Act
-			_, err := fx.worktree.VersionIsStaged(t.Context(), service.EcosystemNPM, "", "2.0.0")
+			_, err := fx.worktree.VersionIsStaged(t.Context(), service.ManifestEcosystemNPM, "", "2.0.0")
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -272,8 +271,8 @@ func TestWorktreeVersionsOfOneFileBuildOnEachOther(t *testing.T) {
 	fx.host.On("Read", mock.Anything, "go.mod", "develop").Return(File{Exists: true, Content: "module m\n\ngo 1.22\n"}, nil).Once()
 
 	// Act
-	_, err1 := fx.worktree.VersionIsStaged(t.Context(), service.EcosystemGo, "", "1.24")
-	_, err2 := fx.worktree.VersionIsStaged(t.Context(), service.EcosystemGoToolchain, "", "go1.24.2")
+	_, err1 := fx.worktree.VersionIsStaged(t.Context(), service.ManifestEcosystemGo, "", "1.24")
+	_, err2 := fx.worktree.VersionIsStaged(t.Context(), service.ManifestEcosystemGoToolchain, "", "go1.24.2")
 
 	// Assert
 	require.NoError(t, err1)
@@ -284,16 +283,16 @@ func TestWorktreeVersionsOfOneFileBuildOnEachOther(t *testing.T) {
 func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 	tests := []struct {
 		name    string
-		eco     service.Ecosystem
+		eco     service.ManifestEcosystem
 		setup   func(*Worktree, *MockBasedWorktreeHost)
 		wantErr error
 		wantMsg string
 	}{
-		{name: "no branch", eco: service.EcosystemNPM, setup: func(*Worktree, *MockBasedWorktreeHost) {}, wantErr: ErrNoBranch, wantMsg: "acme: no branch: the context names neither a branch nor a merge request"},
+		{name: "no branch", eco: service.ManifestEcosystemNPM, setup: func(*Worktree, *MockBasedWorktreeHost) {}, wantErr: errNoBranch, wantMsg: "acme: no branch: the context names neither a branch nor a merge request"},
 		{name: "an unknown ecosystem", eco: "gradle", setup: func(w *Worktree, _ *MockBasedWorktreeHost) { onBranch(w, "develop") }, wantErr: service.ErrUnknownEcosystem, wantMsg: `acme: unknown ecosystem: "gradle"`},
 		{
 			name: "the host fails to read",
-			eco:  service.EcosystemNPM,
+			eco:  service.ManifestEcosystemNPM,
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onBranch(w, "develop")
 				h.On("Read", mock.Anything, "package.json", "develop").Return(nil, errBoom)
@@ -303,7 +302,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 		},
 		{
 			name: "the manifest is not on the branch",
-			eco:  service.EcosystemNPM,
+			eco:  service.ManifestEcosystemNPM,
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onBranch(w, "develop")
 				h.On("Read", mock.Anything, "package.json", "develop").Return(nil, ErrFileNotFound)
@@ -313,7 +312,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 		},
 		{
 			name: "the host fails to read a companion",
-			eco:  service.EcosystemNPM,
+			eco:  service.ManifestEcosystemNPM,
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onBranch(w, "develop")
 				h.On("Read", mock.Anything, "package.json", "develop").Return(File{Exists: true, Content: stagedPackageJSON}, nil)
@@ -325,7 +324,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 		},
 		{
 			name: "a shrinkwrap that is not JSON",
-			eco:  service.EcosystemNPM,
+			eco:  service.ManifestEcosystemNPM,
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onBranch(w, "develop")
 				h.On("Read", mock.Anything, "package.json", "develop").Return(File{Exists: true, Content: stagedPackageJSON}, nil)
@@ -337,7 +336,7 @@ func TestWorktreeVersionIsStagedRejections(t *testing.T) {
 		},
 		{
 			name: "no version",
-			eco:  service.EcosystemNPM,
+			eco:  service.ManifestEcosystemNPM,
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onBranch(w, "develop")
 				h.On("Read", mock.Anything, "package.json", "develop").Return(File{Exists: true, Content: `{"name": "web"}`}, nil)

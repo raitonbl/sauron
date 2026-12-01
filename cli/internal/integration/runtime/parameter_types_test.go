@@ -2,19 +2,24 @@ package runtime
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-viper/mapstructure/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 func mustGlob(t *testing.T, s string) step.Glob {
@@ -38,7 +43,7 @@ func placeholderOf(name string) string {
 	return "{" + name + "}"
 }
 
-func TestNewTypesHasEveryBuiltin(t *testing.T) {
+func TestNewParameterTypesHasEveryBuiltin(t *testing.T) {
 	types := builtinTypes(t)
 	for _, name := range expression.Names() {
 		t.Run(name, func(t *testing.T) {
@@ -61,11 +66,39 @@ func TestNewTypesHasEveryBuiltin(t *testing.T) {
 			assert.Regexp(t, d.Regexp, sample)
 			assert.Regexp(t, d.Regexp, "x{{ .Values.y }}z", "any value may hold a dynamic value")
 			assert.Equal(t, expression.Quotable(name), pt.quotable)
+			assert.NotEmpty(t, pt.Examples)
 		})
 	}
 }
 
-func TestNewTypesHasTheBlocks(t *testing.T) {
+func TestBuiltinExamplesAreValues(t *testing.T) {
+	types := builtinTypes(t)
+	for _, name := range expression.Names() {
+		for _, example := range types.byName[name].Examples {
+			t.Run(name+" "+example, func(t *testing.T) {
+				// Arrange
+				decl := placeholderOf(name)
+				if name == "enum" {
+					decl = "{enum:AUTO,MANUAL}"
+				}
+				if strings.HasPrefix(example, `"`) {
+					decl = `"` + decl + `"`
+				}
+				d := declare(t, decl, types)
+
+				// Act
+				match := regexp.MustCompile(d.Regexp).FindStringSubmatch(example)
+
+				// Assert
+				require.NotNil(t, match, "%q does not match %q", example, d.Regexp)
+				_, err := d.values(t.Context(), match[1:], nil, nil)
+				assert.NoError(t, err)
+			})
+		}
+	}
+}
+
+func TestNewParameterTypesHasTheBlocks(t *testing.T) {
 	types := builtinTypes(t)
 	for _, name := range []string{"table", "docstring"} {
 		t.Run(name, func(t *testing.T) {
@@ -77,21 +110,23 @@ func TestNewTypesHasTheBlocks(t *testing.T) {
 			assert.True(t, pt.Builtin)
 			assert.NotEmpty(t, pt.Description)
 			assert.NotEmpty(t, pt.Schema)
-			assert.Nil(t, pt.literal, "a block captures nothing")
+			assert.Nil(t, pt.literalPattern, "a block captures nothing")
+			assert.NotEmpty(t, pt.Examples)
 		})
 	}
 }
 
-func TestNewTypesCustom(t *testing.T) {
+func TestNewParameterTypesCustom(t *testing.T) {
 	tests := []struct {
-		name       string
-		typ        config.Type
-		decl       string
-		text       string
-		want       any
-		refused    string
-		wantMsg    string
-		wantSchema map[string]any
+		name         string
+		typ          config.Type
+		decl         string
+		text         string
+		want         any
+		refused      string
+		wantMsg      string
+		wantSchema   map[string]any
+		wantExamples []string
 	}{
 		{
 			name: "a string, quoted, checked by its type", typ: config.Type{Type: config.TypeString, MaxLength: new(3), Description: "A service."},
@@ -106,12 +141,12 @@ func TestNewTypesCustom(t *testing.T) {
 		{
 			name: "a string with an enum, by its values", typ: config.Type{Type: config.TypeString, Enum: []any{"dev", "prod"}},
 			text: "dev", want: "dev", refused: "qa",
-			wantSchema: map[string]any{"type": "string", "enum": []any{"dev", "prod"}},
+			wantSchema: map[string]any{"type": "string", "enum": []any{"dev", "prod"}}, wantExamples: []string{"dev", "prod"},
 		},
 		{
-			name: "an integer", typ: config.Type{Type: config.TypeInteger, Maximum: new(5.0)},
+			name: "an integer", typ: config.Type{Type: config.TypeInteger, Maximum: new(5.0), Examples: []any{3}},
 			text: "5", want: int64(5), refused: "6", wantMsg: `{custom} "6": greater than 5`,
-			wantSchema: map[string]any{"type": "integer", "maximum": 5.0},
+			wantSchema: map[string]any{"type": "integer", "maximum": 5.0, "examples": []any{3}}, wantExamples: []string{"3"},
 		},
 		{
 			name: "a number", typ: config.Type{Type: config.TypeNumber, Minimum: new(0.5)},
@@ -121,13 +156,13 @@ func TestNewTypesCustom(t *testing.T) {
 		{
 			name: "a boolean", typ: config.Type{Type: config.TypeBoolean, Enum: []any{true}},
 			text: "true", want: true, refused: "false", wantMsg: `{custom} "false": not one of true`,
-			wantSchema: map[string]any{"type": "boolean", "enum": []any{true}},
+			wantSchema: map[string]any{"type": "boolean", "enum": []any{true}}, wantExamples: []string{"true"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			types, err := NewTypes(map[string]config.Type{"custom": tt.typ})
+			types, err := NewParameterTypes(map[string]config.Type{"custom": tt.typ})
 			require.NoError(t, err)
 
 			decl := tt.decl
@@ -140,7 +175,7 @@ func TestNewTypesCustom(t *testing.T) {
 
 			// Assert
 			pt := d.types[0]
-			assert.Equal(t, ParameterType{Name: "custom", Description: tt.typ.Description, Schema: tt.wantSchema}, ParameterType{Name: pt.Name, Description: pt.Description, Schema: pt.Schema, Builtin: pt.Builtin})
+			assert.Equal(t, ParameterType{Name: "custom", Description: tt.typ.Description, Schema: tt.wantSchema, Examples: append([]string{}, tt.wantExamples...)}, ParameterType{Name: pt.Name, Description: pt.Description, Schema: pt.Schema, Examples: pt.Examples, Builtin: pt.Builtin})
 			re := regexp.MustCompile(d.Regexp)
 			match := re.FindStringSubmatch(tt.text)
 			require.NotNil(t, match, "%q does not match %q", tt.text, d.Regexp)
@@ -158,12 +193,55 @@ func TestNewTypesCustom(t *testing.T) {
 	}
 }
 
-func TestNewTypesRefuses(t *testing.T) {
+func TestNewParameterTypesRefuses(t *testing.T) {
 	// Act
-	_, err := NewTypes(map[string]config.Type{"pause": {Type: "duration"}})
+	_, err := NewParameterTypes(map[string]config.Type{"pause": {Type: "duration"}})
 
 	// Assert
 	assert.EqualError(t, err, `runtime: type "pause": "duration" is not string, integer, number or boolean`)
+}
+
+// The table the web app's checker reads too.
+func TestCheckValue(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "parameter-values.yaml"))
+	require.NoError(t, err)
+	var rows []struct {
+		Name    string         `yaml:"name"`
+		Schema  map[string]any `yaml:"schema"`
+		Value   string         `yaml:"value"`
+		Error   string         `yaml:"error"`
+		Default any            `yaml:"default"`
+	}
+	require.NoError(t, yaml.Unmarshal(data, &rows))
+	for _, row := range rows {
+		t.Run(row.Name, func(t *testing.T) {
+			// Arrange
+			var typ config.Type
+			require.NoError(t, mapstructure.Decode(row.Schema, &typ))
+			require.Empty(t, typ.Unknown)
+			if row.Default != nil {
+				require.Equal(t, row.Value, config.ValueText(row.Default))
+			}
+
+			// Act
+			err := CheckValue(typ, row.Value)
+
+			// Assert
+			if row.Error == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.EqualError(t, err, row.Error)
+		})
+	}
+}
+
+func TestCheckValueRefusesAnUnknownType(t *testing.T) {
+	// Act
+	err := CheckValue(config.Type{Type: "duration"}, "1m")
+
+	// Assert
+	assert.EqualError(t, err, `runtime: "duration" is not string, integer, number or boolean`)
 }
 
 func TestWithCheck(t *testing.T) {
@@ -185,7 +263,7 @@ func TestWithCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			types, err := NewTypes(nil, WithCheck("status", check, map[string]any{"enum": []any{"OK"}}))
+			types, err := NewParameterTypes(nil, WithCheck("status", check, map[string]any{"enum": []any{"OK"}}))
 			require.NoError(t, err)
 			d := declare(t, "{status}", types)
 
@@ -200,9 +278,9 @@ func TestWithCheck(t *testing.T) {
 	}
 }
 
-func TestTypesAll(t *testing.T) {
+func TestParameterTypesAll(t *testing.T) {
 	// Arrange
-	types, err := NewTypes(map[string]config.Type{"environment": {Type: config.TypeString}})
+	types, err := NewParameterTypes(map[string]config.Type{"environment": {Type: config.TypeString}})
 	require.NoError(t, err)
 
 	// Act
@@ -333,7 +411,7 @@ func TestParameterTypeValueFills(t *testing.T) {
 		t.Run(tt.placeholder+" "+tt.text, func(t *testing.T) {
 			// Arrange
 			d := single(t, tt.placeholder)
-			require.Regexp(t, d.Regexp, quoted(d, tt.text))
+			require.Regexp(t, d.Regexp, asAStepWritesIt(d, tt.text))
 
 			// Act
 			got, err := d.value(0, tt.text, func(s string) (string, error) { return resolve(t.Context(), s) })
@@ -349,16 +427,15 @@ func TestParameterTypeValueFills(t *testing.T) {
 	}
 }
 
-// quoted is text as a step writes the single value of d: between quotes where d quotes
-// it, except a list, whose items carry their own.
-func quoted(d Declaration, text string) string {
+// Between quotes where d quotes its value, except a list, whose items carry their own.
+func asAStepWritesIt(d Declaration, text string) string {
 	if d.Parameters[0].Quoted && !d.types[0].list {
 		return `"` + text + `"`
 	}
 	return text
 }
 
-func TestBoxed(t *testing.T) {
+func TestAsConverter(t *testing.T) {
 	tests := []struct {
 		name    string
 		in      string
@@ -371,7 +448,7 @@ func TestBoxed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			convert := boxed(func(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) })
+			convert := asConverter(func(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) })
 
 			// Act
 			got, err := convert(tt.in)

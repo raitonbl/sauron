@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 const (
@@ -38,7 +38,7 @@ var (
 	LabelsTable  = []step.Column{{Name: columnLabel, Required: true}, {Name: columnValue}}
 )
 
-var sha256Text = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var sha256HexPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 type Variable struct {
 	Name, Value string
@@ -54,15 +54,13 @@ type JobRow struct {
 }
 
 // A nil Size and an empty SHA256 are not checked.
-type Entry struct {
+type EntryRow struct {
 	Glob   step.Glob
 	Size   *step.Size
 	SHA256 string
 }
 
-// readRows reads t as columns and builds a T from each row; a row that fails is named by
-// its first column, as what.
-func readRows[T any](t step.Table, columns []step.Column, what string, build func(step.Row) (T, error)) ([]T, error) {
+func readRows[T any](t step.Table, columns []step.Column, rowKind string, build func(step.Row) (T, error)) ([]T, error) {
 	rows, err := t.Read(columns...)
 	if err != nil {
 		return nil, err
@@ -71,7 +69,7 @@ func readRows[T any](t step.Table, columns []step.Column, what string, build fun
 	for _, r := range rows {
 		v, err := build(r)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s %s: %w", step.ErrTable, what, r.Value(columns[0].Name), err)
+			return nil, fmt.Errorf("%w: %s %s: %w", step.ErrTable, rowKind, r.Value(columns[0].Name), err)
 		}
 		out = append(out, v)
 	}
@@ -125,13 +123,13 @@ func ReadLabels(t step.Table) ([]Label, error) {
 	})
 }
 
-// ReadEntries lowercases each SHA-256.
-func ReadEntries(t step.Table) ([]Entry, error) {
+// Lowercases each SHA-256.
+func ReadEntryRows(t step.Table) ([]EntryRow, error) {
 	return readRows(t, EntriesTable, "entry", readEntry)
 }
 
-func readEntry(c step.Row) (Entry, error) {
-	var e Entry
+func readEntry(c step.Row) (EntryRow, error) {
+	var e EntryRow
 	var err error
 	if e.Glob, err = step.ParseGlob(c.Value(columnEntry)); err != nil {
 		return e, err
@@ -144,7 +142,7 @@ func readEntry(c step.Row) (Entry, error) {
 		e.Size = &size
 	}
 	if s := c.Value(columnSHA256); s != "" {
-		if e.SHA256 = strings.ToLower(s); !sha256Text.MatchString(e.SHA256) {
+		if e.SHA256 = strings.ToLower(s); !sha256HexPattern.MatchString(e.SHA256) {
 			return e, fmt.Errorf("sha256 %q: not 64 hex digits", s)
 		}
 	}

@@ -1,0 +1,14 @@
+[
+  {
+    "name": "billing",
+    "numberOfFeatures": 4
+  },
+  {
+    "name": "deploy",
+    "numberOfFeatures": 1
+  },
+  {
+    "name": "smoke",
+    "numberOfFeatures": 2
+  }
+]

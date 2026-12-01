@@ -11,11 +11,11 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/delfimarime/sauron/cli/internal/app/telemetry"
-	"github.com/delfimarime/sauron/plugin-sdk/extension"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol"
-	"github.com/delfimarime/sauron/plugin-sdk/protocol/extensionpb"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
+	"github.com/raitonbl/sauron/plugin-sdk/extension"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpb"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 type extensionPlugin struct {
@@ -23,7 +23,6 @@ type extensionPlugin struct {
 	relay telemetry.Relay
 }
 
-// The plugin side serves with extension.Serve; Sauron only dispenses.
 func (extensionPlugin) GRPCServer(*goplugin.GRPCBroker, *grpc.Server) error {
 	return errors.New("plugin: Sauron dispenses; the plugin serves")
 }
@@ -37,8 +36,7 @@ func (p extensionPlugin) GRPCClient(_ context.Context, broker *goplugin.GRPCBrok
 type pluginExtension interface {
 	io.Closer
 	Capabilities(ctx context.Context) (pluginCapabilities, error)
-	// Configure sends the settings, and the broker ID of Sauron's trace relay; the
-	// settings the plugin rejects come back as the errors its Factory returned.
+	// Also sends the trace relay's broker ID; rejected settings come back as the Factory's errors.
 	Configure(ctx context.Context, cfg extension.Configuration) error
 	// req.Method is the full gRPC path a Capability names.
 	Execute(ctx context.Context, req extension.Request) (extension.Response, error)
@@ -47,6 +45,7 @@ type pluginExtension interface {
 type pluginCapabilities struct {
 	sentences []extension.Capability
 	schema    extension.Schema
+	metadata  extension.Metadata
 }
 
 type extensionClient struct {
@@ -66,12 +65,11 @@ func (c *extensionClient) Configure(ctx context.Context, cfg extension.Configura
 	if err != nil {
 		return fmt.Errorf("plugin: configure: %w", err)
 	}
-	return fromDiagnostics(resp.GetDiagnostics())
+	return c.settingErrors(resp.GetDiagnostics())
 }
 
-// serveTraceRelay serves the OTLP TraceService on a new broker ID, for the plugin to
-// export its spans to, and returns the ID; 0 when Sauron records no traces. It serves
-// until the plugin stops.
+// Serves the OTLP TraceService on a new broker ID until the plugin stops, for the plugin to
+// export its spans to; 0 when Sauron records no traces.
 func (c *extensionClient) serveTraceRelay() uint32 {
 	if c.relay == nil || c.broker == nil {
 		return 0
@@ -104,7 +102,24 @@ func (c *extensionClient) Capabilities(ctx context.Context) (pluginCapabilities,
 			Expression: expr, Operation: e.GetOperation(), Description: e.GetDescription(), Example: e.GetExample(),
 		})
 	}
-	return pluginCapabilities{sentences: sentences, schema: schema}, nil
+	metadata, err := c.decodeMetadata(resp.GetMetadata())
+	if err != nil {
+		return pluginCapabilities{}, err
+	}
+	return pluginCapabilities{sentences: sentences, schema: schema, metadata: metadata}, nil
+}
+
+// A plugin built with another SDK, or a stale one, may answer no name or version;
+// Serve refuses to serve one, and so does the host.
+func (c *extensionClient) decodeMetadata(m *extensionpb.Metadata) (extension.Metadata, error) {
+	out := extension.Metadata{Name: m.GetName(), Description: m.GetDescription(), Version: m.GetVersion(), Kind: m.GetKind()}
+	if out.Name == "" {
+		return extension.Metadata{}, errors.New("plugin: capabilities: metadata: name is required")
+	}
+	if out.Version == "" {
+		return extension.Metadata{}, errors.New("plugin: capabilities: metadata: version is required")
+	}
+	return out, nil
 }
 
 func (c *extensionClient) Execute(ctx context.Context, req extension.Request) (extension.Response, error) {
@@ -130,7 +145,7 @@ func (c *extensionClient) Close() error {
 	return nil
 }
 
-func fromDiagnostics(diagnostics []*extensionpb.Diagnostic) error {
+func (c *extensionClient) settingErrors(diagnostics []*extensionpb.Diagnostic) error {
 	errs := make([]error, 0, len(diagnostics))
 	for _, d := range diagnostics {
 		if d.GetKey() == "" {

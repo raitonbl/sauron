@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestEngineIsRepository(t *testing.T) {
+func TestEngineIsRepositoryCI(t *testing.T) {
 	tests := []struct {
 		name   string
 		engine Engine
@@ -22,7 +22,7 @@ func TestEngineIsRepository(t *testing.T) {
 			e := tt.engine
 
 			// Act
-			got := e.IsRepository()
+			got := e.IsRepositoryCI()
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -32,7 +32,7 @@ func TestEngineIsRepository(t *testing.T) {
 
 func TestEngineValidateArgoURL(t *testing.T) {
 	argo := func(url string) Engine {
-		return Engine{Kind: KindArgoWorkflows, URL: url, Namespace: "ci", RefParameter: "git-ref"}
+		return Engine{Kind: KindArgoWorkflows, URL: url, Namespace: "ci", GitRefParameter: "git-ref"}
 	}
 	tests := []struct {
 		name    string

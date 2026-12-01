@@ -17,14 +17,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 )
 
-// newRunner is a Runner with a grace short enough for a test to wait it out.
+// Builds a Runner with a grace short enough for a test to wait it out.
 func newRunner(cfg config.Commands) *Runner {
-	r := New(cfg, "SAURON")
-	r.grace = 100 * time.Millisecond
+	r := New(cfg, "SAURON", new(procgroup.Registry))
+	r.terminationGrace = 100 * time.Millisecond
 	return r
 }
 
@@ -44,8 +45,6 @@ func pidIn(t *testing.T, path string) int {
 	return pid
 }
 
-// cancelOnceWritten cancels once the script has written its child's pid to path, and
-// sends when.
 func cancelOnceWritten(ctx context.Context, path string, cancel context.CancelFunc, when chan<- time.Time) {
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
@@ -72,22 +71,22 @@ func TestRunnerRun(t *testing.T) {
 	tests := []struct {
 		name string
 		body string
-		want service.RunResult
+		want service.CommandResult
 	}{
 		{
 			name: "each stream apart",
 			body: "echo out; echo err >&2",
-			want: service.RunResult{Stdout: []byte("out\n"), Stderr: []byte("err\n")},
+			want: service.CommandResult{Stdout: []byte("out\n"), Stderr: []byte("err\n")},
 		},
 		{
 			name: "a non-zero exit is a result",
 			body: "echo failing >&2; exit 3",
-			want: service.RunResult{ExitCode: 3, Stderr: []byte("failing\n")},
+			want: service.CommandResult{ExitCode: 3, Stderr: []byte("failing\n")},
 		},
 		{
 			name: "stdin is closed",
 			body: "if read line; then echo read; else echo eof; fi",
-			want: service.RunResult{Stdout: []byte("eof\n")},
+			want: service.CommandResult{Stdout: []byte("eof\n")},
 		},
 	}
 	for _, tt := range tests {
@@ -244,7 +243,7 @@ func TestRunnerRunOutputOverTheLimit(t *testing.T) {
 			_, err := r.Run(t.Context(), service.Command{Path: script(t, tt.body)})
 
 			// Assert
-			require.ErrorIs(t, err, errOutput)
+			require.ErrorIs(t, err, errOutputTooLong)
 			assert.ErrorContains(t, err, tt.wantMsg)
 			assert.ErrorContains(t, err, "process: ")
 		})
@@ -279,6 +278,37 @@ func TestRunnerRunContextEnd(t *testing.T) {
 			assert.Eventually(t, gone(pidIn(t, pidFile)), 2*time.Second, 10*time.Millisecond)
 		})
 	}
+}
+
+func TestRunnerRegistersItsGroup(t *testing.T) {
+	// Arrange
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	groups := new(procgroup.Registry)
+	r := New(config.Commands{MaxOutput: 1024}, "SAURON", groups)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	registered := make(chan bool, 1)
+	go func() {
+		defer cancel()
+		for !strings.HasSuffix(readFile(pidFile), "\n") && ctx.Err() == nil {
+			time.Sleep(10 * time.Millisecond)
+		}
+		pid, _ := strconv.Atoi(strings.TrimSpace(readFile(pidFile)))
+		registered <- groups.Registered(pid)
+	}()
+
+	// Act
+	_, err := r.Run(ctx, service.Command{Path: script(t, `echo $$ > "$1"; exec sleep 60`), Args: []string{pidFile}})
+
+	// Assert
+	require.ErrorIs(t, err, context.Canceled)
+	assert.True(t, <-registered, "registered while it runs")
+	assert.False(t, groups.Registered(pidIn(t, pidFile)), "registered once it returned")
+}
+
+func readFile(path string) string {
+	b, _ := os.ReadFile(path)
+	return string(b)
 }
 
 func TestRunnerRunCannotStart(t *testing.T) {

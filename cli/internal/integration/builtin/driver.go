@@ -6,13 +6,15 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/argo"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/github"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/gitlab"
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/lifecycle"
+	"go.uber.org/zap"
+
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/argo"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/github"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/gitlab"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
 )
 
 type DriverFactory func(service.CIState) Driver
@@ -22,9 +24,9 @@ type Driver interface {
 	service.Engine
 	service.Repository
 	service.ArtifactSource
-	// Cleanup undoes what the scenario created on the services, the last first. Branches
-	// and runs are always undone; the merge requests only when opts asks for them. An
-	// undo that fails does not stop the others; their errors are joined.
+	// Undoes what the scenario created on the services, the last first. Branches and runs are
+	// always undone; the merge requests only when opts asks for them. An undo that fails does not
+	// stop the others; their errors are joined.
 	Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error
 }
 
@@ -39,21 +41,20 @@ type cleanableEngine interface {
 	Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error
 }
 
-// simpleDriverImplementation drives the repository and an engine that is not its own CI.
-type simpleDriverImplementation struct {
+type externalEngineDriver struct {
 	cleanableEngine
 	cleanableRepository
 }
 
-// Cleanup undoes the engine's runs, then the repository's branches and merge requests
-// they ran on.
-func (d simpleDriverImplementation) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error {
+// Runs first: they ran on the branches and merge requests the repository then undoes.
+func (d externalEngineDriver) Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error {
 	return errors.Join(d.cleanableEngine.Cleanup(ctx, opts), d.cleanableRepository.Cleanup(ctx, opts))
 }
 
-func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory, error) {
+func newDriverFactory(cfg config.Configuration, hc *http.Client, log *zap.Logger) (DriverFactory, error) {
 	logs := expect.WithLogLimit(int64(cfg.Execution.Logs.MaxSize))
 	poll := expect.WithPoll(cfg.Execution.Poll.Initial, cfg.Execution.Poll.Max)
+	ciProgress := expect.WithWatch(watchProgress(log, cfg.Repository.Kind))
 	var repository func(service.CIState) cleanableRepository
 	var ci func(service.CIState) Driver
 	switch cfg.Repository.Kind {
@@ -63,22 +64,22 @@ func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory,
 			return nil, err
 		}
 		repository = func(s service.CIState) cleanableRepository { return gitlab.NewRepository(client, s) }
-		ci = func(s service.CIState) Driver { return gitlab.NewCI(client, s, logs, poll) }
+		ci = func(s service.CIState) Driver { return gitlab.NewCI(client, s, logs, poll, ciProgress) }
 	case config.KindGitHub:
 		client, err := newGithubClient(cfg, hc)
 		if err != nil {
 			return nil, err
 		}
 		repository = func(s service.CIState) cleanableRepository { return github.NewRepository(client, s) }
-		ci = func(s service.CIState) Driver { return github.NewCI(client, hc, s, logs, poll) }
+		ci = func(s service.CIState) Driver { return github.NewCI(client, hc, s, logs, poll, ciProgress) }
 	case "":
-		return nil, ErrNoRepository
+		return nil, errNoRepository
 	default:
 		return nil, fmt.Errorf("builtin: repository: unknown kind %q", cfg.Repository.Kind)
 	}
 
 	e, ok := cfg.Engine()
-	if !ok || e.IsRepository() {
+	if !ok || e.IsRepositoryCI() {
 		return ci, nil
 	}
 
@@ -89,10 +90,11 @@ func newDriverFactory(cfg config.Configuration, hc *http.Client) (DriverFactory,
 			return nil, fmt.Errorf("builtin: engine %q: %w", cfg.EngineName, err)
 		}
 		workflowsURL := argo.WorkflowsURL(e.URL, e.Namespace)
+		engineProgress := expect.WithWatch(watchProgress(log, e.Kind))
 		return func(s service.CIState) Driver {
-			return simpleDriverImplementation{
+			return externalEngineDriver{
 				cleanableRepository: repository(s),
-				cleanableEngine:     argo.NewEngine(client, s, e.RefParameter, workflowsURL, logs, poll),
+				cleanableEngine:     argo.NewEngine(client, s, e.GitRefParameter, workflowsURL, logs, poll, engineProgress),
 			}
 		}, nil
 	default:

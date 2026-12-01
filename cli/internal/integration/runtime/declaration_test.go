@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/plugin-sdk/step"
-	"github.com/delfimarime/sauron/plugin-sdk/step/expression"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
 func TestDeclare(t *testing.T) {
@@ -165,9 +165,9 @@ func TestDeclareAnchorsTheRegexp(t *testing.T) {
 	assert.Equal(t, `^the project "((?:[^\s,"{}]*\{\{(?:[^}]|\}[^}])*\}\})+[^\s,"{}]*|(?:[^"\\]|\\.)*)"$`, d.Regexp)
 }
 
-func everyBase(t *testing.T) Types {
+func everyBase(t *testing.T) ParameterTypes {
 	t.Helper()
-	types, err := NewTypes(map[string]config.Type{
+	types, err := NewParameterTypes(map[string]config.Type{
 		"service":     {Type: config.TypeString, Pattern: "^(api|web)$"},
 		"environment": {Type: config.TypeString, Enum: []any{"dev", "prod"}},
 		"replicas":    {Type: config.TypeInteger, Maximum: new(5.0)},

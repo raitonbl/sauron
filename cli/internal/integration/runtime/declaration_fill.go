@@ -3,12 +3,12 @@ package runtime
 import (
 	"fmt"
 
-	"github.com/delfimarime/sauron/plugin-sdk/step"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 type filler func(string) (string, error)
 
-func fillTable(t step.Table, fill filler) (step.Table, error) {
+func (d Declaration) fillTable(t step.Table, fill filler) (step.Table, error) {
 	if fill == nil {
 		return t, nil
 	}
@@ -37,7 +37,7 @@ func fillTable(t step.Table, fill filler) (step.Table, error) {
 	return out, nil
 }
 
-func fillDocString(doc step.DocString, fill filler) (step.DocString, error) {
+func (d Declaration) fillDocString(doc step.DocString, fill filler) (step.DocString, error) {
 	if fill == nil {
 		return doc, nil
 	}

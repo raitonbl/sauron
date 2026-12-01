@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
 )
 
 func TestCheckJobRow(t *testing.T) {
@@ -72,7 +72,7 @@ func TestCheckJobRow(t *testing.T) {
 			row := tt.row
 
 			// Act
-			pending, err := checkJobRow(row, tt.jobs, member)
+			pending, err := Expectations[int64]{}.checkJobRow(row, tt.jobs, matchesJobOrMember)
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
@@ -111,7 +111,7 @@ func TestCheckJobRows(t *testing.T) {
 			rows := tt.rows
 
 			// Act
-			err := checkJobRows(rows, jobs, member, tt.exactly)
+			err := Expectations[int64]{}.checkJobRows(rows, jobs, matchesJobOrMember, tt.exactly)
 
 			// Assert
 			if tt.wantErrs == nil {

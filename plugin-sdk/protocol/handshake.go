@@ -10,7 +10,7 @@ const KindExtension Kind = "extension"
 // Handshake is the configuration both sides must agree on before Sauron dispenses a
 // plugin. ProtocolVersion changes with any incompatible change to the gRPC contract.
 var Handshake = goplugin.HandshakeConfig{
-	ProtocolVersion:  5,
+	ProtocolVersion:  1,
 	MagicCookieValue: "sauron",
 	MagicCookieKey:   "SAURON_PLUGIN",
 }

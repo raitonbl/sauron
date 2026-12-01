@@ -10,13 +10,13 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-func firstSourceWinsChain() chain {
-	first := entriesSource("first", parseNpmrc("@acme:registry=https://first.example.com/\n//a.example.com/:_authToken=first-a\n"), "")
-	second := entriesSource("second", parseNpmrc("registry=https://second.example.com/\n@acme:registry=https://second-acme.example.com/\n@other:registry=https://second-other.example.com/\n//a.example.com/:_authToken=second-a\n//b.example.com/:_authToken=second-b\n"), "")
-	return chain{sources: []source{first, second}, log: zap.NewNop()}
+func firstSourceWinsChain() configChain {
+	first := sourceFromNpmrcEntries("first", parseNpmrc("@acme:registry=https://first.example.com/\n//a.example.com/:_authToken=first-a\n"), "")
+	second := sourceFromNpmrcEntries("second", parseNpmrc("registry=https://second.example.com/\n@acme:registry=https://second-acme.example.com/\n@other:registry=https://second-other.example.com/\n//a.example.com/:_authToken=second-a\n//b.example.com/:_authToken=second-b\n"), "")
+	return configChain{sources: []configSource{first, second}, log: zap.NewNop()}
 }
 
-func TestChainRegistryFirstSourceWinsPerField(t *testing.T) {
+func TestConfigChainRegistryFirstSourceWinsPerField(t *testing.T) {
 	tests := []struct {
 		name  string
 		scope string
@@ -42,7 +42,7 @@ func TestChainRegistryFirstSourceWinsPerField(t *testing.T) {
 	}
 }
 
-func TestChainAuthorizationFirstSourceWinsPerField(t *testing.T) {
+func TestConfigChainAuthorizationFirstSourceWinsPerField(t *testing.T) {
 	tests := []struct {
 		name string
 		url  string
@@ -67,13 +67,13 @@ func TestChainAuthorizationFirstSourceWinsPerField(t *testing.T) {
 	}
 }
 
-func TestChainLogsTheFileAndNeverTheSecret(t *testing.T) {
+func TestConfigChainLogsTheFileAndNeverTheSecret(t *testing.T) {
 	// Arrange
 	core, logs := observer.New(zap.DebugLevel)
-	c := chain{
-		sources: []source{
-			entriesSource("/home/.npmrc", parseNpmrc("//r.example.com/:_authToken=s3cret\n"), ""),
-			entriesSource("/home/.yarnrc", parseYarnrc("registry \"https://r.example.com/\"\n"), ""),
+	c := configChain{
+		sources: []configSource{
+			sourceFromNpmrcEntries("/home/.npmrc", parseNpmrc("//r.example.com/:_authToken=s3cret\n"), ""),
+			sourceFromNpmrcEntries("/home/.yarnrc", parseYarnClassicRc("registry \"https://r.example.com/\"\n"), ""),
 		},
 		log: zap.New(core),
 	}
@@ -94,12 +94,12 @@ func TestChainLogsTheFileAndNeverTheSecret(t *testing.T) {
 	}
 }
 
-func TestChainLogsNoCredentialOfARegistry(t *testing.T) {
+func TestConfigChainLogsNoCredentialOfARegistry(t *testing.T) {
 	// Arrange
 	t.Setenv("NPM_TEST_PASS", "hunter2")
 	core, logs := observer.New(zap.DebugLevel)
-	c := chain{
-		sources: []source{entriesSource("/home/.npmrc", parseNpmrc("registry=https://alice:${NPM_TEST_PASS}@npm.example.com/path?token=t0k\n"), "")},
+	c := configChain{
+		sources: []configSource{sourceFromNpmrcEntries("/home/.npmrc", parseNpmrc("registry=https://alice:${NPM_TEST_PASS}@npm.example.com/path?token=t0k\n"), "")},
 		log:     zap.New(core),
 	}
 

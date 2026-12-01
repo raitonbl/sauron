@@ -14,10 +14,10 @@ $cmp_host_relay()
 Boundary_End()
 $ctr_plugin()
 
-== the application starts: launch, in run, validate and vocabulary ==
-loop every plugin, one task of the pool each, at most execution.concurrency at once
+== the application starts: launch, in run, validate, the vocabulary commands and the web app ==
+loop every plugin, one task each, within the plugin-start bound
   Rel(cmp_host_registry, cmp_host_launcher, "launch the plugin by its name and file")
-  Rel(cmp_host_launcher, ctr_plugin, "start the binary with none of Sauron's environment; handshake at protocol version 5", "process")
+  Rel(cmp_host_launcher, ctr_plugin, "start the binary with none of Sauron's environment; handshake at protocol version 1", "process")
   Rel(cmp_host_launcher, cmp_host_registry, "the plugin's extension client")
   Rel(cmp_host_registry, cmp_host_client, "Capabilities")
   Rel(cmp_host_client, ctr_plugin, "Capabilities, with no settings", "gRPC")

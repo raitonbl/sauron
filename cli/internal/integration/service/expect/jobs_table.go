@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/plugin-sdk/pkg/watch"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
-func readsStart(rows []service.JobRow) bool {
+func (x Expectations[ID]) readsStart(rows []service.JobRow) bool {
 	for _, r := range rows {
 		if r.Start != "" {
 			return true
@@ -18,7 +19,7 @@ func readsStart(rows []service.JobRow) bool {
 	return false
 }
 
-func readsStage(rows []service.JobRow) bool {
+func (x Expectations[ID]) readsStage(rows []service.JobRow) bool {
 	for _, r := range rows {
 		if r.Stage != "" {
 			return true
@@ -27,13 +28,12 @@ func readsStage(rows []service.JobRow) bool {
 	return false
 }
 
-// checkJobRows checks every row, and, for an exact table, that no other job exists.
 // A row that can no longer hold fails the table at once, with every such row named.
-func checkJobRows(rows []service.JobRow, jobs []Job, match matcher, exactly bool) error {
+func (x Expectations[ID]) checkJobRows(rows []service.JobRow, jobs []Job, match jobRefMatcher, exactly bool) error {
 	var pending []string
 	var failed []error
 	for _, r := range rows {
-		p, err := checkJobRow(r, jobs, match)
+		p, err := x.checkJobRow(r, jobs, match)
 		switch {
 		case err != nil:
 			failed = append(failed, fmt.Errorf("job %s: %w", r.Name, err))
@@ -42,7 +42,7 @@ func checkJobRows(rows []service.JobRow, jobs []Job, match matcher, exactly bool
 		}
 	}
 	if exactly {
-		failed = append(failed, unlistedJobs(rows, jobs, match)...)
+		failed = append(failed, x.unlistedJobs(rows, jobs, match)...)
 	}
 	if len(failed) > 0 {
 		return errors.Join(failed...)
@@ -53,19 +53,18 @@ func checkJobRows(rows []service.JobRow, jobs []Job, match matcher, exactly bool
 	return nil
 }
 
-// checkJobRow checks one row against every job its reference names. It returns what
-// it still waits for, or "" once the row holds.
-func checkJobRow(r service.JobRow, jobs []Job, match matcher) (string, error) {
-	named := selectJobs(jobs, r.Name, match)
+// It returns what the row still waits for, or "" once it holds.
+func (x Expectations[ID]) checkJobRow(r service.JobRow, jobs []Job, match jobRefMatcher) (string, error) {
+	named := x.selectJobs(jobs, r.Name, match)
 	if len(named) == 0 {
 		return fmt.Sprintf("no job %q yet", r.Name), nil
 	}
 	for _, j := range named {
 		checks := []func() (string, error){
-			func() (string, error) { return checkStage(r, j) },
-			func() (string, error) { return checkStart(r, j) },
-			func() (string, error) { return checkStatus(r, j) },
-			func() (string, error) { return checkRunsAfter(r, j, jobs, match) },
+			func() (string, error) { return x.checkStage(r, j) },
+			func() (string, error) { return x.checkStart(r, j) },
+			func() (string, error) { return x.checkStatus(r, j) },
+			func() (string, error) { return x.checkRunsAfter(r, j, jobs, match) },
 		}
 		for _, c := range checks {
 			if p, err := c(); err != nil || p != "" {
@@ -76,31 +75,31 @@ func checkJobRow(r service.JobRow, jobs []Job, match matcher) (string, error) {
 	return "", nil
 }
 
-func checkStage(r service.JobRow, j Job) (string, error) {
+func (x Expectations[ID]) checkStage(r service.JobRow, j Job) (string, error) {
 	if r.Stage != "" && j.Stage != r.Stage {
-		return "", fmt.Errorf("%w: %s is in stage %q, expected %q", ErrNotMet, j.Name, j.Stage, r.Stage)
+		return "", &step.MismatchError{Expected: fmt.Sprintf("stage %q", r.Stage), Actual: fmt.Sprintf("stage %q", j.Stage), Err: fmt.Errorf("%w: %s is in stage %q, expected %q", ErrNotMet, j.Name, j.Stage, r.Stage)}
 	}
 	return "", nil
 }
 
-func checkStart(r service.JobRow, j Job) (string, error) {
+func (x Expectations[ID]) checkStart(r service.JobRow, j Job) (string, error) {
 	switch {
 	case r.Start == "":
 		return "", nil
 	case j.Start == "":
 		return fmt.Sprintf("the start of job %q is not known yet", j.Name), nil
 	case j.Start != r.Start:
-		return "", fmt.Errorf("%w: %s starts %s, expected %s", ErrNotMet, j.Name, j.Start, r.Start)
+		return "", &step.MismatchError{Expected: string(r.Start), Actual: string(j.Start), Err: fmt.Errorf("%w: %s starts %s, expected %s", ErrNotMet, j.Name, j.Start, r.Start)}
 	default:
 		return "", nil
 	}
 }
 
-func checkStatus(r service.JobRow, j Job) (string, error) {
+func (x Expectations[ID]) checkStatus(r service.JobRow, j Job) (string, error) {
 	if r.Status == "" {
 		return "", nil
 	}
-	got, err := j.state()
+	got, err := j.statusOrErr()
 	if err != nil {
 		return "", err
 	}
@@ -111,18 +110,16 @@ func checkStatus(r service.JobRow, j Job) (string, error) {
 	return fmt.Sprintf("job %q is %s", j.Name, got), nil
 }
 
-// checkRunsAfter checks that j did not start before every job it runs after had
-// completed, from the times the provider reports. A job that has not started holds
-// once those jobs have completed. It proves the order of execution, not a declared
-// dependency.
-func checkRunsAfter(r service.JobRow, j Job, jobs []Job, match matcher) (string, error) {
+// It proves the order of execution, from the times the provider reports, not a declared
+// dependency. A job that has not started holds once the jobs it runs after have completed.
+func (x Expectations[ID]) checkRunsAfter(r service.JobRow, j Job, jobs []Job, match jobRefMatcher) (string, error) {
 	for _, ref := range r.RunsAfter {
-		deps := selectJobs(jobs, ref, match)
+		deps := x.selectJobs(jobs, ref, match)
 		if len(deps) == 0 {
 			return fmt.Sprintf("no job %q yet", ref), nil
 		}
 		for _, d := range deps {
-			st, err := d.state()
+			st, err := d.statusOrErr()
 			if err != nil {
 				return "", err
 			}
@@ -132,14 +129,14 @@ func checkRunsAfter(r service.JobRow, j Job, jobs []Job, match matcher) (string,
 			case j.StartedAt == nil:
 				continue
 			case !st.IsFinal() || (d.FinishedAt != nil && d.FinishedAt.After(*j.StartedAt)):
-				return "", fmt.Errorf("%w: %s started before %s completed", ErrNotMet, j.Name, d.Name)
+				return "", &step.MismatchError{Expected: "starts after " + d.Name + " completed", Actual: "started before " + d.Name + " completed", Err: fmt.Errorf("%w: %s started before %s completed", ErrNotMet, j.Name, d.Name)}
 			}
 		}
 	}
 	return "", nil
 }
 
-func unlistedJobs(rows []service.JobRow, jobs []Job, match matcher) []error {
+func (x Expectations[ID]) unlistedJobs(rows []service.JobRow, jobs []Job, match jobRefMatcher) []error {
 	var out []error
 	for _, j := range jobs {
 		listed := false
@@ -147,7 +144,7 @@ func unlistedJobs(rows []service.JobRow, jobs []Job, match matcher) []error {
 			listed = listed || match(r.Name, j.Name)
 		}
 		if !listed {
-			out = append(out, fmt.Errorf("%w: job %s is not in the table", ErrNotMet, j.Name))
+			out = append(out, &step.MismatchError{Expected: "only the jobs in the table", Actual: "job " + j.Name, Err: fmt.Errorf("%w: job %s is not in the table", ErrNotMet, j.Name)})
 		}
 	}
 	return out

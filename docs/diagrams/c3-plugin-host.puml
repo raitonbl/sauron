@@ -22,7 +22,7 @@ Container_Boundary(cli, "Sauron CLI") {
 $ctr_plugin()
 
 Rel(cmp_int_catalog, cmp_host_registry, "Reads the plugins' definitions from")
-Rel(cmp_host_registry, cmp_run_app, "Launches each plugin as a task of the worker pool of")
+Rel(cmp_host_registry, cmp_run_app, "Launches each plugin within the plugin-start bound of")
 Rel(cmp_host_registry, cmp_run_config, "Reads the SAURON_PLUGIN_* variables from the Configuration of; adds each sensitive setting to the secret mask of")
 Rel(cmp_host_registry, cmp_host_launcher, "Launches each plugin with")
 Rel(cmp_host_registry, cmp_host_client, "Reads capabilities, configures and executes through")

@@ -13,19 +13,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/app/config"
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/archive"
 )
 
 const tooLarge = "extracts to more than archive.max_extracted_size"
 
-// codec is a Codec whose streams are a "CODEC <name>\n" line, then the content as it is.
+// A Codec whose streams are a "CODEC <name>\n" line, then the content as it is.
 type codec struct {
 	openErr error
-	// failAfter, when positive, fails the stream with errBoom after that many bytes.
-	failAfter int
-	// closes counts the decompressor's closes, when set.
-	closes *int
+	// When positive, fails the stream with errBoom after that many bytes.
+	failAfter  int
+	closeCount *int
 }
 
 func (codec) Name() string { return "codec" }
@@ -48,7 +47,7 @@ func (c codec) NewReader(r io.Reader) (io.ReadCloser, error) {
 	if c.failAfter > 0 {
 		content = io.MultiReader(io.LimitReader(br, int64(c.failAfter)), iotest.ErrReader(errBoom))
 	}
-	return decompressor{r: content, closes: c.closes}, nil
+	return decompressor{r: content, closeCount: c.closeCount}, nil
 }
 
 type named struct{ codec }
@@ -60,35 +59,33 @@ func (named) EntryName(head []byte) string {
 
 type detecting struct {
 	codec
-	accept bool
-	// asked records the call, when set.
-	asked *bool
+	accept           bool
+	detectFileCalled *bool
 }
 
 func (d detecting) DetectFile(_ context.Context, file io.Reader) bool {
-	if d.asked != nil {
-		*d.asked = true
+	if d.detectFileCalled != nil {
+		*d.detectFileCalled = true
 	}
 	b, _ := io.ReadAll(file)
 	return d.accept && len(b) > 0
 }
 
 type decompressor struct {
-	r      io.Reader
-	closes *int
+	r          io.Reader
+	closeCount *int
 }
 
 func (d decompressor) Read(p []byte) (int, error) { return d.r.Read(p) }
 
 func (d decompressor) Close() error {
-	if d.closes != nil {
-		*d.closes++
+	if d.closeCount != nil {
+		*d.closeCount++
 	}
 	return nil
 }
 
-// lines is a StreamFormat whose archives are its magic and a newline, then one
-// "name=body" line per entry.
+// A StreamFormat whose archives are its magic and a newline, then one "name=body" line per entry.
 type lines struct {
 	magic   string
 	openErr error
@@ -126,12 +123,11 @@ func (r linesReader) Walk(fn func(archive.Entry, io.Reader) error) error {
 
 func (linesReader) Close() error { return nil }
 
-// stream is content compressed with codec, recording name.
 func stream(name, content string) []byte {
 	return []byte("CODEC " + name + "\n" + content)
 }
 
-// file is a reader of content named path, as the engine's *os.File is.
+// A reader of content named path, as the engine's *os.File is.
 type file struct {
 	*bytes.Reader
 	path string
@@ -139,8 +135,7 @@ type file struct {
 
 func (f file) Name() string { return f.path }
 
-// opener opens content with f: as a file, whose name path gives the way the engine's
-// *os.File does (none when empty), or as a stream.
+// Opens content as a file (named path, as the engine's *os.File is; none when empty) or as a stream.
 type opener func(ctx context.Context, f Format, content []byte, budget *archive.Budget) (archive.Reader, error)
 
 func asFile(path string) opener {
@@ -196,14 +191,14 @@ func TestFormatDetectFile(t *testing.T) {
 		{name: "a file named with the extension, refused", codec: detecting{}, path: "/tmp/notes.cd", wantAsked: true},
 		{name: "a file named otherwise is not asked", codec: detecting{accept: true}, path: "/tmp/notes.bin"},
 		{name: "a reader without a name is not asked", codec: detecting{accept: true}},
-		{name: "a codec that is not a FileDetector", codec: codec{}, path: "/tmp/notes.cd"},
+		{name: "a codec that is not a fileDetector", codec: codec{}, path: "/tmp/notes.cd"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			asked := false
 			if d, ok := tc.codec.(detecting); ok {
-				d.asked = &asked
+				d.detectFileCalled = &asked
 				tc.codec = d
 			}
 			var r io.ReaderAt = bytes.NewReader(content)
@@ -221,15 +216,11 @@ func TestFormatDetectFile(t *testing.T) {
 	}
 }
 
-// TestFormatContext checks a done ctx stops what the composition inflates, the inner
-// format's skips of entries no one reads included.
-func TestFormatContext(t *testing.T) {
-	// unread is over every buffer between the decompressor and the inner format.
+func TestFormatStopsOnDoneContext(t *testing.T) {
+	// Over every buffer between the decompressor and the inner format.
 	unread := "LINES\n" + strings.Repeat("a="+strings.Repeat("0", 100)+"\n", 1000)
 	tests := []struct {
-		name string
-		// onEntry is called at each entry the walk reaches; before is called with the cancel
-		// before the call.
+		name    string
 		before  func(cancel context.CancelFunc)
 		onEntry func(cancel context.CancelFunc)
 	}{
@@ -377,8 +368,7 @@ func TestFormatOpen(t *testing.T) {
 	}
 }
 
-// TestFormatClose checks the decompressor is closed once, whatever the stream holds.
-func TestFormatClose(t *testing.T) {
+func TestFormatClosesDecompressorOnce(t *testing.T) {
 	tests := []struct {
 		name    string
 		inner   lines
@@ -393,7 +383,7 @@ func TestFormatClose(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			closes := 0
-			f := New(codec{closes: &closes}, tc.inner)
+			f := New(codec{closeCount: &closes}, tc.inner)
 
 			// Act
 			r, err := f.Open(t.Context(), bytes.NewReader(tc.content), int64(len(tc.content)), nil)
@@ -408,8 +398,6 @@ func TestFormatClose(t *testing.T) {
 	}
 }
 
-// TestFormatBudget checks the budget bounds what a walk inflates, whether or not its
-// entries are read, opened as a file or as a stream.
 func TestFormatBudget(t *testing.T) {
 	unread := "LINES\n" + strings.Repeat("a="+strings.Repeat("0", 100)+"\n", 100)
 	zeros := string(make([]byte, 1<<20))
@@ -456,8 +444,7 @@ func TestFormatBudget(t *testing.T) {
 	}
 }
 
-// eofOnce is a reader that ends with io.EOF, then fails if read again, as an lz4 stream
-// does.
+// A reader that ends with io.EOF, then fails if read again, as an lz4 stream does.
 type eofOnce struct {
 	data  string
 	ended bool
@@ -473,9 +460,9 @@ func (e *eofOnce) Read(p []byte) (int, error) {
 
 func (*eofOnce) WriteTo(io.Writer) (int64, error) { return 0, errBoom }
 
-func TestSticky(t *testing.T) {
+func TestStickyErrorReader(t *testing.T) {
 	// Arrange
-	s := &sticky{r: &eofOnce{data: "hello"}}
+	s := &stickyErrorReader{r: &eofOnce{data: "hello"}}
 	var got bytes.Buffer
 
 	// Act
@@ -492,8 +479,6 @@ func TestSticky(t *testing.T) {
 	assert.False(t, writerTo)
 }
 
-// TestFormatWithArchiver checks the composition end to end, through the engine, whose
-// own rules archive_test.go tests.
 func TestFormatWithArchiver(t *testing.T) {
 	tests := []struct {
 		name    string

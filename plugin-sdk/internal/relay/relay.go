@@ -16,7 +16,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"google.golang.org/grpc"
 
-	"github.com/delfimarime/sauron/plugin-sdk/protocol"
+	"github.com/raitonbl/sauron/plugin-sdk/protocol"
 )
 
 // relayTimeout bounds one export of a plugin's span to Sauron's local relay.

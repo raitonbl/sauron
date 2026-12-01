@@ -12,8 +12,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-// writeOTLPJSONLines encodes each span, with its resource and scope, as one line of OTLP JSON
-// and passes it to write; a span that does not encode is skipped and its error returned.
+// A span that fails to encode is skipped, and its error returned with the others'.
 func writeOTLPJSONLines(spans []*tracepb.ResourceSpans, write func(s *tracepb.Span, line []byte) error) error {
 	var errs []error
 	for _, rs := range spans {
@@ -37,7 +36,7 @@ func writeOTLPJSONLines(spans []*tracepb.ResourceSpans, write func(s *tracepb.Sp
 
 var otlpIDFields = []string{"traceId", "spanId", "parentSpanId"}
 
-// otlpJSONLine is data in OTLP's JSON encoding, which differs from protobuf's JSON mapping in
+// Encodes data in OTLP's JSON encoding, which differs from protobuf's JSON mapping in
 // two ways: ids are hex, not base64, and enums are numbers, not names.
 func otlpJSONLine(data *tracepb.TracesData) ([]byte, error) {
 	b, err := protojson.MarshalOptions{UseEnumNumbers: true}.Marshal(data)

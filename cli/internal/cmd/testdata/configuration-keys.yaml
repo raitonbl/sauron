@@ -1,0 +1,260 @@
+apiVersion: sauron.raitonbl.github.io/v1alpha1
+kind: ConfigurationKeys
+metadata:
+  cli:
+    version: 0.0.1-SNAPSHOT
+    hash: abc
+spec:
+  keys:
+    - path: archive.max_entries
+      type: integer
+      default: 100000
+      env: SAURON_ARCHIVE_MAX_ENTRIES
+    - path: archive.max_extracted_size
+      type: size
+      default: 2GiB
+      env: SAURON_ARCHIVE_MAX_EXTRACTED_SIZE
+    - path: archive.max_saved_entry_size
+      type: size
+      default: 1MiB
+      env: SAURON_ARCHIVE_MAX_SAVED_ENTRY_SIZE
+    - path: engines.<name>.$ref
+      type: string
+    - path: engines.<name>.default
+      type: boolean
+      env: SAURON_ENGINES_<NAME>_DEFAULT
+    - path: engines.<name>.kind
+      type: string
+      env: SAURON_ENGINES_<NAME>_KIND
+    - path: engines.<name>.namespace
+      type: string
+      env: SAURON_ENGINES_<NAME>_NAMESPACE
+    - path: engines.<name>.refParameter
+      type: string
+      env: SAURON_ENGINES_<NAME>_REFPARAMETER
+    - path: engines.<name>.token
+      type: string
+      env: SAURON_ENGINES_<NAME>_TOKEN
+      secret: true
+    - path: engines.<name>.url
+      type: string
+      env: SAURON_ENGINES_<NAME>_URL
+    - path: execution.commands.environment
+      type: list
+      env: SAURON_EXECUTION_COMMANDS_ENVIRONMENT
+    - path: execution.commands.max_output
+      type: size
+      default: 1MiB
+      env: SAURON_EXECUTION_COMMANDS_MAX_OUTPUT
+    - path: execution.logs.max_size
+      type: size
+      default: 64MiB
+      env: SAURON_EXECUTION_LOGS_MAX_SIZE
+    - path: execution.poll.initial
+      type: duration
+      default: 1s
+      env: SAURON_EXECUTION_POLL_INITIAL
+    - path: execution.poll.max
+      type: duration
+      default: 5s
+      env: SAURON_EXECUTION_POLL_MAX
+    - path: execution.post_execution_cleanup.enabled
+      type: boolean
+      default: true
+      env: SAURON_EXECUTION_POST_EXECUTION_CLEANUP_ENABLED
+    - path: execution.scenario_timeout
+      type: duration
+      default: 30m
+      env: SAURON_EXECUTION_SCENARIO_TIMEOUT
+    - path: home
+      type: string
+      default: ~/.sauron
+      env: SAURON_HOME
+    - path: http.download.backoff
+      type: duration
+      default: 2s
+      env: SAURON_HTTP_DOWNLOAD_BACKOFF
+    - path: http.download.connect_timeout
+      type: duration
+      default: 10s
+      env: SAURON_HTTP_DOWNLOAD_CONNECT_TIMEOUT
+    - path: http.download.max_attempts
+      type: integer
+      default: 3
+      env: SAURON_HTTP_DOWNLOAD_MAX_ATTEMPTS
+    - path: http.download.max_size
+      type: size
+      default: 1GiB
+      env: SAURON_HTTP_DOWNLOAD_MAX_SIZE
+    - path: http.download.read_timeout
+      type: duration
+      default: 30s
+      env: SAURON_HTTP_DOWNLOAD_READ_TIMEOUT
+    - path: http.proxy.no_proxy
+      type: list
+      env: SAURON_HTTP_PROXY_NO_PROXY
+    - path: http.proxy.password
+      type: string
+      env: SAURON_HTTP_PROXY_PASSWORD
+      secret: true
+    - path: http.proxy.url
+      type: string
+      env: SAURON_HTTP_PROXY_URL
+    - path: http.proxy.username
+      type: string
+      env: SAURON_HTTP_PROXY_USERNAME
+    - path: http.servers.<name>.security.header
+      type: string
+      env: SAURON_HTTP_SERVERS_<NAME>_SECURITY_HEADER
+    - path: http.servers.<name>.security.password
+      type: string
+      env: SAURON_HTTP_SERVERS_<NAME>_SECURITY_PASSWORD
+      secret: true
+    - path: http.servers.<name>.security.server
+      type: string
+      env: SAURON_HTTP_SERVERS_<NAME>_SECURITY_SERVER
+    - path: http.servers.<name>.security.token
+      type: string
+      env: SAURON_HTTP_SERVERS_<NAME>_SECURITY_TOKEN
+      secret: true
+    - path: http.servers.<name>.security.type
+      type: string
+      env: SAURON_HTTP_SERVERS_<NAME>_SECURITY_TYPE
+    - path: http.servers.<name>.security.username
+      type: string
+      env: SAURON_HTTP_SERVERS_<NAME>_SECURITY_USERNAME
+    - path: http.servers.<name>.security.value
+      type: string
+      env: SAURON_HTTP_SERVERS_<NAME>_SECURITY_VALUE
+      secret: true
+    - path: http.servers.<name>.url
+      type: string
+      env: SAURON_HTTP_SERVERS_<NAME>_URL
+    - path: http.tls.ca_file
+      type: string
+      env: SAURON_HTTP_TLS_CA_FILE
+    - path: http.tls.insecure_skip_verify
+      type: boolean
+      default: false
+      env: SAURON_HTTP_TLS_INSECURE_SKIP_VERIFY
+    - path: log.level
+      type: string
+      default: info
+      env: SAURON_LOG_LEVEL
+    - path: plugins.<name>.file
+      type: string
+      env: SAURON_PLUGINS_<NAME>_FILE
+    - path: plugins.<name>.settings
+      type: object
+    - path: registries.container.backoff
+      type: duration
+      default: 2s
+      env: SAURON_REGISTRIES_CONTAINER_BACKOFF
+    - path: registries.container.max_attempts
+      type: integer
+      default: 3
+      env: SAURON_REGISTRIES_CONTAINER_MAX_ATTEMPTS
+    - path: registries.container.platform
+      type: string
+      default: linux/<host arch>
+      env: SAURON_REGISTRIES_CONTAINER_PLATFORM
+    - path: registries.container.provider
+      type: string
+      default: docker
+      env: SAURON_REGISTRIES_CONTAINER_PROVIDER
+    - path: registries.container.pull_wait
+      type: duration
+      default: 1m
+      env: SAURON_REGISTRIES_CONTAINER_PULL_WAIT
+    - path: registries.maven.backoff
+      type: duration
+      default: 2s
+      env: SAURON_REGISTRIES_MAVEN_BACKOFF
+    - path: registries.maven.max_attempts
+      type: integer
+      default: 3
+      env: SAURON_REGISTRIES_MAVEN_MAX_ATTEMPTS
+    - path: registries.maven.pull_wait
+      type: duration
+      default: 1m
+      env: SAURON_REGISTRIES_MAVEN_PULL_WAIT
+    - path: registries.maven.server
+      type: string
+      env: SAURON_REGISTRIES_MAVEN_SERVER
+    - path: registries.npm.backoff
+      type: duration
+      default: 2s
+      env: SAURON_REGISTRIES_NPM_BACKOFF
+    - path: registries.npm.client
+      type: string
+      default: auto
+      env: SAURON_REGISTRIES_NPM_CLIENT
+    - path: registries.npm.max_attempts
+      type: integer
+      default: 3
+      env: SAURON_REGISTRIES_NPM_MAX_ATTEMPTS
+    - path: registries.npm.pull_wait
+      type: duration
+      default: 1m
+      env: SAURON_REGISTRIES_NPM_PULL_WAIT
+    - path: registries.npm.server
+      type: string
+      env: SAURON_REGISTRIES_NPM_SERVER
+    - path: repository.commit_message
+      type: string
+      default: 'test(sauron): change made by sauron-cli execution {{ .Execution.Name }} ({{ .Execution.ID }})'
+      env: SAURON_REPOSITORY_COMMIT_MESSAGE
+    - path: repository.kind
+      type: string
+      env: SAURON_REPOSITORY_KIND
+    - path: repository.token
+      type: string
+      env: SAURON_REPOSITORY_TOKEN
+      secret: true
+    - path: repository.url
+      type: string
+      env: SAURON_REPOSITORY_URL
+    - path: types.<name>.description
+      type: string
+      env: SAURON_TYPES_<NAME>_DESCRIPTION
+    - path: types.<name>.enum
+      type: list
+      env: SAURON_TYPES_<NAME>_ENUM
+    - path: types.<name>.examples
+      type: list
+      env: SAURON_TYPES_<NAME>_EXAMPLES
+    - path: types.<name>.exclusiveMaximum
+      type: number
+      env: SAURON_TYPES_<NAME>_EXCLUSIVEMAXIMUM
+    - path: types.<name>.exclusiveMinimum
+      type: number
+      env: SAURON_TYPES_<NAME>_EXCLUSIVEMINIMUM
+    - path: types.<name>.format
+      type: string
+      env: SAURON_TYPES_<NAME>_FORMAT
+    - path: types.<name>.maxLength
+      type: integer
+      env: SAURON_TYPES_<NAME>_MAXLENGTH
+    - path: types.<name>.maximum
+      type: number
+      env: SAURON_TYPES_<NAME>_MAXIMUM
+    - path: types.<name>.minLength
+      type: integer
+      env: SAURON_TYPES_<NAME>_MINLENGTH
+    - path: types.<name>.minimum
+      type: number
+      env: SAURON_TYPES_<NAME>_MINIMUM
+    - path: types.<name>.pattern
+      type: string
+      env: SAURON_TYPES_<NAME>_PATTERN
+    - path: types.<name>.type
+      type: string
+      env: SAURON_TYPES_<NAME>_TYPE
+    - path: web.port
+      type: integer
+      default: 7878
+      env: SAURON_WEB_PORT
+    - path: web.work_directory
+      type: string
+      default: ~/.sauron/collections
+      env: SAURON_WEB_WORK_DIRECTORY

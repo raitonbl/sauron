@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
-	archivetar "github.com/delfimarime/sauron/cli/internal/integration/builtin/archive/tar"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/archive"
+	archivetar "github.com/raitonbl/sauron/cli/internal/integration/builtin/archive/tar"
 )
 
 func gzipOf(t *testing.T, name string, content []byte) []byte {

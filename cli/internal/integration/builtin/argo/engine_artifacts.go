@@ -6,15 +6,16 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/service"
-	"github.com/delfimarime/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
+	"github.com/raitonbl/sauron/plugin-sdk/step"
 )
 
 // Artifacts are checked by name: the workflow's are its global outputs, a step's its
 // output artifacts. Both need an artifact repository configured on Argo.
 
 func (e *Engine) WorkflowShouldHaveTheArtifacts(ctx context.Context, artifacts []string) error {
-	return e.AwaitArtifacts(ctx, artifacts, e.workflowArtifacts)
+	return e.AwaitWorkflowArtifacts(ctx, artifacts, e.workflowArtifacts)
 }
 
 func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, names []string) error {
@@ -25,10 +26,10 @@ func (e *Engine) JobShouldHaveTheArtifacts(ctx context.Context, job string, name
 		}
 		var missing []error
 		for _, j := range jobs {
-			have := artifactNames(wf.Status.Nodes[j.Key].Outputs)
+			have := wf.Status.Nodes[j.Key].Outputs.artifactNames()
 			for _, n := range names {
 				if !slices.Contains(have, n) {
-					missing = append(missing, fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, n))
+					missing = append(missing, &step.MismatchError{Expected: fmt.Sprintf("artifact %q", n), Actual: "no such artifact", Err: fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, n)})
 				}
 			}
 		}
@@ -41,21 +42,10 @@ func (e *Engine) workflowArtifacts(ctx context.Context, name string) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	return artifactNames(wf.Status.Outputs), nil
+	return wf.Status.Outputs.artifactNames(), nil
 }
 
-func artifactNames(o *Outputs) []string {
-	if o == nil {
-		return nil
-	}
-	names := make([]string, 0, len(o.Artifacts))
-	for _, a := range o.Artifacts {
-		names = append(names, a.Name)
-	}
-	return names
-}
-
-var errDownloadArtifacts = fmt.Errorf("%w: downloading artifacts", ErrUnsupported)
+var errDownloadArtifacts = fmt.Errorf("%w: downloading artifacts", errUnsupported)
 
 func (*Engine) WorkflowArtifact(context.Context, string) (service.Artifact, error) {
 	return service.Artifact{}, errDownloadArtifacts

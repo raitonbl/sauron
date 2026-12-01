@@ -1,0 +1,10 @@
+package mock
+
+import "github.com/stretchr/testify/mock"
+
+type MockBasedWriter struct{ mock.Mock }
+
+func (m *MockBasedWriter) Write(p []byte) (int, error) {
+	args := m.Called(p)
+	return args.Int(0), args.Error(1)
+}

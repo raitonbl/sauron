@@ -8,11 +8,11 @@ import (
 	"errors"
 	"io"
 
-	"github.com/delfimarime/sauron/cli/internal/integration/builtin/archive"
+	"github.com/raitonbl/sauron/cli/internal/integration/builtin/archive"
 )
 
-// magics are the first bytes of an archive: a first entry's local header, or the end of
-// an archive with no entry.
+// The first bytes of an archive: a first entry's local header, or the end of an archive with no
+// entry.
 var magics = [][]byte{[]byte("PK\x03\x04"), []byte("PK\x05\x06")}
 
 type Format struct{}
@@ -28,8 +28,8 @@ func (Format) Detect(_ context.Context, head []byte) bool {
 	return false
 }
 
-// DetectFile finds the central directory from the end, so a zip behind a prefix, such as
-// an executable jar or a self-extracting zip, is read too.
+// Finds the central directory from the end, so a zip behind a prefix, such as an executable jar or
+// a self-extracting zip, is read too.
 func (Format) DetectFile(_ context.Context, r io.ReaderAt, size int64) bool {
 	_, err := newReader(r, size)
 	return err == nil
@@ -58,7 +58,7 @@ type reader struct {
 
 func (z reader) Walk(fn func(e archive.Entry, content io.Reader) error) error {
 	for _, f := range z.r.File {
-		if err := visit(f, fn); err != nil {
+		if err := z.visit(f, fn); err != nil {
 			return err
 		}
 	}
@@ -67,20 +67,19 @@ func (z reader) Walk(fn func(e archive.Entry, content io.Reader) error) error {
 
 func (reader) Close() error { return nil }
 
-func visit(f *zip.File, fn func(e archive.Entry, content io.Reader) error) error {
-	content := &lazy{f: f}
+func (z reader) visit(f *zip.File, fn func(e archive.Entry, content io.Reader) error) error {
+	content := &lazyEntryContent{f: f}
 	defer content.close()
 	return fn(archive.Entry{Name: f.Name, Mode: f.Mode()}, content)
 }
 
-// lazy opens its entry on the first read, so an entry the engine does not read is never
-// decompressed.
-type lazy struct {
+// Opened on the first read, so an entry the engine does not read is never decompressed.
+type lazyEntryContent struct {
 	f  *zip.File
 	rc io.ReadCloser
 }
 
-func (l *lazy) Read(p []byte) (int, error) {
+func (l *lazyEntryContent) Read(p []byte) (int, error) {
 	if l.rc == nil {
 		rc, err := l.f.Open()
 		if err != nil {
@@ -91,7 +90,7 @@ func (l *lazy) Read(p []byte) (int, error) {
 	return l.rc.Read(p) //nolint:wrapcheck // io.Copy relies on io.EOF unwrapped
 }
 
-func (l *lazy) close() {
+func (l *lazyEntryContent) close() {
 	if l.rc != nil {
 		_ = l.rc.Close()
 	}

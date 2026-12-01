@@ -1,0 +1,37 @@
+{
+  "state": "INVALID",
+  "feature": [
+    {
+      "path": "gitlab/merge_request.feature",
+      "name": "Merge request pipelines",
+      "numberOfScenarios": 7
+    },
+    {
+      "path": "approvals.feature",
+      "name": "Manual approvals",
+      "numberOfScenarios": 4,
+      "problem": [
+        {
+          "type": "UNDEFINED-STEP",
+          "line": 14,
+          "reason": "no sentence matches \"the approver \\\"lead\\\" approves the job\""
+        }
+      ]
+    },
+    {
+      "path": "release/tags.feature",
+      "name": "Tag releases",
+      "numberOfScenarios": 6
+    },
+    {
+      "path": "gitlab/schedules.feature",
+      "name": "Scheduled pipelines",
+      "numberOfScenarios": 5
+    },
+    {
+      "path": "packages/publish.feature",
+      "name": "Package publishing",
+      "numberOfScenarios": 5
+    }
+  ]
+}

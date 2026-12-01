@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"text/template"
@@ -27,22 +28,20 @@ var allowedFunctions = template.FuncMap{
 	"regexQuote": func(v any) string { return regexp.QuoteMeta(fmt.Sprint(v)) },
 }
 
-// allowed are the functions above and Go's own printf.
-var allowed = map[string]bool{"printf": true}
+var allowedFunctionNames = map[string]bool{"printf": true}
 
 func init() {
 	for name := range allowedFunctions {
-		allowed[name] = true
+		allowedFunctionNames[name] = true
 	}
 }
 
-// parsed caches the templates of the texts filled so far, which every scenario shares.
-var parsed sync.Map
+// Shared by every scenario.
+var templateCache sync.Map
 
 type Resolver func(ctx context.Context, text string) (string, error)
 
-// A text without {{ is returned as it is.
-func NewResolver(s Source, rc RunContext) Resolver {
+func NewResolver(s DynamicValueSource, rc RunContext) Resolver {
 	return func(_ context.Context, text string) (string, error) {
 		if !strings.Contains(text, "{{") {
 			return text, nil
@@ -51,20 +50,20 @@ func NewResolver(s Source, rc RunContext) Resolver {
 		if err != nil {
 			return "", err
 		}
-		data, err := data(s, rc)
+		data, err := templateData(s, rc)
 		if err != nil {
 			return "", fmt.Errorf("%w %q: %w", errTemplate, text, err)
 		}
 		var b strings.Builder
 		if err := t.Execute(&b, data); err != nil {
-			return "", fmt.Errorf("%w %q: %w", errTemplate, text, cause(err))
+			return "", fmt.Errorf("%w %q: %w", errTemplate, text, withoutTemplatePosition(err))
 		}
 		return b.String(), nil
 	}
 }
 
 func templateOf(text string) (*template.Template, error) {
-	if t, ok := parsed.Load(text); ok {
+	if t, ok := templateCache.Load(text); ok {
 		return t.(*template.Template), nil //nolint:forcetypeassert // only templates are stored
 	}
 	t, err := template.New("dynamic value").Option("missingkey=error").Funcs(allowedFunctions).Parse(text)
@@ -74,29 +73,53 @@ func templateOf(text string) (*template.Template, error) {
 	if len(t.Templates()) > 1 {
 		return nil, fmt.Errorf("%w %q: define is not allowed", errTemplate, text)
 	}
-	if err := check(t.Root); err != nil {
+	if err := checkTemplateNode(t.Root); err != nil {
 		return nil, fmt.Errorf("%w %q: %w", errTemplate, text, err)
 	}
-	parsed.Store(text, t)
+	templateCache.Store(text, t)
 	return t, nil
 }
 
-func check(n parse.Node) error {
-	if err := refused(n); err != nil {
+// The names text refers to as .Parameters.<name>, each once, in the order they first appear; nil when it has no
+// dynamic value. It refuses what the resolver refuses.
+func ParameterNames(text string) ([]string, error) {
+	if !strings.Contains(text, "{{") {
+		return nil, nil
+	}
+	t, err := templateOf(text)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	var walk func(n parse.Node)
+	walk = func(n parse.Node) {
+		if f, ok := n.(*parse.FieldNode); ok && len(f.Ident) > 1 && f.Ident[0] == "Parameters" && !slices.Contains(names, f.Ident[1]) {
+			names = append(names, f.Ident[1])
+		}
+		for _, c := range children(n) {
+			walk(c)
+		}
+	}
+	walk(t.Root)
+	return names, nil
+}
+
+func checkTemplateNode(n parse.Node) error {
+	if err := refusalOf(n); err != nil {
 		return err
 	}
 	for _, c := range children(n) {
-		if err := check(c); err != nil {
+		if err := checkTemplateNode(c); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func refused(n parse.Node) error {
+func refusalOf(n parse.Node) error {
 	switch n := n.(type) {
 	case *parse.IfNode, *parse.RangeNode, *parse.WithNode, *parse.TemplateNode, *parse.BreakNode, *parse.ContinueNode:
-		return fmt.Errorf("%s is not allowed: a dynamic value has no logic", keyword(n))
+		return fmt.Errorf("%s is not allowed: a dynamic value has no logic", keywordOf(n))
 	case *parse.VariableNode:
 		return errors.New("variables are not allowed")
 	case *parse.PipeNode:
@@ -104,8 +127,14 @@ func refused(n parse.Node) error {
 			return errors.New("variables are not allowed")
 		}
 	case *parse.IdentifierNode:
-		if !allowed[n.Ident] {
+		if !allowedFunctionNames[n.Ident] {
 			return fmt.Errorf("function %q is not allowed", n.Ident)
+		}
+	case *parse.ChainNode:
+		return errors.New("a chain is not allowed: name the field directly")
+	case *parse.FieldNode:
+		if len(n.Ident) == 1 && n.Ident[0] == "Parameters" {
+			return errors.New("name a parameter: .Parameters.<name>")
 		}
 	}
 	return nil
@@ -131,7 +160,7 @@ func children(n parse.Node) []parse.Node {
 	return nil
 }
 
-func keyword(n parse.Node) string {
+func keywordOf(n parse.Node) string {
 	switch n.Type() { //nolint:exhaustive // only the refused nodes reach it
 	case parse.NodeIf:
 		return "if"
@@ -148,12 +177,11 @@ func keyword(n parse.Node) string {
 	}
 }
 
-var execAt = regexp.MustCompile(`at <(.*?)>: (.*)$`)
+var executionErrorAt = regexp.MustCompile(`at <(.*?)>: (.*)$`)
 
-// cause is what failed in a template's execution and where, without the template's
-// position: such as `.Workflow.ID: map has no entry for key "Workflow"`.
-func cause(err error) error {
-	if m := execAt.FindStringSubmatch(err.Error()); m != nil {
+// Such as `.Workflow.ID: map has no entry for key "Workflow"`.
+func withoutTemplatePosition(err error) error {
+	if m := executionErrorAt.FindStringSubmatch(err.Error()); m != nil {
 		return fmt.Errorf("%s: %s", m[1], m[2])
 	}
 	return err
