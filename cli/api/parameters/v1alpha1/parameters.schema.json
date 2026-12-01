@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raitonbl.github.io/sauron/api/parameters/v1alpha1/parameters.schema.json",
+  "title": "Parameters",
+  "description": "A collection's parameters file, parameters.yaml or parameters.json: the type and the default of the parameters its scenarios use. A parameter it does not declare is a string with no default. What a schema cannot say is checked when the file is read: a $ref names a type of the configuration's types, the bounds leave a value, and the enum, the examples and the default are values of the type.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind"],
+  "properties": {
+    "apiVersion": {"const": "sauron.raitonbl.github.io/v1alpha1"},
+    "kind": {"const": "Parameters"},
+    "spec": {
+      "type": "object",
+      "description": "By parameter name, as {{ .Parameters.<name> }} names it.",
+      "propertyNames": {"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+      "additionalProperties": {
+        "oneOf": [{"$ref": "#/$defs/reference"}, {"$ref": "#/$defs/string"}, {"$ref": "#/$defs/integerOrNumber"}, {"$ref": "#/$defs/boolean"}]
+      }
+    }
+  },
+  "$defs": {
+    "value": {"type": ["string", "number", "boolean"]},
+    "reference": {
+      "type": "object",
+      "description": "A type of the configuration's types, by name; only a default and a description go beside it.",
+      "additionalProperties": false,
+      "required": ["$ref"],
+      "properties": {
+        "$ref": {"type": "string"},
+        "default": {"$ref": "#/$defs/value"},
+        "description": {"type": "string"}
+      }
+    },
+    "string": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {"const": "string"},
+        "enum": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "pattern": {"type": "string", "description": "A regular expression in Go's syntax, matched anywhere in the value unless anchored."},
+        "minLength": {"type": "integer", "minimum": 0, "description": "In characters."},
+        "maxLength": {"type": "integer", "minimum": 0, "description": "In characters."},
+        "format": {"type": "string", "description": "Shown, not checked."},
+        "description": {"type": "string"},
+        "examples": {"type": "array", "items": {"type": "string"}},
+        "default": {"type": "string"}
+      }
+    },
+    "integerOrNumber": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {"enum": ["integer", "number"]},
+        "enum": {"type": "array", "minItems": 1, "items": {"type": "number"}},
+        "minimum": {"type": "number"},
+        "maximum": {"type": "number"},
+        "exclusiveMinimum": {"type": "number"},
+        "exclusiveMaximum": {"type": "number"},
+        "format": {"type": "string", "description": "Shown, not checked."},
+        "description": {"type": "string"},
+        "examples": {"type": "array", "items": {"type": "number"}},
+        "default": {"type": "number"}
+      }
+    },
+    "boolean": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {"const": "boolean"},
+        "enum": {"type": "array", "minItems": 1, "items": {"type": "boolean"}},
+        "format": {"type": "string", "description": "Shown, not checked."},
+        "description": {"type": "string"},
+        "examples": {"type": "array", "items": {"type": "boolean"}},
+        "default": {"type": "boolean"}
+      }
+    }
+  }
+}

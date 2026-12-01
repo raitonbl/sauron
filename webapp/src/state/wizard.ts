@@ -8,6 +8,7 @@ import type {
   ValidationFeature,
 } from "../api/types";
 import { plural } from "../lib/format";
+import { parameterValueError } from "../lib/parameter-schema";
 
 export type WizardStep = "collection" | "files" | "parameters" | "confirm";
 export interface WizardState {
@@ -24,6 +25,8 @@ export interface WizardState {
   // The parameters the collection uses, once scanned; parameters holds their values.
   scanned?: readonly CollectionParameter[];
   parameters: Readonly<Record<string, string>>;
+  // The parameters the user has changed: only these show an error on leaving their input.
+  changedParameters: readonly string[];
   maximumConcurrency: number;
   validation?: Validation;
   busy: boolean;
@@ -39,6 +42,7 @@ export type WizardAction =
   | { type: "tag-add" }
   | { type: "tag-remove"; tag: string }
   | { type: "parameter"; name: string; value: string }
+  | { type: "parameter-blur"; name: string }
   | { type: "concurrency"; value: number }
   | { type: "back" }
   | { type: "next" }
@@ -57,7 +61,6 @@ const TAG = /^[a-z0-9-]{1,32}$/;
 const NOT_ANSWERING = "Sauron is not answering.";
 const SHUTTING_DOWN = "Sauron is shutting down.";
 const REQUIRED = "is required";
-const NEEDS_VALUE = "needs a value";
 
 // maximumConcurrency starts at 1, as `sauron run` does.
 export function initialWizard(): WizardState {
@@ -71,6 +74,7 @@ export function initialWizard(): WizardState {
     collection: "",
     takenNames: [],
     parameters: {},
+    changedParameters: [],
     maximumConcurrency: 1,
     busy: false,
     fieldErrors: {},
@@ -220,14 +224,44 @@ function collectionErrors(state: WizardState): Record<string, string[]> {
 function parameterErrors(state: WizardState): Record<string, string[]> {
   const errors: Record<string, string[]> = {};
   for (const p of state.scanned ?? []) {
-    if ((state.parameters[p.name] ?? "").trim() === "") {
-      errors[`parameters.${p.name}`] = [NEEDS_VALUE];
+    const error = parameterValueError(p, parameterValue(state, p.name));
+    if (error !== undefined) {
+      errors[`parameters.${p.name}`] = [error];
     }
   }
   if (!Number.isInteger(state.maximumConcurrency) || state.maximumConcurrency < 1) {
     errors.maximumConcurrency = ["is a whole number of at least 1"];
   }
   return errors;
+}
+
+// A default fills only a parameter the user has not touched.
+function withDefaults(
+  values: WizardState["parameters"],
+  scanned: readonly CollectionParameter[],
+): WizardState["parameters"] {
+  const defaults = scanned.flatMap((p) =>
+    p.default === undefined || Object.hasOwn(values, p.name) ? [] : [[p.name, p.default]],
+  );
+  return { ...Object.fromEntries(defaults), ...values };
+}
+
+// The value typed, or "" for none; a name like constructor is never read off the prototype.
+export function parameterValue(state: WizardState, name: string): string {
+  return Object.hasOwn(state.parameters, name) ? (state.parameters[name] ?? "") : "";
+}
+
+// An error already shown, the server's included, stays.
+function parameterBlurred(state: WizardState, name: string): WizardState {
+  const field = `parameters.${name}`;
+  const p = state.scanned?.find((s) => s.name === name);
+  const error =
+    p === undefined || !state.changedParameters.includes(name)
+      ? undefined
+      : parameterValueError(p, parameterValue(state, name));
+  return error === undefined || state.fieldErrors[field] !== undefined
+    ? state
+    : { ...state, fieldErrors: { ...state.fieldErrors, [field]: [error] } };
 }
 
 function next(state: WizardState): WizardState {
@@ -246,8 +280,9 @@ function next(state: WizardState): WizardState {
         : state;
     case "parameters": {
       const errors = parameterErrors(state);
+      // A server error still standing wins over the wizard's own.
       return Object.keys(errors).length > 0
-        ? { ...state, fieldErrors: { ...state.fieldErrors, ...errors } }
+        ? { ...state, fieldErrors: { ...errors, ...state.fieldErrors } }
         : { ...state, step: "confirm" };
     }
     case "confirm":
@@ -263,16 +298,22 @@ const previous: Readonly<Record<WizardStep, WizardStep>> = {
 };
 
 function chooseCollection(state: WizardState, collection: string): WizardState {
+  const same = collection === state.collection;
   return {
     ...state,
     collection,
     name: state.nameEdited ? state.name : freeName(collection, state.takenNames),
-    // A new collection is checked and scanned again.
-    validation: collection === state.collection ? state.validation : undefined,
-    scanned: collection === state.collection ? state.scanned : undefined,
+    // A new collection is checked, scanned and given its parameters again.
+    validation: same ? state.validation : undefined,
+    scanned: same ? state.scanned : undefined,
+    parameters: same ? state.parameters : {},
+    changedParameters: same ? state.changedParameters : [],
     fieldErrors: without(
       state.fieldErrors,
-      (f) => f === "collection" || (!state.nameEdited && f === "name"),
+      (f) =>
+        f === "collection" ||
+        (!state.nameEdited && f === "name") ||
+        (!same && (f === "parameters" || f.startsWith("parameters."))),
     ),
   };
 }
@@ -338,11 +379,16 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       return {
         ...state,
         parameters: { ...state.parameters, [action.name]: action.value },
+        changedParameters: state.changedParameters.includes(action.name)
+          ? state.changedParameters
+          : [...state.changedParameters, action.name],
         fieldErrors: without(
           state.fieldErrors,
           (f) => f === "parameters" || f === `parameters.${action.name}`,
         ),
       };
+    case "parameter-blur":
+      return parameterBlurred(state, action.name);
     case "concurrency":
       return {
         ...state,
@@ -377,6 +423,7 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         busy: false,
         step: state.step === "files" ? "parameters" : state.step,
         scanned: action.parameters,
+        parameters: withDefaults(state.parameters, action.parameters),
       };
     case "rejected":
       switch (state.step) {
@@ -401,7 +448,7 @@ export function stepsWithErrors(state: WizardState): ReadonlySet<WizardStep> {
 
 export function toExecutionCreate(state: WizardState): ExecutionCreate {
   const parameters = Object.fromEntries(
-    (state.scanned ?? []).map((p) => [p.name, state.parameters[p.name] ?? ""]),
+    (state.scanned ?? []).map((p) => [p.name, parameterValue(state, p.name)]),
   );
   const description = state.description.trim();
   return {
@@ -455,11 +502,16 @@ export function filesSummary(v: Validation): string {
   return `${plural(problems, "problem", "problems")} in ${failing} of ${plural(features.length, "file", "files")}. ${fix}, then check again.`;
 }
 
+export const isParametersFile = (path: string): boolean =>
+  path === "parameters.yaml" || path === "parameters.json";
+
+// The parameters file holds no scenario: it counts only its problems.
 export function featureText(f: ValidationFeature): string {
   const problems = problemsOf(f);
-  return problems === 0
-    ? plural(f.numberOfScenarios, "scenario", "scenarios")
-    : plural(problems, "problem", "problems");
+  if (problems > 0) {
+    return plural(problems, "problem", "problems");
+  }
+  return isParametersFile(f.path) ? "" : plural(f.numberOfScenarios, "scenario", "scenarios");
 }
 
 export function filterFeatures(v: Validation, query: string): readonly ValidationFeature[] {

@@ -37,7 +37,7 @@ var tagPattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 
 // Reports every problem at once. A request with a problem of its own is never
 // scheduled, so it reserves no name: its conflicts are only listed.
-// A parameter the collection uses needs a value; the others are dropped.
+// A parameter the collection uses needs a value, given or its default, that its schema takes; the others are dropped.
 func newCreateExecutionUseCase(executions service.ExecutionService, validate UseCase[ValidateRequest, *ValidateResult], parameters UseCase[ListCollectionParametersRequest, *ListCollectionParametersResult], cfg config.Configuration) UseCase[CreateExecutionRequest, *CreateExecutionResult] {
 	return newUseCase(func(ctx context.Context, req CreateExecutionRequest) (*CreateExecutionResult, error) {
 		req = normaliseCreateRequest(req)
@@ -131,19 +131,12 @@ func createRequestProblems(ctx context.Context, validate UseCase[ValidateRequest
 	case result != nil && !result.Valid():
 		return requestProblems{detail: append(details, FieldError{Field: "collection", Code: CodeInvalidCollection, Reason: problemFileCountReason(result)}), validation: result}, "", nil
 	}
-	used, err := parameters.Execute(ctx, ListCollectionParametersRequest{Collection: req.Collection})
+	used, err := parameters.Execute(ctx, ListCollectionParametersRequest{Collection: req.Collection, unmasked: true})
 	if err != nil {
 		return requestProblems{}, "", err
 	}
-	values := map[string]string{}
-	for _, p := range used.Items {
-		if value := req.Parameters[p.Name]; strings.TrimSpace(value) != "" {
-			values[p.Name] = value
-			continue
-		}
-		details = append(details, FieldError{Field: "parameters." + p.Name, Code: CodeInvalidRequest, Reason: "needs a value"})
-	}
-	return requestProblems{detail: details, parameters: values}, path, nil
+	values, refused := parameterValues(used.Items, req.Parameters)
+	return requestProblems{detail: append(details, refused...), parameters: values}, path, nil
 }
 
 func tagProblems(tags []string) []FieldError {

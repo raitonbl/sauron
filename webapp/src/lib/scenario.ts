@@ -119,6 +119,8 @@ export interface Detail {
   label: string;
   value: string;
   href?: string;
+  // Text drawn before the value, cut at two lines, as a commit's message before its sha.
+  lead?: string;
 }
 
 function detail(label: string, value: string | undefined, url?: string): Detail[] {
@@ -139,7 +141,9 @@ export function scenarioDetails(scenario: Scenario, engineName: string): readonl
     ...detail("ENGINE", engineName),
     ...detail("GROUP", scenario.executionGroup),
     ...detail("BRANCH", engine.branch),
-    ...detail("COMMIT", engine.commit),
+    ...detail("COMMIT", engine.commit?.slice(0, 7), engine.commitUrl).map((d) =>
+      engine.commitMessage ? { ...d, lead: engine.commitMessage } : d,
+    ),
     ...(engine.mergeRequest === undefined
       ? []
       : detail("MERGE REQUEST", `!${engine.mergeRequest.id}`, engine.mergeRequest.url)),

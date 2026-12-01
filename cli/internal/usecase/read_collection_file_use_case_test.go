@@ -13,7 +13,7 @@ import (
 )
 
 func TestReadCollectionFileUseCase(t *testing.T) {
-	notAFeature := []FieldError{{Field: "path", Code: CodeInvalidRequest, Reason: "not a .feature file's path inside the collection"}}
+	notAFeature := []FieldError{{Field: "path", Code: CodeInvalidRequest, Reason: "not the path of a .feature file or of the parameters file inside the collection"}}
 	notOpened := []FieldError{{Field: "path", Code: CodeInvalidRequest, Reason: "cannot be opened inside the collection"}}
 	tests := []struct {
 		name       string
@@ -30,6 +30,8 @@ func TestReadCollectionFileUseCase(t *testing.T) {
 		},
 		{name: "a feature file in a folder, which a run does not read", req: ReadCollectionFileRequest{Collection: "features", Path: "nested/smoke.feature"}, wantKind: ErrorKindInvalid, wantCode: CodeInvalidRequest, wantDetail: notAFeature},
 		{name: "a hidden feature file, which a run reads", req: ReadCollectionFileRequest{Collection: "features", Path: ".hidden.feature"}, want: &ReadCollectionFileResult{Text: "Feature: Hidden\n"}},
+		{name: "the parameters file, masked", req: ReadCollectionFileRequest{Collection: "features", Path: "parameters.yaml"}, want: &ReadCollectionFileResult{Text: "kind: Parameters # ***\n"}},
+		{name: "another YAML file", req: ReadCollectionFileRequest{Collection: "features", Path: "values.yaml"}, wantKind: ErrorKindInvalid, wantCode: CodeInvalidRequest, wantDetail: notAFeature},
 		{name: "1 MiB", req: ReadCollectionFileRequest{Collection: "features", Path: "limit.feature"}, want: &ReadCollectionFileResult{Text: strings.Repeat("a", 1<<20)}},
 		{name: "over 1 MiB", req: ReadCollectionFileRequest{Collection: "features", Path: "large.feature"}, wantKind: ErrorKindTooLarge, wantCode: CodeFileTooLarge},
 		{name: "not a feature file", req: ReadCollectionFileRequest{Collection: "features", Path: "notes.txt"}, wantKind: ErrorKindInvalid, wantCode: CodeInvalidRequest, wantDetail: notAFeature},
@@ -53,6 +55,8 @@ func TestReadCollectionFileUseCase(t *testing.T) {
 				"features/limit.feature":        strings.Repeat("a", 1<<20),
 				"features/large.feature":        strings.Repeat("a", 1<<20+1),
 				"features/notes.txt":            "notes",
+				"features/parameters.yaml":      "kind: Parameters # s3cr3t\n",
+				"features/values.yaml":          "a: b\n",
 				"other/x.feature":               "Feature: Other\n",
 			})
 			require.NoError(t, os.Mkdir(filepath.Join(dir, "features", "folder.feature"), 0o750))

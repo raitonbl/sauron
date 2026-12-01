@@ -28,8 +28,6 @@ var (
 	ErrFileNotFound = errors.New("file not found")
 )
 
-const CommitMessage = "test: change made by a Sauron scenario"
-
 func MergeRequestTitle(source, target string) string {
 	return "Sauron: " + source + " into " + target
 }
@@ -43,7 +41,7 @@ type WorktreeHost interface {
 	Read(ctx context.Context, path, ref string) (File, error)
 	// When start is not empty, branch is new: the host creates it from start with the
 	// commit.
-	Commit(ctx context.Context, branch, start string, changes []Change) (Commit, error)
+	Commit(ctx context.Context, branch, start, message string, changes []Change) (Commit, error)
 }
 
 // For a host whose commit must know whether each staged file exists and in which version,
@@ -82,6 +80,8 @@ type MergeRequest struct {
 
 type Commit struct {
 	SHA string
+	// The commit's page on the host.
+	URL string
 	// By the host's clock.
 	At time.Time
 }
@@ -288,9 +288,12 @@ func (w *Worktree) commitTo(ctx context.Context, b branch) (Commit, error) {
 			return Commit{}, w.errorf(errBranchExists, "%q", b.name)
 		}
 	}
-	c, err := w.host.Commit(ctx, b.name, b.base, slices.Clone(w.changes))
+	c, err := w.host.Commit(ctx, b.name, b.base, w.state.CommitMessage(), slices.Clone(w.changes))
 	if err != nil {
 		return Commit{}, err
+	}
+	if err := w.state.SetCommit(c.SHA, c.URL); err != nil {
+		return Commit{}, fmt.Errorf("%s: record the commit: %w", w.prefix, err)
 	}
 	w.changes, w.committed = nil, true
 	if b.isNew() {

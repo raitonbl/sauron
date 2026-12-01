@@ -202,7 +202,9 @@ async function scenario(sid: string, read: Read): Promise<Response> {
 }
 
 async function collectionFile(path: string, read: Read): Promise<Response> {
-  if (!path.endsWith(".feature")) return error(read, 400, "INVALID_REQUEST");
+  if (!path.endsWith(".feature") && path !== "parameters.yaml" && path !== "parameters.json") {
+    return error(read, 400, "INVALID_REQUEST");
+  }
   if (path.includes("large")) return error(read, 413, "FILE_TOO_LARGE");
   return new Response(await Bun.file(join(GOLDEN_DIR, "collection-file.txt")).text(), {
     headers: { "Content-Type": "text/plain; charset=utf-8" },

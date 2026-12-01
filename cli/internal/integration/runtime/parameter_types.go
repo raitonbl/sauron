@@ -92,6 +92,15 @@ var builtinNameByConfigType = map[string]string{
 	config.TypeString: "string", config.TypeInteger: "int", config.TypeNumber: "float", config.TypeBoolean: "bool",
 }
 
+// Read only: CheckValue takes a type's literal and converter from it.
+var builtinByName = func() map[string]ParameterType {
+	out := map[string]ParameterType{}
+	for _, t := range builtins() {
+		out[t.Name] = t
+	}
+	return out
+}()
+
 // A value matches its type's literal or is any run of text holding a dynamic value
 // (mixedPattern): an action, between chunks that hold no whitespace, comma, quote or brace.
 const (
@@ -220,6 +229,7 @@ func customType(name string, t config.Type, builtins map[string]ParameterType) (
 		param.Name = "enum:" + strings.Join(param.Choices, ",")
 	}
 	base := builtins[param.Type]
+	check := t.Checker()
 	// The configuration's examples, else its enum: a base example may break its constraints.
 	examples := t.Examples
 	if len(examples) == 0 {
@@ -232,9 +242,23 @@ func customType(name string, t config.Type, builtins map[string]ParameterType) (
 		Examples:       textsOf(examples),
 		literalPattern: func(expression.Parameter) string { return base.literalPattern(param) },
 		quotable:       base.quotable,
-		convert:        base.convert,
-		check:          t.Checker(),
+		convert:        func(s string) (any, error) { return checkedValue(base.convert, check, s) },
 	}, nil
+}
+
+// Checks text as a custom type's value is checked: the reason it is not one of t's values, or nil. Any text is a
+// string; any other type takes its built-in type's literal, so "1" is not a boolean.
+func CheckValue(t config.Type, text string) error {
+	name, ok := builtinNameByConfigType[t.Type]
+	if !ok {
+		return fmt.Errorf("runtime: %q is not string, integer, number or boolean", t.Type)
+	}
+	base, check := builtinByName[name], t.Checker()
+	if t.Type != config.TypeString && !base.literalMatcher(expression.Parameter{}).MatchString(text) {
+		return check(text)
+	}
+	_, err := checkedValue(base.convert, check, text)
+	return err
 }
 
 func customSchema(t config.Type) map[string]any {
@@ -263,7 +287,7 @@ func customSchema(t config.Type) map[string]any {
 func textsOf(values []any) []string {
 	out := make([]string, 0, len(values)) // [], not null, in the document
 	for _, v := range values {
-		out = append(out, fmt.Sprint(v))
+		out = append(out, config.ValueText(v))
 	}
 	return out
 }
@@ -273,6 +297,18 @@ func deref[T any](p *T) any {
 		return nil
 	}
 	return *p
+}
+
+// A text its type cannot read is reported as the check reports a value of another type: "not an integer".
+func checkedValue(convert func(string) (any, error), check func(any) error, text string) (any, error) {
+	v, err := convert(text)
+	if err != nil {
+		return nil, check(text)
+	}
+	if err := check(v); err != nil {
+		return nil, err
+	}
+	return v, nil
 }
 
 func fixedLiteral(pattern string) func(expression.Parameter) string {

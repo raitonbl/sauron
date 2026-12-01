@@ -115,6 +115,31 @@ describe("TestScenario", () => {
     expect(screen.getByText("!483")).toBeDefined();
   });
 
+  test.each<[string, (s: Scenario) => Scenario, string | undefined]>([
+    [
+      "scenario.json: one link to the commit",
+      (s) => s,
+      "https://gitlab.example/acme/app/-/commit/a17c3e9",
+    ],
+    [
+      "no page: the same text, unlinked",
+      (s) => ({ ...s, engine: { ...s.engine, commitUrl: undefined } }),
+      undefined,
+    ],
+  ])("commit: %s", async (_, given, href) => {
+    // Arrange
+    const value = given(await scenario("scenario.json"));
+    const message = value.engine?.commitMessage ?? "";
+    // Act
+    await opened(value);
+    // Assert
+    const text = `${message} (a17c3e9)`;
+    expect(screen.queryByRole("link", { name: text })?.getAttribute("href")).toBe(href);
+    expect(document.querySelector(".scenario-detail-lead [title]")).toBeNull();
+    expect(document.querySelector(".scenario-detail-cut")?.textContent).toBe(message);
+    expect(document.querySelector(".scenario-detail-lead")?.textContent).toBe(text);
+  });
+
   test.each<[string]>([["ScenarioAttributeValueChangeEvent: the step follows"]])("%s", async () => {
     // Arrange
     await opened(await scenario("scenario.json"));

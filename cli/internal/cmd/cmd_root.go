@@ -14,9 +14,10 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/pkg/browser"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/web"
+	"github.com/raitonbl/sauron/cli/pkg/browser"
 )
 
 func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
@@ -62,7 +63,7 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 // The parameters read from the environment are cleared: an execution takes its own from its create
 // request only. The work directory is made, so the web app starts with somewhere to list collections from.
 func serverConfig(build config.BuildInfo, f configFlags) (config.Configuration, error) {
-	cfg, err := f.load(build, config.Credentials, config.EngineSelected)
+	cfg, err := f.load(build, config.Credentials, config.EngineSelected, runtime.CommitMessageRenders)
 	if err != nil {
 		return config.Configuration{}, err
 	}

@@ -96,9 +96,9 @@ func (h worktreeHost) Stat(ctx context.Context, path, ref string) (lifecycle.Fil
 	}
 }
 
-func (h worktreeHost) Commit(ctx context.Context, branch, start string, changes []lifecycle.Change) (lifecycle.Commit, error) {
+func (h worktreeHost) Commit(ctx context.Context, branch, start, message string, changes []lifecycle.Change) (lifecycle.Commit, error) {
 	project := h.r.state.project.ID
-	opts := &gl.CreateCommitOptions{Branch: new(branch), CommitMessage: new(lifecycle.CommitMessage), Actions: h.toActions(changes)}
+	opts := &gl.CreateCommitOptions{Branch: new(branch), CommitMessage: new(message), Actions: h.toActions(changes)}
 	if start != "" {
 		opts.StartBranch = new(start)
 	}
@@ -110,7 +110,7 @@ func (h worktreeHost) Commit(ctx context.Context, branch, start string, changes 
 	if start != "" {
 		h.r.state.undo.Push(h.deleteBranch(project, branch))
 	}
-	return lifecycle.Commit{SHA: c.ID, At: h.timeOrZero(c.CreatedAt)}, nil
+	return lifecycle.Commit{SHA: c.ID, URL: c.WebURL, At: h.timeOrZero(c.CreatedAt)}, nil
 }
 
 func (h worktreeHost) deleteBranch(project int64, branch string) func(context.Context) error {

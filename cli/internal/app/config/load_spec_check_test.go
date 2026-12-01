@@ -2,6 +2,7 @@ package config
 
 import (
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -92,6 +93,27 @@ func TestCheckNoNullValues(t *testing.T) {
 			assert.NoError(t, err)
 		})
 	}
+}
+
+func TestCheckNoNullValuesOnADeepDocument(t *testing.T) {
+	// Arrange
+	const depth = 5000
+	var doc any
+	for range depth {
+		doc = map[string]any{"k": doc}
+	}
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+
+	// Act
+	err := checkNoNullValues(nil, doc)
+
+	// Assert
+	runtime.ReadMemStats(&after)
+	require.Error(t, err)
+	assert.Len(t, err.Error(), len("k")*depth+len(".")*(depth-1)+len(" has no value"))
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(20<<20), "a path cloned at each level takes about 200 MB")
 }
 
 func TestDurationText(t *testing.T) {

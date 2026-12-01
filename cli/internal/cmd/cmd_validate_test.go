@@ -29,6 +29,7 @@ func TestNewValidateCmd(t *testing.T) {
 		{name: "takes one path", args: []string{w.collection, w.collection}, wantMsg: "accepts 1 arg(s), received 2"},
 		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.collection}, wantMsg: "unknown flag: --parameter"},
 		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.collection}, wantMsg: "unknown flag: --repository-url"},
+		{name: "a commit message that names a parameter fails when the configuration loads", args: []string{"--config", w.cfg, "--set", "repository.commit_message={{ .Parameters.token }}", w.collection}, wantMsg: `config: invalid: repository.commit_message: runtime: dynamic value "{{ .Parameters.token }}": .Parameters.token: map has no entry for key "Parameters"`},
 		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.collection}, wantMsg: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {

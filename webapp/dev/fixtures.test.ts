@@ -89,6 +89,11 @@ describe("TestFixtureResponse", () => {
         expect(await r.text()).toBe(await Bun.file(join(GOLDEN_DIR, "collection-file.txt")).text()),
     },
     {
+      name: "collection file: the parameters file is read too",
+      request: () => new Request(`${API}/collection/billing/file?path=parameters.yaml`),
+      status: 200,
+    },
+    {
       name: "collection file: a path that is no feature file is refused",
       request: () => new Request(`${API}/collection/billing/file?path=notes.txt`),
       status: 400,

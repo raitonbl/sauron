@@ -13,6 +13,8 @@ traceId: 4bf92f3577b34da6a3ce929d0e0e4736
 engine:
   branch: sauron/answers-on-health
   commit: 9fceb02d0ae598e95dc970b74767f19372d61af8
+  commitMessage: 'test(sauron): change made by sauron-cli execution nightly (01JDZ8K3V7Q2M4N6P8R0S2T4V6)'
+  commitUrl: https://gitlab.local/group/x/-/commit/9fceb02d0ae598e95dc970b74767f19372d61af8
   mergeRequest: {id: 42, url: 'https://gitlab.local/group/x/-/merge_requests/42'}
   gitEvent: merge_request
   gitEventDate: 2026-11-24T10:00:04Z

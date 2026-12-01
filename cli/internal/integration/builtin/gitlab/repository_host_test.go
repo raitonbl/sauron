@@ -186,6 +186,8 @@ func TestWorktreeHostStat(t *testing.T) {
 	}
 }
 
+const commitURL = "https://gitlab.local/group/x/-/commit/" + testSHA
+
 func TestWorktreeHostCommit(t *testing.T) {
 	changes := []lifecycle.Change{
 		{Path: "VERSION", Content: "2.0.0", Exists: true, Version: lastCommit},
@@ -217,15 +219,15 @@ func TestWorktreeHostCommit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			r, tc := newRepository(t)
-			want := &gl.CreateCommitOptions{Branch: new("develop"), StartBranch: tt.wantStart, CommitMessage: new(lifecycle.CommitMessage), Actions: actions}
-			tc.commits.On("CreateCommit", testProject.ID, want, mock.Anything).Return(&gl.Commit{ID: testSHA, CreatedAt: &created}, &gl.Response{}, nil).Once()
+			want := &gl.CreateCommitOptions{Branch: new("develop"), StartBranch: tt.wantStart, CommitMessage: new(commitMessage), Actions: actions}
+			tc.commits.On("CreateCommit", testProject.ID, want, mock.Anything).Return(&gl.Commit{ID: testSHA, WebURL: commitURL, CreatedAt: &created}, &gl.Response{}, nil).Once()
 
 			// Act
-			got, err := worktreeHost{r}.Commit(t.Context(), "develop", tt.start, changes)
+			got, err := worktreeHost{r}.Commit(t.Context(), "develop", tt.start, commitMessage, changes)
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, lifecycle.Commit{SHA: testSHA, At: created}, got)
+			assert.Equal(t, lifecycle.Commit{SHA: testSHA, URL: commitURL, At: created}, got)
 			tt.wantUndo(tc)
 			require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}))
 		})
@@ -238,7 +240,7 @@ func TestWorktreeHostCommitFails(t *testing.T) {
 	tc.commits.On("CreateCommit", testProject.ID, mock.Anything, mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 
 	// Act
-	_, err := worktreeHost{r}.Commit(t.Context(), "develop", "", nil)
+	_, err := worktreeHost{r}.Commit(t.Context(), "develop", "", commitMessage, nil)
 
 	// Assert
 	require.ErrorIs(t, err, errBoom)
@@ -255,7 +257,7 @@ func TestRepositoryStagesAndCommitsThroughTheWorktree(t *testing.T) {
 	want := &gl.CreateCommitOptions{
 		Branch:        new("sauron/feature"),
 		StartBranch:   new("main"),
-		CommitMessage: new(lifecycle.CommitMessage),
+		CommitMessage: new(commitMessage),
 		Actions:       []*gl.CommitActionOptions{{Action: gl.Ptr(gl.FileUpdate), FilePath: new("VERSION"), Content: new("2.0.0"), LastCommitID: new(lastCommit)}},
 	}
 	tc.commits.On("CreateCommit", testProject.ID, want, mock.Anything).Return(&gl.Commit{ID: testSHA, CreatedAt: &created}, &gl.Response{}, nil).Once()
@@ -300,7 +302,7 @@ func TestRepositoryCleanupClosesMergeRequestsOnlyWhenAsked(t *testing.T) {
 			r, tc := newRepository(t)
 			tc.commits.On("CreateCommit", testProject.ID, mock.Anything, mock.Anything).Return(&gl.Commit{ID: testSHA}, &gl.Response{}, nil).Once()
 			tc.mergeRequests.On("CreateMergeRequest", testProject.ID, mock.Anything, mock.Anything).Return(&gl.MergeRequest{IID: 12}, &gl.Response{}, nil).Once()
-			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", nil)
+			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", commitMessage, nil)
 			require.NoError(t, err)
 			_, err = worktreeHost{r}.OpenMergeRequest(t.Context(), "develop", "main")
 			require.NoError(t, err)
@@ -345,7 +347,7 @@ func TestRepositoryCleanupFails(t *testing.T) {
 			r, tc := newRepository(t)
 			tc.commits.On("CreateCommit", testProject.ID, mock.Anything, mock.Anything).Return(&gl.Commit{ID: testSHA}, &gl.Response{}, nil).Once()
 			tc.mergeRequests.On("CreateMergeRequest", testProject.ID, mock.Anything, mock.Anything).Return(&gl.MergeRequest{IID: 12}, &gl.Response{}, nil).Once()
-			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", nil)
+			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", commitMessage, nil)
 			require.NoError(t, err)
 			_, err = worktreeHost{r}.OpenMergeRequest(t.Context(), "develop", "main")
 			require.NoError(t, err)

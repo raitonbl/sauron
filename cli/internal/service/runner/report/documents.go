@@ -113,12 +113,14 @@ type scenarioReport struct {
 }
 
 type reportEngine struct {
-	Branch       string               `yaml:"branch,omitempty"`
-	Commit       string               `yaml:"commit,omitempty"`
-	MergeRequest *reportMergeRequest  `yaml:"mergeRequest,omitempty,flow"`
-	GitEvent     string               `yaml:"gitEvent,omitempty"`
-	GitEventDate time.Time            `yaml:"gitEventDate,omitempty"`
-	Workflow     []reportWorkflowLink `yaml:"workflow,omitempty,flow"`
+	Branch        string               `yaml:"branch,omitempty"`
+	Commit        string               `yaml:"commit,omitempty"`
+	CommitMessage string               `yaml:"commitMessage,omitempty"`
+	CommitURL     string               `yaml:"commitUrl,omitempty"`
+	MergeRequest  *reportMergeRequest  `yaml:"mergeRequest,omitempty,flow"`
+	GitEvent      string               `yaml:"gitEvent,omitempty"`
+	GitEventDate  time.Time            `yaml:"gitEventDate,omitempty"`
+	Workflow      []reportWorkflowLink `yaml:"workflow,omitempty,flow"`
 }
 
 type reportMergeRequest struct {
@@ -227,7 +229,10 @@ func (w *Writer) engineOf(activity service.EngineActivity) *reportEngine {
 	if activity.Branch == "" && activity.Commit == "" && activity.MergeRequestID == 0 && activity.GitEvent == "" && activity.GitEventAt.IsZero() && len(activity.Workflows) == 0 {
 		return nil
 	}
-	engine := &reportEngine{Branch: activity.Branch, Commit: activity.Commit, GitEvent: activity.GitEvent, GitEventDate: w.reportTime(activity.GitEventAt)}
+	engine := &reportEngine{
+		Branch: activity.Branch, Commit: activity.Commit, CommitMessage: activity.CommitMessage, CommitURL: activity.CommitURL,
+		GitEvent: activity.GitEvent, GitEventDate: w.reportTime(activity.GitEventAt),
+	}
 	if activity.MergeRequestID != 0 {
 		engine.MergeRequest = &reportMergeRequest{ID: activity.MergeRequestID, URL: activity.MergeRequestURL}
 	}

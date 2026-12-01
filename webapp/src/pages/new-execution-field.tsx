@@ -14,6 +14,8 @@ interface NewExecutionFieldProps {
   mono?: boolean;
   hint?: string;
   errors?: readonly string[];
+  // Errors that arrive while focus stays near the input, as on leaving it, are announced.
+  announce?: boolean;
   input: (props: FieldInputProps) => JSX.Element;
 }
 
@@ -24,6 +26,7 @@ export function NewExecutionField({
   mono = false,
   hint,
   errors = [],
+  announce = false,
   input,
 }: NewExecutionFieldProps): JSX.Element {
   const id = useId();
@@ -42,6 +45,13 @@ export function NewExecutionField({
       {hint}
     </p>
   );
+  const errorList = errors.length > 0 && (
+    <ul id={errorId} className="field-errors">
+      {errors.map((e) => (
+        <li key={e}>{e}</li>
+      ))}
+    </ul>
+  );
   return (
     <div className="field wizard-field">
       <label htmlFor={id} className={mono ? "field-label field-label-mono" : "field-label"}>
@@ -56,13 +66,7 @@ export function NewExecutionField({
       </label>
       {control}
       {hintText}
-      {errors.length > 0 && (
-        <ul id={errorId} className="field-errors">
-          {errors.map((e) => (
-            <li key={e}>{e}</li>
-          ))}
-        </ul>
-      )}
+      {announce ? <div role="alert">{errorList}</div> : errorList}
     </div>
   );
 }

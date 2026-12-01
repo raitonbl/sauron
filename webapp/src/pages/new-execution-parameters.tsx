@@ -1,8 +1,14 @@
 import { type JSX, useId } from "react";
 import type { Info } from "../api/types";
 import { plural } from "../lib/format";
-import { unlistedParameterErrors, type WizardAction, type WizardState } from "../state/wizard";
+import {
+  parameterValue,
+  unlistedParameterErrors,
+  type WizardAction,
+  type WizardState,
+} from "../state/wizard";
 import { NewExecutionField } from "./new-execution-field";
+import { NewExecutionParameterInput } from "./new-execution-parameter-input";
 
 interface NewExecutionParametersProps {
   state: WizardState;
@@ -43,19 +49,19 @@ export function NewExecutionParameters({
             label={p.name}
             mono
             required
-            hint={`Used in ${plural(p.numberOfScenarios, "scenario", "scenarios")}`}
+            hint={[p.description, `Used in ${plural(p.numberOfScenarios, "scenario", "scenarios")}`]
+              .filter((s) => s !== undefined)
+              .map((s) => (/[.!?]$/.test(s) ? s : `${s}.`))
+              .join(" ")}
             errors={state.fieldErrors[`parameters.${p.name}`]}
+            announce
             input={(props) => (
-              <input
-                {...props}
-                type="text"
-                className="input input-mono"
-                required
-                autoComplete="off"
-                value={state.parameters[p.name] ?? ""}
-                onChange={(e) =>
-                  dispatch({ type: "parameter", name: p.name, value: e.target.value })
-                }
+              <NewExecutionParameterInput
+                parameter={p}
+                field={props}
+                value={parameterValue(state, p.name)}
+                onChange={(value) => dispatch({ type: "parameter", name: p.name, value })}
+                onBlur={() => dispatch({ type: "parameter-blur", name: p.name })}
               />
             )}
           />

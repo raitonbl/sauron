@@ -206,6 +206,7 @@ A user-facing fact lives on one page of the site and in no README (the root [CON
 | The sentences, placeholder types and dynamic values | [Language](https://raitonbl.github.io/sauron/reference/language/) | `content/reference/language.md`, generated from the vocabulary documents |
 | The vocabulary document | [Vocabulary document](https://raitonbl.github.io/sauron/reference/vocabulary-document/) | `content/reference/vocabulary-document.md` |
 | Configuration | [Configuration](https://raitonbl.github.io/sauron/reference/configuration/#configuration) | `content/reference/configuration.md`, its keys generated from the binary |
+| A collection's parameters file | [The parameters file](https://raitonbl.github.io/sauron/reference/configuration/#parameters-file) | `content/reference/configuration.md` |
 | The report directory | [Report directory](https://raitonbl.github.io/sauron/reference/report-directory/) | `content/reference/report-directory.md` |
 | Telemetry | [Telemetry](https://raitonbl.github.io/sauron/reference/telemetry/) | `content/reference/telemetry.md` |
 | What the SDK's packages offer a plugin author, describing a sentence, quoting | [Plugin SDK](https://raitonbl.github.io/sauron/reference/plugin-sdk/#packages) | `content/reference/plugin-sdk.md` |

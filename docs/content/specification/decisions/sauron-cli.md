@@ -438,7 +438,7 @@ The integration binds a scenario's steps through the service layer's binding con
 ### Consequences
 
 - A workflow run's URL is in the scenario's `overview.yaml` while the step that found it still waits on it.
-- Each fact is left out until a step learns it: `branch`, `commit`, `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventAt`, and `workflows`, every workflow run the scenario started or found, in order, each with its `id` and `url`.
+- Each fact is left out until a step learns it: `branch`, `commit`, `commitMessage` (the first line of the message Sauron wrote) and `commitUrl` (the commit's page on the Git host), `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventDate`, and `workflow`, every workflow run the scenario started or found, in order, each with its `id` and `url`.
 - Reporting the facts returns nothing, so a report never fails a scenario.
 - The event rewrites only the scenario's `overview.yaml`: not its `bdd.txt`, nor the run's `overview.yaml`.
 - No other subscriber reads the event, so the lines on the error output show none of these facts.

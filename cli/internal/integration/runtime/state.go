@@ -15,14 +15,17 @@ var ErrSealed = errors.New("runtime: sealed: no step is running")
 // Sealed when made: a write succeeds only between Open and Seal, which the binder calls
 // around each step, so nothing changes it once a step has ended.
 type State struct {
-	open            bool
-	mu              sync.Mutex
-	values          map[string]any
-	ref             *step.GitRef
-	workflow        *step.Workflow
-	activityChanged func()
-	dir             string
-	files           map[string]string
+	open          bool
+	mu            sync.Mutex
+	values        map[string]any
+	ref           *step.GitRef
+	workflow      *step.Workflow
+	commitMessage string
+	// The commit the scenario made and its page on the host.
+	commitSHA, commitURL string
+	activityChanged      func()
+	dir                  string
+	files                map[string]string
 }
 
 func NewState() *State {
@@ -99,6 +102,37 @@ func (s *State) clone(v reflect.Value) reflect.Value {
 
 func (s *State) SetGitRef(ref step.GitRef) error {
 	return s.writeActivity(func() { s.ref = &ref })
+}
+
+// Set before the first step, so it is not sealed.
+func (s *State) SetCommitMessage(message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.commitMessage = message
+}
+
+func (s *State) CommitMessage() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.commitMessage
+}
+
+// Recorded before the Git ref that names sha, so the activity it reports holds both.
+func (s *State) SetCommit(sha, url string) error {
+	return s.write(func() error {
+		s.commitSHA, s.commitURL = sha, url
+		return nil
+	})
+}
+
+// The message and the URL of the commit the scenario made, when sha is that commit's; empty otherwise.
+func (s *State) Commit(sha string) (message, url string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sha == "" || sha != s.commitSHA {
+		return "", ""
+	}
+	return s.commitMessage, s.commitURL
 }
 
 func (s *State) GitRef() (step.GitRef, bool) {

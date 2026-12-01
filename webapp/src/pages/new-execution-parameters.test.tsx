@@ -37,13 +37,16 @@ function hintOf(input: HTMLElement): string {
 
 afterEach(cleanup);
 
+const control = (name: string): HTMLInputElement | HTMLSelectElement =>
+  screen.getByLabelText<HTMLInputElement | HTMLSelectElement>(new RegExp(`^${name}`));
+
 describe("TestNewExecutionParameters", () => {
   test.each<[string, CollectionParameter[], string, string[]]>([
     [
       "each scanned parameter: a required labelled input",
       scanned,
       "The parameters this collection's scenarios use. All 2 need a value.",
-      ["environment", "version"],
+      ["environment", "replicas"],
     ],
     ["none: the step says so", [], "This collection's scenarios use no parameter.", []],
   ])("%s", (_, parameters, lead, names) => {
@@ -52,42 +55,64 @@ describe("TestNewExecutionParameters", () => {
     renderStep(parameters);
     // Assert
     expect(document.body.textContent).toContain(lead);
-    const inputs = screen.queryAllByRole<HTMLInputElement>("textbox");
+    const inputs = names.map(control);
     expect(inputs.map((i) => i.labels?.[0]?.textContent)).toEqual(names.map((n) => `${n} *`));
     expect(inputs.every((i) => i.required)).toBe(true);
   });
 
   test.each<[string, string, string]>([
-    ["environment: its scenarios", "environment", "Used in 3 scenarios"],
-    ["version: its scenarios", "version", "Used in 12 scenarios"],
+    [
+      "environment: its description, then its scenarios",
+      "environment",
+      "Where the release goes. Used in 3 scenarios.",
+    ],
+    ["replicas: its scenarios", "replicas", "Used in 12 scenarios."],
+    [
+      "a description with no period: its own sentence still",
+      "p",
+      "Where it goes. Used in 1 scenario.",
+    ],
   ])("%s", (_, name, hint) => {
     // Arrange
     // Act
-    renderStep(scanned);
+    renderStep([
+      ...scanned,
+      { name: "p", numberOfScenarios: 1, schema: { type: "string" }, description: "Where it goes" },
+    ]);
     // Assert
-    expect(hintOf(screen.getByRole("textbox", { name }))).toBe(hint);
+    expect(hintOf(control(name))).toBe(hint);
   });
 
   test.each<[string]>([["a server error sits under its parameter"]])("%s", () => {
     // Arrange
     // Act
-    renderStep(scanned, { fieldErrors: { "parameters.version": ["needs a value"] } });
+    renderStep(scanned, { fieldErrors: { "parameters.replicas": ["needs a value"] } });
     // Assert
-    const input = screen.getByRole("textbox", { name: "version" });
+    const input = control("replicas");
     expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(hintOf(input)).toBe("Used in 12 scenarios | needs a value");
+    expect(hintOf(input)).toBe("Used in 12 scenarios. | needs a value");
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["", "needs a value"]);
   });
 
-  test.each<[string]>([["typing dispatches the value under its name"]])("%s", () => {
+  test.each<[string, (input: HTMLElement) => void, WizardAction]>([
+    [
+      "typing dispatches the value under its name",
+      (input) => fireEvent.change(input, { target: { value: "3" } }),
+      { type: "parameter", name: "replicas", value: "3" },
+    ],
+    [
+      "leaving the input asks for its check",
+      (input) => fireEvent.blur(input),
+      { type: "parameter-blur", name: "replicas" },
+    ],
+  ])("%s", (_, act, want) => {
     // Arrange
     const dispatch = jest.fn((_a: WizardAction) => {});
     renderStep(scanned, {}, dispatch);
     // Act
-    fireEvent.change(screen.getByRole("textbox", { name: "version" }), {
-      target: { value: "0.1.0" },
-    });
+    act(control("replicas"));
     // Assert
-    expect(dispatch).toHaveBeenCalledWith({ type: "parameter", name: "version", value: "0.1.0" });
+    expect(dispatch).toHaveBeenCalledWith(want);
   });
 
   test.each<[string]>([["concurrency: bounded by the machine, which the hint names"]])("%s", () => {

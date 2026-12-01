@@ -60,7 +60,7 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 	if s.TelemetryFiles != nil {
 		decorators = append(decorators, s.TelemetryFiles.openDecorator())
 	}
-	decorators = append(decorators, scenarios.startedDecorator(), &stepEventPublisher{publish: s.Publish, runCtx: ctx}, &timeoutDecorator{timeout: s.Timeout})
+	decorators = append(decorators, scenarios.startedDecorator(), &stepEventPublisher{publish: s.Publish, runCtx: ctx}, &timeoutDecorator{timeout: s.Timeout}, newScenarioIdentityDecorator(s.ExecutionID, s.ExecutionName, s.Features))
 	initializer := g.decorateInitializer(g.initializer, decorators...)
 	godogSuite := godog.TestSuite{
 		Name:                 "sauron",

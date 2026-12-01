@@ -78,14 +78,15 @@ func suggestServerName(name string) string {
 }
 
 // Refuses a key with no value, as the configuration reader holds every key; a plugin's
-// settings are its own and may hold any value.
+// settings are its own and may hold any value. path is shared down the document, not cloned at each level, and joined
+// only for the message.
 func checkNoNullValues(path []string, v any) error {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return nil
 	}
 	for _, key := range slices.Sorted(maps.Keys(m)) {
-		at := append(slices.Clone(path), key)
+		at := append(path, key)
 		if m[key] == nil {
 			return fmt.Errorf("%s has no value", strings.Join(at, "."))
 		}

@@ -15,6 +15,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
 	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
+	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
@@ -30,6 +31,7 @@ var (
 func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 	var (
 		refresh time.Duration
+		name    string
 		flags   configFlags
 	)
 	c := &cobra.Command{
@@ -45,11 +47,13 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 			if refresh <= 0 {
 				return errRefreshNotPositive
 			}
-			cfg, err := flags.load(build, config.Credentials, config.EngineSelected)
+			cfg, err := flags.load(build, config.Credentials, config.EngineSelected, runtime.CommitMessageRenders)
 			if err != nil {
 				return err
 			}
-			req := usecase.RunRequest{Path: args[0]}
+			// Before the graph is built: the scenarios read the parameters from the configuration.
+			cfg.Parameters = usecase.CollectionParameterDefaults(args[0], cfg)
+			req := usecase.RunRequest{Path: args[0], Name: name}
 			if len(args) == 2 {
 				req.ReportDirectory = args[1]
 			}
@@ -59,6 +63,7 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 	flags.bindSource(c.Flags(), build)
 	flags.bindTarget(c.Flags(), build)
 	flags.bindConcurrency(c.Flags())
+	c.Flags().StringVar(&name, "name", "", "the execution's name, which a commit message may hold; the last element of <path>'s absolute path without it")
 	c.Flags().DurationVar(&refresh, "refresh", defaultRefresh, "the longest silence on the error output before a line saying how the run is doing")
 	return c
 }
@@ -119,7 +124,7 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	// No heartbeat may follow the closing output.
 	printer.Close()
 	var printErr error
-	if _, werr := io.WriteString(out, deps.Mask.Mask(closing+"\nReport: "+req.ReportDirectory+"\n")); werr != nil {
+	if _, werr := io.WriteString(out, deps.Mask.Mask(closing+"\nExecution: "+result.ExecutionID+"\nReport: "+req.ReportDirectory+"\n")); werr != nil {
 		printErr = fmt.Errorf("print result: %w", werr)
 	}
 	switch {

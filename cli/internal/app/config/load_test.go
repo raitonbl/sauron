@@ -98,6 +98,8 @@ var wrongTypeSpecs = []struct {
 	{"a number for a max_output", "refused-max-output-number.yaml", "execution:\n  commands:\n    max_output: 1024\n", "'execution.commands.max_output' expected a size written as text, such as 1GiB, got 1024"},
 }
 
+const defaultCommitMessage = "test(sauron): change made by sauron-cli execution {{ .Execution.Name }} ({{ .Execution.ID }})"
+
 const header = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Configuration\n"
 
 func writeConfigurationFiles(t *testing.T) string {
@@ -286,7 +288,7 @@ func TestLoad(t *testing.T) {
 			opts: []Option{WithFile(configFile)},
 			want: func(t *testing.T, cfg Configuration) {
 				assert.Equal(t, 20*time.Minute, cfg.Execution.ScenarioTimeout)
-				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local", Token: "from-file"}, cfg.Repository)
+				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local", Token: "from-file", CommitMessage: defaultCommitMessage}, cfg.Repository)
 				assert.Equal(t, Engine{Ref: RefRepository, Default: true}, cfg.Engines["gitlab-ci"])
 				assert.Equal(t, "gitlab-ci", cfg.EngineName, "the default engine")
 				assert.Equal(t, Engine{Kind: KindArgoWorkflows, URL: "https://argo.local", Namespace: "ci", GitRefParameter: "git-ref"}, cfg.Engines["argo-prod"])
@@ -297,14 +299,14 @@ func TestLoad(t *testing.T) {
 			env:  map[string]string{"SAURON_REPOSITORY_TOKEN": "from-env", "SAURON_REPOSITORY_URL": "https://other.local"},
 			opts: []Option{WithFile(configFile)},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://other.local", Token: "from-env"}, cfg.Repository)
+				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://other.local", Token: "from-env", CommitMessage: defaultCommitMessage}, cfg.Repository)
 			},
 		},
 		{
 			name: "repository with no file at all",
 			env:  map[string]string{"SAURON_REPOSITORY_KIND": "github", "SAURON_REPOSITORY_TOKEN": "t"},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Repository{Kind: KindGitHub, Token: "t"}, cfg.Repository)
+				assert.Equal(t, Repository{Kind: KindGitHub, Token: "t", CommitMessage: defaultCommitMessage}, cfg.Repository)
 			},
 		},
 		{
@@ -552,7 +554,7 @@ func TestLoad(t *testing.T) {
 			name: "a repository without token loads: credentials are a command's requirement",
 			opts: []Option{WithOverrides("repository.kind=gitlab", "repository.url=https://gitlab.local")},
 			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local"}, cfg.Repository)
+				assert.Equal(t, Repository{Kind: KindGitLab, URL: "https://gitlab.local", CommitMessage: defaultCommitMessage}, cfg.Repository)
 			},
 		},
 		{

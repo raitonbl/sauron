@@ -322,6 +322,8 @@ func goldenRun() *service.RunState {
 		service.StepStartedEvent{Scenario: sc.Pickle, Index: 3, At: goldenAt("09:01:28")},
 		service.ScenarioEngineActivityChangedEvent{Scenario: sc.Pickle, At: goldenAt("09:01:29"), Activity: service.EngineActivity{
 			Branch: "sauron/cancel-old-91c2d0", Commit: "a17c3e9",
+			CommitMessage:  "test(sauron): change made by sauron-cli execution nightly (01JDZ8AAAAAAAAAAAAAAAAAAAA)",
+			CommitURL:      "https://gitlab.example/acme/app/-/commit/a17c3e9",
 			MergeRequestID: 483, MergeRequestURL: "https://gitlab.example/acme/app/-/merge_requests/483",
 			GitEvent: "push", GitEventAt: goldenAt("09:00:30"),
 			Workflows: []service.WorkflowRun{

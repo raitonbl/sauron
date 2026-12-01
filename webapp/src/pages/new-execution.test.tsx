@@ -11,7 +11,7 @@ import {
   decodeInfo,
   decodeValidation,
 } from "../api/decoders";
-import type { Execution, ExecutionCreate, Info } from "../api/types";
+import type { CollectionParameter, Execution, ExecutionCreate, Info } from "../api/types";
 import { NewExecutionPage } from "./new-execution";
 
 const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
@@ -57,6 +57,8 @@ const hidden = { hidden: true } as const;
 const button = (name: string): HTMLButtonElement => screen.getByRole("button", { name, ...hidden });
 const textbox = (name: string): HTMLInputElement =>
   screen.getByRole("textbox", { name, ...hidden });
+const combobox = (name: string): HTMLSelectElement =>
+  screen.getByRole("combobox", { name, ...hidden });
 
 function currentStep(): string {
   return document.querySelector('.wizard-steps [aria-current="step"]')?.textContent ?? "";
@@ -157,17 +159,38 @@ describe("TestNewExecutionPage", () => {
     },
   );
 
-  test.each<[string]>([["Parameters: each needs a value before Confirm"]])("%s", async () => {
+  test.each<[string]>([["Parameters: each needs a value, or its default, before Confirm"]])(
+    "%s",
+    async () => {
+      // Arrange
+      await renderPage();
+      await toParameters();
+      // Act
+      await click("Next");
+      // Assert
+      expect(currentStep()).toBe("3Parameters (has problems)");
+      expect(combobox("environment").value).toBe("dev");
+      expect(combobox("environment").getAttribute("aria-invalid")).toBeNull();
+      expect(document.activeElement).toBe(textbox("replicas"));
+      expect(textbox("replicas").getAttribute("aria-invalid")).toBe("true");
+    },
+  );
+
+  test.each<[string, string, string]>([
+    ["a value below the minimum", "0", "less than 1"],
+    ["a value above the maximum", "6", "greater than 5"],
+  ])("Parameters: %s shows the server's words on blur", async (_, value, want) => {
     // Arrange
     await renderPage();
     await toParameters();
+    fireEvent.change(textbox("replicas"), { target: { value } });
     // Act
-    await click("Next");
+    fireEvent.blur(textbox("replicas"));
     // Assert
-    expect(currentStep()).toBe("3Parameters (has problems)");
-    expect(document.activeElement).toBe(textbox("environment"));
-    expect(textbox("version").getAttribute("aria-invalid")).toBe("true");
-    expect(textbox("environment").getAttribute("aria-invalid")).toBe("true");
+    expect(textbox("replicas").getAttribute("aria-invalid")).toBe("true");
+    expect(textbox("replicas").closest(".field")?.querySelector(".field-errors")?.textContent).toBe(
+      want,
+    );
   });
 
   test.each<[string]>([["the whole way: summary, Start, then the live page"]])("%s", async () => {
@@ -180,8 +203,8 @@ describe("TestNewExecutionPage", () => {
     fireEvent.change(textbox("Description (optional)"), { target: { value: "Before the tag" } });
     await click("Next");
     await click("Next");
-    fireEvent.change(textbox("version"), { target: { value: "0.1.0" } });
-    fireEvent.change(textbox("environment"), { target: { value: "staging" } });
+    fireEvent.change(textbox("replicas"), { target: { value: "3" } });
+    fireEvent.change(combobox("environment"), { target: { value: "staging" } });
     await click("Next");
     const summary = [...document.querySelectorAll(".wizard-facts > div")].map((d) => d.textContent);
     // Act
@@ -196,13 +219,13 @@ describe("TestNewExecutionPage", () => {
       "Tagsrelease",
       "Collectionbilling",
       "Files5 files, 27 scenarios OK",
-      "Parametersenvironment = stagingversion = 0.1.0",
+      "Parametersenvironment = stagingreplicas = 3",
       "Maximum concurrency1 of 10 allowed",
     ]);
     expect(createExecution).toHaveBeenCalledWith({
       name: "billing",
       collection: "billing",
-      parameters: { environment: "staging", version: "0.1.0" },
+      parameters: { environment: "staging", replicas: "3" },
       tags: ["release"],
       description: "Before the tag",
       maximumConcurrency: 1,
@@ -216,8 +239,8 @@ describe("TestNewExecutionPage", () => {
     await chooseCollection("billing");
     fireEvent.change(textbox("Name"), { target: { value: "taken" } });
     await toParameters();
-    fireEvent.change(textbox("version"), { target: { value: "0.1.0" } });
-    fireEvent.change(textbox("environment"), { target: { value: "staging" } });
+    fireEvent.change(textbox("replicas"), { target: { value: "3" } });
+    fireEvent.change(combobox("environment"), { target: { value: "staging" } });
     await click("Next");
     // Act
     await click("Start");
@@ -271,7 +294,11 @@ describe("TestNewExecutionRescan", () => {
     ...invalidRequest,
     detail: [{ field: "parameters.region", code: "INVALID_REQUEST", reason: "needs a value" }],
   });
-  const region = { name: "region", numberOfScenarios: 1 };
+  const region: CollectionParameter = {
+    name: "region",
+    numberOfScenarios: 1,
+    schema: { type: "string" },
+  };
 
   test.each<[string, boolean, boolean, string]>([
     ["the rescan lists the name: its input shows the error", true, true, ""],
@@ -288,8 +315,8 @@ describe("TestNewExecutionRescan", () => {
       }),
     );
     await toParameters();
-    fireEvent.change(textbox("version"), { target: { value: "0.1.0" } });
-    fireEvent.change(textbox("environment"), { target: { value: "staging" } });
+    fireEvent.change(textbox("replicas"), { target: { value: "3" } });
+    fireEvent.change(combobox("environment"), { target: { value: "staging" } });
     await click("Next");
     // Act
     await click("Start");
@@ -311,8 +338,8 @@ describe("TestNewExecutionLeave", () => {
       const createExecution = () => new Promise<Execution>((resolve) => (answer = resolve));
       await renderPage(fakeClient({ createExecution }));
       await toParameters();
-      fireEvent.change(textbox("version"), { target: { value: "0.1.0" } });
-      fireEvent.change(textbox("environment"), { target: { value: "staging" } });
+      fireEvent.change(textbox("replicas"), { target: { value: "3" } });
+      fireEvent.change(combobox("environment"), { target: { value: "staging" } });
       await click("Next");
       await act(async () => {
         button("Start").click();

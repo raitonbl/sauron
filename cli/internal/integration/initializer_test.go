@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"os"
@@ -452,6 +453,14 @@ func activitySource(t *testing.T, types runtime.ParameterTypes) sentenceSource {
 		declared(t, types, "activity", editRef(func(ref *step.GitRef, sha string) {
 			ref.SHA, ref.Event, ref.At = sha, step.EventPush, pushedAt
 		}), `the commit "{string}" is pushed`),
+		declared(t, types, "activity", func(s ScenarioScope) runtime.Invoker {
+			return runtime.Method(func(_ context.Context, sha string) error {
+				if err := s.State.SetCommit(sha, "https://git.local/commit/"+sha); err != nil {
+					return err
+				}
+				return s.State.SetGitRef(step.GitRef{SHA: sha, Event: step.EventPush, At: pushedAt})
+			})
+		}, `Sauron pushes the commit "{string}"`),
 		declared(t, types, "activity", editRef(func(ref *step.GitRef, url string) {
 			ref.MergeRequest, ref.Event, ref.At = step.MergeRequest{ID: 42, URL: url}, step.EventMergeRequest, openedAt
 		}), `the merge request "{string}" is opened`),
@@ -504,6 +513,15 @@ func TestNewScenarioInitializerReportsActivity(t *testing.T) {
 			},
 		},
 		{
+			name: "the commit Sauron made: its message's first line and its URL, which another commit does not carry",
+			feature: "Feature: f\n  Scenario: s\n    Given Sauron pushes the commit \"9fceb02\"\n" +
+				"    When the commit \"a1b2c3d\" is pushed\n",
+			wantReports: []activityReport{
+				{scenario: "s", activity: executionservice.EngineActivity{Commit: "9fceb02", CommitMessage: "test(sauron): a change", CommitURL: "https://git.local/commit/9fceb02", GitEvent: "push", GitEventAt: pushedAt}},
+				{scenario: "s", activity: executionservice.EngineActivity{Commit: "a1b2c3d", GitEvent: "push", GitEventAt: pushedAt}},
+			},
+		},
+		{
 			name:    "a merge request: its id and URL",
 			feature: "Feature: f\n  Scenario: s\n    Given the merge request \"" + mergeRequestURL + "\" is opened\n",
 			wantReports: []activityReport{
@@ -550,7 +568,7 @@ func TestNewScenarioInitializerReportsActivity(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			cfg := config.Configuration{}
+			cfg := config.Configuration{Repository: config.Repository{CommitMessage: "test(sauron): a change\n\nMade by {{ .Execution.Name }}."}}
 			catalog := loaded(t, cfg, coreSource{}, activitySource(t, typesOf(t, cfg)))
 			driver := driverOf(&servicemock.MockBasedRepository{}, &servicemock.MockBasedEngine{}, idleCleaner())
 			var toolkits []toolkitCall
@@ -656,6 +674,8 @@ func runFeature(
 	dir executionservice.FeatureWorkDirFunc, report executionservice.ActivityReporter, contents string,
 ) int {
 	drivers := func(service.CIState) builtin.Driver { return driver }
+	// The loader's default always gives one; an empty message fails the scenario.
+	cfg.Repository.CommitMessage = cmp.Or(cfg.Repository.CommitMessage, "test(sauron): a change")
 	suite := godog.TestSuite{
 		ScenarioInitializer: func(sc *godog.ScenarioContext) {
 			newScenarioInitializer(zap.NewNop(), catalog, drivers, tools, runContext, cfg)(dir, report, sc)
@@ -679,4 +699,48 @@ func embeddedMocksOf(driver builtin.Driver) []any {
 		parts[i] = v.Field(i).Interface()
 	}
 	return parts
+}
+
+func TestRenderCommitMessage(t *testing.T) {
+	id := executionservice.ScenarioIdentity{ExecutionID: "01JDZ8AAAAAAAAAAAAAAAAAAAA", ExecutionName: "nightly", Collection: "smoke", Feature: "Release", Scenario: "Deploy"}
+	tests := []struct {
+		name     string
+		template string
+		want     string
+		wantMsg  string
+	}{
+		{
+			name:     "every field the template may name",
+			template: "{{ .Execution.Name }} {{ .Execution.ID }} {{ .Collection }}/{{ .Feature.Name }}/{{ .Scenario.Name | lower }}",
+			want:     "nightly 01JDZ8AAAAAAAAAAAAAAAAAAAA smoke/Release/deploy",
+		},
+		{
+			name:     "a field it may not name fails the scenario",
+			template: "{{ .Parameters.env }}",
+			wantMsg:  `integration: commit message: runtime: dynamic value "{{ .Parameters.env }}": .Parameters.env: map has no entry for key "Parameters"`,
+		},
+		{
+			name:     "a message of only spaces fails the scenario",
+			template: "{{ .Feature.Name | trunc 0 }} ",
+			wantMsg:  "integration: commit message: renders empty",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			state := runtime.NewState()
+			ctx := executionservice.WithScenarioIdentity(t.Context(), id)
+
+			// Act
+			_, err := renderCommitMessage(tt.template, state)(ctx, &godog.Scenario{})
+
+			// Assert
+			if tt.wantMsg != "" {
+				assert.EqualError(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, state.CommitMessage())
+		})
+	}
 }

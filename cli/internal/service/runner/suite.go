@@ -20,6 +20,8 @@ type suiteRunner interface {
 
 // One godog suite: the ungrouped scenarios of the run, or one group's.
 type suite struct {
+	// The run's, as its plan names them.
+	ExecutionID, ExecutionName string
 	// The group's name, "" for the ungrouped suite.
 	Group string
 	// In path order, each holding only the suite's pickles; the tag filter makes godog keep the same ones.

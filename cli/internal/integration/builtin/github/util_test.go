@@ -96,9 +96,12 @@ func decode(t *testing.T, r *http.Request, v any) {
 	require.NoError(t, json.Unmarshal(b, v))
 }
 
+const commitMessage = "test(sauron): change made by sauron-cli execution nightly (01JDZ8AAAAAAAAAAAAAAAAAAAA)"
+
 func openState(t *testing.T) *runtime.State {
 	t.Helper()
 	s := runtime.NewState()
+	s.SetCommitMessage(commitMessage)
 	s.Open()
 	return s
 }

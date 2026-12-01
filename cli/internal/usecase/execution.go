@@ -93,12 +93,15 @@ type StepProgress struct {
 }
 
 type Engine struct {
-	Branch       string        `json:"branch,omitempty"`
-	Commit       string        `json:"commit,omitempty"`
-	MergeRequest *MergeRequest `json:"mergeRequest,omitempty"`
-	GitEvent     string        `json:"gitEvent,omitempty"`
-	GitEventDate time.Time     `json:"gitEventDate,omitzero"`
-	Workflow     []Workflow    `json:"workflow,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Commit string `json:"commit,omitempty"`
+	// Only for the commit Sauron made: its message's first line and its page on the host.
+	CommitMessage string        `json:"commitMessage,omitempty"`
+	CommitURL     string        `json:"commitUrl,omitempty"`
+	MergeRequest  *MergeRequest `json:"mergeRequest,omitempty"`
+	GitEvent      string        `json:"gitEvent,omitempty"`
+	GitEventDate  time.Time     `json:"gitEventDate,omitzero"`
+	Workflow      []Workflow    `json:"workflow,omitempty"`
 }
 
 type MergeRequest struct {
@@ -223,7 +226,7 @@ func engineOf(a service.EngineActivity) *Engine {
 	if a.Branch == "" && a.Commit == "" && a.MergeRequestID == 0 && a.GitEvent == "" && len(a.Workflows) == 0 {
 		return nil
 	}
-	out := &Engine{Branch: a.Branch, Commit: a.Commit, GitEvent: a.GitEvent, GitEventDate: utc(a.GitEventAt)}
+	out := &Engine{Branch: a.Branch, Commit: a.Commit, CommitMessage: a.CommitMessage, CommitURL: a.CommitURL, GitEvent: a.GitEvent, GitEventDate: utc(a.GitEventAt)}
 	if a.MergeRequestID != 0 {
 		out.MergeRequest = &MergeRequest{ID: a.MergeRequestID, URL: a.MergeRequestURL}
 	}

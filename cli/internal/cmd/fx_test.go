@@ -376,7 +376,8 @@ func TestRunGraphGroupErrorMessage(t *testing.T) {
 			got, err := uc.Execute(t.Context(), usecase.RunRequest{Path: collection, ReportDirectory: filepath.Join(t.TempDir(), "report")})
 
 			// Assert
-			assert.Equal(t, usecase.RunResult{FinalState: service.ExecutionStateErrored}, got)
+			assert.Equal(t, service.ExecutionStateErrored, got.FinalState)
+			assert.NotEmpty(t, got.ExecutionID)
 			assert.EqualError(t, err, fmt.Sprintf(tt.wantMsg, collection))
 		})
 	}
@@ -761,7 +762,7 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 	require.NoError(t, err)
 	secrets := []string{"s3cr3t-repository", "s3cret-token"}
 	cfg := config.Configuration{
-		Repository:        config.Repository{Kind: config.KindGitHub, Token: "s3cr3t-repository"},
+		Repository:        config.Repository{Kind: config.KindGitHub, Token: "s3cr3t-repository", CommitMessage: "test(sauron): a change"},
 		EnvPrefix:         "SAURON",
 		Plugins:           map[string]config.Plugin{"p": {File: self, Settings: map[string]any{"auth": map[string]any{"url": "https://vault.local/s3cr3t-repository"}}}},
 		PluginEnvironment: map[string]string{"SAURON_PLUGIN_P_AUTH_TOKEN": "s3cret-token"},

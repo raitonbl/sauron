@@ -227,6 +227,37 @@ describe("TestScenarioDetails", () => {
       ],
     ],
     [
+      "a commit with its message and page: one link, the sha cut to 7",
+      {
+        ...base,
+        engine: {
+          commit: "a17c3e9d0f",
+          commitMessage: "test(sauron): change",
+          commitUrl: "https://gitlab.example/c/a17c3e9d0f",
+        },
+      },
+      [
+        { label: "ENGINE", value: "gitlab" },
+        {
+          label: "COMMIT",
+          value: "a17c3e9",
+          href: "https://gitlab.example/c/a17c3e9d0f",
+          lead: "test(sauron): change",
+        },
+      ],
+    ],
+    [
+      "a commit with an unsafe page: its message, unlinked",
+      {
+        ...base,
+        engine: { commit: "a17c3e9", commitMessage: "m", commitUrl: "javascript:alert(1)" },
+      },
+      [
+        { label: "ENGINE", value: "gitlab" },
+        { label: "COMMIT", value: "a17c3e9", lead: "m" },
+      ],
+    ],
+    [
       "one workflow: no number",
       { ...base, engine: { workflow: [{ id: "7" }] } },
       [

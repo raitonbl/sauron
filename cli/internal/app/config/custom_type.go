@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -51,6 +52,11 @@ func (t Type) validate(name string) error {
 	if err := expression.CheckCustomName(name); err != nil {
 		return err
 	}
+	return t.Validate()
+}
+
+// Checks the definition itself, whatever names it: its type, its keywords and the values it lists.
+func (t Type) Validate() error {
 	switch t.Type {
 	case TypeString, TypeInteger, TypeNumber, TypeBoolean:
 	case "":
@@ -188,7 +194,7 @@ func (t Type) validateRange() error {
 		empty = lower.lowestInteger() > upper.highestInteger()
 	}
 	if empty {
-		return fmt.Errorf("%s %v and %s %v leave no value", lower.name, lower.value, upper.name, upper.value)
+		return fmt.Errorf("%s %s and %s %s leave no value", lower.name, ValueText(lower.value), upper.name, ValueText(upper.value))
 	}
 	return nil
 }
@@ -219,7 +225,7 @@ func (t Type) validateEnum(re *regexp.Regexp) error {
 			err = t.checkConstraints(n, re)
 		}
 		if err != nil {
-			return fmt.Errorf("enum: %v: %w", v, err)
+			return fmt.Errorf("enum: %s: %w", ValueText(v), err)
 		}
 	}
 	return nil
@@ -228,7 +234,7 @@ func (t Type) validateEnum(re *regexp.Regexp) error {
 func (t Type) validateExamples(re *regexp.Regexp) error {
 	for _, v := range t.Examples {
 		if err := t.check(v, re); err != nil {
-			return fmt.Errorf("examples: %v: %w", v, err)
+			return fmt.Errorf("examples: %s: %w", ValueText(v), err)
 		}
 	}
 	return nil
@@ -319,7 +325,7 @@ func (t Type) normalize(v any) (any, error) {
 func (t Type) enumText() string {
 	values := make([]string, len(t.Enum))
 	for i, e := range t.Enum {
-		values[i] = fmt.Sprint(e)
+		values[i] = ValueText(e)
 	}
 	return strings.Join(values, ", ")
 }
@@ -342,14 +348,22 @@ func (t Type) checkNumber(n *big.Float) error {
 	cmp := func(b *float64) int { return n.Cmp(big.NewFloat(*b)) }
 	switch {
 	case t.Minimum != nil && cmp(t.Minimum) < 0:
-		return fmt.Errorf("less than %v", *t.Minimum)
+		return fmt.Errorf("less than %s", ValueText(*t.Minimum))
 	case t.Maximum != nil && cmp(t.Maximum) > 0:
-		return fmt.Errorf("greater than %v", *t.Maximum)
+		return fmt.Errorf("greater than %s", ValueText(*t.Maximum))
 	case t.ExclusiveMinimum != nil && cmp(t.ExclusiveMinimum) <= 0:
-		return fmt.Errorf("not greater than %v", *t.ExclusiveMinimum)
+		return fmt.Errorf("not greater than %s", ValueText(*t.ExclusiveMinimum))
 	case t.ExclusiveMaximum != nil && cmp(t.ExclusiveMaximum) >= 0:
-		return fmt.Errorf("not less than %v", *t.ExclusiveMaximum)
+		return fmt.Errorf("not less than %s", ValueText(*t.ExclusiveMaximum))
 	default:
 		return nil
 	}
+}
+
+// Writes a value as text, a number in plain decimal, never in exponent form, so 1000000 read from JSON is 1000000.
+func ValueText(v any) string {
+	if f, ok := v.(float64); ok {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return fmt.Sprint(v)
 }

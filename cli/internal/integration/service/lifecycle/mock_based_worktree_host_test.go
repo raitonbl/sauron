@@ -37,8 +37,8 @@ func (m *MockBasedWorktreeHost) Read(ctx context.Context, path, ref string) (Fil
 	return f, args.Error(1)
 }
 
-func (m *MockBasedWorktreeHost) Commit(ctx context.Context, branch, start string, changes []Change) (Commit, error) {
-	args := m.Called(ctx, branch, start, changes)
+func (m *MockBasedWorktreeHost) Commit(ctx context.Context, branch, start, message string, changes []Change) (Commit, error) {
+	args := m.Called(ctx, branch, start, message, changes)
 	c, _ := args.Get(0).(Commit)
 	return c, args.Error(1)
 }

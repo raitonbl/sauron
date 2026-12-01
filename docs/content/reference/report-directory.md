@@ -16,7 +16,7 @@ audience = ["operator", "developer"]
 
 ```text
 <report-dir>/
-├── overview.yaml                     RunReport
+├── overview.yaml                     ExecutionReport
 ├── traces.jsonl                      the spans of no scenario's trace
 ├── logs.jsonl                        the log lines of no scenario's trace
 └── [<collection>/]<feature>/<scenario>/
@@ -28,13 +28,13 @@ audience = ["operator", "developer"]
 
 ## The run's overview.yaml {#run-overview}
 
-The run's `overview.yaml` (`apiVersion: sauron.raitonbl.github.io/v1alpha1`, `kind: RunReport`) holds the run's id, the CLI's version and commit, `status` (`running` until the run ends, then `finished`), `drained` and `drainedAt`, the `verdict` once it finished (`failed` when a scenario did not pass, the run failed or a report file could not be written, `passed` otherwise), the run's error (a report file that could not be written included), its times, the configuration without its secrets, the plugins (name and file), the totals, and every scenario in the order written with its feature file and line, group, folder, outcome and reason. This is what a script reads; the output is for people.
+The run's `overview.yaml` (`apiVersion: sauron.raitonbl.github.io/v1alpha1`, `kind: ExecutionReport`) holds the run's id and `name` (the run's name, see [`sauron run`](@/reference/commands.md#sauron-run)), the CLI's version and commit, `status` (`running` until the run ends, then `finished`), `drained` and `drainedAt`, the `verdict` once it finished (`failed` when a scenario did not pass, the run failed or a report file could not be written, `passed` otherwise), the run's error (a report file that could not be written included), its times, the configuration without its secrets, the plugins (name and file), the totals, and every scenario in the order written with its feature file and line, group, folder, outcome and reason. This is what a script reads; the output is for people.
 
 ## A scenario's overview.yaml {#scenario-overview}
 
 A scenario's `overview.yaml` (`kind: ScenarioReport`) holds its name, feature file and line, tags, group, `status` (`pending`, `waiting`, `running`, `finished`), outcome, reason (`undefined`, `timed-out`, `no-steps`, `cancelled`, `drained`; an undefined or pending step, or a setup error, errors the scenario), error (when it failed or errored), when it waited, started and finished, its duration and trace id, where it ran in the engine, and each step with its keyword as written, its text, status, duration and error, and, when the step failed on a mismatch, what the check expected and what it found (`expected`, `actual`), masked as errors are.
 
-Where it ran is each key left out until a step learns it: `branch`, `commit`, `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventAt`, and `workflows:`, every run the scenario started or found, in order, each `{id, url}`. They are written as soon as a step changes them, and again when it ends, so a run's URL is there while the step that found it still waits on it. Times are UTC.
+Where it ran is each key left out until a step learns it: `branch`, `commit`, `commitMessage` (the commit message's first line), `commitUrl` (the commit's page on the Git host), `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventDate`, and `workflow`, every run the scenario started or found, in order, each `{id, url}`. They are written as soon as a step changes them, and again when it ends, so a run's URL is there while the step that found it still waits on it. Times are UTC.
 
 ## bdd.txt {#bdd-txt}
 

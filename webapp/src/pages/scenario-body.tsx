@@ -64,20 +64,31 @@ export function ScenarioBody({
           Details
         </h2>
         <dl className="scenario-details">
-          {details.map((d) => (
-            <div key={`${d.label}${d.value}`} className="scenario-detail">
-              <dt>{d.label}</dt>
-              <dd>
-                {d.href === undefined ? (
-                  d.value
-                ) : (
-                  <a href={d.href} target="_blank" rel="noreferrer noopener">
-                    {d.value}
-                  </a>
-                )}
-              </dd>
-            </div>
-          ))}
+          {details.map((d) => {
+            const text =
+              d.lead === undefined ? (
+                d.value
+              ) : (
+                <>
+                  <span className="scenario-detail-cut">{d.lead}</span> <span>({d.value})</span>
+                </>
+              );
+            const lead = d.lead === undefined ? undefined : "scenario-detail-lead";
+            return (
+              <div key={`${d.label}${d.value}`} className="scenario-detail">
+                <dt>{d.label}</dt>
+                <dd>
+                  {d.href === undefined ? (
+                    <span className={lead}>{text}</span>
+                  ) : (
+                    <a href={d.href} className={lead} target="_blank" rel="noreferrer noopener">
+                      {text}
+                    </a>
+                  )}
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       </section>
       {/* A step's own card carries its error; this box is for errors outside every step. */}

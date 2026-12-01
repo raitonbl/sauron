@@ -1,0 +1,60 @@
+# A parameter's value checked against its schema: error is the exact reason, empty when the value is taken.
+# Read by the CLI's and the web app's tests alike; the web app's skips every row whose schema has a pattern, which only
+# the server checks. default, when set, is a parameter's default, written as text as value is.
+- {name: any text is a string, schema: {type: string}, value: "two words, \"quoted\"", error: ""}
+- {name: an empty string has no length bound, schema: {type: string}, value: "", error: ""}
+- {name: a string at its minLength, schema: {type: string, minLength: 3}, value: "abc", error: ""}
+- {name: a string below its minLength, schema: {type: string, minLength: 3}, value: "ab", error: "shorter than 3 characters"}
+- {name: minLength counts characters, not bytes, schema: {type: string, minLength: 3}, value: "éé", error: "shorter than 3 characters"}
+- {name: a string at its maxLength, schema: {type: string, maxLength: 3}, value: "çãé", error: ""}
+- {name: a string above its maxLength, schema: {type: string, maxLength: 3}, value: "abcd", error: "longer than 3 characters"}
+- {name: a string matching its pattern, schema: {type: string, pattern: "^[a-z]+-[0-9]+$"}, value: "api-12", error: ""}
+- {name: a string not matching its pattern, schema: {type: string, pattern: "^[a-z]+-[0-9]+$"}, value: "API-12", error: "does not match ^[a-z]+-[0-9]+$"}
+- {name: a pattern matches anywhere unless anchored, schema: {type: string, pattern: "[0-9]"}, value: "v1", error: ""}
+- {name: a string in its enum, schema: {type: string, enum: [dev, staging, prod]}, value: "staging", error: ""}
+- {name: a string out of its enum, schema: {type: string, enum: [dev, staging, prod]}, value: "qa", error: "not one of dev, staging, prod"}
+- {name: an enum is matched exactly, schema: {type: string, enum: [dev, staging, prod]}, value: "Dev", error: "not one of dev, staging, prod"}
+- {name: the enum is checked before the length, schema: {type: string, enum: [dev], maxLength: 2}, value: "prod", error: "not one of dev"}
+- {name: the minLength is checked before the pattern, schema: {type: string, minLength: 5, pattern: "^[0-9]+$"}, value: "abc", error: "shorter than 5 characters"}
+- {name: a format is not checked, schema: {type: string, format: uri}, value: "not a uri", error: ""}
+- {name: an integer, schema: {type: integer}, value: "42", error: ""}
+- {name: a negative integer, schema: {type: integer}, value: "-7", error: ""}
+- {name: text is not an integer, schema: {type: integer}, value: "seven", error: "not an integer"}
+- {name: a fraction is not an integer, schema: {type: integer}, value: "1.5", error: "not an integer"}
+- {name: a sign other than minus is not an integer, schema: {type: integer}, value: "+3", error: "not an integer"}
+- {name: whitespace is not an integer, schema: {type: integer}, value: " 3", error: "not an integer"}
+- {name: an empty text is not an integer, schema: {type: integer}, value: "", error: "not an integer"}
+- {name: an integer at its minimum, schema: {type: integer, minimum: 1}, value: "1", error: ""}
+- {name: an integer below its minimum, schema: {type: integer, minimum: 1}, value: "0", error: "less than 1"}
+- {name: an integer at its maximum, schema: {type: integer, maximum: 5}, value: "5", error: ""}
+- {name: an integer above its maximum, schema: {type: integer, maximum: 5}, value: "6", error: "greater than 5"}
+- {name: an integer above its exclusiveMinimum, schema: {type: integer, exclusiveMinimum: 0}, value: "1", error: ""}
+- {name: an integer at its exclusiveMinimum, schema: {type: integer, exclusiveMinimum: 0}, value: "0", error: "not greater than 0"}
+- {name: an integer below its exclusiveMaximum, schema: {type: integer, exclusiveMaximum: 10}, value: "9", error: ""}
+- {name: an integer at its exclusiveMaximum, schema: {type: integer, exclusiveMaximum: 10}, value: "10", error: "not less than 10"}
+- {name: an integer in its enum, schema: {type: integer, enum: [1, 2, 3]}, value: "2", error: ""}
+- {name: an integer out of its enum, schema: {type: integer, enum: [1, 2, 3]}, value: "4", error: "not one of 1, 2, 3"}
+- {name: the minimum is checked before the maximum, schema: {type: integer, minimum: 1, maximum: 5}, value: "-1", error: "less than 1"}
+- {name: a number, schema: {type: number}, value: "0.75", error: ""}
+- {name: a whole number is a number, schema: {type: number}, value: "2", error: ""}
+- {name: a negative number, schema: {type: number}, value: "-0.5", error: ""}
+- {name: text is not a number, schema: {type: number}, value: "half", error: "not a number"}
+- {name: an exponent is not a number, schema: {type: number}, value: "1e3", error: "not a number"}
+- {name: a number with no digit before its point is not a number, schema: {type: number}, value: ".5", error: "not a number"}
+- {name: a number below its minimum, schema: {type: number, minimum: 0.5}, value: "0.4", error: "less than 0.5"}
+- {name: a number above its maximum, schema: {type: number, maximum: 1.5}, value: "1.6", error: "greater than 1.5"}
+- {name: a number at its exclusiveMinimum, schema: {type: number, exclusiveMinimum: 0.5}, value: "0.5", error: "not greater than 0.5"}
+- {name: a number at its exclusiveMaximum, schema: {type: number, exclusiveMaximum: 0.5}, value: "0.5", error: "not less than 0.5"}
+- {name: a number in its enum, schema: {type: number, enum: [0.5, 1]}, value: "1.0", error: ""}
+- {name: a number out of its enum, schema: {type: number, enum: [0.5, 1]}, value: "2", error: "not one of 0.5, 1"}
+- {name: a bound of a million is written in plain decimal, schema: {type: number, maximum: 1000000.0}, value: "1000001", error: "greater than 1000000"}
+- {name: a small bound is written in plain decimal, schema: {type: number, minimum: 0.00001}, value: "0", error: "less than 0.00001"}
+- {name: an enum of floats is written in plain decimal, schema: {type: number, enum: [1000000.0, 0.00001]}, value: "2", error: "not one of 1000000, 0.00001"}
+- {name: a default is written in plain decimal, schema: {type: integer}, default: 1000000.0, value: "1000000", error: ""}
+- {name: true is a boolean, schema: {type: boolean}, value: "true", error: ""}
+- {name: false is a boolean, schema: {type: boolean}, value: "false", error: ""}
+- {name: one is not a boolean, schema: {type: boolean}, value: "1", error: "not a boolean"}
+- {name: a boolean is lower case, schema: {type: boolean}, value: "TRUE", error: "not a boolean"}
+- {name: yes is not a boolean, schema: {type: boolean}, value: "yes", error: "not a boolean"}
+- {name: a boolean in its enum, schema: {type: boolean, enum: [true]}, value: "true", error: ""}
+- {name: a boolean out of its enum, schema: {type: boolean, enum: [true]}, value: "false", error: "not one of true"}

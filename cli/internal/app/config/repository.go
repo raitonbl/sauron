@@ -11,6 +11,8 @@ type Repository struct {
 	Kind  string `mapstructure:"kind"`
 	URL   string `mapstructure:"url"`
 	Token string `mapstructure:"token" secret:"true"`
+	// The template of the message of every commit a scenario pushes.
+	CommitMessage string `mapstructure:"commit_message"`
 }
 
 func (r Repository) IsSet() bool {

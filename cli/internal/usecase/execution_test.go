@@ -70,6 +70,8 @@ func testActivity() service.EngineActivity {
 	return service.EngineActivity{
 		Branch:          "sauron/cancel-old-91c2d0",
 		Commit:          "a17c3e9",
+		CommitMessage:   "test(sauron): change made by sauron-cli execution nightly (01JDZ8AAAAAAAAAAAAAAAAAAAA)",
+		CommitURL:       "https://gitlab.example/acme/app/-/commit/a17c3e9",
 		MergeRequestID:  483,
 		MergeRequestURL: "https://gitlab.example/acme/app/-/merge_requests/483",
 		GitEvent:        "push",
@@ -195,6 +197,8 @@ func TestScenarioOf(t *testing.T) {
 				assert.NotContains(t, got, "error")
 				assert.EqualValues(t, 483, valueAtPath(got, "engine.mergeRequest.id"))
 				assert.Equal(t, "push", valueAtPath(got, "engine.gitEvent"))
+				assert.Equal(t, testActivity().CommitMessage, valueAtPath(got, "engine.commitMessage"))
+				assert.Equal(t, testActivity().CommitURL, valueAtPath(got, "engine.commitUrl"))
 			},
 		},
 		{

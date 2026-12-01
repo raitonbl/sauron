@@ -200,6 +200,10 @@ spec:
     - path: registries.npm.server
       type: string
       env: SAURON_REGISTRIES_NPM_SERVER
+    - path: repository.commit_message
+      type: string
+      default: 'test(sauron): change made by sauron-cli execution {{ .Execution.Name }} ({{ .Execution.ID }})'
+      env: SAURON_REPOSITORY_COMMIT_MESSAGE
     - path: repository.kind
       type: string
       env: SAURON_REPOSITORY_KIND

@@ -335,3 +335,20 @@ func TestStateFilesAreCopied(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEqual(t, "/elsewhere", got)
 }
+
+func TestStateCommit(t *testing.T) {
+	// Arrange
+	s := NewState()
+	s.SetCommitMessage("test(sauron): a change")
+	s.Open()
+	require.NoError(t, s.SetCommit("9fceb02", "https://git.local/commit/9fceb02"))
+
+	// Act
+	message, url := s.Commit("9fceb02")
+	otherMessage, otherURL := s.Commit("a1b2c3d")
+	noMessage, noURL := s.Commit("")
+
+	// Assert
+	assert.Equal(t, []string{"test(sauron): a change", "https://git.local/commit/9fceb02"}, []string{message, url})
+	assert.Equal(t, []string{"", "", "", ""}, []string{otherMessage, otherURL, noMessage, noURL})
+}

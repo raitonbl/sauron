@@ -123,12 +123,13 @@ func TestRunWritesReport(t *testing.T) {
 	require.Equal(t, 1, exitCode(err), out)
 	assert.Contains(t, out, "sauron: FAILED  0 passed, 2 failed")
 	assert.Contains(t, out, "Report: "+report)
+	assert.Regexp(t, `(?m)^Execution: [0-9A-Z]{26}$`, out)
 	assert.Regexp(t, finishedLine(collectionSmoke+"/merge_request.feature", 3, "FAILED"), out)
 	assert.Regexp(t, finishedLine(collectionSmoke+"/release.feature", 3, "FAILED"), out)
 	run := readFile(t, filepath.Join(report, "overview.yaml"))
 	assert.Regexp(t, `(?m)^kind: ExecutionReport$`, run)
 	assert.Regexp(t, `(?m)^state: FAILED$`, run)
-	assert.Contains(t, run, "parameters: {unused_secret: p4ram-value}", "a parameter is not a secret")
+	assert.Contains(t, run, "parameters: {project: group/app, unused_secret: p4ram-value, version: 1.0.0}", "a parameter is not a secret; the collection's defaults fill the others")
 	for _, dir := range scenarios {
 		assert.Regexp(t, `(?m)^state: FAILED$`, readFile(t, filepath.Join(dir, "scenario.yaml")))
 		assert.FileExists(t, filepath.Join(dir, "bdd.txt"))
@@ -137,6 +138,20 @@ func TestRunWritesReport(t *testing.T) {
 	bdd := readFile(t, filepath.Join(scenarios[0], "bdd.txt"))
 	assert.Contains(t, bdd, "Scenario: Deploy waits for a manual trigger")
 	assert.Contains(t, bdd, `  And the branch "develop"`, "a step's keyword as written")
+}
+
+func TestRunRefusesAParameterItsTypeRefuses(t *testing.T) {
+	// Arrange
+	report := filepath.Join(t.TempDir(), "report")
+
+	// Act
+	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "project=Group/App", collectionSmoke, report)
+
+	// Assert
+	require.Equal(t, 1, exitCode(err), out)
+	assert.Contains(t, out, "the run cannot start: parameters.project: does not match ^[a-z]+/[a-z]+$")
+	assert.NotRegexp(t, `(?m)^FAILED `, out)
+	assert.NoDirExists(t, report)
 }
 
 func TestRunRefusesAnInvalidFeature(t *testing.T) {

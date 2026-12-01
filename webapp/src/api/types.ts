@@ -25,6 +25,7 @@ export type ValidationFeature = Schemas["ValidateFeature"];
 export type Validation = Schemas["ValidateResult"];
 export type Collection = Schemas["Collection"];
 export type CollectionParameter = Schemas["CollectionParameter"];
+export type ParameterSchema = Schemas["ParameterSchema"];
 export type ExecutionCreate = Schemas["CreateExecutionRequest"];
 // A REST resource carries the link to itself; an event does not (the UI builds links from ids).
 export type WithHref<T> = T & { href: string };

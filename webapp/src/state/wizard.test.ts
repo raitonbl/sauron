@@ -65,7 +65,7 @@ const atConfirm = (): WizardState =>
     step: "confirm",
     validation: ok,
     scanned,
-    parameters: { environment: "staging", version: "0.1.0" },
+    parameters: { environment: "staging", replicas: "3" },
     busy: true,
   });
 
@@ -115,6 +115,23 @@ describe("TestWizardReducer", () => {
       filled({ validation: ok, scanned }),
       [{ type: "collection", value: "deploy" }],
       { validation: undefined, scanned: undefined },
+    ],
+    [
+      "another collection drops the old parameters, their changes and errors",
+      filled({
+        scanned,
+        parameters: { replicas: "9" },
+        changedParameters: ["replicas"],
+        fieldErrors: { parameters: ["x"], "parameters.replicas": ["x"], name: ["y"] },
+      }),
+      [{ type: "collection", value: "deploy" }],
+      { parameters: {}, changedParameters: [], fieldErrors: { name: ["y"] } },
+    ],
+    [
+      "the same collection keeps its parameters",
+      filled({ scanned, parameters: { replicas: "9" }, changedParameters: ["replicas"] }),
+      [{ type: "collection", value: "features" }],
+      { parameters: { replicas: "9" }, changedParameters: ["replicas"] },
     ],
     [
       "busy: the collection cannot change",
@@ -245,7 +262,42 @@ describe("TestWizardReducer", () => {
       "OK on files: next scans the parameters, then moves on",
       filled({ step: "files", validation: ok }),
       [{ type: "next" }, { type: "scanned", parameters: scanned }],
-      { step: "parameters", busy: false, scanned },
+      { step: "parameters", busy: false, scanned, parameters: { environment: "dev" } },
+    ],
+    [
+      "the scan fills a default, never a value the user gave",
+      filled({ step: "files", validation: ok, parameters: { replicas: "4" } }),
+      [{ type: "next" }, { type: "scanned", parameters: scanned }],
+      { parameters: { environment: "dev", replicas: "4" } },
+    ],
+    [
+      "the scan keeps a value the user cleared",
+      filled({ step: "files", validation: ok, parameters: { environment: "" } }),
+      [{ type: "next" }, { type: "scanned", parameters: scanned }],
+      { parameters: { environment: "" } },
+    ],
+    [
+      "a parameter named constructor takes its default",
+      filled({ step: "files", validation: ok }),
+      [
+        { type: "next" },
+        {
+          type: "scanned",
+          parameters: [
+            { name: "constructor", numberOfScenarios: 1, schema: { type: "string" }, default: "a" },
+          ],
+        },
+      ],
+      { parameters: { constructor: "a" } },
+    ],
+    [
+      "a parameter named constructor with no value needs one",
+      filled({
+        step: "parameters",
+        scanned: [{ name: "constructor", numberOfScenarios: 1, schema: { type: "string" } }],
+      }),
+      [{ type: "next" }],
+      { step: "parameters", fieldErrors: { "parameters.constructor": ["needs a value"] } },
     ],
     [
       "the scan rejected: a form error, still on files",
@@ -255,26 +307,79 @@ describe("TestWizardReducer", () => {
     ],
     // The parameters step.
     [
-      "next with a parameter missing or blank: each flagged",
-      filled({ step: "parameters", scanned, parameters: { version: " " } }),
+      "next with a parameter blank: flagged, unless a default stands in",
+      filled({ step: "parameters", scanned, parameters: { replicas: " " } }),
+      [{ type: "next" }],
+      { step: "parameters", fieldErrors: { "parameters.replicas": ["needs a value"] } },
+    ],
+    [
+      "next with values their schemas refuse: the server's words",
+      filled({ step: "parameters", scanned, parameters: { environment: "qa", replicas: "9" } }),
       [{ type: "next" }],
       {
         step: "parameters",
         fieldErrors: {
-          "parameters.environment": ["needs a value"],
-          "parameters.version": ["needs a value"],
+          "parameters.environment": ["not one of dev, staging, prod"],
+          "parameters.replicas": ["greater than 5"],
         },
       },
+    ],
+    [
+      "next keeps a server error over the wizard's own",
+      filled({
+        step: "parameters",
+        scanned,
+        parameters: { replicas: "9" },
+        fieldErrors: { "parameters.replicas": ["from the server"] },
+      }),
+      [{ type: "next" }],
+      { step: "parameters", fieldErrors: { "parameters.replicas": ["from the server"] } },
+    ],
+    [
+      "blur on a changed, refused value: its error",
+      filled({ step: "parameters", scanned }),
+      [
+        { type: "parameter", name: "replicas", value: "0" },
+        { type: "parameter-blur", name: "replicas" },
+      ],
+      { changedParameters: ["replicas"], fieldErrors: { "parameters.replicas": ["less than 1"] } },
+    ],
+    [
+      "blur on an unchanged value: no error yet",
+      filled({ step: "parameters", scanned }),
+      [{ type: "parameter-blur", name: "replicas" }],
+      { fieldErrors: {} },
+    ],
+    [
+      "blur on a taken value: no error",
+      filled({ step: "parameters", scanned, parameters: { replicas: "2" } }),
+      [
+        { type: "parameter", name: "replicas", value: "2" },
+        { type: "parameter-blur", name: "replicas" },
+      ],
+      { fieldErrors: {} },
+    ],
+    [
+      "blur keeps a server error",
+      filled({
+        step: "parameters",
+        scanned,
+        parameters: { replicas: "0" },
+        changedParameters: ["replicas"],
+        fieldErrors: { "parameters.replicas": ["from the server"] },
+      }),
+      [{ type: "parameter-blur", name: "replicas" }],
+      { fieldErrors: { "parameters.replicas": ["from the server"] } },
     ],
     [
       "a value clears its parameter's error only",
       filled({
         step: "parameters",
         scanned,
-        fieldErrors: { "parameters.environment": ["x"], "parameters.version": ["x"] },
+        fieldErrors: { "parameters.environment": ["x"], "parameters.replicas": ["x"] },
       }),
-      [{ type: "parameter", name: "version", value: "0.1.0" }],
-      { parameters: { version: "0.1.0" }, fieldErrors: { "parameters.environment": ["x"] } },
+      [{ type: "parameter", name: "replicas", value: "3" }],
+      { parameters: { replicas: "3" }, fieldErrors: { "parameters.environment": ["x"] } },
     ],
     [
       "concurrency below 1 is flagged",
@@ -287,7 +392,7 @@ describe("TestWizardReducer", () => {
     ],
     [
       "every value given: next moves to confirm",
-      filled({ step: "parameters", scanned, parameters: { environment: "s", version: "1" } }),
+      filled({ step: "parameters", scanned, parameters: { environment: "prod", replicas: "1" } }),
       [{ type: "next" }],
       { step: "confirm", fieldErrors: {} },
     ],
@@ -303,7 +408,7 @@ describe("TestWizardReducer", () => {
       {
         step: "files",
         name: "Release check",
-        parameters: { environment: "staging", version: "0.1.0" },
+        parameters: { environment: "staging", replicas: "3" },
       },
     ],
     // Create rejected: each field on its step, the earliest shown.
@@ -330,10 +435,10 @@ describe("TestWizardReducer", () => {
       { step: "collection", fieldErrors: { name: ["used by a live execution"] } },
     ],
     [
-      "parameters.version → parameters",
+      "parameters.replicas → parameters",
       atConfirm(),
-      [{ type: "rejected", error: refused(["parameters.version", "needs a value"]) }],
-      { step: "parameters", fieldErrors: { "parameters.version": ["needs a value"] } },
+      [{ type: "rejected", error: refused(["parameters.replicas", "needs a value"]) }],
+      { step: "parameters", fieldErrors: { "parameters.replicas": ["needs a value"] } },
     ],
     [
       "parameters.region, not scanned → parameters, busy for the rescan",
@@ -352,7 +457,13 @@ describe("TestWizardReducer", () => {
       atConfirm(),
       [
         { type: "rejected", error: refused(["parameters.region", "needs a value"]) },
-        { type: "scanned", parameters: [...scanned, { name: "region", numberOfScenarios: 1 }] },
+        {
+          type: "scanned",
+          parameters: [
+            ...scanned,
+            { name: "region", numberOfScenarios: 1, schema: { type: "string" } },
+          ],
+        },
       ],
       { step: "parameters", busy: false, fieldErrors: { "parameters.region": ["needs a value"] } },
     ],
@@ -444,7 +555,7 @@ describe("TestStepsWithErrors", () => {
     ["none", {}, []],
     [
       "name, a parameter and an invalid validation",
-      { fieldErrors: { name: ["x"], "parameters.version": ["y"] }, validation: invalid },
+      { fieldErrors: { name: ["x"], "parameters.replicas": ["y"] }, validation: invalid },
       ["collection", "parameters", "files"],
     ],
   ])("%s", (_, overrides, expected) => {
@@ -463,7 +574,7 @@ describe("TestToExecutionCreate", () => {
       "only the scanned parameters, tags and the trimmed description",
       {
         scanned,
-        parameters: { version: "0.1.0", environment: "staging", stale: "x" },
+        parameters: { replicas: "3", environment: "staging", stale: "x" },
         tags: ["release", "smoke"],
         description: "  The release candidate  ",
         maximumConcurrency: 4,
@@ -471,7 +582,7 @@ describe("TestToExecutionCreate", () => {
       {
         name: "Release check",
         collection: "features",
-        parameters: { environment: "staging", version: "0.1.0" },
+        parameters: { environment: "staging", replicas: "3" },
         tags: ["release", "smoke"],
         description: "The release candidate",
         maximumConcurrency: 4,
@@ -515,6 +626,11 @@ describe("TestValidationTexts", () => {
       () => featureText({ path: "a.feature", numberOfScenarios: 1 }),
       "1 scenario",
     ],
+    [
+      "the parameters file without problems: no count",
+      () => featureText({ path: "parameters.json", numberOfScenarios: 0 }),
+      "",
+    ],
     ["first file: the first with a problem", () => firstFile(invalid), "approvals.feature"],
     ["first file: else the first", () => firstFile(ok), "gitlab/merge_request.feature"],
     ["first file: none", () => firstFile({ state: "OK" }), undefined],
@@ -550,7 +666,7 @@ describe("TestValidationTexts", () => {
             fieldErrors: {
               parameters: ["a"],
               "parameters.region": ["b"],
-              "parameters.version": ["c"],
+              "parameters.replicas": ["c"],
               maximumConcurrency: ["d"],
             },
           }),

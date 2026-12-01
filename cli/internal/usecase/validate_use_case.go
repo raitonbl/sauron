@@ -23,6 +23,7 @@ const (
 	problemUndefinedStep   = "UNDEFINED-STEP"
 	problemUnsupportedStep = "UNSUPPORTED-STEP"
 	problemInvalidValue    = "INVALID-VALUE"
+	problemInvalidParams   = "INVALID-PARAMETERS"
 )
 
 // Path is the command line's; Collection, a name inside the web app's work directory, is the API's.
@@ -111,7 +112,53 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 		}
 		result.Feature = append(result.Feature, f)
 	}
+	if f := u.parametersFile(root, req, sources, pathOf); f != nil {
+		if len(f.Problem) > 0 {
+			result.State = validationInvalid
+		}
+		result.Feature = append(result.Feature, *f)
+	}
 	return result, nil
+}
+
+// The collection's parameters file as a file of the result, nil when it has none; a feature file's run reads none.
+func (u *validateUseCase) parametersFile(root *os.Root, req ValidateRequest, sources []service.FeatureSource, pathOf func(service.FeatureSource) string) *ValidateFeature {
+	if len(sources) == 0 || sources[0].Collection == "" {
+		return nil
+	}
+	dir, err := openCollectionDir(root, req.Collection, req.Path)
+	if err != nil {
+		// Discovery has just read it: nothing is left to report.
+		return nil
+	}
+	defer func() { _ = dir.Close() }()
+	params, err := readParameters(dir, u.cfg.Types)
+	if params.File == "" {
+		return nil
+	}
+	return &ValidateFeature{
+		Path:    u.mask.Mask(pathOf(service.FeatureSource{Path: filepath.Join(req.Path, params.File), Collection: sources[0].Collection})),
+		Problem: u.reportableProblems(u.parametersProblems(err)),
+	}
+}
+
+func (u *validateUseCase) parametersProblems(err error) []ValidateProblem {
+	if err == nil {
+		return nil
+	}
+	errs := []error{err}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		errs = joined.Unwrap()
+	}
+	problems := make([]ValidateProblem, 0, len(errs))
+	for _, e := range errs {
+		p := ValidateProblem{Type: problemInvalidParams, Reason: e.Error()}
+		if _, ok := errors.AsType[*config.SyntaxError](e); ok {
+			p.Type = problemSyntax
+		}
+		problems = append(problems, p)
+	}
+	return problems
 }
 
 func (u *validateUseCase) parseProblems(err error) []ValidateProblem {

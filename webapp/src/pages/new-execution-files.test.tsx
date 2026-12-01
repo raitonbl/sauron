@@ -12,6 +12,24 @@ const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).
 
 const ok: Validation = decodeValidation(await golden("validation-ok.json"));
 const invalid: Validation = decodeValidation(await golden("validation-invalid.json"));
+// The validation lists the parameters file as a file with no scenario; its problems name no line.
+const parametersFile = { path: "parameters.yaml", numberOfScenarios: 0 };
+const withParameters: Validation = { ...ok, feature: [...(ok.feature ?? []), parametersFile] };
+const parametersInvalid: Validation = {
+  state: "INVALID",
+  feature: [
+    ...(ok.feature ?? []),
+    {
+      ...parametersFile,
+      problem: [
+        {
+          type: "INVALID-PARAMETERS",
+          reason: 'parameter "x": has no definition: a mapping of keywords',
+        },
+      ],
+    },
+  ],
+};
 const text = await Bun.file(join(GOLDEN, "collection-file.txt")).text();
 const tooLarge = new ApiError(413, decodeApiErrorBody(await golden("error/FILE_TOO_LARGE.json")));
 const notFound = new ApiError(404, decodeApiErrorBody(await golden("error/NOT_FOUND.json")));
@@ -66,6 +84,20 @@ describe("TestNewExecutionFiles", () => {
       "approvals.feature1 problem",
       "approvals.feature",
     ],
+    [
+      "the parameters file: listed with no scenario count",
+      withParameters,
+      "OK6 files, 27 scenarios. Every file is valid.",
+      "parameters.yaml",
+      "gitlab/merge_request.feature",
+    ],
+    [
+      "the parameters file with a problem: its count, that file open",
+      parametersInvalid,
+      "INVALID1 problem in 1 of 6 files. Fix the file, then check again.Check again",
+      "parameters.yaml1 problem",
+      "parameters.yaml",
+    ],
   ])("%s", async (_, validation, status, row, open) => {
     // Arrange
     // Act
@@ -102,6 +134,20 @@ describe("TestNewExecutionFiles", () => {
         ["gherkin-keyword", "Given"],
         ["gherkin-string", '"{{ .Parameters.version }}"'],
       ]);
+    },
+  );
+
+  test.each<[string]>([["the parameters file: plain text, its problem at no line"]])(
+    "%s",
+    async () => {
+      // Arrange
+      // Act
+      await renderFiles(parametersInvalid);
+      // Assert
+      const viewer = screen.getByRole("region", { name: "Content of parameters.yaml" });
+      expect(viewer.querySelectorAll("[class^=gherkin-], .file-line-problem")).toHaveLength(0);
+      const problem = screen.getByRole("button", { name: /^INVALID-PARAMETERS/ });
+      expect(problem.querySelector(".wizard-problem-where")?.textContent).toBe("parameters.yaml");
     },
   );
 

@@ -13,3 +13,11 @@ type MockBasedRepositoryState struct {
 func (m *MockBasedRepositoryState) SetGitRef(ref step.GitRef) error {
 	return m.Called(ref).Error(0)
 }
+
+func (m *MockBasedRepositoryState) CommitMessage() string {
+	return m.Called().String(0)
+}
+
+func (m *MockBasedRepositoryState) SetCommit(sha, url string) error {
+	return m.Called(sha, url).Error(0)
+}

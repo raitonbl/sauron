@@ -19,7 +19,7 @@ var (
 	errBoom       = errors.New("boom")
 	errNoProject  = errors.New("acme: no project")
 	hostTime      = time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
-	madeCommit    = Commit{SHA: "4f2a9c1", At: hostTime}
+	madeCommit    = Commit{SHA: "4f2a9c1", URL: "https://git.local/group/x/-/commit/4f2a9c1", At: hostTime}
 	stagedChanges = []Change{{Path: "VERSION", Content: "1.0.0"}}
 	pushedRef     = step.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: step.EventPush}
 )
@@ -36,6 +36,8 @@ func newRepositoryState(t *testing.T) *servicemock.MockBasedRepositoryState {
 	s.Test(t)
 	t.Cleanup(func() { s.AssertExpectations(t) })
 	s.On("SetGitRef", mock.Anything).Return(nil).Maybe()
+	s.On("CommitMessage").Return("test(sauron): a commit").Maybe()
+	s.On("SetCommit", mock.Anything, mock.Anything).Return(nil).Maybe()
 	return s
 }
 

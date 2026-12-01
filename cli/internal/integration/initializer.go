@@ -2,9 +2,11 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/cucumber/godog"
@@ -27,6 +29,7 @@ func newScenarioInitializer(
 		state := runtime.NewState()
 		// Registered first, so the scenario has its folder before any other hook runs.
 		sc.Before(makeScenarioDir(dir, state))
+		sc.Before(renderCommitMessage(cfg.Repository.CommitMessage, state))
 		b := runtime.NewBinder(
 			runtime.NewResolver(state, rc),
 			append(tableDecoders(), runtime.WithStepScope(state.Open, state.Seal))...,
@@ -68,6 +71,26 @@ func makeScenarioDir(featureDir service.FeatureWorkDirFunc, state *runtime.State
 	}
 }
 
+// Rendered once the scenario's identity is known; the configuration's check makes a failure unlikely, and a failure
+// fails the scenario before it pushes a commit with no message.
+func renderCommitMessage(template string, state *runtime.State) godog.BeforeScenarioHook {
+	return func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+		id := service.ScenarioIdentityOf(ctx)
+		message, err := runtime.CommitMessage(template, runtime.CommitMessageData{
+			ExecutionName: id.ExecutionName, ExecutionID: id.ExecutionID,
+			Collection: id.Collection, Feature: id.Feature, Scenario: id.Scenario,
+		})
+		if err != nil {
+			return ctx, fmt.Errorf("integration: commit message: %w", err)
+		}
+		if strings.TrimSpace(message) == "" {
+			return ctx, errors.New("integration: commit message: renders empty")
+		}
+		state.SetCommitMessage(message)
+		return ctx, nil
+	}
+}
+
 // Reports on every change, so a run's URL shows while the step that found it still waits on it.
 // Every run seen so far is sent, as the State keeps only the last.
 func reportEngineActivity(sc *godog.ScenarioContext, state *runtime.State, report service.ActivityReporter) {
@@ -95,9 +118,13 @@ func reportEngineActivity(sc *godog.ScenarioContext, state *runtime.State, repor
 			return
 		}
 		reported = ref
+		message, url := state.Commit(ref.SHA)
+		message, _, _ = strings.Cut(message, "\n")
 		report(scenario, service.EngineActivity{
 			Branch:          ref.Branch,
 			Commit:          ref.SHA,
+			CommitMessage:   message,
+			CommitURL:       url,
 			MergeRequestID:  ref.MergeRequest.ID,
 			MergeRequestURL: ref.MergeRequest.URL,
 			GitEvent:        string(ref.Event),

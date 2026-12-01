@@ -72,6 +72,9 @@ func TestCreateExecutionUseCase(t *testing.T) {
 		}
 	}
 	valid := func(*testing.T) CreateExecutionRequest { return validCreate("Release check") }
+	text := ParameterSchema{Type: config.TypeString}
+	stages := ParameterSchema{Type: config.TypeString, Enum: []any{"dev", "staging", "prod"}}
+	replicas := ParameterSchema{Type: config.TypeInteger, Maximum: new(5.0)}
 	tests := []struct {
 		name           string
 		req            func(t *testing.T) CreateExecutionRequest
@@ -106,7 +109,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 					Description:        "Before the tag",
 				}).Return(started, nil).Once()
 			},
-			used:        []CollectionParameter{{Name: "version", NumberOfScenarios: 1}},
+			used:        []CollectionParameter{{Name: "version", NumberOfScenarios: 1, Schema: text}},
 			neverCalled: []string{"Conflicts"},
 			want:        &created,
 		},
@@ -247,7 +250,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				return req
 			},
 			setup:       noConflict(validOneFeature, nil),
-			used:        []CollectionParameter{{Name: "env", NumberOfScenarios: 2}, {Name: "version", NumberOfScenarios: 1}},
+			used:        []CollectionParameter{{Name: "env", NumberOfScenarios: 2, Schema: text}, {Name: "version", NumberOfScenarios: 1, Schema: text}},
 			neverCalled: []string{"Schedule"},
 			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: parameters.env: needs a value; parameters.version: needs a value",
@@ -264,11 +267,53 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				return req
 			},
 			setup:       noConflict(validOneFeature, nil),
-			used:        []CollectionParameter{{Name: "env", NumberOfScenarios: 2}, {Name: "version", NumberOfScenarios: 1}},
+			used:        []CollectionParameter{{Name: "env", NumberOfScenarios: 2, Schema: text}, {Name: "version", NumberOfScenarios: 1, Schema: text}},
 			neverCalled: []string{"Schedule"},
 			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: parameters.env: needs a value",
 			wantDetail:  []FieldError{{Field: "parameters.env", Code: CodeInvalidRequest, Reason: "needs a value"}},
+		},
+		{
+			name: "defaults fill the parameters given no value",
+			req: func(t *testing.T) CreateExecutionRequest {
+				req := valid(t)
+				req.Parameters = map[string]string{"stage": " ", "replicas": "4"}
+				return req
+			},
+			setup: func(_ *testing.T, workDirectory string, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
+				validates(validate, validOneFeature, nil)
+				executions.On("Schedule", mock.Anything, mock.MatchedBy(func(spec service.ExecutionSpec) bool {
+					return assert.ObjectsAreEqual(map[string]string{"stage": "dev", "replicas": "4", "version": "1.0"}, spec.Parameters)
+				})).Return(started, nil).Once()
+			},
+			used: []CollectionParameter{
+				{Name: "replicas", NumberOfScenarios: 1, Schema: replicas, Default: new("1")},
+				{Name: "stage", NumberOfScenarios: 1, Schema: stages, Default: new("dev")},
+				{Name: "version", NumberOfScenarios: 1, Schema: text, Default: new("1.0")},
+			},
+			neverCalled: []string{"Conflicts"},
+			want:        &created,
+		},
+		{
+			name: "values their schema refuses, every one at once",
+			req: func(t *testing.T) CreateExecutionRequest {
+				req := valid(t)
+				req.Parameters = map[string]string{"stage": "qa", "replicas": "6", "version": "1.0"}
+				return req
+			},
+			setup: noConflict(validOneFeature, nil),
+			used: []CollectionParameter{
+				{Name: "replicas", NumberOfScenarios: 1, Schema: replicas},
+				{Name: "stage", NumberOfScenarios: 1, Schema: stages, Default: new("dev")},
+				{Name: "version", NumberOfScenarios: 1, Schema: text},
+			},
+			neverCalled: []string{"Schedule"},
+			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
+			wantMessage: "the execution cannot be created: parameters.replicas: greater than 5; parameters.stage: not one of dev, staging, prod",
+			wantDetail: []FieldError{
+				{Field: "parameters.replicas", Code: CodeInvalidRequest, Reason: "greater than 5"},
+				{Field: "parameters.stage", Code: CodeInvalidRequest, Reason: "not one of dev, staging, prod"},
+			},
 		},
 		{
 			name:        "a collection that cannot be read",
@@ -348,7 +393,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			req := tt.req(t)
 			tt.setup(t, workDirectory, req, executions, validate)
 			parameters := &parametersMock{}
-			parameters.On("Execute", mock.Anything, ListCollectionParametersRequest{Collection: req.Collection}).
+			parameters.On("Execute", mock.Anything, ListCollectionParametersRequest{Collection: req.Collection, unmasked: true}).
 				Return(&ListCollectionParametersResult{Items: tt.used}, nil).Maybe()
 			uc := newCreateExecutionUseCase(executions, validate, parameters, config.Configuration{Web: config.Web{WorkDirectory: workDirectory}})
 

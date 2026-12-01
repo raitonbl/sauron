@@ -4,6 +4,10 @@ import "github.com/raitonbl/sauron/plugin-sdk/step"
 
 type RepositoryState interface {
 	SetGitRef(ref step.GitRef) error
+	// The message of the commit the scenario pushes.
+	CommitMessage() string
+	// The commit the scenario pushed, recorded before the Git ref that names it.
+	SetCommit(sha, url string) error
 }
 
 type ScenarioFolder interface {

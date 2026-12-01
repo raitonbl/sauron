@@ -16,6 +16,7 @@ import {
   type Feature,
   type Info,
   type LogEntry,
+  type ParameterSchema,
   type Plugin,
   type Scenario,
   type ScenarioCount,
@@ -109,7 +110,14 @@ export const decodeValidation: Decoder<Validation> = obj<Validation>({
         problem: opt(
           arr(
             obj({
-              type: oneOf("SYNTAX", "GROUP", "UNDEFINED-STEP", "UNSUPPORTED-STEP", "INVALID-VALUE"),
+              type: oneOf(
+                "SYNTAX",
+                "GROUP",
+                "UNDEFINED-STEP",
+                "UNSUPPORTED-STEP",
+                "INVALID-VALUE",
+                "INVALID-PARAMETERS",
+              ),
               line: opt(num),
               reason: str,
             }),
@@ -125,9 +133,26 @@ export const decodeCollection: Decoder<Collection> = obj<Collection>({
   numberOfFeatures: num,
 });
 
+const parameterSchema: Decoder<ParameterSchema> = obj<ParameterSchema>({
+  type: oneOf("string", "integer", "number", "boolean"),
+  enum: opt(arr(scalar)),
+  pattern: opt(str),
+  minLength: opt(num),
+  maxLength: opt(num),
+  minimum: opt(num),
+  maximum: opt(num),
+  exclusiveMinimum: opt(num),
+  exclusiveMaximum: opt(num),
+  format: opt(str),
+});
+
 export const decodeCollectionParameter: Decoder<CollectionParameter> = obj<CollectionParameter>({
   name: str,
   numberOfScenarios: num,
+  schema: parameterSchema,
+  default: opt(str),
+  description: opt(str),
+  examples: opt(arr(str)),
 });
 
 export const decodeExecutionCreate: Decoder<ExecutionCreate> = obj<ExecutionCreate>({
@@ -217,6 +242,8 @@ const step: Decoder<Step> = obj<Step>({
 const engineActivity: Decoder<EngineActivity> = obj<EngineActivity>({
   branch: opt(str),
   commit: opt(str),
+  commitMessage: opt(str),
+  commitUrl: opt(str),
   mergeRequest: opt(obj({ id: num, url: opt(str) })),
   gitEvent: opt(str),
   gitEventDate: opt(str),

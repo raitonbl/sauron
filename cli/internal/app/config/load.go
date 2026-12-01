@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -136,28 +137,51 @@ func readSpec(path string) (map[string]any, error) {
 	if err := v.ReadInConfig(); err != nil {
 		return nil, fmt.Errorf("config: read %s: %w", path, err)
 	}
-	if got := v.GetString("apiVersion"); got != apiVersion {
-		return nil, fmt.Errorf("%w: %s: apiVersion %q is not %s", ErrInvalid, path, got, apiVersion)
-	}
-	if got := v.GetString("kind"); got != configurationKind {
-		return nil, fmt.Errorf("%w: %s: kind %q is not %s", ErrInvalid, path, got, configurationKind)
-	}
-	for _, key := range slices.Sorted(maps.Keys(v.AllSettings())) {
+	// viper folds every key to lower case; Get keeps a value as the file writes it.
+	doc := map[string]any{"apiVersion": v.Get("apiVersion"), "kind": v.Get("kind"), "spec": v.Get("spec")}
+	for key := range v.AllSettings() {
 		if key != "apiversion" && key != "kind" && key != "spec" {
-			return nil, fmt.Errorf("%w: %s: %s is not apiVersion, kind or spec: every setting goes under spec", ErrInvalid, path, key)
+			doc[key] = v.Get(key)
 		}
 	}
-	switch spec := v.Get("spec").(type) {
+	spec, err := documentSpec(doc, configurationKind)
+	if err == nil && spec != nil {
+		err = checkSpec(spec)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrInvalid, path, err)
+	}
+	return spec, nil
+}
+
+// The spec of a document of kind, nil when it has none: a document holds apiVersion, kind and spec, and nothing else.
+func documentSpec(doc map[string]any, kind string) (map[string]any, error) {
+	if got := textOf(doc["apiVersion"]); got != apiVersion {
+		return nil, fmt.Errorf("apiVersion %q is not %s", got, apiVersion)
+	}
+	if got := textOf(doc["kind"]); got != kind {
+		return nil, fmt.Errorf("kind %q is not %s", got, kind)
+	}
+	for _, key := range slices.Sorted(maps.Keys(doc)) {
+		if key != "apiVersion" && key != "kind" && key != "spec" {
+			return nil, fmt.Errorf("%s is not apiVersion, kind or spec: every setting goes under spec", key)
+		}
+	}
+	switch spec := doc["spec"].(type) {
 	case nil:
 		return nil, nil
 	case map[string]any:
-		if err := checkSpec(spec); err != nil {
-			return nil, fmt.Errorf("%w: %s: %w", ErrInvalid, path, err)
-		}
 		return spec, nil
 	default:
-		return nil, fmt.Errorf("%w: %s: spec is not a mapping", ErrInvalid, path)
+		return nil, errors.New("spec is not a mapping")
 	}
+}
+
+func textOf(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
 }
 
 // Letters, digits and underscores, not starting with a digit.

@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -10,8 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-viper/mapstructure/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/plugin-sdk/step"
@@ -195,6 +199,49 @@ func TestNewParameterTypesRefuses(t *testing.T) {
 
 	// Assert
 	assert.EqualError(t, err, `runtime: type "pause": "duration" is not string, integer, number or boolean`)
+}
+
+// The table the web app's checker reads too.
+func TestCheckValue(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "parameter-values.yaml"))
+	require.NoError(t, err)
+	var rows []struct {
+		Name    string         `yaml:"name"`
+		Schema  map[string]any `yaml:"schema"`
+		Value   string         `yaml:"value"`
+		Error   string         `yaml:"error"`
+		Default any            `yaml:"default"`
+	}
+	require.NoError(t, yaml.Unmarshal(data, &rows))
+	for _, row := range rows {
+		t.Run(row.Name, func(t *testing.T) {
+			// Arrange
+			var typ config.Type
+			require.NoError(t, mapstructure.Decode(row.Schema, &typ))
+			require.Empty(t, typ.Unknown)
+			if row.Default != nil {
+				require.Equal(t, row.Value, config.ValueText(row.Default))
+			}
+
+			// Act
+			err := CheckValue(typ, row.Value)
+
+			// Assert
+			if row.Error == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.EqualError(t, err, row.Error)
+		})
+	}
+}
+
+func TestCheckValueRefusesAnUnknownType(t *testing.T) {
+	// Act
+	err := CheckValue(config.Type{Type: "duration"}, "1m")
+
+	// Assert
+	assert.EqualError(t, err, `runtime: "duration" is not string, integer, number or boolean`)
 }
 
 func TestWithCheck(t *testing.T) {

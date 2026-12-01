@@ -137,6 +137,7 @@ func (r *run) execute(ctx context.Context) error {
 func (r *run) suites(admission context.Context) []suite {
 	build := func(spec suiteSpec, concurrency int) suite {
 		return suite{
+			ExecutionID: r.id, ExecutionName: r.name,
 			Group: spec.Group, Features: spec.Features, TagFilter: spec.TagFilter, Concurrency: concurrency, Slots: r.slots,
 			Admission: admission, RunWorkDir: r.workDir, Publish: r.publish, FeaturePublisher: r.featurePublisher, TelemetryFiles: r.telemetryFiles, Timeout: r.scenarioTimeout,
 		}

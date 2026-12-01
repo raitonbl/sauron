@@ -14,7 +14,13 @@ const collectionFileText = "Feature: Deploy\n\n  Scenario: The pipeline passes\n
 func collectionRouteCases(t *testing.T) []routeCase {
 	t.Helper()
 	collections := sample[[]usecase.Collection](t, "collection-list.json")
-	parameters := []usecase.CollectionParameter{{Name: "environment", NumberOfScenarios: 3}, {Name: "version", NumberOfScenarios: 12}}
+	parameters := []usecase.CollectionParameter{
+		{
+			Name: "environment", NumberOfScenarios: 3, Schema: usecase.ParameterSchema{Type: "string", Enum: []any{"dev", "staging", "prod"}},
+			Default: new("dev"), Description: "Where the release goes.", Examples: []string{"staging"},
+		},
+		{Name: "replicas", NumberOfScenarios: 12, Schema: usecase.ParameterSchema{Type: "integer", Minimum: new(1.0), Maximum: new(5.0)}},
+	}
 	tooLarge := &usecase.Error{Kind: usecase.ErrorKindTooLarge, Code: usecase.CodeFileTooLarge, Reason: "the file is larger than 1 MiB"}
 	return []routeCase{
 		{

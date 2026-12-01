@@ -483,7 +483,7 @@ priority = "should"
 id = "REQ-F-014.1"
 given = "a run that finished with one failed scenario"
 when = "a script reads the run's `overview.yaml`"
-then = "its kind is `RunReport`, its status `finished` and its verdict `failed`"
+then = "its kind is `ExecutionReport`, its status `finished` and its verdict `failed`"
 
 [[extra.records.criteria]]
 id = "REQ-F-014.2"

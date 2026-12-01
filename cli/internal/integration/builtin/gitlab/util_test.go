@@ -86,9 +86,12 @@ func inBubble(t *testing.T, f func(t *testing.T, ctx context.Context)) {
 	})
 }
 
+const commitMessage = "test(sauron): change made by sauron-cli execution nightly (01JDZ8AAAAAAAAAAAAAAAAAAAA)"
+
 func openState(t *testing.T) *runtime.State {
 	t.Helper()
 	s := runtime.NewState()
+	s.SetCommitMessage(commitMessage)
 	s.Open()
 	return s
 }

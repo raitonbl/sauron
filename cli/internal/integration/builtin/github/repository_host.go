@@ -80,7 +80,7 @@ func (h worktreeHost) Read(ctx context.Context, path, ref string) (lifecycle.Fil
 // Made through Git's data: a tree over the last commit of branch (or of start, for a new branch), a
 // commit on it, and the branch moved or created. The branch moves only forward, so GitHub rejects the
 // commit if someone pushed in between.
-func (h worktreeHost) Commit(ctx context.Context, branch, start string, changes []lifecycle.Change) (lifecycle.Commit, error) {
+func (h worktreeHost) Commit(ctx context.Context, branch, start, message string, changes []lifecycle.Change) (lifecycle.Commit, error) {
 	owner, name := h.r.state.owner, h.r.state.name
 	from := branch
 	if start != "" {
@@ -98,7 +98,7 @@ func (h worktreeHost) Commit(ctx context.Context, branch, start string, changes 
 	if err != nil {
 		return lifecycle.Commit{}, fmt.Errorf(providerName+": tree on %q: %w", from, err)
 	}
-	commit := gh.Commit{Message: new(lifecycle.CommitMessage), Tree: tree, Parents: []*gh.Commit{{SHA: parent.SHA}}}
+	commit := gh.Commit{Message: new(message), Tree: tree, Parents: []*gh.Commit{{SHA: parent.SHA}}}
 	c, _, err := h.r.client.Git.CreateCommit(ctx, owner, name, commit, nil)
 	if err != nil {
 		return lifecycle.Commit{}, fmt.Errorf(providerName+": commit to %q: %w", branch, err)
@@ -106,7 +106,7 @@ func (h worktreeHost) Commit(ctx context.Context, branch, start string, changes 
 	if err := h.moveBranch(ctx, branch, start != "", c.GetSHA()); err != nil {
 		return lifecycle.Commit{}, err
 	}
-	return lifecycle.Commit{SHA: c.GetSHA(), At: c.GetCommitter().GetDate().Time}, nil
+	return lifecycle.Commit{SHA: c.GetSHA(), URL: c.GetHTMLURL(), At: c.GetCommitter().GetDate().Time}, nil
 }
 
 func (h worktreeHost) headCommit(ctx context.Context, branch string) (*gh.Commit, error) {

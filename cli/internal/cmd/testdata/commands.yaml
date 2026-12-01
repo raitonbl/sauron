@@ -218,6 +218,9 @@ spec:
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: name
+          type: string
+          usage: the execution's name, which a commit message may hold; the last element of <path>'s absolute path without it
         - name: parameter
           type: stringArray
           usage: test parameter name=value, repeatable, read as {{ .Parameters.name }}; over SAURON_PARAMETER_<NAME>

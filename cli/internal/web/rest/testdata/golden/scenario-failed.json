@@ -16,6 +16,8 @@
   "engine": {
     "branch": "sauron/failed-job-3be71a",
     "commit": "5c0d2f1",
+    "commitMessage": "test(sauron): change made by sauron-cli execution nightly (01JDZ8AAAAAAAAAAAAAAAAAAAA)",
+    "commitUrl": "https://gitlab.example/acme/app/-/commit/5c0d2f1",
     "mergeRequest": {
       "id": 479,
       "url": "https://gitlab.example/acme/app/-/merge_requests/479"

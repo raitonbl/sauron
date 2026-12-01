@@ -1559,6 +1559,24 @@ a.square::before {
   overflow-wrap: anywhere;
 }
 
+.scenario-detail-lead {
+  display: flex;
+  column-gap: 0.5ch;
+  min-width: 0;
+}
+
+.scenario-detail-lead > span:last-child {
+  flex-shrink: 0;
+}
+
+.scenario-detail-cut {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
 .scenario-steps {
   display: flex;
   flex-direction: column;

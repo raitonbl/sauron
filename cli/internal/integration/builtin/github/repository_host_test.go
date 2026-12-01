@@ -31,6 +31,8 @@ func expectBranch(f *mockedGitHub, branch string, exists bool) {
 	f.on("GET", "/git/ref/heads/"+branch, http.StatusNotFound, notFound)
 }
 
+const commitURL = "https://github.com/group/x/commit/" + testSHA
+
 func expectCommit(t *testing.T, f *mockedGitHub, from string, want []lifecycle.Change) {
 	f.on("GET", "/git/ref/heads/"+from, http.StatusOK, map[string]any{"object": map[string]any{"sha": parentSHA}})
 	f.on("GET", "/git/commits/"+parentSHA, http.StatusOK, map[string]any{"sha": parentSHA, "tree": map[string]any{"sha": "tree0"}})
@@ -58,10 +60,10 @@ func expectCommit(t *testing.T, f *mockedGitHub, from string, want []lifecycle.C
 			Parents []string `json:"parents"`
 		}
 		decode(t, r, &body)
-		assert.Equal(t, lifecycle.CommitMessage, body.Message)
+		assert.Equal(t, commitMessage, body.Message)
 		assert.Equal(t, "tree1", body.Tree)
 		assert.Equal(t, []string{parentSHA}, body.Parents)
-		return jsonResponse(http.StatusCreated, map[string]any{"sha": testSHA, "committer": map[string]any{"date": committed}})(r)
+		return jsonResponse(http.StatusCreated, map[string]any{"sha": testSHA, "html_url": commitURL, "committer": map[string]any{"date": committed}})(r)
 	})
 }
 
@@ -250,11 +252,11 @@ func TestWorktreeHostCommit(t *testing.T) {
 			tt.setup(t, f)
 
 			// Act
-			got, err := worktreeHost{r}.Commit(t.Context(), "develop", tt.start, changes)
+			got, err := worktreeHost{r}.Commit(t.Context(), "develop", tt.start, commitMessage, changes)
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, lifecycle.Commit{SHA: testSHA, At: committed}, got)
+			assert.Equal(t, lifecycle.Commit{SHA: testSHA, URL: commitURL, At: committed}, got)
 			tt.wantUndo(f)
 			require.NoError(t, r.Cleanup(t.Context(), lifecycle.UndoOptions{}))
 		})
@@ -268,7 +270,7 @@ func TestWorktreeHostCommitRejectedWhenTheBranchMoved(t *testing.T) {
 	f.on("PATCH", "/git/refs/heads/develop", http.StatusUnprocessableEntity, map[string]any{"message": "Update is not a fast forward"})
 
 	// Act
-	_, err := worktreeHost{r}.Commit(t.Context(), "develop", "", changes)
+	_, err := worktreeHost{r}.Commit(t.Context(), "develop", "", commitMessage, changes)
 
 	// Assert
 	require.ErrorContains(t, err, `github: push to "develop"`)
@@ -322,7 +324,7 @@ func TestRepositoryCleanupClosesPullRequestsOnlyWhenAsked(t *testing.T) {
 				deleted++
 				return jsonResponse(http.StatusNoContent, nil)(r)
 			})
-			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", changes)
+			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", commitMessage, changes)
 			require.NoError(t, err)
 			_, err = worktreeHost{r}.OpenMergeRequest(t.Context(), "develop", "main")
 			require.NoError(t, err)
@@ -368,7 +370,7 @@ func TestRepositoryCleanupFails(t *testing.T) {
 			expectCommit(t, f, "main", changes)
 			expectNewRef(t, f, "develop")
 			f.on("POST", "/pulls", http.StatusCreated, map[string]any{"number": 12})
-			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", changes)
+			_, err := worktreeHost{r}.Commit(t.Context(), "develop", "main", commitMessage, changes)
 			require.NoError(t, err)
 			_, err = worktreeHost{r}.OpenMergeRequest(t.Context(), "develop", "main")
 			require.NoError(t, err)
@@ -468,7 +470,7 @@ func TestWorktreeHostFails(t *testing.T) {
 				f.on("POST", "/git/refs", http.StatusUnprocessableEntity, failure)
 			},
 			call: func(t *testing.T, h worktreeHost) error {
-				_, err := h.Commit(t.Context(), "develop", "main", changes)
+				_, err := h.Commit(t.Context(), "develop", "main", commitMessage, changes)
 				return err
 			},
 			wantMsg: `github: create branch "develop"`,
@@ -496,6 +498,6 @@ func expectHead(f *mockedGitHub, branch string) {
 }
 
 func commitOnDevelop(t *testing.T, h worktreeHost) error {
-	_, err := h.Commit(t.Context(), "develop", "", changes)
+	_, err := h.Commit(t.Context(), "develop", "", commitMessage, changes)
 	return err
 }

@@ -84,8 +84,9 @@ export interface paths {
     /**
      * The parameters the collection's scenarios use, sorted by name.
      * @description Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
-     *     are expanded, with the number of scenarios that use it. A file or a dynamic value that cannot be read is
-     *     skipped: validation reports it.
+     *     are expanded, with the number of scenarios that use it, typed as the collection's parameters file declares it.
+     *     A name the file declares and no scenario uses is left out. A feature file, a dynamic value or a parameters file
+     *     that cannot be read is skipped: validation reports it.
      */
     get: operations["listCollectionParameters"];
     put?: never;
@@ -107,7 +108,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The text of one feature file of the collection.
+     * The text of one feature file of the collection, or of its parameters file.
      * @description The file is read inside the collection: a path that leaves it, by `..`, as an absolute path or through a
      *     symbolic link, is refused. Secret values are masked.
      */
@@ -418,6 +419,33 @@ export interface components {
       name: string;
       /** @description The scenarios that use it, each outline row counted as a scenario. */
       numberOfScenarios: number;
+      schema: components["schemas"]["ParameterSchema"];
+      /** @description The value a create request takes when it gives none, written as text. */
+      default?: string;
+      description?: string;
+      /** @description Values it takes, written as text. */
+      examples?: string[];
+    };
+    /**
+     * @description What a value must be, as the parameters file declares it; a parameter it does not declare is `{type: string}`.
+     *     A value is sent as text: an integer is written as `-?[0-9]+`, a number as `-?[0-9]+(.[0-9]+)?`, a boolean as
+     *     `true` or `false`. `format` is not checked.
+     */
+    ParameterSchema: {
+      /** @enum {string} */
+      type: "string" | "integer" | "number" | "boolean";
+      enum?: (string | number | boolean)[];
+      /** @description A regular expression in Go's syntax, matched anywhere in the value unless anchored. */
+      pattern?: string;
+      /** @description In characters. */
+      minLength?: number;
+      /** @description In characters. */
+      maxLength?: number;
+      minimum?: number;
+      maximum?: number;
+      exclusiveMinimum?: number;
+      exclusiveMaximum?: number;
+      format?: string;
     };
     ValidateRequest: {
       /** @description A collection's name, never a path. */
@@ -429,7 +457,10 @@ export interface components {
       feature?: components["schemas"]["ValidateFeature"][];
     };
     ValidateFeature: {
-      /** @description The file's name inside the collection, the `path` the file endpoint takes. */
+      /**
+       * @description The file's name inside the collection, the `path` the file endpoint takes: a feature file, or the
+       *     collection's parameters file, which has no scenario.
+       */
       path: string;
       name?: string;
       numberOfScenarios: number;
@@ -437,7 +468,13 @@ export interface components {
     };
     ValidateProblem: {
       /** @enum {string} */
-      type: "SYNTAX" | "GROUP" | "UNDEFINED-STEP" | "UNSUPPORTED-STEP" | "INVALID-VALUE";
+      type:
+        | "SYNTAX"
+        | "GROUP"
+        | "UNDEFINED-STEP"
+        | "UNSUPPORTED-STEP"
+        | "INVALID-VALUE"
+        | "INVALID-PARAMETERS";
       line?: number;
       reason: string;
     };
@@ -446,7 +483,10 @@ export interface components {
       name: string;
       /** @description A collection's name inside the work directory, never a path. */
       collection: string;
-      /** @description A value for each parameter the collection uses, none empty. A parameter it does not use is dropped. */
+      /**
+       * @description A value for each parameter the collection uses, none empty, which its schema takes; one given no value takes
+       *     its default. A parameter it does not use is dropped.
+       */
       parameters?: {
         [key: string]: string;
       };
@@ -590,6 +630,10 @@ export interface components {
     Engine: {
       branch?: string;
       commit?: string;
+      /** @description The first line of the message of the commit Sauron made; absent for a commit it did not make. */
+      commitMessage?: string;
+      /** @description The page of the commit Sauron made on the repository's host. */
+      commitUrl?: string;
       mergeRequest?: {
         id: number;
         url?: string;
@@ -1120,7 +1164,10 @@ export interface operations {
   readCollectionFile: {
     parameters: {
       query: {
-        /** @description The name of a feature file directly inside the collection, one a run reads; it ends in `.feature`. */
+        /**
+         * @description The name of a file directly inside the collection that a run reads: a feature file, which ends in
+         *     `.feature`, or the parameters file, `parameters.yaml` or `parameters.json`.
+         */
         path: string;
       };
       header?: never;

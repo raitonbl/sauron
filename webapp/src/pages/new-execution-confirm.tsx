@@ -1,6 +1,6 @@
 import { type JSX, useId } from "react";
 import type { Info } from "../api/types";
-import { filesCount, type WizardState } from "../state/wizard";
+import { filesCount, parameterValue, type WizardState } from "../state/wizard";
 
 interface NewExecutionConfirmProps {
   state: WizardState;
@@ -59,7 +59,7 @@ export function NewExecutionConfirm({ state, info }: NewExecutionConfirmProps): 
             <dd className="wizard-mono">
               {scanned.map((p) => (
                 <span key={p.name} className="wizard-parameter-line">
-                  {p.name} = {state.parameters[p.name] ?? ""}
+                  {p.name} = {parameterValue(state, p.name)}
                 </span>
               ))}
             </dd>

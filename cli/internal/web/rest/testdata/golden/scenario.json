@@ -21,6 +21,8 @@
   "engine": {
     "branch": "sauron/cancel-old-91c2d0",
     "commit": "a17c3e9",
+    "commitMessage": "test(sauron): change made by sauron-cli execution nightly (01JDZ8AAAAAAAAAAAAAAAAAAAA)",
+    "commitUrl": "https://gitlab.example/acme/app/-/commit/a17c3e9",
     "mergeRequest": {
       "id": 483,
       "url": "https://gitlab.example/acme/app/-/merge_requests/483"

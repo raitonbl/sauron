@@ -159,7 +159,7 @@ func TestNewRunCmdFlags(t *testing.T) {
 	c.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
 
 	// Assert
-	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "refresh", "concurrency"}, got)
+	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "name", "refresh", "concurrency"}, got)
 	assert.Equal(t, "1m0s", c.Flags().Lookup("refresh").DefValue)
 	assert.Equal(t, "1", c.Flags().Lookup("concurrency").DefValue)
 }
@@ -224,6 +224,25 @@ func TestNewRunCmdNeedsAnEngine(t *testing.T) {
 
 	// Assert
 	assertOneLineError(t, r.errOut, r.err, "engine: none is configured")
+	assert.NoDirExists(t, report)
+}
+
+func TestNewRunCmdRefusesACollectionsParametersBeforeAnyScenario(t *testing.T) {
+	// Arrange
+	w := newWorkspace(t)
+	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"{{ .Parameters.project }}-{{ .Parameters.stage }}\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "parameters.yaml"), []byte("apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Parameters\nspec:\n  stage: {type: string, enum: [dev, prod]}\n  project: {type: string, default: group/x}\n"), 0o600))
+	report := filepath.Join(t.TempDir(), "report")
+	c := newRunCmd(build, options{})
+	c.SilenceUsage = true
+
+	// Act
+	r := executeWithErrOut(t, c, "--config", w.cfg, "--parameter", "stage=qa", w.collection, report)
+
+	// Assert
+	assertOneLineError(t, r.errOut, r.err, "the run cannot start: parameters.stage: not one of dev, prod")
+	assert.False(t, IsUsage(r.err))
+	assert.Empty(t, r.out)
 	assert.NoDirExists(t, report)
 }
 
@@ -327,9 +346,10 @@ func TestNewRunCmdConcurrency(t *testing.T) {
 
 func TestRunWith(t *testing.T) {
 	a := printerScenario(3, "deploys")
-	passed := usecase.RunResult{FinalState: service.ExecutionStateComplete}
-	failed := usecase.RunResult{FinalState: service.ExecutionStateFailed}
-	errored := usecase.RunResult{FinalState: service.ExecutionStateErrored}
+	const id = "01JDZ8AAAAAAAAAAAAAAAAAAAA"
+	passed := usecase.RunResult{ExecutionID: id, FinalState: service.ExecutionStateComplete}
+	failed := usecase.RunResult{ExecutionID: id, FinalState: service.ExecutionStateFailed}
+	errored := usecase.RunResult{ExecutionID: id, FinalState: service.ExecutionStateErrored}
 	ok := &usecase.ValidateResult{State: "OK"}
 	invalid := &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
 		{Path: "books/smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "UNDEFINED-STEP", Line: 4, Reason: "no sentence matches"}}},
@@ -364,27 +384,27 @@ func TestRunWith(t *testing.T) {
 		{
 			name:       "every scenario passed",
 			validation: ok, events: finish(service.OutcomePassed), result: passed,
-			wantOut:    "sauron: COMPLETE  1 passed, 0 failed  48s\nReport: out\n",
+			wantOut:    "sauron: COMPLETE  1 passed, 0 failed  48s\nExecution: 01JDZ8AAAAAAAAAAAAAAAAAAAA\nReport: out\n",
 			wantErrOut: startLine + "PASSED     deploys  books/smoke/a.feature:3  1/1  48s\n",
 		},
 		{
 			name:       "a failed execution fails the command",
 			validation: ok, events: finish(service.OutcomeFailed), result: failed,
-			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nReport: out\n",
+			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nExecution: 01JDZ8AAAAAAAAAAAAAAAAAAAA\nReport: out\n",
 			wantErrOut: startLine + "FAILED     deploys  books/smoke/a.feature:3  1/1  48s\n",
 			wantErr:    errScenariosFailed,
 		},
 		{
 			name:       "an errored execution with no error fails the command",
 			validation: ok, events: finish(service.OutcomeFailed), result: errored,
-			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nReport: out\n",
+			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nExecution: 01JDZ8AAAAAAAAAAAAAAAAAAAA\nReport: out\n",
 			wantErrOut: startLine + "FAILED     deploys  books/smoke/a.feature:3  1/1  48s\n",
 			wantErr:    errScenariosFailed,
 		},
 		{
 			name:       "a run that failed after it started prints the closing output",
 			validation: ok, events: finish(service.OutcomeFailed), result: failed, runErr: errBoom,
-			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nReport: out\n",
+			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nExecution: 01JDZ8AAAAAAAAAAAAAAAAAAAA\nReport: out\n",
 			wantErrOut: startLine + "FAILED     deploys  books/smoke/a.feature:3  1/1  48s\n",
 			wantErr:    errBoom,
 		},
@@ -410,7 +430,7 @@ func TestRunWith(t *testing.T) {
 			drain:      &drain{drainRequested: closed},
 			wantDrain:  closed,
 			validation: ok, events: finish(service.OutcomePassed), result: passed,
-			wantOut:    "sauron: COMPLETE  1 passed, 0 failed  48s\nReport: out\n",
+			wantOut:    "sauron: COMPLETE  1 passed, 0 failed  48s\nExecution: 01JDZ8AAAAAAAAAAAAAAAAAAAA\nReport: out\n",
 			wantErrOut: startLine + "PASSED     deploys  books/smoke/a.feature:3  1/1  48s\n",
 		},
 		{

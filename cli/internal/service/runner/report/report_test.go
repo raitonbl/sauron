@@ -93,6 +93,8 @@ func reportActivity() service.EngineActivity {
 	return service.EngineActivity{
 		Branch:          "sauron/answers-on-health",
 		Commit:          "9fceb02d0ae598e95dc970b74767f19372d61af8",
+		CommitMessage:   "test(sauron): change made by sauron-cli execution nightly (01JDZ8K3V7Q2M4N6P8R0S2T4V6)",
+		CommitURL:       "https://gitlab.local/group/x/-/commit/9fceb02d0ae598e95dc970b74767f19372d61af8",
 		MergeRequestID:  42,
 		MergeRequestURL: "https://gitlab.local/group/x/-/merge_requests/42",
 		GitEvent:        "merge_request",

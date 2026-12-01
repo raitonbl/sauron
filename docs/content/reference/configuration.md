@@ -1,6 +1,6 @@
 +++
 title = "Configuration"
-description = "Every key of the configuration file, with its type, default and environment variable, and what each part of the file declares, checks and refuses."
+description = "Every key of the configuration file, with its type, default and environment variable, what each part of the file declares, checks and refuses, and a collection's parameters file."
 weight = 30
 
 [extra]
@@ -67,6 +67,12 @@ Exactly one, with `kind` (`gitlab` or `github`), `url` and `token`; only `run` r
 - GitLab with no `url` is gitlab.com.
 - GitHub with no `url`, `github.com` or `api.github.com` is the public service; any other url is GitHub Enterprise.
 - The `url` carries no credentials, from whichever source: one with a user or a password fails the load (`config: invalid: repository.url: holds credentials: set repository.token`), and one that does not parse too (`repository.url: not a URL`). Neither message quotes the URL, since the load fails before anything masks it. Its scheme and host are not checked.
+{% raw %}
+- `commit_message` is the message of the commit each scenario pushes, written as a [dynamic value](@/reference/language.md#dynamic-values) is, with the same functions. Its default is `test(sauron): change made by sauron-cli execution {{ .Execution.Name }} ({{ .Execution.ID }})`. It may name only `.Execution.Name` (the run's or the execution's name, see [`sauron run`](@/reference/commands.md#sauron-run)), `.Execution.ID`, `.Collection`, `.Feature.Name` and `.Scenario.Name`: never a parameter, a value a step saved or the configuration, since a commit's message stays in the repository's history, where nothing can mask it.
+  - `run`, `validate` and `sauron` check it when they load the configuration: an empty one fails with `config: invalid: repository.commit_message: is empty`, and one that names another field or breaks the rules of a dynamic value with `config: invalid: repository.commit_message: runtime: dynamic value "<text>": <reason>`.
+  - Each control character of a field's value, such as a line break or a tab, is written as a space, so a name cannot add a line to the message.
+  - Should it still fail when a scenario starts, the scenario fails before it pushes anything: `integration: commit message: <reason>`, or `integration: commit message: renders empty` when the message holds nothing but spaces.
+{% endraw %}
 
 ## engines {#engines}
 
@@ -161,6 +167,42 @@ spec:
   - `enum` must not be empty; each value must be of the type, not an empty string, and meet the type's other keywords; each of `examples` must be a value the type takes.
 - **Numbers** are compared exactly, but the bounds are 64-bit floats, so a bound beyond 2^53 is rounded.
 - `--set types.<name>.<keyword>=<value>` works (`--set types.environment.enum=dev,prod`). Text given to `--set types.x.enum` stays text, so an integer type refuses it as not an integer.
+
+## The parameters file {#parameters-file}
+
+{% raw %}
+A collection may hold, directly inside it, a file that gives the type, the default and the description of the [parameters](@/concepts/configuration.md#parameters) its scenarios read as `{{ .Parameters.<name> }}`. It is `parameters.yaml` or `parameters.json`, never both; it is not part of the configuration, and a single feature file reads none. Its JSON Schema is [parameters.schema.json](../../api/parameters/v1alpha1/parameters.schema.json).
+{% endraw %}
+
+```yaml
+apiVersion: sauron.raitonbl.github.io/v1alpha1
+kind: Parameters
+spec:
+  environment:
+    $ref: environment       # a type of the configuration's types
+    default: dev
+    description: Where the release is deployed.
+  version:
+    type: string
+    pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+  retries:
+    type: integer
+    minimum: 0
+    default: 3
+```
+
+- **The header** is that of the configuration file, with `kind: Parameters`, and every parameter goes under `spec`, by its name: letters, digits and underscores, not starting with a digit.
+- **A parameter** is either `$ref: <type>`, a type of the configuration's [`types`](#types), with only `default` and `description` beside it; or a type written in place, with `type` and the keywords of [`types`](#types), under the same rules, and `default`.
+- **`default`** is a value of the type, and the value a run takes when it is given none. `description` is text.
+- **A parameter the file does not declare,** or every parameter when there is no file, is a string with no default.
+- **A value** given to a run is checked against its parameter's type, and every failure names the parameter: `parameters.<name>: needs a value`, `not an integer`, `not a number`, `not a boolean`, `not one of …`, `does not match …`, `shorter than …`, `longer than …`, `less than …`, `greater than …`, `not greater than …` (an `exclusiveMinimum`) or `not less than …` (an `exclusiveMaximum`). When and where it is checked: [`sauron run`](@/reference/commands.md#sauron-run) and [Starting an execution](@/concepts/web-app.md#starting-an-execution); the web app checks it in the page too, save `pattern`, which only the server checks.
+- **A number** in a message, a default or an example is written in plain decimal, never with an exponent: `greater than 1000000`, `less than 0.00001`.
+
+**What validation reports.** `validate`, `run` and the web app list the file with the collection's feature files whenever it exists, with no scenarios, and report its problems as problems with no line ([`sauron validate`](@/reference/commands.md#sauron-validate)): `SYNTAX` when it is neither YAML nor JSON, or holds `more than one JSON value`, else one `INVALID-PARAMETERS` per error:
+
+- the header: `apiVersion "<got>" is not sauron.raitonbl.github.io/v1alpha1`, `kind "<got>" is not Parameters`, `<key> is not apiVersion, kind or spec: every setting goes under spec`, `spec is not a mapping`, `<key> has no value`;
+- a parameter, each prefixed `parameter "<name>": `: `has no definition: a mapping of keywords`, `a name holds letters, digits and underscores only, not starting with a digit`, `$ref takes only default and description beside it, not <key>`, `$ref <value> is not a type's name`, `$ref "<type>" names no type of the configuration's types`, `description <value> is not a text`, `default: <value>: <reason>`, and the errors of [`types`](#types), one problem each;
+- the file: `parameters.yaml and parameters.json both exist: keep one`, `not a regular file`, `cannot be opened inside the collection`, `the file is larger than 1 MiB`.
 
 ## http {#http}
 

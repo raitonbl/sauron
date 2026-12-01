@@ -64,8 +64,11 @@ type StepProgress struct {
 // GitEvent is "push" or "merge_request", "" before the first; MergeRequestID is 0 without a merge request.
 // Workflows holds every run the scenario started or found, once each, in order.
 type EngineActivity struct {
-	Branch          string
-	Commit          string
+	Branch string
+	Commit string
+	// Set only for the commit Sauron made: its message's first line, and its page on the host.
+	CommitMessage   string
+	CommitURL       string
 	MergeRequestID  int64
 	MergeRequestURL string
 	GitEvent        string

@@ -217,7 +217,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 			name: "to an existing branch",
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onBranch(w, "develop")
-				h.On("Commit", mock.Anything, "develop", "", stagedChanges).Return(madeCommit, nil)
+				h.On("Commit", mock.Anything, "develop", "", "test(sauron): a commit", stagedChanges).Return(madeCommit, nil)
 			},
 			wantRef: step.GitRef{Branch: "develop", SHA: madeCommit.SHA, Event: step.EventPush, At: hostTime},
 		},
@@ -226,7 +226,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onNewBranch(w, "sauron/feature", "main")
 				h.On("BranchExists", mock.Anything, "sauron/feature").Return(false, nil)
-				h.On("Commit", mock.Anything, "sauron/feature", "main", stagedChanges).Return(madeCommit, nil)
+				h.On("Commit", mock.Anything, "sauron/feature", "main", "test(sauron): a commit", stagedChanges).Return(madeCommit, nil)
 			},
 			wantRef: step.GitRef{Branch: "sauron/feature", SHA: madeCommit.SHA, Event: step.EventPush, At: hostTime},
 		},
@@ -234,7 +234,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 			name: "to the merge request's source branch",
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onMergeRequest(w, 42, "feature")
-				h.On("Commit", mock.Anything, "feature", "", stagedChanges).Return(madeCommit, nil)
+				h.On("Commit", mock.Anything, "feature", "", "test(sauron): a commit", stagedChanges).Return(madeCommit, nil)
 			},
 			wantRef: step.GitRef{Branch: "feature", SHA: madeCommit.SHA, MergeRequest: step.MergeRequest{ID: 42}, Event: step.EventMergeRequest, At: hostTime},
 		},
@@ -253,6 +253,7 @@ func TestWorktreeCommitIsPushed(t *testing.T) {
 			require.NoError(t, err)
 			ref, _ := lastRecordedGitRef(fx.state)
 			assert.Equal(t, tt.wantRef, ref)
+			fx.state.AssertCalled(t, "SetCommit", madeCommit.SHA, madeCommit.URL)
 			assert.Empty(t, fx.worktree.changes, "the staged changes are sent")
 			assert.True(t, fx.worktree.committed)
 			assert.NoError(t, fx.worktree.RequireBranchCreated(), "the branch exists once committed to")
@@ -291,7 +292,7 @@ func TestWorktreeCommitIsPushedRejections(t *testing.T) {
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onBranch(w, "develop")
 				w.changes = stagedChanges
-				h.On("Commit", mock.Anything, "develop", "", stagedChanges).Return(nil, errBoom)
+				h.On("Commit", mock.Anything, "develop", "", "test(sauron): a commit", stagedChanges).Return(nil, errBoom)
 			},
 			wantErr: errBoom,
 		},
@@ -328,7 +329,7 @@ func TestWorktreeMergeRequestIsOpenedInto(t *testing.T) {
 			setup: func(w *Worktree, h *MockBasedWorktreeHost) {
 				onBranch(w, "develop")
 				w.changes = stagedChanges
-				h.On("Commit", mock.Anything, "develop", "", stagedChanges).Return(madeCommit, nil).Once()
+				h.On("Commit", mock.Anything, "develop", "", "test(sauron): a commit", stagedChanges).Return(madeCommit, nil).Once()
 			},
 		},
 		{
@@ -337,7 +338,7 @@ func TestWorktreeMergeRequestIsOpenedInto(t *testing.T) {
 				onNewBranch(w, "develop", "main")
 				w.changes = stagedChanges
 				h.On("BranchExists", mock.Anything, "develop").Return(false, nil)
-				h.On("Commit", mock.Anything, "develop", "main", stagedChanges).Return(madeCommit, nil).Once()
+				h.On("Commit", mock.Anything, "develop", "main", "test(sauron): a commit", stagedChanges).Return(madeCommit, nil).Once()
 			},
 		},
 	}

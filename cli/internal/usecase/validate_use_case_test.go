@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	messages "github.com/cucumber/messages/go/v34"
@@ -364,4 +365,158 @@ func TestValidateUseCaseGivesThePathTheFileEndpointReads(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "deploy.feature", result.Feature[0].Path)
 	assert.Equal(t, "Feature: Deploy\n  Scenario: S\n    Given a\n", got.Text)
+}
+
+func TestValidateUseCaseReportsTheParametersFile(t *testing.T) {
+	const header = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Parameters\n"
+	invalid := func(reasons ...string) []ValidateProblem {
+		problems := make([]ValidateProblem, 0, len(reasons))
+		for _, r := range reasons {
+			problems = append(problems, ValidateProblem{Type: problemInvalidParams, Reason: r})
+		}
+		return problems
+	}
+	tests := []struct {
+		name        string
+		files       map[string]string
+		wantPath    string
+		wantProblem []ValidateProblem
+	}{
+		{
+			name:     "a YAML file with no problem",
+			files:    map[string]string{"parameters.yaml": header + "spec:\n  env: {type: string, enum: [dev, prod], default: dev}\n  replicas: {$ref: replicas, default: 2, description: Pods.}\n"},
+			wantPath: "parameters.yaml",
+		},
+		{
+			name:     "a JSON file with no problem",
+			files:    map[string]string{"parameters.json": `{"apiVersion": "sauron.raitonbl.github.io/v1alpha1", "kind": "Parameters", "spec": {"replicas": {"type": "integer", "maximum": 5, "default": 3}}}`},
+			wantPath: "parameters.json",
+		},
+		{
+			name:        "both files",
+			files:       map[string]string{"parameters.yaml": header, "parameters.json": "{}"},
+			wantPath:    "parameters.yaml",
+			wantProblem: invalid("parameters.yaml and parameters.json both exist: keep one"),
+		},
+		{
+			name:        "not YAML",
+			files:       map[string]string{"parameters.yaml": header + "spec: [\n"},
+			wantPath:    "parameters.yaml",
+			wantProblem: []ValidateProblem{{Type: problemSyntax, Reason: "yaml: line 3: did not find expected node content"}},
+		},
+		{
+			name:        "not JSON",
+			files:       map[string]string{"parameters.json": `{"kind": `},
+			wantPath:    "parameters.json",
+			wantProblem: []ValidateProblem{{Type: problemSyntax, Reason: "unexpected EOF"}},
+		},
+		{
+			name:        "another kind",
+			files:       map[string]string{"parameters.yaml": "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Configuration\n"},
+			wantPath:    "parameters.yaml",
+			wantProblem: invalid("kind \"Configuration\" is not Parameters"),
+		},
+		{
+			name: "every declaration's problem, each once",
+			files: map[string]string{"parameters.yaml": header + `spec:
+  colour: {type: string, color: red}
+  replicas: {type: integer, maxLength: 3}
+  region: {$ref: regions}
+  stage: {$ref: replicas, enum: [a]}
+  size: {type: integer, maximum: 5, default: 9}
+  flag: {type: boolean, default: "yes"}
+  bad-name: {type: string}
+`},
+			wantPath: "parameters.yaml",
+			wantProblem: invalid(
+				`parameter "bad-name": a name holds letters, digits and underscores only, not starting with a digit`,
+				`parameter "colour": unknown keywords color`,
+				`parameter "flag": default: yes: not a boolean`,
+				`parameter "region": $ref "regions" names no type of the configuration's types`,
+				`parameter "replicas": maxLength applies only to a string`,
+				`parameter "size": default: 9: greater than 5`,
+				`parameter "stage": $ref takes only default and description beside it, not enum`,
+			),
+		},
+		{
+			name:        "a keyword written in another case",
+			files:       map[string]string{"parameters.yaml": header + "spec:\n  name: {type: string, maxlength: 3}\n"},
+			wantPath:    "parameters.yaml",
+			wantProblem: invalid(`parameter "name": unknown keywords maxlength`),
+		},
+		{
+			name:        "a value of another type than its keyword's",
+			files:       map[string]string{"parameters.yaml": header + "spec:\n  name: {type: string, maxLength: \"3\"}\n"},
+			wantPath:    "parameters.yaml",
+			wantProblem: invalid("parameter \"name\": decode: decoding failed due to the following error(s):\n\n'maxLength' expected type 'int', got unconvertible type 'string'"),
+		},
+		{
+			name:        "a declaration with no value",
+			files:       map[string]string{"parameters.yaml": header + "spec:\n  name:\n"},
+			wantPath:    "parameters.yaml",
+			wantProblem: invalid("name has no value"),
+		},
+		{
+			name:        "over 1 MiB",
+			files:       map[string]string{"parameters.yaml": header + "# " + strings.Repeat("a", 1<<20)},
+			wantPath:    "parameters.yaml",
+			wantProblem: invalid("the file is larger than 1 MiB"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := t.TempDir()
+			files := map[string]string{"suite/deploy.feature": "Feature: Deploy\n  Scenario: S\n    Given a\n"}
+			for name, content := range tt.files {
+				files["suite/"+name] = content
+			}
+			writeFiles(t, dir, files)
+			cfg := config.Configuration{Web: config.Web{WorkDirectory: dir}, Types: map[string]config.Type{"replicas": {Type: config.TypeInteger, Minimum: new(1.0)}}}
+			discovery, parser := featureServices(t)
+
+			// Act
+			got, err := newValidateUseCase(parser, discovery, catalogOf(nil), new(config.SecretMask), cfg).Execute(t.Context(), ValidateRequest{Collection: "suite"})
+
+			// Assert
+			require.NoError(t, err)
+			require.Len(t, got.Feature, 2)
+			assert.Equal(t, ValidateFeature{Path: tt.wantPath, Problem: tt.wantProblem}, got.Feature[1])
+			assert.Equal(t, len(tt.wantProblem) == 0, got.Valid())
+		})
+	}
+}
+
+func TestValidateUseCaseReportsAParametersFileOutOfTheCollection(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"suite/deploy.feature": "Feature: Deploy\n  Scenario: S\n    Given a\n",
+		"other.yaml":           "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Parameters\n",
+	})
+	require.NoError(t, os.Symlink(filepath.Join(dir, "other.yaml"), filepath.Join(dir, "suite", "parameters.yaml")))
+	discovery, parser := featureServices(t)
+
+	// Act
+	got, err := newValidateUseCase(parser, discovery, catalogOf(nil), new(config.SecretMask), config.Configuration{}).Execute(t.Context(), ValidateRequest{Path: filepath.Join(dir, "suite")})
+
+	// Assert
+	require.NoError(t, err)
+	require.Len(t, got.Feature, 2)
+	assert.Equal(t, ValidateFeature{Path: "suite/parameters.yaml", Problem: []ValidateProblem{{Type: problemInvalidParams, Reason: "cannot be opened inside the collection"}}}, got.Feature[1])
+}
+
+func TestValidateUseCaseReadsNoParametersFileForAFeatureFile(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"deploy.feature": "Feature: Deploy\n  Scenario: S\n    Given a\n", "parameters.yaml": "not: a parameters file\n"})
+	discovery, parser := featureServices(t)
+
+	// Act
+	got, err := newValidateUseCase(parser, discovery, catalogOf(nil), new(config.SecretMask), config.Configuration{}).Execute(t.Context(), ValidateRequest{Path: filepath.Join(dir, "deploy.feature")})
+
+	// Assert
+	require.NoError(t, err)
+	assert.True(t, got.Valid())
+	assert.Len(t, got.Feature, 1)
 }

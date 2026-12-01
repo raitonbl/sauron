@@ -11,6 +11,7 @@ var defaults = map[string]any{
 	"repository.kind":                          "",
 	"repository.url":                           "",
 	"repository.token":                         "",
+	"repository.commit_message":                "test(sauron): change made by sauron-cli execution {{ .Execution.Name }} ({{ .Execution.ID }})",
 	"execution.scenario_timeout":               "30m",
 	"execution.post_execution_cleanup.enabled": true,
 	"log.level":                                "info",

@@ -39,6 +39,7 @@ export function NewExecutionFileViewer({
     client.readCollectionFile(collection, path),
   );
   // A trailing newline ends the last line; it starts no new one.
+  const gherkin = path.endsWith(".feature");
   const lines = file.status === "ready" ? file.value.replace(/\n$/, "").split("\n") : [];
   const text = useRef<HTMLElement>(null);
   // Each target is met once, so reading the file again does not pull focus back to it.
@@ -90,7 +91,7 @@ export function NewExecutionFileViewer({
                   {index + 1}
                 </span>
                 <code className="file-line-text">
-                  {gherkinLine(line).map((token, i) =>
+                  {(gherkin ? gherkinLine(line) : [{ kind: "text", text: line }]).map((token, i) =>
                     token.kind === "text" ? (
                       token.text
                     ) : (
