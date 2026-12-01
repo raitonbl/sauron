@@ -76,6 +76,24 @@ func TestSchedulerSchedule(t *testing.T) {
 		assert.NoError(t, call.ctx.Err())
 	})
 
+	t.Run("without a report directory it makes a temporary one", func(t *testing.T) {
+		// Arrange
+		var calls atomic.Int32
+		s, _ := newTestScheduler(t, blockingRunner(&calls))
+		given := spec(t, "Release check")
+		given.ReportDirectory = ""
+
+		// Act
+		got, err := s.Schedule(t.Context(), given)
+
+		// Assert
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = os.RemoveAll(got.ReportDirectory) })
+		assert.DirExists(t, got.ReportDirectory)
+		assert.Equal(t, filepath.Clean(os.TempDir()), filepath.Dir(got.ReportDirectory))
+		assert.Regexp(t, `^sauron-report-\d+$`, filepath.Base(got.ReportDirectory))
+	})
+
 	t.Run("the plan carries the spec's parameters and concurrency", func(t *testing.T) {
 		// Arrange
 		var calls atomic.Int32
@@ -165,31 +183,19 @@ func TestSchedulerRunsEveryExecutionAtOnce(t *testing.T) {
 	})
 }
 
-const (
-	sameDir  = "same"
-	otherDir = "other"
-)
+const reportDir = "report"
 
-func scheduleIn(t *testing.T, s *scheduler, name, reportDirectory string) service.ExecutionSnapshot {
-	t.Helper()
-	given := spec(t, name)
-	given.ReportDirectory = reportDirectory
-	got, err := s.Schedule(t.Context(), given)
-	require.NoError(t, err)
-	return got
-}
-
-func running(name, directory string) func(*testing.T, *scheduler, string) {
-	return func(t *testing.T, s *scheduler, root string) {
+func running(name string) func(*testing.T, *scheduler, string) {
+	return func(t *testing.T, s *scheduler, _ string) {
 		t.Helper()
-		scheduleIn(t, s, name, filepath.Join(root, directory))
+		schedule(t, s, name)
 	}
 }
 
-func finished(name, directory string) func(*testing.T, *scheduler, string) {
-	return func(t *testing.T, s *scheduler, root string) {
+func finished(name string) func(*testing.T, *scheduler, string) {
+	return func(t *testing.T, s *scheduler, _ string) {
 		t.Helper()
-		got := scheduleIn(t, s, name, filepath.Join(root, directory))
+		got := schedule(t, s, name)
 		_, err := s.Cancel(got.ID)
 		require.NoError(t, err)
 		_, _ = s.Wait(t.Context(), got.ID)
@@ -223,27 +229,24 @@ func requireErrorsAre(t *testing.T, want, got []error) {
 
 func TestSchedulerConflicts(t *testing.T) {
 	const name = "Release check"
+	// Conflicts lists the name's clash; Schedule also refuses a given report directory that is not empty.
 	tests := []struct {
-		name     string
-		existing func(t *testing.T, s *scheduler, root string)
-		specName string
-		want     []error
+		name         string
+		existing     func(t *testing.T, s *scheduler, root string)
+		specName     string
+		want         []error
+		wantSchedule []error
 	}{
 		{name: "none", existing: nothing, specName: name},
-		{name: "name of a running execution", existing: running(name, otherDir), specName: name,
-			want: []error{service.ErrNameTaken}},
-		{name: "name of a finished execution", existing: finished(name, otherDir), specName: name,
-			want: []error{service.ErrNameTaken}},
-		{name: "report directory of a running execution", existing: running("Other", sameDir), specName: name,
-			want: []error{service.ErrReportDirectoryInUse}},
-		{name: "report directory of a finished execution", existing: finished("Other", sameDir), specName: name},
-		{name: "report directory holding a file", existing: writeFileIn(sameDir), specName: name,
-			want: []error{fs.ErrDirNotEmpty}},
-		{name: "report directory is a file", existing: fileAt(sameDir), specName: name,
-			want: []error{fs.ErrNotDir}},
-		{name: "name and directory", existing: running(name, sameDir), specName: name,
-			want: []error{service.ErrNameTaken, service.ErrReportDirectoryInUse}},
-		{name: "an empty name never clashes", existing: running("", otherDir), specName: ""},
+		{name: "name of a running execution", existing: running(name), specName: name,
+			want: []error{service.ErrNameTaken}, wantSchedule: []error{service.ErrNameTaken}},
+		{name: "name of a finished execution", existing: finished(name), specName: name,
+			want: []error{service.ErrNameTaken}, wantSchedule: []error{service.ErrNameTaken}},
+		{name: "report directory holding a file", existing: writeFileIn(reportDir), specName: name,
+			wantSchedule: []error{fs.ErrDirNotEmpty}},
+		{name: "report directory is a file", existing: fileAt(reportDir), specName: name,
+			wantSchedule: []error{fs.ErrNotDir}},
+		{name: "an empty name never clashes", existing: running(""), specName: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -253,22 +256,22 @@ func TestSchedulerConflicts(t *testing.T) {
 			root := t.TempDir()
 			tt.existing(t, s, root)
 			given := spec(t, tt.specName)
-			given.ReportDirectory = filepath.Join(root, sameDir)
+			given.ReportDirectory = filepath.Join(root, reportDir)
 
 			// Act
-			got, err := s.Conflicts(given.Name, given.ReportDirectory)
+			got, err := s.Conflicts(given.Name)
 			_, scheduleErr := s.Schedule(t.Context(), given)
 
 			// Assert
 			require.NoError(t, err)
 			requireErrorsAre(t, tt.want, got)
-			if len(tt.want) == 0 {
+			if len(tt.wantSchedule) == 0 {
 				require.NoError(t, scheduleErr)
 				return
 			}
 			var conflict *service.ConflictError
 			require.ErrorAs(t, scheduleErr, &conflict)
-			requireErrorsAre(t, tt.want, conflict.Conflicts)
+			requireErrorsAre(t, tt.wantSchedule, conflict.Conflicts)
 		})
 	}
 
@@ -279,8 +282,8 @@ func TestSchedulerConflicts(t *testing.T) {
 		given := spec(t, name)
 
 		// Act
-		first, firstErr := s.Conflicts(given.Name, given.ReportDirectory)
-		second, secondErr := s.Conflicts(given.Name, given.ReportDirectory)
+		first, firstErr := s.Conflicts(given.Name)
+		second, secondErr := s.Conflicts(given.Name)
 		_, err := s.Schedule(t.Context(), given)
 
 		// Assert
@@ -301,7 +304,7 @@ func TestSchedulerConflicts(t *testing.T) {
 		require.NoError(t, s.Stop(t.Context()))
 
 		// Act
-		_, conflictsErr := s.Conflicts(given.Name, given.ReportDirectory)
+		_, conflictsErr := s.Conflicts(given.Name)
 		_, scheduleErr := s.Schedule(t.Context(), given)
 
 		// Assert
@@ -551,11 +554,29 @@ func TestSchedulerDrain(t *testing.T) {
 
 func TestSchedulerRemove(t *testing.T) {
 	const name = "Release check"
+	finishedIn := func(reportDirectory string) func(t *testing.T, s *scheduler, run *heldRun) service.ExecutionSnapshot {
+		return func(t *testing.T, s *scheduler, run *heldRun) service.ExecutionSnapshot {
+			t.Helper()
+			given := spec(t, name)
+			given.ReportDirectory = reportDirectory
+			scheduled, err := s.Schedule(t.Context(), given)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = os.RemoveAll(scheduled.ReportDirectory) })
+			require.NoError(t, os.MkdirAll(scheduled.ReportDirectory, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(scheduled.ReportDirectory, "overview.yaml"), []byte("x"), 0o600))
+			_, err = s.Cancel(scheduled.ID)
+			require.NoError(t, err)
+			run.release()
+			_, _ = s.Wait(t.Context(), scheduled.ID)
+			return scheduled
+		}
+	}
 	tests := []struct {
-		name       string
-		arrange    func(t *testing.T, s *scheduler, run *heldRun) service.ExecutionSnapshot
-		wantErr    error
-		wantListed int
+		name            string
+		arrange         func(t *testing.T, s *scheduler, run *heldRun) service.ExecutionSnapshot
+		wantErr         error
+		wantListed      int
+		assertDirectory func(t assert.TestingT, path string, msgAndArgs ...any) bool
 	}{
 		{name: "unknown id",
 			arrange: func(*testing.T, *scheduler, *heldRun) service.ExecutionSnapshot {
@@ -568,17 +589,10 @@ func TestSchedulerRemove(t *testing.T) {
 				return schedule(t, s, name)
 			},
 			wantErr: service.ErrExecutionNotFinished, wantListed: 1},
-		{name: "finished",
-			arrange: func(t *testing.T, s *scheduler, run *heldRun) service.ExecutionSnapshot {
-				t.Helper()
-				scheduled := schedule(t, s, name)
-				require.NoError(t, os.MkdirAll(scheduled.ReportDirectory, 0o755))
-				_, err := s.Cancel(scheduled.ID)
-				require.NoError(t, err)
-				run.release()
-				_, _ = s.Wait(t.Context(), scheduled.ID)
-				return scheduled
-			}},
+		{name: "finished, in a report directory it was given", arrange: finishedIn(filepath.Join(t.TempDir(), reportDir)),
+			assertDirectory: assert.DirExists},
+		{name: "finished, in the report directory it made", arrange: finishedIn(""),
+			assertDirectory: assert.NoDirExists},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -603,12 +617,48 @@ func TestSchedulerRemove(t *testing.T) {
 			assert.Equal(t,
 				recordedChange{Kind: service.ExecutionDeleted, ID: given.ID, State: service.ExecutionStateStopped},
 				rec.last())
-			assert.DirExists(t, given.ReportDirectory)
-			conflicts, conflictsErr := s.Conflicts(name, filepath.Join(t.TempDir(), otherDir))
+			tt.assertDirectory(t, given.ReportDirectory)
+			conflicts, conflictsErr := s.Conflicts(name)
 			require.NoError(t, conflictsErr)
 			assert.Empty(t, conflicts)
 		})
 	}
+}
+
+// The folder is deleted before the execution is forgotten, so a failed delete can be retried.
+func TestSchedulerRemoveKeepsTheExecutionWhenItsFolderStays(t *testing.T) {
+	// Arrange
+	run := newHeldRun(t)
+	s, _ := newTestScheduler(t, run.runner)
+	given := spec(t, "Release check")
+	given.ReportDirectory = ""
+	scheduled, err := s.Schedule(t.Context(), given)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(scheduled.ReportDirectory) })
+	locked := filepath.Join(scheduled.ReportDirectory, "scenario")
+	require.NoError(t, os.Mkdir(locked, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(locked, "bdd.txt"), []byte("x"), 0o600))
+	require.NoError(t, os.Chmod(locked, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	_, err = s.Cancel(scheduled.ID)
+	require.NoError(t, err)
+	run.release()
+	_, _ = s.Wait(t.Context(), scheduled.ID)
+	if os.Remove(filepath.Join(locked, "bdd.txt")) == nil {
+		t.Skip("the folder's mode does not stop a delete here")
+	}
+
+	// Act
+	err = s.Remove(scheduled.ID)
+	require.NoError(t, os.Chmod(locked, 0o755))
+	retryErr := s.Remove(scheduled.ID)
+
+	// Assert
+	require.Error(t, err)
+	require.NoError(t, retryErr)
+	assert.NoDirExists(t, scheduled.ReportDirectory)
+	_, getErr := s.Get(scheduled.ID)
+	require.ErrorIs(t, getErr, service.ErrExecutionNotFound)
 }
 
 func TestSchedulerList(t *testing.T) {

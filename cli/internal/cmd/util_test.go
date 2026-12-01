@@ -6,10 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -69,8 +71,8 @@ const (
 )
 
 // Gives the tests an empty home, so no command reads the developer's host files (~/.m2/settings.xml,
-// ~/.npmrc, ...). The test binary is also its own plugin: started by Sauron, it finds the
-// handshake's cookie and runs only TestServePlugin.
+// ~/.npmrc, ...), and a free web port, so a server the tests start does not meet one on the default. The test binary
+// is also its own plugin: started by Sauron, it finds the handshake's cookie and runs only TestServePlugin.
 func TestMain(m *testing.M) {
 	if servingPlugin() {
 		flag.Parse()
@@ -85,6 +87,12 @@ func TestMain(m *testing.M) {
 	for _, name := range []string{"NETRC", "MAVEN_SETTINGS", "NPM_CONFIG_USERCONFIG", "XDG_CONFIG_HOME"} {
 		_ = os.Unsetenv(name)
 	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("SAURON_WEB_PORT", strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
+	_ = ln.Close()
 	m.Run()
 }
 

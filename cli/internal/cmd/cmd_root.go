@@ -3,14 +3,18 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"syscall"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
+	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/pkg/browser"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/web"
 )
@@ -19,22 +23,33 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 	build := config.BuildInfo{Name: appName, Version: appVersion, Hash: appHash}
 	o := newOptions(opts)
 	var flags configFlags
+	var noBrowser bool
 	c := &cobra.Command{
 		Use:          appName,
 		Short:        "Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary",
-		Long:         "Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary.\n\nWith no command, starts the web app on a local address and prints its URL.",
+		Long:         "Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary.\n\nWith no command, starts the web app on 127.0.0.1, on port 7878 unless --port or web.port says otherwise, prints its URL and opens it in the default browser.",
 		SilenceUsage: true,
 		PersistentPreRun: func(c *cobra.Command, _ []string) {
 			c.SetContext(withCommand(c.Context(), c.CommandPath()))
 		},
 		RunE: func(c *cobra.Command, _ []string) error {
+			flags.hasPort = c.Flags().Changed("port")
 			cfg, err := serverConfig(build, flags)
 			if err != nil {
 				return err
 			}
-			return serve(c.Context(), c.OutOrStdout(), build, cfg, o.drain)
+			open := o.openBrowser
+			switch {
+			case noBrowser:
+				open = nil
+			case open == nil:
+				open = func(url string) error { return browser.Open(url, build.EnvPrefix()) }
+			}
+			return serve(c.Context(), c.OutOrStdout(), build, cfg, o.drain, open)
 		},
 	}
+	c.Flags().BoolVar(&noBrowser, "no-browser", false, "print the web app's URL without opening it in the default browser")
+	flags.bindPort(c.Flags())
 	flags.bindSource(c.Flags(), build)
 	flags.bindRepository(c.Flags(), build)
 	flags.bindEngine(c.Flags())
@@ -62,21 +77,39 @@ type serveDeps struct {
 	fx.In
 	Server     *web.Server
 	Executions service.ExecutionService
+	Logger     *zap.Logger
 }
 
-func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, d *drain, opts ...fx.Option) error {
-	return asFailure(execute(ctx, build, cfg, func(ctx context.Context, in serveDeps) error {
+// A nil openBrowser opens no browser; one that fails is a warning. A port in use fails the command: the address
+// stays the one the user bookmarked, so there is no fallback to another port.
+func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, d *drain, openBrowser func(url string) error, opts ...fx.Option) error {
+	err := execute(ctx, build, cfg, func(ctx context.Context, in serveDeps) error {
+		var browse func(url string)
+		if openBrowser != nil {
+			browse = func(url string) {
+				if err := openBrowser(url); err != nil {
+					in.Logger.Warn("the browser cannot be opened: open the printed address", zap.Error(err))
+				}
+			}
+		}
 		return d.withActivity(Serving, func(stop <-chan struct{}) error {
-			return serveWith(ctx, out, in.Server.URL(), stop, in.Executions)
+			return serveWith(ctx, out, in.Server.URL(), stop, in.Executions, browse)
 		})
-	}, fx.Options(newFxOption(asServer(), withStepGroups(d.stepGroups())), fx.Options(opts...))))
+	}, fx.Options(newFxOption(asServer(), withStepGroups(d.stepGroups())), fx.Options(opts...)))
+	if errors.Is(err, syscall.EADDRINUSE) {
+		err = fmt.Errorf("the web app cannot start: port %d of 127.0.0.1 is in use; choose another with --port or web.port: %w", cfg.Web.Port, err)
+	}
+	return asFailure(err)
 }
 
-// Stops the executions once, on stop or on the end of ctx. Returns ctx's error when ctx has ended,
-// even if stop was ready too; else Stop's error.
-func serveWith(ctx context.Context, out io.Writer, url string, stop <-chan struct{}, executions service.ExecutionService) error {
+// Prints url, then hands it to browse unless browse is nil. Stops the executions once, on stop or on the end of
+// ctx. Returns ctx's error when ctx has ended, even if stop was ready too; else Stop's error.
+func serveWith(ctx context.Context, out io.Writer, url string, stop <-chan struct{}, executions service.ExecutionService, browse func(url string)) error {
 	if _, err := io.WriteString(out, url+"\n"); err != nil {
 		return fmt.Errorf("print address: %w", err)
+	}
+	if browse != nil {
+		browse(url)
 	}
 	select {
 	case <-stop:

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -426,7 +427,7 @@ func TestServerConfigMakesTheWorkDirectory(t *testing.T) {
 }
 
 func TestServeWith(t *testing.T) {
-	const url = "http://127.0.0.1:4242/?token=tok"
+	const url = "http://127.0.0.1:4242/"
 	live := mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil })
 	ended := mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() != nil })
 	neverStopped := func(*servicemock.MockBasedExecutionService) {}
@@ -544,7 +545,7 @@ func TestServeWith(t *testing.T) {
 				tt.setup(executions)
 				tt.before(stop, cancel)
 				done := make(chan error, 1)
-				go func() { done <- serveWith(ctx, out, url, stop, executions) }()
+				go func() { done <- serveWith(ctx, out, url, stop, executions, nil) }()
 				synctest.Wait()
 				printed := written.String()
 
@@ -567,8 +568,8 @@ func TestServeWith(t *testing.T) {
 }
 
 type liveServer struct {
-	url, base, token string
-	done             chan error
+	url, base string
+	done      chan error
 }
 
 // Returns once serve printed its URL.
@@ -586,7 +587,7 @@ func startServing(t *testing.T, serve func(out io.Writer) error) liveServer {
 	go func() { _, _ = io.Copy(io.Discard, r) }()
 	u, err := neturl.Parse(strings.TrimSuffix(line, "\n"))
 	require.NoError(t, err)
-	return liveServer{url: u.String(), base: "http://" + u.Host, token: u.Query().Get("token"), done: done}
+	return liveServer{url: u.String(), base: "http://" + u.Host, done: done}
 }
 
 func newClient(t *testing.T, withJar bool) *http.Client {
@@ -618,22 +619,32 @@ func TestServe(t *testing.T) {
 	cfg := writeConfig(t, specLocalRepository)
 	stop := make(chan struct{})
 	var state ProcessState
-	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, &state))
+	opened := make(chan int, 1)
+	// The browser gets the printed address once the server answers on it.
+	openBrowser := func(o *options) {
+		o.openBrowser = func(url string) error {
+			status, _ := get(t, newClient(t, false), url)
+			opened <- status
+			return nil
+		}
+	}
+	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, &state), openBrowser)
 	root.SetErr(io.Discard)
 	root.SetArgs([]string{"--config", cfg})
 	srv := startServing(t, func(out io.Writer) error {
 		root.SetOut(out)
 		return root.ExecuteContext(t.Context())
 	})
-	withJar := newClient(t, true)
+	client := newClient(t, false)
 
 	// Act
-	pageStatus, _ := get(t, withJar, srv.url)
-	infoStatus, infoBody := get(t, withJar, srv.base+"/api/v1/info")
-	anonymousStatus, _ := get(t, newClient(t, false), srv.base+"/api/v1/info")
+	browserStatus := <-opened
+	pageStatus, _ := get(t, client, srv.url)
+	infoStatus, infoBody := get(t, client, srv.base+"/api/v1/info")
 	activityWhileServing := state.Activity()
 
 	// Assert
+	assert.Equal(t, http.StatusOK, browserStatus)
 	assert.Equal(t, http.StatusOK, pageStatus)
 	assert.Equal(t, http.StatusOK, infoStatus)
 	var info struct {
@@ -643,7 +654,7 @@ func TestServe(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(infoBody), &info))
 	assert.Equal(t, "ci", info.Engine.Name)
 	assert.Equal(t, runtime.GOMAXPROCS(0), info.MaximumConcurrency)
-	assert.Equal(t, http.StatusUnauthorized, anonymousStatus)
+	assert.Equal(t, "http://127.0.0.1:"+os.Getenv("SAURON_WEB_PORT")+"/", srv.url)
 	assert.Equal(t, Serving, activityWhileServing)
 	t.Run("a first interrupt stops cleanly instead of cancelling", func(t *testing.T) {
 		// Act
@@ -678,7 +689,7 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	stop := make(chan struct{})
 	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, nil))
 	root.SetErr(io.Discard)
-	root.SetArgs([]string{"--config", cfg, "--set", "web.work_directory=" + dir})
+	root.SetArgs([]string{"--config", cfg, "--no-browser", "--set", "web.work_directory=" + dir})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	srv := startServing(t, func(out io.Writer) error {
@@ -748,6 +759,52 @@ func TestNewServesWhileServing(t *testing.T) {
 	}
 }
 
+func TestServeWarnsWhenTheBrowserCannotBeOpened(t *testing.T) {
+	// Arrange
+	cfg, err := serverConfig(build, configFlags{file: writeConfig(t, specLocalRepository)})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var errOut lockedBuffer
+	var opened string
+	srv := startServing(t, func(out io.Writer) error {
+		return serve(ctx, out, build, cfg, nil, func(url string) error {
+			opened = url
+			return errors.New("open the browser: exec: \"xdg-open\": executable file not found in $PATH")
+		}, fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }, fx.ResultTags(`name:"stderr"`))))
+	})
+	status, _ := get(t, newClient(t, true), srv.url)
+
+	// Act
+	cancel()
+	err = <-srv.done
+
+	// Assert
+	require.EqualError(t, err, "serve: context canceled")
+	assert.Equal(t, http.StatusOK, status, "the server carries on")
+	assert.Equal(t, srv.url, opened)
+	assert.Contains(t, errOut.String(), "the browser cannot be opened")
+	assert.Contains(t, errOut.String(), "xdg-open")
+}
+
+func TestServeRefusesAPortInUse(t *testing.T) {
+	// Arrange
+	cfg, err := serverConfig(build, configFlags{file: writeConfig(t, specLocalRepository)})
+	require.NoError(t, err)
+	taken, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(cfg.Web.Port))
+	require.NoError(t, err)
+	defer func() { _ = taken.Close() }()
+
+	// Act
+	err = serve(t.Context(), io.Discard, build, cfg, nil, nil)
+
+	// Assert
+	require.Error(t, err)
+	assert.ErrorIs(t, err, syscall.EADDRINUSE)
+	assert.False(t, IsUsage(err))
+	assert.Contains(t, err.Error(), "the web app cannot start: port "+strconv.Itoa(cfg.Web.Port)+" of 127.0.0.1 is in use; choose another with --port or web.port")
+}
+
 func TestServeHidesTheRepositoryToken(t *testing.T) {
 	// Arrange
 	const repositoryToken = "tok-9f3a-unique"
@@ -758,7 +815,7 @@ func TestServeHidesTheRepositoryToken(t *testing.T) {
 	defer cancel()
 	var errOut lockedBuffer
 	srv := startServing(t, func(out io.Writer) error {
-		return serve(ctx, out, build, cfg, nil, fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }, fx.ResultTags(`name:"stderr"`))))
+		return serve(ctx, out, build, cfg, nil, nil, fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }, fx.ResultTags(`name:"stderr"`))))
 	})
 	client := newClient(t, true)
 	get(t, client, srv.url)
@@ -782,6 +839,5 @@ func TestServeHidesTheRepositoryToken(t *testing.T) {
 	assert.Contains(t, entries, map[string]any{"key": "repository.token", "sensitive": true})
 	log := errOut.String()
 	assert.Contains(t, log, "/api/v1/info", "the request log is on")
-	assert.NotContains(t, log, srv.token)
 	assert.NotContains(t, log, repositoryToken)
 }

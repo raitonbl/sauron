@@ -41,12 +41,19 @@ function sectionOf(route: Route): Section | undefined {
   }
 }
 
+// The section stays marked on the pages below it; only its own page is "page", the rest "true".
+function currentOf(section: Section, to: Route, route: Route): "page" | "true" | undefined {
+  if (section !== sectionOf(route)) {
+    return undefined;
+  }
+  return to.page === route.page ? "page" : "true";
+}
+
 export function Nav({ route }: NavProps): JSX.Element {
-  const active = sectionOf(route);
   return (
     <nav aria-label="Sections" className="nav">
       {SECTIONS.map(({ section, label, icon, to }) => (
-        <Link key={section} to={to} className="nav-link" current={section === active}>
+        <Link key={section} to={to} className="nav-link" current={currentOf(section, to, route)}>
           <Icon name={icon} />
           {label}
         </Link>

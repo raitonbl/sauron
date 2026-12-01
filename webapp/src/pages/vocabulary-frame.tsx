@@ -80,14 +80,14 @@ export function VocabularyFrame({
             <Link
               to={{ page: "vocabulary" }}
               className="vocabulary-tab"
-              current={tab === "sentences"}
+              current={tab === "sentences" ? "page" : undefined}
             >
               Sentences
             </Link>
             <Link
               to={{ page: "vocabulary-types" }}
               className="vocabulary-tab"
-              current={tab === "types"}
+              current={tab === "types" ? "page" : undefined}
             >
               Types and values
             </Link>

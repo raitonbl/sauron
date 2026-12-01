@@ -21,19 +21,19 @@ export function PluginCard({ plugin }: PluginCardProps): JSX.Element {
         </span>
         <div className="plugin-card-body">
           <div className="plugin-card-title">
-            <h2 className="plugin-card-name">{plugin.name}</h2>
-            <span className="pill">{plugin.version}</span>
+            <h2 className="plugin-card-name">{plugin.name ?? plugin.id}</h2>
+            {plugin.version !== undefined && <span className="pill">{plugin.version}</span>}
             {plugin.kind !== undefined && <span className="pill">{plugin.kind}</span>}
-            {plugin.id !== plugin.name && <code className="plugin-card-id muted">{plugin.id}</code>}
+            {plugin.name !== undefined && plugin.id !== plugin.name && (
+              <code className="plugin-card-id muted">{plugin.id}</code>
+            )}
           </div>
-          {plugin.description !== undefined && (
-            <p className="plugin-card-description">{plugin.description}</p>
-          )}
+          <p className="plugin-card-description">{plugin.description ?? "No description"}</p>
         </div>
         <button
           type="button"
           className="plugin-card-toggle"
-          aria-label={`Show settings of ${plugin.name}`}
+          aria-label={`Show settings of ${plugin.name ?? plugin.id}`}
           aria-expanded={open}
           aria-controls={settingsId}
           onClick={() => setOpen((o) => !o)}

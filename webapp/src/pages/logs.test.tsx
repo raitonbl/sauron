@@ -70,7 +70,7 @@ describe("TestLogs", () => {
     });
     // Assert
     expect(lineItems()).toHaveLength(12);
-    expect(chips()).toEqual(["All12", "Error0", "Info8", "Warn1"]);
+    expect(chips()).toEqual(["All12", "Debug3", "Error0", "Info8", "Warn1"]);
     expect(screen.getByText("Following new lines")).toBeDefined();
     expect(screen.getByRole("heading", { level: 1, name: "Logs" })).toBeDefined();
     expect(listLog).toHaveBeenLastCalledWith(EXECUTION_ID, scenario.id, 12, 1000);
@@ -127,6 +127,11 @@ describe("TestLogs", () => {
       "chip Info: DEBUG lines left out",
       () => fireEvent.click(screen.getByRole("button", { name: /^Info/ })),
       8,
+    ],
+    [
+      "chip Debug: the three debug lines",
+      () => fireEvent.click(screen.getByRole("button", { name: /^Debug/ })),
+      3,
     ],
     [
       "search in any case",

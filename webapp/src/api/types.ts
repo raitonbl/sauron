@@ -1,198 +1,50 @@
-// The API's shapes, written by hand from the design's §4. A key marked ? is one the server omits
-// when it has no value.
+// The API's shapes, under the names the app uses, from openapi.ts, which `bun run openapi` generates
+// from cli/api/web/v1/openapi.yaml. A key marked ? is one the server omits when it has no value.
+import type { components } from "./openapi";
 
-export type ExecutionState =
-  | "STARTING"
-  | "RUNNING"
-  | "CANCELLING"
-  | "COMPLETE"
-  | "FAILED"
-  | "ERRORED"
-  | "STOPPED";
-export type ScenarioState =
-  | "PENDING"
-  | "RUNNING"
-  | "PASSED"
-  | "FAILED"
-  | "ERRORED"
-  | "SKIPPED"
-  | "CANCELLED";
+type Schemas = components["schemas"];
+
+export type ExecutionState = Schemas["ExecutionState"];
+export type ScenarioState = Schemas["State"];
 export type StepState = Exclude<ScenarioState, "PENDING">;
-export type ScenarioReason = "UNDEFINED" | "TIMED-OUT" | "NO-STEPS" | "DRAINED";
-export type ProblemType =
-  | "SYNTAX"
-  | "GROUP"
-  | "UNDEFINED-STEP"
-  | "UNSUPPORTED-STEP"
-  | "INVALID-VALUE";
-export type ScenarioCount = Readonly<Record<ScenarioState, number>>;
+export type ScenarioReason = NonNullable<Schemas["ScenarioFields"]["reason"]>;
+export type ProblemType = Schemas["ValidateProblem"]["type"];
+export type ScenarioCount = Schemas["ScenarioCount"];
+export type ErrorCode = Schemas["ErrorCode"];
+// The spec leaves a setting's value untyped; the UI shows only scalars and lists of them, and a
+// sensitive entry has no value at all.
 export type EntryValue = string | number | boolean | ReadonlyArray<string | number | boolean>;
 export type Entry =
   | { key: string; sensitive: true }
   | { key: string; sensitive?: never; value?: EntryValue };
 
-export interface Info {
-  version: string;
-  hash?: string;
-  repository: { kind: string };
-  engine: { name: string; kind: string };
-  maximumConcurrency: number;
-}
-export interface Plugin {
-  id: string;
-  name: string;
-  description?: string;
-  version: string;
-  kind?: string;
-  setting?: Entry[];
-}
-export interface Problem {
-  type: ProblemType;
-  line?: number;
-  reason: string;
-}
-export interface ValidationFeature {
-  path: string;
-  name?: string;
-  numberOfScenarios: number;
-  problem?: Problem[];
-}
-export interface Validation {
-  state: "OK" | "INVALID";
-  feature?: ValidationFeature[];
-}
-export interface Collection {
-  name: string;
-}
-export interface ExecutionCreate {
-  name: string;
-  collection: string;
-  reportDirectory: string;
-  parameters?: Record<string, string>;
-  maximumConcurrency?: number;
-}
+export type Info = Schemas["Info"];
+export type Plugin = Omit<Schemas["Plugin"], "setting"> & { setting?: Entry[] };
+export type Problem = Schemas["ValidateProblem"];
+export type ValidationFeature = Schemas["ValidateFeature"];
+export type Validation = Schemas["ValidateResult"];
+export type Collection = Schemas["Collection"];
+export type ExecutionCreate = Schemas["CreateExecutionRequest"];
 // A REST resource carries the link to itself; an event does not (the UI builds links from ids).
 export type WithHref<T> = T & { href: string };
-export interface Execution {
-  id: string;
-  name: string;
-  path: string;
-  collection: string;
-  parameters?: Record<string, string>;
-  maximumConcurrency: number;
-  reportDirectory: string;
-  state: ExecutionState;
-  error?: string;
-  creationDate: string;
-  startDate?: string;
-  completionDate?: string;
-  scenarioCount: ScenarioCount;
-}
-export interface Feature {
-  id: string;
-  name?: string;
-  description?: string;
-  path: string;
-  state: ScenarioState;
-  startDate?: string;
-  completionDate?: string;
-  scenarioCount: ScenarioCount;
-}
-export interface CurrentStep {
-  index: number;
-  keyword: string;
-  text: string;
-}
-export interface ScenarioSummary {
-  id: string;
-  featureId: string;
-  name: string;
-  tag?: string[];
-  line: number;
-  executionGroup?: string;
-  state: ScenarioState;
-  reason?: ScenarioReason;
-  error?: string;
-  pendingDate?: string;
-  startDate?: string;
-  completionDate?: string;
-  stepCount: number;
-  finishedStepCount: number;
-  currentStep?: CurrentStep;
-}
-export interface Step {
-  index: number;
-  keyword: string;
-  text: string;
-  state?: StepState;
-  startDate?: string;
-  duration?: number;
-  error?: string;
-  expected?: string;
-  actual?: string;
-  /** Only while the step runs and waits on an outside service. */
-  progress?: StepProgress;
-}
-export interface StepProgress {
-  message: string;
-  attempt: number;
-}
-export interface EngineActivity {
-  branch?: string;
-  commit?: string;
-  mergeRequest?: { id: number; url?: string };
-  gitEvent?: string;
-  gitEventDate?: string;
-  workflow?: { id: string; url?: string }[];
-}
-export interface Scenario extends ScenarioSummary {
-  engine?: EngineActivity;
-  step?: Step[];
-}
-export interface LogEntry {
-  time?: string;
-  level?: string;
-  message?: string;
-  field?: Record<string, unknown>;
-}
-export interface TraceRequest {
-  method: string;
-  url?: string;
-  status?: number;
-  startDate?: string;
-  duration: number;
-}
-export interface TraceStep {
-  index: number;
-  keyword?: string;
-  text?: string;
-  startDate?: string;
-  duration?: number;
-  state?: StepState;
-  request?: TraceRequest[];
-}
-export interface Trace {
-  traceId?: string;
-  startDate?: string;
-  duration?: number;
-  step?: TraceStep[];
-  request?: TraceRequest[];
-}
-export interface ErrorDetail {
-  field?: string;
-  code: string;
-  reason: string;
-}
-export interface ApiErrorBody {
-  code: string;
-  reason: string;
-  message?: string;
-  detail?: ErrorDetail[];
-  validation?: Validation;
-}
+export type Execution = Schemas["Execution"];
+export type Feature = Schemas["Feature"];
+export type CurrentStep = Schemas["CurrentStep"];
+export type ScenarioSummary = Omit<Schemas["ScenarioFields"], "engine" | "step">;
+export type Scenario = Schemas["ScenarioFields"];
+export type Step = Schemas["Step"];
+export type StepProgress = Schemas["StepProgress"];
+export type EngineActivity = Schemas["Engine"];
+export type LogEntry = Omit<Schemas["LogEntry"], "field"> & { field?: Record<string, unknown> };
+export type TraceRequest = Schemas["TraceRequest"];
+export type TraceStep = Schemas["TraceStep"];
+export type Trace = Schemas["Trace"];
+export type ErrorDetail = Schemas["FieldError"];
+export type ApiErrorBody = Schemas["Error"];
 
-// The vocabulary document: the json tags of cli/internal/usecase/vocabulary_document.go, every key
-// always written but a sentence's block and a block's columns.
+// The vocabulary document keeps its hand-written shape: the spec takes it from the vocabulary schema,
+// whose generated form loses the JSON Schema a type carries. Every key is always written but a
+// sentence's block and a block's columns.
 export interface Vocabulary {
   apiVersion: string;
   kind: string;
@@ -243,35 +95,9 @@ export interface VocabularyColumn {
   type: string;
 }
 
-interface Envelope<T extends string, E> {
-  eventId: string;
-  eventTime: string;
-  eventType: T;
-  event: E;
-}
-export interface ScenarioStateChange {
-  executionId: string;
-  scenario: ScenarioSummary;
-  feature: Feature;
-  executionCount: ScenarioCount;
-}
-export interface ScenarioAttributeValueChange {
-  executionId: string;
-  scenario: { id: string; currentStep?: CurrentStep; finishedStepCount: number };
-  step?: Step;
-  engine?: EngineActivity;
-}
-export type EventEnvelope =
-  | Envelope<"ExecutionCreateEvent", { execution: Execution }>
-  | Envelope<"ExecutionStateChangeEvent", { execution: Execution }>
-  | Envelope<
-      "ExecutionAttributeValueChangeEvent",
-      { execution: { id: string; scenarioCount: ScenarioCount } }
-    >
-  | Envelope<"ExecutionDeleteEvent", { execution: { id: string } }>
-  | Envelope<"ScenarioStateChangeEvent", ScenarioStateChange>
-  | Envelope<"ScenarioAttributeValueChangeEvent", ScenarioAttributeValueChange>
-  | Envelope<"StreamResetEvent", Record<string, never>>;
+export type EventEnvelope = Schemas["Event"];
+export type ScenarioStateChange = Schemas["ScenarioStateChangeEvent"]["event"];
+export type ScenarioAttributeValueChange = Schemas["ScenarioAttributeValueChangeEvent"]["event"];
 export type EventType = EventEnvelope["eventType"];
 
 export const EVENT_TYPES: readonly EventType[] = [
@@ -282,4 +108,25 @@ export const EVENT_TYPES: readonly EventType[] = [
   "ScenarioStateChangeEvent",
   "ScenarioAttributeValueChangeEvent",
   "StreamResetEvent",
+];
+
+export const ERROR_CODES: readonly ErrorCode[] = [
+  "INVALID_REQUEST",
+  "INVALID_BODY",
+  "ATTRIBUTE_NOT_PATCHABLE",
+  "INVALID_STATE_TRANSITION",
+  "PATH_NOT_FOUND",
+  "INVALID_COLLECTION",
+  "CONCURRENCY_ABOVE_LIMIT",
+  "INVALID_PARAMETER_NAME",
+  "NOT_FOUND",
+  "EXECUTION_NAME_TAKEN",
+  "REPORT_DIRECTORY_IN_USE",
+  "REPORT_DIRECTORY_NOT_EMPTY",
+  "NOT_FINISHED",
+  "ALREADY_FINISHED",
+  "SHUTTING_DOWN",
+  "FORBIDDEN_ORIGIN",
+  "UNSUPPORTED_MEDIA_TYPE",
+  "INTERNAL",
 ];

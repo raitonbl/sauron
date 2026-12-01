@@ -15,6 +15,7 @@ func executionRouteCases(t *testing.T) []routeCase {
 	execution := sample[usecase.Execution](t, "execution.json")
 	createBody := string(goldenFile(t, createBodyFixture))
 	createRequest := sample[usecase.CreateExecutionRequest](t, createBodyFixture)
+	patchBody := string(goldenFile(t, patchBodyFixture))
 	cancelled := execution
 	cancelled.State = cancelling
 	withEvent := execution
@@ -94,19 +95,14 @@ func executionRouteCases(t *testing.T) []routeCase {
 			wantStatus: http.StatusNotFound, assertBody: goldenBody("error/NOT_FOUND.json"),
 		},
 		{
-			name: "patch to CANCELLING", method: http.MethodPatch, target: executionPath, body: `{"state":"CANCELLING"}`,
+			name: "patch to CANCELLING", method: http.MethodPatch, target: executionPath, body: patchBody,
 			arrange: func(m *fixtureMocks) {
 				m.CancelExecution.On("Execute", mock.Anything, usecase.CancelExecutionRequest{ID: executionID, State: cancelling}).Return(&cancelled, nil).Once()
 			},
-			wantStatus: http.StatusOK,
-			assertBody: func(t *testing.T, body []byte) {
-				t.Helper()
-				jsonBodyField("state", "CANCELLING")(t, body)
-				jsonBodyField("href", executionPath)(t, body)
-			},
+			wantStatus: http.StatusOK, assertBody: goldenBody("execution-cancelled.json"),
 		},
 		{
-			name: "patch to CANCELLING again", method: http.MethodPatch, target: executionPath, body: `{"state":"CANCELLING"}`,
+			name: "patch to CANCELLING again", method: http.MethodPatch, target: executionPath, body: patchBody,
 			arrange: func(m *fixtureMocks) {
 				m.CancelExecution.On("Execute", mock.Anything, usecase.CancelExecutionRequest{ID: executionID, State: cancelling}).Return(&cancelled, nil).Once()
 			},
@@ -133,7 +129,7 @@ func executionRouteCases(t *testing.T) []routeCase {
 			wantStatus: http.StatusBadRequest, assertBody: errorBody(codeInvalidBody),
 		},
 		{
-			name: "patch a finished execution", method: http.MethodPatch, target: executionPath, body: `{"state":"CANCELLING"}`,
+			name: "patch a finished execution", method: http.MethodPatch, target: executionPath, body: patchBody,
 			arrange: func(m *fixtureMocks) {
 				m.CancelExecution.On("Execute", mock.Anything, usecase.CancelExecutionRequest{ID: executionID, State: cancelling}).
 					Return(nil, conflict(usecase.CodeAlreadyFinished)).Once()
@@ -145,7 +141,8 @@ func executionRouteCases(t *testing.T) []routeCase {
 			arrange: func(m *fixtureMocks) {
 				m.DeleteExecution.On("Execute", mock.Anything, usecase.DeleteExecutionRequest{ID: executionID}).Return(&usecase.DeleteExecutionResult{}, nil).Once()
 			},
-			wantStatus: http.StatusNoContent, assertBody: exactBody(nil),
+			wantStatus: http.StatusNoContent,
+			assertBody: func(t *testing.T, body []byte) { t.Helper(); assertGoldenBytes(t, "execution-delete.txt", body) },
 		},
 		{
 			name: "delete a live execution", method: http.MethodDelete, target: executionPath,

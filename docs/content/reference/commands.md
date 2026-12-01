@@ -21,7 +21,7 @@ audience = ["operator"]
 
 Needs: the repository's token, and an engine.
 
-`sauron` serves the web app: see [Web app](@/concepts/web-app.md). It takes no `--parameter`, no `--concurrency` and no argument: an execution made in the web app gives both.
+`sauron` serves the web app: see [Web app](@/concepts/web-app.md). It prints the web app's address and, once the server listens, opens it in the default browser; `--no-browser` only prints it. When the browser cannot be opened, it logs a warning and keeps running. `--port` names the port of `127.0.0.1` it listens on, over [`web.port`](@/reference/configuration.md#web); without either it is 7878. It takes no `--parameter`, no `--concurrency` and no argument: an execution made in the web app gives both.
 
 ```sh
 sauron --config sauron.yaml

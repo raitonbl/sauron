@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -50,9 +51,9 @@ func (p *featureParser) Parse(ctx context.Context, src service.FeatureSource) (s
 func (p *featureParser) parse(ctx context.Context, src service.FeatureSource) (feature service.FeatureFile, err error) {
 	_, span := p.tracer.Start(ctx, "parse", trace.WithAttributes(attribute.String("sauron.feature.path", src.Path)))
 	defer func() { telemetry.End(span, err) }()
-	content, err := os.ReadFile(src.Path)
+	content, err := p.read(src)
 	if err != nil {
-		return service.FeatureFile{}, fmt.Errorf("parser: %w", err)
+		return service.FeatureFile{}, err
 	}
 	newID := func() string { return ulid.Make().String() }
 	doc, err := gherkin.ParseGherkinDocument(bytes.NewReader(content), newID)
@@ -67,6 +68,23 @@ func (p *featureParser) parse(ctx context.Context, src service.FeatureSource) (f
 	}
 	feature.KeywordByStepID, feature.LineByStepID = p.stepKeywordsAndLines(doc, pickles)
 	return feature, nil
+}
+
+func (p *featureParser) read(src service.FeatureSource) ([]byte, error) {
+	read := os.ReadFile
+	name := src.Path
+	if src.Root != nil {
+		rel, err := filepath.Rel(src.Root.Name(), src.Path)
+		if err != nil {
+			return nil, fmt.Errorf("parser: %w", err)
+		}
+		read, name = src.Root.ReadFile, rel
+	}
+	content, err := read(name)
+	if err != nil {
+		return nil, fmt.Errorf("parser: %w", err)
+	}
+	return content, nil
 }
 
 // gherkin's error types are unexported: its message is split into one LineError per "(line:column)" it names.

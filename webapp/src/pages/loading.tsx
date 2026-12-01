@@ -1,11 +1,7 @@
 import type { JSX } from "react";
 import { Logo } from "../components/logo";
-import { SESSION_ENDED } from "../lib/messages";
 
-export type LoadingStatus =
-  | { kind: "starting" }
-  | { kind: "ended" }
-  | { kind: "unreachable"; onRetry: () => void };
+export type LoadingStatus = { kind: "starting" } | { kind: "unreachable"; onRetry: () => void };
 
 interface LoadingProps {
   status: LoadingStatus;
@@ -25,11 +21,6 @@ export function Loading({ status }: LoadingProps): JSX.Element {
           <span aria-hidden="true" className="spinner" />
           <span>Starting…</span>
         </div>
-      )}
-      {status.kind === "ended" && (
-        <p role="status" className="loading-status">
-          {SESSION_ENDED}
-        </p>
       )}
       {status.kind === "unreachable" && (
         <div role="status" className="loading-status loading-status-column">

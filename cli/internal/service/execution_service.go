@@ -12,9 +12,13 @@ import (
 type Observer func(events <-chan event.Envelope[Event])
 
 type ExecutionSpec struct {
-	Name, Path, ReportDirectory string
-	Parameters                  map[string]string
-	MaximumConcurrency          int
+	Name, Path string
+	// "" has Schedule make a new temporary folder, which Remove deletes with the execution.
+	ReportDirectory string
+	// As RunPlan's.
+	WorkDirectory      string
+	Parameters         map[string]string
+	MaximumConcurrency int
 	// Attached to the execution's bus before it starts.
 	Observers []Observer
 }
@@ -34,10 +38,11 @@ type ExecutionSnapshot struct {
 
 type ExecutionService interface {
 	Schedule(ctx context.Context, spec ExecutionSpec) (ExecutionSnapshot, error)
-	// Lists what a Schedule of name and reportDirectory would clash with, reserving nothing.
-	Conflicts(name, reportDirectory string) ([]error, error)
+	// Lists what a Schedule of name would clash with, reserving nothing.
+	Conflicts(name string) ([]error, error)
 	Cancel(id string) (ExecutionSnapshot, error)
 	Drain(id string) error
+	// Deletes the report folder Schedule made before it forgets the execution.
 	Remove(id string) error
 	Get(id string) (ExecutionSnapshot, error)
 	List() (all []ExecutionSnapshot, eventID string)
@@ -53,7 +58,6 @@ type ExecutionService interface {
 var (
 	ErrExecutionNotFound        = errors.New("service: no such execution")
 	ErrNameTaken                = errors.New("service: name used by a live execution")
-	ErrReportDirectoryInUse     = errors.New("service: report directory used by a live execution")
 	ErrExecutionNotFinished     = errors.New("service: the execution has not finished")
 	ErrExecutionAlreadyFinished = errors.New("service: the execution has finished")
 	ErrShuttingDown             = errors.New("service: shutting down")

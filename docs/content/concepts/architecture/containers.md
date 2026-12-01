@@ -86,7 +86,7 @@ The operator starts `sauron` with no command. The CLI prints an address on the l
 | {{ <ref id="ctr.webapp" /> }} | Container | Shows the executions, the vocabulary, the configuration and the plugins | TypeScript, HTML, CSS; served on loopback, loads nothing from another host |
 | {{ <ref id="ctr.report" /> }} | Container (folder) | Holds each execution's overview and a folder per scenario | YAML, text, OTLP JSON Lines, ECS JSON Lines |
 
-The address, the token, who may ask and how it stops are in [The web app](@/concepts/web-app.md); the document its vocabulary pages draw is [The vocabulary document](@/reference/vocabulary-document.md).
+The address, who may ask and how it stops are in [The web app](@/concepts/web-app.md); the document its vocabulary pages draw is [The vocabulary document](@/reference/vocabulary-document.md).
 
 ## Report directory {#report-directory}
 

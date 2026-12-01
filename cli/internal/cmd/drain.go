@@ -1,6 +1,6 @@
 package cmd
 
-import "github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+import "github.com/raitonbl/sauron/cli/pkg/procgroup"
 
 // A nil *drain is valid: the command never drains.
 type drain struct {
@@ -21,7 +21,7 @@ func (d *drain) withActivity(a Activity, run func(stop <-chan struct{}) error) e
 	return run(d.drainRequested)
 }
 
-func (d *drain) stepGroups() *process.Groups {
+func (d *drain) stepGroups() *procgroup.Registry {
 	var s *ProcessState
 	if d != nil {
 		s = d.state

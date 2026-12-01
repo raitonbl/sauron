@@ -3,6 +3,7 @@ package usecase
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"flag"
 	"os"
 	"path/filepath"
@@ -26,7 +27,7 @@ import (
 	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/vocabulary.yaml")
+var update = flag.Bool("update", false, "rewrite testdata/vocabulary.yaml and the REST adapter's samples of this package's output")
 
 const (
 	vocabularySamplePath = "testdata/vocabulary.yaml"
@@ -363,4 +364,21 @@ func TestVocabularyTypesOf(t *testing.T) {
 	}
 	assert.Contains(t, got, VocabularyType{Name: "environment", Description: "Where.", Schema: map[string]any{"type": "string", "enum": []any{"dev"}, "description": "Where."}, Examples: []string{"dev"}})
 	assert.Contains(t, got, VocabularyType{Name: "duration", Description: "A length of time, always bare, in Go's notation, such as 90s or 1h30m.", Schema: map[string]any{"type": "string", "format": "duration"}, Examples: []string{"90s", "1h30m"}, Builtin: true})
+}
+
+// The REST adapter's vocabulary sample is the document of the same configuration. Run with -update to rewrite it.
+func TestGetVocabularyUseCaseMatchesTheRESTSample(t *testing.T) {
+	// Arrange
+	uc := getVocabularyUseCaseOf(t, gitlabOwnCIConfiguration, pluginSentences)
+
+	// Act
+	got, err := uc.Execute(t.Context(), GetVocabularyRequest{})
+
+	// Assert
+	require.NoError(t, err)
+	var out bytes.Buffer
+	require.NoError(t, got.Encode(&out, "json"))
+	v := jsontext.Value(out.Bytes())
+	require.NoError(t, v.Indent(jsontext.WithIndent("  ")))
+	assertMatchesRESTSample(t, "vocabulary.json", append(v, '\n'))
 }

@@ -19,11 +19,12 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 )
 
 // Builds a Runner with a grace short enough for a test to wait it out.
 func newRunner(cfg config.Commands) *Runner {
-	r := New(cfg, "SAURON", new(Groups))
+	r := New(cfg, "SAURON", new(procgroup.Registry))
 	r.terminationGrace = 100 * time.Millisecond
 	return r
 }
@@ -282,7 +283,7 @@ func TestRunnerRunContextEnd(t *testing.T) {
 func TestRunnerRegistersItsGroup(t *testing.T) {
 	// Arrange
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	groups := new(Groups)
+	groups := new(procgroup.Registry)
 	r := New(config.Commands{MaxOutput: 1024}, "SAURON", groups)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -293,7 +294,7 @@ func TestRunnerRegistersItsGroup(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		pid, _ := strconv.Atoi(strings.TrimSpace(readFile(pidFile)))
-		registered <- groups.has(pid)
+		registered <- groups.Registered(pid)
 	}()
 
 	// Act
@@ -302,7 +303,7 @@ func TestRunnerRegistersItsGroup(t *testing.T) {
 	// Assert
 	require.ErrorIs(t, err, context.Canceled)
 	assert.True(t, <-registered, "registered while it runs")
-	assert.False(t, groups.has(pidIn(t, pidFile)), "registered once it returned")
+	assert.False(t, groups.Registered(pidIn(t, pidFile)), "registered once it returned")
 }
 
 func readFile(path string) string {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -18,7 +17,6 @@ type CreateExecutionRequest struct {
 	Collection         string            `json:"collection"`
 	Parameters         map[string]string `json:"parameters"`
 	MaximumConcurrency int               `json:"maximumConcurrency"`
-	ReportDirectory    string            `json:"reportDirectory"`
 }
 
 type CreateExecutionResult = Execution
@@ -29,16 +27,13 @@ const createRefused = "the execution cannot be created"
 // scheduled, so it reserves no name: its conflicts are only listed.
 func newCreateExecutionUseCase(executions service.ExecutionService, validate UseCase[ValidateRequest, *ValidateResult], cfg config.Configuration) UseCase[CreateExecutionRequest, *CreateExecutionResult] {
 	return newUseCase(func(ctx context.Context, req CreateExecutionRequest) (*CreateExecutionResult, error) {
-		req, err := normaliseCreateRequest(req)
-		if err != nil {
-			return nil, err
-		}
+		req = normaliseCreateRequest(req)
 		problems, path, err := createRequestProblems(ctx, validate, cfg.Web.WorkDirectory, req)
 		if err != nil {
 			return nil, err
 		}
 		if len(problems.detail) > 0 {
-			conflicts, err := executions.Conflicts(req.Name, req.ReportDirectory)
+			conflicts, err := executions.Conflicts(req.Name)
 			if err != nil {
 				return nil, executionErrorOf("", err)
 			}
@@ -47,7 +42,7 @@ func newCreateExecutionUseCase(executions service.ExecutionService, validate Use
 		snapshot, err := executions.Schedule(ctx, service.ExecutionSpec{
 			Name:               req.Name,
 			Path:               path,
-			ReportDirectory:    req.ReportDirectory,
+			WorkDirectory:      cfg.Web.WorkDirectory,
 			Parameters:         req.Parameters,
 			MaximumConcurrency: req.MaximumConcurrency,
 		})
@@ -62,19 +57,12 @@ func newCreateExecutionUseCase(executions service.ExecutionService, validate Use
 	})
 }
 
-func normaliseCreateRequest(req CreateExecutionRequest) (CreateExecutionRequest, error) {
+func normaliseCreateRequest(req CreateExecutionRequest) CreateExecutionRequest {
 	req.Name = strings.TrimSpace(req.Name)
-	if req.ReportDirectory != "" {
-		abs, err := filepath.Abs(req.ReportDirectory)
-		if err != nil {
-			return req, fmt.Errorf("resolve %s: %w", req.ReportDirectory, err)
-		}
-		req.ReportDirectory = abs
-	}
 	if req.MaximumConcurrency == 0 {
 		req.MaximumConcurrency = 1
 	}
-	return req, nil
+	return req
 }
 
 // validation is set only when the collection has problems.
@@ -87,10 +75,8 @@ type requestProblems struct {
 // returned. path is the collection's, set when it resolved.
 func createRequestProblems(ctx context.Context, validate UseCase[ValidateRequest, *ValidateResult], workDirectory string, req CreateExecutionRequest) (requestProblems, string, error) {
 	var details []FieldError
-	for _, f := range []struct{ field, value string }{{"name", req.Name}, {"reportDirectory", req.ReportDirectory}} {
-		if f.value == "" {
-			details = append(details, FieldError{Field: f.field, Code: CodeInvalidRequest, Reason: "is required"})
-		}
+	if req.Name == "" {
+		details = append(details, FieldError{Field: "name", Code: CodeInvalidRequest, Reason: "is required"})
 	}
 	switch limit := config.MachineConcurrencyLimit(); {
 	case req.MaximumConcurrency < 0:
@@ -103,11 +89,12 @@ func createRequestProblems(ctx context.Context, validate UseCase[ValidateRequest
 			details = append(details, FieldError{Field: "parameters." + name, Code: CodeInvalidParameterName, Reason: "letters, digits and underscores only"})
 		}
 	}
-	path, refusal := resolveCollection(workDirectory, req.Collection)
+	root, path, refusal := resolveCollection(workDirectory, req.Collection)
 	if refusal != nil {
 		return requestProblems{detail: append(details, *refusal)}, "", nil
 	}
-	result, err := validate.Execute(ctx, ValidateRequest{Path: path})
+	_ = root.Close()
+	result, err := validate.Execute(ctx, ValidateRequest{Collection: req.Collection})
 	var e *Error
 	switch {
 	case errors.As(err, &e) && e.Code == CodePathNotFound:

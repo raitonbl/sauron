@@ -26,8 +26,14 @@ const (
 
 type MaskSecrets func(string) string
 
+// Port 0 takes a free one.
+type Config struct {
+	Port int
+}
+
 type Server struct {
 	api            *rest.API
+	cfg            Config
 	mask           MaskSecrets
 	log            *zap.Logger
 	srv            *http.Server
@@ -41,18 +47,19 @@ func (s *Server) URL() string {
 
 type serverParams struct {
 	fx.In
-	Mask MaskSecrets
-	Log  *zap.Logger
-	API  *rest.API
+	Config Config
+	Mask   MaskSecrets
+	Log    *zap.Logger
+	API    *rest.API
 }
 
 func newServer(in serverParams) *Server {
-	return &Server{api: in.API, mask: in.Mask, log: in.Log}
+	return &Server{api: in.API, cfg: in.Config, mask: in.Mask, log: in.Log}
 }
 
 // Turns gin's redirects and 405 off, so that every unknown /api/ path reaches the API's NoRoute
 // as a JSON 404 instead of the web app's page. With no trusted proxy, forwarding headers are ignored.
-func newRouter(port int, token string, api *rest.API, mask MaskSecrets, log *zap.Logger, page gin.HandlerFunc) (*gin.Engine, error) {
+func newRouter(port int, api *rest.API, mask MaskSecrets, log *zap.Logger, page gin.HandlerFunc) (*gin.Engine, error) {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.RedirectTrailingSlash = false
@@ -62,7 +69,7 @@ func newRouter(port int, token string, api *rest.API, mask MaskSecrets, log *zap
 		return nil, fmt.Errorf("trusted proxies: %w", err)
 	}
 	engine.Use(requestLog(log), rest.WriteErrors(mask), recoverer(log, mask))
-	engine.Use(securityChain(port, token)...)
+	engine.Use(securityChain(port)...)
 	api.Bind(engine.Group(rest.BasePath))
 	engine.NoRoute(api.NoRoute(), page)
 	return engine, nil
@@ -71,13 +78,13 @@ func newRouter(port int, token string, api *rest.API, mask MaskSecrets, log *zap
 // Listens on loopback only. Its requests derive from a context stop cancels, so that an open
 // event stream ends and does not hold Shutdown; fx's start context expires, hence WithoutCancel.
 func (s *Server) start(ctx context.Context) error {
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	address := "127.0.0.1:" + strconv.Itoa(s.cfg.Port)
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
 	if err != nil {
-		return fmt.Errorf("listen on loopback: %w", err)
+		return fmt.Errorf("listen on %s: %w", address, err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	token := newSessionToken()
-	engine, err := newRouter(port, token, s.api, s.mask, s.log, app.Handler())
+	engine, err := newRouter(port, s.api, s.mask, s.log, app.Handler())
 	if err != nil {
 		return errors.Join(err, ln.Close())
 	}
@@ -88,7 +95,7 @@ func (s *Server) start(ctx context.Context) error {
 		ReadHeaderTimeout: readHeaderTimeout,
 		BaseContext:       func(net.Listener) context.Context { return base },
 	}
-	s.url = "http://127.0.0.1:" + strconv.Itoa(port) + "/?token=" + token
+	s.url = "http://127.0.0.1:" + strconv.Itoa(port) + "/"
 	go s.serve(ln)
 	return nil
 }

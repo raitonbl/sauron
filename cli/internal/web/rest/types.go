@@ -25,7 +25,6 @@ type createExecutionRequest struct {
 	Collection         string            `json:"collection"         binding:"required"`
 	Parameters         map[string]string `json:"parameters"`
 	MaximumConcurrency int               `json:"maximumConcurrency" binding:"min=0"`
-	ReportDirectory    string            `json:"reportDirectory"    binding:"required"`
 }
 
 type listExecutionsRequest struct {

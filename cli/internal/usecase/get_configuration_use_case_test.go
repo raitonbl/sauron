@@ -2,9 +2,14 @@ package usecase
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -158,4 +163,50 @@ func TestGetConfigurationUseCaseMasksASecretInAPublicValue(t *testing.T) {
 			assert.NotContains(t, string(body), token)
 		})
 	}
+}
+
+// The REST adapter's configuration sample is this use case's output for a configuration with both tokens set,
+// so it holds the real keys. Run with -update to rewrite it.
+func TestGetConfigurationUseCaseMatchesTheRESTSample(t *testing.T) {
+	// Arrange
+	cfg := config.Configuration{
+		Repository: config.Repository{Kind: config.KindGitLab, URL: "https://gitlab.example/acme/app", Token: "s3cr3t"},
+		Engines:    map[string]config.Engine{"gitlab-ci": {Ref: config.RefRepository, Token: "eng1ne"}},
+		EngineName: "gitlab-ci",
+		Execution: config.Execution{
+			ScenarioTimeout:      5 * time.Minute,
+			PostExecutionCleanup: config.Cleanup{Enabled: true},
+			Commands:             config.Commands{Environment: []string{"PATH", "HOME"}, MaxOutput: 65536},
+		},
+		Registries: config.Registries{
+			Maven:     config.Registry{Server: "maven-central", PullWait: 2 * time.Minute, Retry: config.Retry{MaxAttempts: 3, Backoff: time.Second}},
+			Npm:       config.NpmRegistry{Registry: config.Registry{Server: "npmjs", PullWait: 2 * time.Minute, Retry: config.Retry{MaxAttempts: 3, Backoff: time.Second}}, Client: "npm"},
+			Container: config.ContainerRegistry{Provider: config.ProviderDocker, PullWait: 2 * time.Minute, Retry: config.Retry{MaxAttempts: 3, Backoff: time.Second}},
+		},
+		Web: config.Web{WorkDirectory: "/home/me/.sauron/collections"},
+	}
+	uc := newGetConfigurationUseCase(cfg, config.NewSecretMask(cfg))
+
+	// Act
+	got, err := uc.Execute(t.Context(), GetConfigurationRequest{})
+
+	// Assert
+	require.NoError(t, err)
+	body, err := jsonv2.Marshal(got.Items)
+	require.NoError(t, err)
+	v := jsontext.Value(body)
+	require.NoError(t, v.Indent(jsontext.WithIndent("  ")))
+	assertMatchesRESTSample(t, "configuration.json", append(v, '\n'))
+}
+
+// The sample at testdata/golden/<name> of the REST adapter equals got; with -update, got is written there first.
+func assertMatchesRESTSample(t *testing.T, name string, got []byte) {
+	t.Helper()
+	path := filepath.Join("..", "web", "rest", "testdata", "golden", name)
+	if *update {
+		require.NoError(t, os.WriteFile(path, got, 0o644))
+	}
+	want, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(got))
 }

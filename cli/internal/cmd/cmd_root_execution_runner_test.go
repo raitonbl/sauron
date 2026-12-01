@@ -23,7 +23,7 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
@@ -52,7 +52,7 @@ func (p serverPools) all() []pond.Pool {
 
 func runnerOf(pools serverPools, stderr zapcore.WriteSyncer, cfg config.Configuration) *executionRunner {
 	return &executionRunner{
-		build: build, cfg: cfg, stderr: stderr, groups: new(process.Groups),
+		build: build, cfg: cfg, stderr: stderr, groups: new(procgroup.Registry),
 		appPondPool: pools.appPondPool, scenarioPondPool: pools.scenarioPondPool, pluginPondPool: pools.pluginPondPool, suitePondPool: pools.suitePondPool,
 	}
 }
@@ -64,7 +64,7 @@ func plan(t *testing.T) service.RunPlan {
 
 func TestNewExecutionRunnerSharesTheGroups(t *testing.T) {
 	// Arrange
-	groups := new(process.Groups)
+	groups := new(procgroup.Registry)
 	var runner service.Runner
 
 	// Act
@@ -296,7 +296,7 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			require.NoError(t, err)
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
-			srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, nil) })
+			srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, nil, nil) })
 			client := newClient(t, true)
 			get(t, client, srv.url)
 			streaming := &http.Client{Jar: client.Jar}

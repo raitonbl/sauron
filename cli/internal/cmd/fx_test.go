@@ -29,7 +29,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 	"github.com/raitonbl/sauron/cli/internal/integration"
-	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
@@ -43,7 +43,7 @@ type (
 )
 
 func TestGraphs(t *testing.T) {
-	groups := new(process.Groups)
+	groups := new(procgroup.Registry)
 	execution := runnerOf(newServerPools(t), zapcore.AddSync(io.Discard), config.Configuration{Repository: repository})
 	execution.groups = groups
 	cfg := config.Configuration{Repository: repository}
@@ -73,7 +73,7 @@ func TestGraphs(t *testing.T) {
 			var got struct {
 				fx.In
 				Encode service.APIEventEncoder
-				Groups *process.Groups `optional:"true"`
+				Groups *procgroup.Registry `optional:"true"`
 			}
 			base := func(opts ...app.Option) fx.Option {
 				return fx.Options(app.NewFxOption(build, cfg, opts...), tt.graph)
@@ -112,7 +112,7 @@ func TestCommandsTracing(t *testing.T) {
 		{
 			name: "serve",
 			execute: func(ctx context.Context, probe fx.Option) error {
-				return serve(ctx, io.Discard, build, cfg, nil, probe)
+				return serve(ctx, io.Discard, build, cfg, nil, nil, probe)
 			},
 		},
 		{
@@ -198,7 +198,7 @@ func TestCommandsPluginMode(t *testing.T) {
 			execute: func(ctx context.Context, cfg config.Configuration, _ string) error {
 				stop := make(chan struct{})
 				close(stop)
-				return serve(ctx, io.Discard, build, cfg, &drain{drainRequested: stop})
+				return serve(ctx, io.Discard, build, cfg, &drain{drainRequested: stop}, nil)
 			},
 			assertErr: assert.NoError,
 		},
@@ -250,7 +250,7 @@ func TestScenarioGraph(t *testing.T) {
 	)
 
 	// Act
-	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(new(process.Groups))), app.WithTracing()),
+	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(new(procgroup.Registry))), app.WithTracing()),
 		fx.Populate(&runner, &plugins))
 	fxApp.RequireStart()
 	t.Cleanup(fxApp.RequireStop)
@@ -310,7 +310,7 @@ func TestRunGraphConfiguresThePlugins(t *testing.T) {
 				uc   runUseCase
 				mask *config.SecretMask
 			)
-			fxApp := fxtest.New(t, appGraph(cfg, newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(new(process.Groups))), app.WithTracing()), fx.Populate(&uc, &mask))
+			fxApp := fxtest.New(t, appGraph(cfg, newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(new(procgroup.Registry))), app.WithTracing()), fx.Populate(&uc, &mask))
 
 			// Act
 			err := fxApp.Start(t.Context())
@@ -369,7 +369,7 @@ func TestRunGraphGroupErrorMessage(t *testing.T) {
 			}
 			collection := filepath.Join(writeFiles(t, files), "smoke")
 			var uc runUseCase
-			fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(new(process.Groups))), app.WithTracing()),
+			fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(new(procgroup.Registry))), app.WithTracing()),
 				fx.Populate(&uc))
 
 			// Act
@@ -494,7 +494,7 @@ func TestValidateGraphChecksCustomValues(t *testing.T) {
 			dir := writeFiles(t, map[string]string{"a.feature": "Feature: x\n  Scenario: y\n    Then " + tt.step + "\n"})
 			src := service.FeatureSource{Path: filepath.Join(dir, "a.feature")}
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.FeatureSource{src}, nil).Once()
+			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "a.feature").Return([]service.FeatureSource{src}, nil).Once()
 			cfg := config.Configuration{
 				Plugins: map[string]config.Plugin{"deployer": {File: self, Settings: map[string]any{refuseSetting: errConfigured.Error()}}},
 				Types:   map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
@@ -549,7 +549,7 @@ func TestValidateGraphChecksCoreSentences(t *testing.T) {
 			dir := writeFiles(t, map[string]string{"a.feature": "Feature: x\n  Scenario: y\n    Then " + tt.step + "\n"})
 			src := service.FeatureSource{Path: filepath.Join(dir, "a.feature")}
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "a.feature").Return([]service.FeatureSource{src}, nil).Once()
+			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "a.feature").Return([]service.FeatureSource{src}, nil).Once()
 			var uc validateUseCase
 			fxApp := fxtest.New(t, appGraph(tt.cfg, fx.Options(newFxOption(), withDiscovery(discovery))), fx.Populate(&uc))
 			fxApp.RequireStart()
@@ -712,7 +712,7 @@ func TestServerGraph(t *testing.T) {
 			}
 			stub := &servicemock.MockBasedRunner{}
 			stub.On("Run", mock.Anything, mock.Anything).Return(errBoom).Maybe()
-			fxApp := fxtest.New(t, appGraph(cfg, fx.Options(newFxOption(asServer(), withStepGroups(new(process.Groups))),
+			fxApp := fxtest.New(t, appGraph(cfg, fx.Options(newFxOption(asServer(), withStepGroups(new(procgroup.Registry))),
 				fx.Decorate(func(service.Runner) service.Runner { return stub }))), fx.Populate(&graph))
 
 			// Act
@@ -775,7 +775,7 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 		Scenarios usecase.UseCase[usecase.ListScenariosRequest, *usecase.ListScenariosResult]
 		Scenario  usecase.UseCase[usecase.GetScenarioRequest, *usecase.GetScenarioResult]
 	}
-	fxApp := fxtest.New(t, appGraph(cfg, newFxOption(asServer(), withStepGroups(new(process.Groups)))), fx.Populate(&graph))
+	fxApp := fxtest.New(t, appGraph(cfg, newFxOption(asServer(), withStepGroups(new(procgroup.Registry)))), fx.Populate(&graph))
 	fxApp.RequireStart()
 	t.Cleanup(fxApp.RequireStop)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -846,7 +846,7 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 	}
 	var executions service.ExecutionService
 	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, fx.Options(
-		newFxOption(asServer(), withStepGroups(new(process.Groups))),
+		newFxOption(asServer(), withStepGroups(new(procgroup.Registry))),
 		fx.Decorate(func(in struct {
 			fx.In
 			Runner        service.Runner
@@ -899,7 +899,7 @@ func TestServerGraphStopsThePluginsBeforeWaitingForTheRuns(t *testing.T) {
 	// Arrange
 	logger := &MockBasedLogger{}
 	logger.On("LogEvent", mock.Anything)
-	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(asServer(), withStepGroups(new(process.Groups)))),
+	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(asServer(), withStepGroups(new(procgroup.Registry)))),
 		fx.WithLogger(func() fxevent.Logger { return logger }), fx.Invoke(func(serveDeps) {}))
 	fxApp.RequireStart()
 

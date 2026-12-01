@@ -20,6 +20,7 @@
   --running-bg: #132a2f;
   --running-bg-2: #10201f;
   --running-border: #1f4a52;
+  --running-text: #5fc8d8;
   --failed: #ff5f56;
   --failed-bg: #2a1513;
   --failed-border: #5a2622;
@@ -49,12 +50,19 @@
   --running-bg: #dff1f5;
   --running-bg-2: #e6f4f7;
   --running-border: #9fd3de;
+  --running-text: #0a5f75;
   --failed: #c62828;
   --failed-bg: #fbe9e7;
   --failed-border: #f0b4ae;
   --warn: #b45309;
   --trace-row-open: #faf5e8;
   --trace-panel: #f4efe3;
+  --scrim: rgba(0, 0, 0, 0.62);
+}
+
+/* Browsers that do not inherit custom properties into ::backdrop would leave var(--scrim) unset there
+   and the page undimmed; the value is the themes' --scrim, the same in both. */
+::backdrop {
   --scrim: rgba(0, 0, 0, 0.62);
 }
 

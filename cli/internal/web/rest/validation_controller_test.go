@@ -14,16 +14,17 @@ func validationRouteCases(t *testing.T) []routeCase {
 	validationOK := sample[usecase.ValidateResult](t, "validation-ok.json")
 	validationInvalid := sample[usecase.ValidateResult](t, "validation-invalid.json")
 	invalid := func(code string) error { return sampleError(t, code, usecase.ErrorKindInvalid) }
+	body := string(goldenFile(t, validationBodyFixture))
 	return []routeCase{
 		{
-			name: "validation, a valid collection", method: http.MethodPost, target: BasePath + "/validation", body: `{"collection":"features"}`,
+			name: "validation, a valid collection", method: http.MethodPost, target: BasePath + "/validation", body: body,
 			arrange: func(m *fixtureMocks) {
 				m.Validate.On("Execute", mock.Anything, usecase.ValidateRequest{Collection: "features"}).Return(&validationOK, nil).Once()
 			},
 			wantStatus: http.StatusOK, assertBody: goldenBody("validation-ok.json"),
 		},
 		{
-			name: "validation, an invalid collection", method: http.MethodPost, target: BasePath + "/validation", body: `{"collection":"features"}`,
+			name: "validation, an invalid collection", method: http.MethodPost, target: BasePath + "/validation", body: body,
 			arrange: func(m *fixtureMocks) {
 				m.Validate.On("Execute", mock.Anything, usecase.ValidateRequest{Collection: "features"}).Return(&validationInvalid, nil).Once()
 			},

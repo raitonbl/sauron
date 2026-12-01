@@ -12,7 +12,7 @@ spec:
       long: |-
         Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary.
 
-        With no command, starts the web app on a local address and prints its URL.
+        With no command, starts the web app on 127.0.0.1, on port 7878 unless --port or web.port says otherwise, prints its URL and opens it in the default browser.
       flags:
         - name: config
           type: string
@@ -20,6 +20,14 @@ spec:
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: no-browser
+          type: bool
+          default: "false"
+          usage: print the web app's URL without opening it in the default browser
+        - name: port
+          type: int
+          default: "7878"
+          usage: the port of 127.0.0.1 the web app listens on, over web.port
         - name: repository-kind
           type: string
           usage: repository kind (gitlab or github), over the configuration

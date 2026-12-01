@@ -89,7 +89,7 @@ export function watch<S>(options: WatchOptions<S>): () => void {
           return;
         }
         publish({ status: "failed", error });
-        if (error instanceof ApiError && (error.status === 401 || error.status === 404)) {
+        if (error instanceof ApiError && error.status === 404) {
           source?.close();
           source = undefined;
           return;

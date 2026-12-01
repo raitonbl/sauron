@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 	"github.com/raitonbl/sauron/cli/pkg/event"
@@ -165,6 +166,7 @@ func newTestScheduler(t *testing.T, runner service.Runner) (*scheduler, *recorde
 	s := newScheduler(schedulerParams{
 		Runner:      runner,
 		Encode:      rec.encode,
+		Cfg:         config.Configuration{EnvPrefix: "SAURON"},
 		AppPondPool: pond.NewPool(0, pond.WithoutPanicRecovery()),
 	})
 	t.Cleanup(func() { _ = s.Stop(cancelledContext(t)) })

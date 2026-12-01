@@ -52,7 +52,8 @@ describe("TestLevelOf", () => {
     ["warning", "WARN"],
     ["Warn", "WARN"],
     ["error", "ERROR"],
-    ["DEBUG", undefined],
+    ["debug", "DEBUG"],
+    ["trace", "TRACE"],
     [undefined, undefined],
   ])("%s", (level, want) => {
     // Arrange
@@ -74,6 +75,7 @@ describe("TestFilterLog", () => {
   test.each<[string, LogLevel | undefined, string, string[]]>([
     ["all, no query: every line, DEBUG included", undefined, "", all.map((l) => l.message ?? "")],
     ["INFO: DEBUG left out", "INFO", "", ["Pipeline found"]],
+    ["DEBUG: only the debug line", "DEBUG", "", ["resolving the project"]],
     ["WARN from WARNING", "WARN", "", ["pipeline not found yet"]],
     ["query in any case", undefined, "PIPELINE", ["Pipeline found", "pipeline not found yet"]],
     ["level and query", "INFO", "pipeline", ["Pipeline found"]],
@@ -87,15 +89,19 @@ describe("TestFilterLog", () => {
 });
 
 describe("TestLevelChips", () => {
-  test.each<[string, string[]]>([["log.json", ["All 12", "Info 8", "Warn 1", "Error 0"]]])(
-    "%s",
-    async (_, want) => {
-      // Arrange
-      const all = await lines();
-      // Act
-      const got = levelChips(all);
-      // Assert
-      expect(got.map((c) => `${c.label} ${c.count}`)).toEqual(want);
-    },
-  );
+  test.each<[string, () => Promise<LogEntry[]>, string[]]>([
+    ["log.json", lines, ["All 12", "Debug 3", "Info 8", "Warn 1", "Error 0"]],
+    [
+      "a level outside the known ones gets its own chip",
+      async () => [line("a", "trace"), line("b", "INFO"), line("c")],
+      ["All 3", "Debug 0", "Info 1", "Warn 0", "Error 0", "Trace 1"],
+    ],
+  ])("%s", async (_, given, want) => {
+    // Arrange
+    const all = await given();
+    // Act
+    const got = levelChips(all);
+    // Assert
+    expect(got.map((c) => `${c.label} ${c.count}`)).toEqual(want);
+  });
 });

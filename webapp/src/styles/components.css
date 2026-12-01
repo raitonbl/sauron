@@ -90,7 +90,7 @@
   color: var(--text);
 }
 
-.nav-link[aria-current="page"] {
+.nav-link[aria-current] {
   color: var(--text);
   border-bottom-color: var(--accent);
 }
@@ -323,6 +323,10 @@
   background: var(--surface);
   color: var(--text);
   font-size: 14px;
+}
+
+.input::placeholder {
+  color: var(--muted);
 }
 
 /* Modal */

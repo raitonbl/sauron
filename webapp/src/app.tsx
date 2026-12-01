@@ -1,5 +1,5 @@
 import { type JSX, useMemo, useState } from "react";
-import { type ApiClient, createApiClient, isApiError } from "./api/client";
+import { type ApiClient, createApiClient } from "./api/client";
 import type { Info } from "./api/types";
 import { AppShell } from "./components/app-shell";
 import { useResource } from "./hooks/use-resource";
@@ -91,11 +91,7 @@ export function App({ client }: AppProps): JSX.Element {
     return <Loading status={{ kind: "starting" }} />;
   }
   if (info.status === "failed") {
-    return isApiError(info.error, "UNAUTHENTICATED") ? (
-      <Loading status={{ kind: "ended" }} />
-    ) : (
-      <Loading status={{ kind: "unreachable", onRetry: () => setAttempt((n) => n + 1) }} />
-    );
+    return <Loading status={{ kind: "unreachable", onRetry: () => setAttempt((n) => n + 1) }} />;
   }
   return (
     <AppShell info={info.value} route={route}>

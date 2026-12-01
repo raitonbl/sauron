@@ -25,6 +25,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/maven"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/npm"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/integration/service/mock"
@@ -122,7 +123,7 @@ func TestNewToolkitFactory(t *testing.T) {
 	ws := workspace.New(s, workspace.Options{})
 
 	// Act
-	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(process.Groups), zap.NewNop())
+	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(procgroup.Registry), zap.NewNop())
 	require.NoError(t, err)
 	tk, ok := factory(ws, s, s, source).(*toolkit)
 	require.True(t, ok)
@@ -165,7 +166,7 @@ func TestNewToolkitFactoryUnusableMavenSettingsFailOnlyMaven(t *testing.T) {
 	s := openState(t)
 
 	// Act
-	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(process.Groups), zap.NewNop())
+	factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(procgroup.Registry), zap.NewNop())
 	require.NoError(t, err)
 	tk, ok := factory(workspace.New(s, workspace.Options{}), s, s, &servicemock.MockBasedArtifactSource{}).(*toolkit)
 	require.True(t, ok)
@@ -181,7 +182,7 @@ func TestNewToolkitFactoryRefusesAPlatformThatDoesNotParse(t *testing.T) {
 	cfg := config.Configuration{Registries: config.Registries{Container: config.ContainerRegistry{Platform: "linux"}}}
 
 	// Act
-	_, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(process.Groups), zap.NewNop())
+	_, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(procgroup.Registry), zap.NewNop())
 
 	// Assert
 	assert.EqualError(t, err, `image: platform "linux": want os/arch[/variant]`)
@@ -309,7 +310,7 @@ func mavenRepository(t *testing.T, jar []byte) (*http.Client, string) {
 // Skips the test unless a java on PATH runs, as macOS's stub does not without a JDK.
 func requireJava(t *testing.T, cfg config.Commands) {
 	t.Helper()
-	res, err := process.New(cfg, "SAURON", new(process.Groups)).Run(t.Context(), service.Command{Path: "java", Args: []string{"-version"}})
+	res, err := process.New(cfg, "SAURON", new(procgroup.Registry)).Run(t.Context(), service.Command{Path: "java", Args: []string{"-version"}})
 	if err != nil || res.ExitCode != 0 {
 		t.Skip("no java runs on this host")
 	}
@@ -363,7 +364,7 @@ func TestToolkitEndToEnd(t *testing.T) {
 				Registries: config.Registries{Maven: config.Registry{Server: "repo"}, Container: config.ContainerRegistry{Provider: config.ProviderDocker}},
 				Execution:  config.Execution{Commands: commands},
 			}
-			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, client, new(process.Groups), zap.NewNop())
+			factory, err := newToolkitFactory(cfg, config.BuildInfo{Name: "sauron"}, client, new(procgroup.Registry), zap.NewNop())
 			require.NoError(t, err)
 			s := openState(t)
 			s.SetDir(t.TempDir())

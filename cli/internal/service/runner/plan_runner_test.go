@@ -933,7 +933,7 @@ func TestPlanRunnerRunGroupConflictMessage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			discovery, parser, mockedSuiteRunner := &servicemock.MockBasedDiscoveryService{}, &servicemock.MockBasedFeatureParser{}, &MockBasedSuiteRunner{}
-			discovery.On("Discover", mock.Anything, "smoke").Return([]service.FeatureSource{a, b}, nil).Once()
+			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "smoke").Return([]service.FeatureSource{a, b}, nil).Once()
 			tt.setup(parser)
 
 			// Act
@@ -1563,6 +1563,55 @@ func TestPlanRunnerFailsWhenTheReportCannotBeWritten(t *testing.T) {
 			require.NoError(t, yaml.Unmarshal([]byte(readFile(t, filepath.Join(reportDir, "overview.yaml"))), &overview))
 			assert.Equal(t, tt.wantState, overview.State)
 			assert.Contains(t, overview.Error, err.Error())
+		})
+	}
+}
+
+func TestPlanRunnerRunReadsThroughTheWorkDirectory(t *testing.T) {
+	errStop := errors.New("stop")
+	tests := []struct {
+		name          string
+		workDirectory func(t *testing.T) string
+		wantRoot      func(workDirectory string) any
+	}{
+		{
+			name:          "a work directory is opened as the root of every read",
+			workDirectory: func(t *testing.T) string { return t.TempDir() },
+			wantRoot: func(workDirectory string) any {
+				return mock.MatchedBy(func(root *os.Root) bool { return root != nil && root.Name() == workDirectory })
+			},
+		},
+		{
+			name:          "no work directory reads the path as it is",
+			workDirectory: func(*testing.T) string { return "" },
+			wantRoot:      func(string) any { return (*os.Root)(nil) },
+		},
+		{
+			name:          "a work directory that cannot be opened fails the run",
+			workDirectory: func(t *testing.T) string { return filepath.Join(t.TempDir(), "missing") },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			workDirectory := tt.workDirectory(t)
+			discovery := &servicemock.MockBasedDiscoveryService{}
+			if tt.wantRoot != nil {
+				discovery.On("Discover", mock.Anything, tt.wantRoot(workDirectory), "smoke").Return(nil, errStop).Once()
+			}
+			plan := newTestPlan("smoke", "")
+			plan.WorkDirectory = workDirectory
+
+			// Act
+			err := newRunnerOf(&servicemock.MockBasedFeatureParser{}, discovery, &MockBasedSuiteRunner{}, noPlugins(), 1).Run(t.Context(), plan)
+
+			// Assert
+			discovery.AssertExpectations(t)
+			if tt.wantRoot == nil {
+				assert.ErrorIs(t, err, fs.ErrNotExist)
+				return
+			}
+			assert.EqualError(t, err, "runner: stop")
 		})
 	}
 }

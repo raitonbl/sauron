@@ -222,8 +222,16 @@ describe("TestScenarioDetails", () => {
         { label: "BRANCH", value: "b" },
         { label: "COMMIT", value: "c" },
         { label: "MERGE REQUEST", value: "!483" },
-        { label: "WORKFLOW", value: "#1", href: "https://ci.example/1" },
-        { label: "WORKFLOW", value: "#2" },
+        { label: "WORKFLOW 1", value: "#1", href: "https://ci.example/1" },
+        { label: "WORKFLOW 2", value: "#2" },
+      ],
+    ],
+    [
+      "one workflow: no number",
+      { ...base, engine: { workflow: [{ id: "7" }] } },
+      [
+        { label: "ENGINE", value: "gitlab" },
+        { label: "WORKFLOW", value: "#7" },
       ],
     ],
   ])("%s", (_, given, want) => {

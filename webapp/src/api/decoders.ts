@@ -6,6 +6,7 @@ import {
   type EngineActivity,
   type Entry,
   type EntryValue,
+  ERROR_CODES,
   EVENT_TYPES,
   type EventEnvelope,
   type Execution,
@@ -47,6 +48,7 @@ const scenarioState = oneOf<ScenarioState>(
   "SKIPPED",
   "CANCELLED",
 );
+const errorCode = oneOf(...ERROR_CODES);
 const stepState = oneOf("RUNNING", "PASSED", "FAILED", "ERRORED", "SKIPPED", "CANCELLED");
 
 const scenarioCount: Decoder<ScenarioCount> = obj<ScenarioCount>({
@@ -81,16 +83,16 @@ export const decodeEntry: Decoder<Entry> = (value, path = "value") => {
 export const decodeInfo: Decoder<Info> = obj<Info>({
   version: str,
   hash: opt(str),
-  repository: obj({ kind: str }),
-  engine: obj({ name: str, kind: str }),
+  repository: obj({ kind: opt(str) }),
+  engine: obj({ name: opt(str), kind: opt(str) }),
   maximumConcurrency: num,
 });
 
 export const decodePlugin: Decoder<Plugin> = obj<Plugin>({
   id: str,
-  name: str,
+  name: opt(str),
   description: opt(str),
-  version: str,
+  version: opt(str),
   kind: opt(str),
   setting: opt(arr(decodeEntry)),
 });
@@ -224,7 +226,7 @@ export const decodeLogEntry: Decoder<LogEntry> = obj<LogEntry>({
 });
 
 const traceRequest: Decoder<TraceRequest> = obj<TraceRequest>({
-  method: str,
+  method: opt(str),
   url: opt(str),
   status: opt(num),
   startDate: opt(str),
@@ -278,10 +280,10 @@ export const decodeVocabulary: Decoder<Vocabulary> = obj<Vocabulary>({
 });
 
 export const decodeApiErrorBody: Decoder<ApiErrorBody> = obj<ApiErrorBody>({
-  code: str,
+  code: errorCode,
   reason: str,
   message: opt(str),
-  detail: opt(arr(obj({ field: opt(str), code: str, reason: str }))),
+  detail: opt(arr(obj({ field: str, code: errorCode, reason: str }))),
   validation: opt(decodeValidation),
 });
 

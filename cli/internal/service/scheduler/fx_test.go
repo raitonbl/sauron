@@ -12,6 +12,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
@@ -20,7 +21,7 @@ func TestNewFxOption(t *testing.T) {
 	var got service.ExecutionService
 	app := fxtest.New(t,
 		fx.Provide(func() service.Runner { return refusingRunner(nil) }),
-		fx.Supply(service.APIEventEncoder((&recorder{}).encode)),
+		fx.Supply(service.APIEventEncoder((&recorder{}).encode), config.Configuration{}),
 		fx.Provide(fx.Annotate(func() pond.Pool { return pond.NewPool(0, pond.WithoutPanicRecovery()) },
 			fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
@@ -61,7 +62,7 @@ func TestServerGraphStopWaitsForCancelledExecutions(t *testing.T) {
 	}
 	var executions service.ExecutionService
 	app := fxtest.New(t,
-		fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode)),
+		fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode), config.Configuration{}),
 		fx.Provide(fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
 		fx.Populate(&executions),
@@ -96,7 +97,7 @@ func TestNewFxOptionStopsTheExecutions(t *testing.T) {
 	var calls atomic.Int32
 	var executions service.ExecutionService
 	app := fxtest.New(t,
-		fx.Supply(fx.Annotate(blockingRunner(&calls), fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode)),
+		fx.Supply(fx.Annotate(blockingRunner(&calls), fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode), config.Configuration{}),
 		fx.Provide(fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
 		fx.Populate(&executions),

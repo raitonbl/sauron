@@ -10,14 +10,14 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/workspace"
 )
 
 func newApp(cfg config.Configuration, opts ...fx.Option) *fx.App {
 	return fx.New(append([]fx.Option{
 		fx.NopLogger,
-		fx.Supply(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(process.Groups), zap.NewNop()),
+		fx.Supply(cfg, config.BuildInfo{Name: "sauron"}, &http.Client{}, new(procgroup.Registry), zap.NewNop()),
 		NewFxOption(),
 	}, opts...)...)
 }

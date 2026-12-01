@@ -54,5 +54,5 @@ export function stepLabel(step: TraceStep): string {
 }
 
 export function requestLabel(request: TraceRequest): string {
-  return `HTTP ${request.method} ${request.url ?? ""}`.trim();
+  return ["HTTP", request.method, request.url].filter(Boolean).join(" ");
 }

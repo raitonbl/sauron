@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	messages "github.com/cucumber/messages/go/v34"
@@ -16,6 +17,8 @@ type FeatureSource struct {
 	Path string
 	// Empty for a feature file given directly.
 	Collection string
+	// When set, the file is read through it, at Path relative to its directory.
+	Root *os.Root
 }
 
 // "[<collection>/]<file name>".

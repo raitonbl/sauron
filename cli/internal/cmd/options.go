@@ -3,7 +3,7 @@ package cmd
 import (
 	"sync/atomic"
 
-	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 )
 
 // What a command is doing: it decides what a first signal does.
@@ -20,7 +20,7 @@ const (
 // groups of its own.
 type ProcessState struct {
 	activity atomic.Int32
-	groups   process.Groups
+	groups   procgroup.Registry
 }
 
 func (s *ProcessState) Activity() Activity {
@@ -30,16 +30,16 @@ func (s *ProcessState) Activity() Activity {
 	return Activity(s.activity.Load())
 }
 
-func (s *ProcessState) StepGroups() *process.Groups {
+func (s *ProcessState) StepGroups() *procgroup.Registry {
 	if s == nil {
-		return new(process.Groups)
+		return new(procgroup.Registry)
 	}
 	return &s.groups
 }
 
 func (s *ProcessState) KillStepGroups() {
 	if s != nil {
-		s.groups.Kill()
+		s.groups.KillAll()
 	}
 }
 
@@ -49,6 +49,8 @@ func (s *ProcessState) setActivity(a Activity) {
 
 type options struct {
 	drain *drain
+	// The server's browser opener; nil opens the system's.
+	openBrowser func(url string) error
 }
 
 type Option func(*options)

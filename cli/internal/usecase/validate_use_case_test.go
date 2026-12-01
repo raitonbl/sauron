@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -216,7 +217,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "collection").Return(tt.sources, tt.discover).Once()
+			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "collection").Return(tt.sources, tt.discover).Once()
 			parser := parserOf(tt.sources, tt.features, tt.parseErr)
 			catalog := catalogOf(tt.checks)
 			mask := tt.mask
@@ -285,7 +286,7 @@ func TestValidateUseCaseEndedContextIsNoPathError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, "collection").Return(nil, fmt.Errorf("discovery: %w", tt.cause)).Once()
+			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "collection").Return(nil, fmt.Errorf("discovery: %w", tt.cause)).Once()
 			uc := newValidateUseCase(parserOf(nil, nil, nil), discovery, catalogOf(nil), new(config.SecretMask), config.Configuration{})
 
 			// Act
@@ -317,7 +318,7 @@ func TestValidateUseCaseResolvesTheCollection(t *testing.T) {
 			workDirectory := newWorkDirectory(t)
 			discovery := &servicemock.MockBasedDiscoveryService{}
 			if tt.wantPath != "" {
-				discovery.On("Discover", mock.Anything, filepath.Join(workDirectory, tt.wantPath)).Return(nil, nil).Once()
+				discovery.On("Discover", mock.Anything, mock.MatchedBy(func(root *os.Root) bool { return root != nil && root.Name() == workDirectory }), filepath.Join(workDirectory, tt.wantPath)).Return(nil, nil).Once()
 			}
 			uc := newValidateUseCase(parserOf(nil, nil, nil), discovery, catalogOf(nil), new(config.SecretMask), config.Configuration{Web: config.Web{WorkDirectory: workDirectory}})
 

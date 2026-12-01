@@ -132,10 +132,23 @@ function rejectedCreate(state: WizardState, error: unknown): WizardState {
   };
 }
 
+// The fields the server refuses as "is required" when blank; it trims the name.
+function requiredErrors(state: WizardState): Record<string, string[]> {
+  const blank = (["name", "reportDirectory"] as const).filter((f) => state[f].trim() === "");
+  return Object.fromEntries(blank.map((f) => [f, ["is required"]]));
+}
+
+// Next on details always validates, so the files step shows the collection's problems; a blank
+// required field is flagged on details and holds Start back instead.
 function next(state: WizardState): WizardState {
   switch (state.step) {
     case "details":
-      return { ...state, busy: true, formError: undefined };
+      return {
+        ...state,
+        busy: true,
+        formError: undefined,
+        fieldErrors: { ...state.fieldErrors, ...requiredErrors(state) },
+      };
     case "files":
       return state.validation?.state === "OK" ? { ...state, step: "configuration" } : state;
     case "configuration":
@@ -214,6 +227,7 @@ export function canStart(state: WizardState): boolean {
   return (
     !state.busy &&
     state.validation?.state === "OK" &&
+    Object.keys(requiredErrors(state)).length === 0 &&
     Number.isInteger(state.maximumConcurrency) &&
     state.maximumConcurrency >= 1
   );

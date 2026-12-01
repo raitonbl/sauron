@@ -12,19 +12,18 @@ import (
 func TestConflictError(t *testing.T) {
 	// Arrange
 	other := errors.New("stat /r: permission denied")
-	err := error(&ConflictError{Conflicts: []error{ErrNameTaken, ErrReportDirectoryInUse, other}})
+	err := error(&ConflictError{Conflicts: []error{ErrNameTaken, other}})
 
 	// Act
 	var conflict *ConflictError
 	found := errors.As(fmt.Errorf("run: %w", err), &conflict)
 
 	// Assert
-	assert.EqualError(t, err, "service: name used by a live execution\nservice: report directory used by a live execution\nstat /r: permission denied")
+	assert.EqualError(t, err, "service: name used by a live execution\nstat /r: permission denied")
 	require.ErrorIs(t, err, ErrNameTaken)
-	require.ErrorIs(t, err, ErrReportDirectoryInUse)
 	require.ErrorIs(t, err, other)
 	require.True(t, found)
-	assert.Len(t, conflict.Conflicts, 3)
+	assert.Len(t, conflict.Conflicts, 2)
 }
 
 func TestExecutionServiceErrors(t *testing.T) {
@@ -35,7 +34,6 @@ func TestExecutionServiceErrors(t *testing.T) {
 	}{
 		{name: "not found", err: ErrExecutionNotFound, want: "service: no such execution"},
 		{name: "name taken", err: ErrNameTaken, want: "service: name used by a live execution"},
-		{name: "report directory in use", err: ErrReportDirectoryInUse, want: "service: report directory used by a live execution"},
 		{name: "not finished", err: ErrExecutionNotFinished, want: "service: the execution has not finished"},
 		{name: "already finished", err: ErrExecutionAlreadyFinished, want: "service: the execution has finished"},
 		{name: "shutting down", err: ErrShuttingDown, want: "service: shutting down"},

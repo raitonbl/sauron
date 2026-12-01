@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
@@ -69,14 +70,16 @@ const validateRefused = "the collection cannot be validated"
 // an invalid feature file is reported in the result.
 // The error's message and each file's path and reasons are masked: they are printed or sent in a response.
 func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*ValidateResult, error) {
+	var root *os.Root
 	if req.Collection != "" {
-		path, refusal := resolveCollection(u.cfg.Web.WorkDirectory, req.Collection)
+		var refusal *FieldError
+		root, req.Path, refusal = resolveCollection(u.cfg.Web.WorkDirectory, req.Collection)
 		if refusal != nil {
 			return nil, invalidRequest(validateRefused, []FieldError{*refusal}, nil)
 		}
-		req.Path = path
+		defer func() { _ = root.Close() }()
 	}
-	sources, err := u.discovery.Discover(ctx, req.Path)
+	sources, err := u.discovery.Discover(ctx, root, req.Path)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return nil, fmt.Errorf("validate: %w", err)
 	}

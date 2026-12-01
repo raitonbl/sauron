@@ -23,6 +23,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/maven"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/npm"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/expect"
 	"github.com/raitonbl/sauron/cli/internal/integration/service/lifecycle"
@@ -96,7 +97,7 @@ type containers interface {
 }
 
 // Tools are shared; containers and the archiver are per scenario, as the archiver remembers what it checked.
-func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *nethttp.Client, groups *process.Groups, log *zap.Logger) (ToolkitFactory, error) {
+func newToolkitFactory(cfg config.Configuration, build config.BuildInfo, hc *nethttp.Client, groups *procgroup.Registry, log *zap.Logger) (ToolkitFactory, error) {
 	host := cfg.HostFiles
 	d, err := http.New(cfg.HTTP, cfg.Repository.Token, cfg.Registries.Maven.Server, hc, host.Netrc, host.MavenSettings)
 	if err != nil {

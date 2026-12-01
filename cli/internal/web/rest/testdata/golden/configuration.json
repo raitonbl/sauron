@@ -1,11 +1,11 @@
 [
   {
-    "key": "engines.gitlab-ci.token",
-    "sensitive": true
+    "key": "engines.gitlab-ci.$ref",
+    "value": "repository"
   },
   {
-    "key": "engines.gitlab-ci.url",
-    "value": "https://gitlab.example"
+    "key": "engines.gitlab-ci.token",
+    "sensitive": true
   },
   {
     "key": "execution.commands.environment",
@@ -24,11 +24,39 @@
   },
   {
     "key": "execution.scenario_timeout",
-    "value": "5m"
+    "value": "5m0s"
   },
   {
-    "key": "registries.npm.url",
-    "value": "https://registry.npmjs.org"
+    "key": "registries.container.provider",
+    "value": "docker"
+  },
+  {
+    "key": "registries.container.pull_wait",
+    "value": "2m0s"
+  },
+  {
+    "key": "registries.maven.pull_wait",
+    "value": "2m0s"
+  },
+  {
+    "key": "registries.maven.server",
+    "value": "maven-central"
+  },
+  {
+    "key": "registries.npm.client",
+    "value": "npm"
+  },
+  {
+    "key": "registries.npm.pull_wait",
+    "value": "2m0s"
+  },
+  {
+    "key": "registries.npm.server",
+    "value": "npmjs"
+  },
+  {
+    "key": "repository.kind",
+    "value": "gitlab"
   },
   {
     "key": "repository.token",

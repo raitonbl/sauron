@@ -95,10 +95,11 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			setup: func(t *testing.T, workDirectory string, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
 				wd, err := os.Getwd()
 				require.NoError(t, err)
-				validate.On("Execute", mock.Anything, ValidateRequest{Path: filepath.Join(workDirectory, "features")}).Return(validOneFeature, nil).Once()
+				validate.On("Execute", mock.Anything, ValidateRequest{Collection: "features"}).Return(validOneFeature, nil).Once()
 				executions.On("Schedule", mock.Anything, service.ExecutionSpec{
 					Name:               "Release check",
 					Path:               filepath.Join(workDirectory, "features"),
+					WorkDirectory:      workDirectory,
 					ReportDirectory:    filepath.Join(wd, "reports", "release"),
 					Parameters:         map[string]string{"version": "0.1.0"},
 					MaximumConcurrency: 1,

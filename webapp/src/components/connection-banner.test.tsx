@@ -31,12 +31,6 @@ describe("TestConnectionBanner", () => {
       "no longer exists",
       "/",
     ],
-    [
-      "failed with UNAUTHENTICATED",
-      async () => ({ status: "failed", error: await apiError(401, "UNAUTHENTICATED") }),
-      "This session has ended",
-      undefined,
-    ],
   ])("%s", async (_, make, text, href) => {
     // Arrange
     const live = await make();

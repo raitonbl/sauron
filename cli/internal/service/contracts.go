@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"os"
 
 	"github.com/cucumber/godog"
 )
@@ -42,8 +43,10 @@ type FeatureParser interface {
 	Parse(ctx context.Context, src FeatureSource) (FeatureFile, error)
 }
 
+// With root set, path lies inside the root's directory and every read, the sources' included, goes through root,
+// so a symlink at any depth that leaves it is never followed.
 type DiscoveryService interface {
-	Discover(ctx context.Context, path string) ([]FeatureSource, error)
+	Discover(ctx context.Context, root *os.Root, path string) ([]FeatureSource, error)
 }
 
 // uri is a scenario's Uri. Whoever runs the suite makes the folder on first use, from any of the suite's goroutines,

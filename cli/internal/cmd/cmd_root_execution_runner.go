@@ -12,7 +12,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 	"github.com/raitonbl/sauron/cli/internal/service"
 )
@@ -24,7 +24,7 @@ type executionRunner struct {
 	scenarioPondPool pond.Pool
 	pluginPondPool   pond.Pool
 	suitePondPool    pond.Pool
-	groups           *process.Groups
+	groups           *procgroup.Registry
 	build            config.BuildInfo
 	cfg              config.Configuration
 	stderr           zapcore.WriteSyncer
@@ -39,7 +39,7 @@ func newExecutionRunner(in struct {
 	PluginPondPool   pond.Pool           `name:"pluginPondPool"`
 	SuitePondPool    pond.Pool           `name:"suitePondPool"`
 	Stderr           zapcore.WriteSyncer `name:"stderr"`
-	Groups           *process.Groups
+	Groups           *procgroup.Registry
 }) service.Runner {
 	return &executionRunner{
 		build:            in.Build,

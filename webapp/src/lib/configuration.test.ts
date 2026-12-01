@@ -63,6 +63,7 @@ describe("TestGroupEntries", () => {
     ["scenarios", "execution.scenario_timeout", "Scenarios", "Timeout"],
     ["commands", "execution.commands.max_output", "Commands", "Largest output kept"],
     ["engine ref parameter", "engines.gitlab-ci.refParameter", "Engine", "Ref parameter"],
+    ["engine taken from the repository", "engines.gitlab-ci.$ref", "Engine", "Same as"],
     ["registries", "registries.npm.server", "Package registries", "Npm server"],
     ["web app", "web.work_directory", "Web app", "Work directory"],
   ])("%s", (_, key, title, label) => {

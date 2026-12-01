@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/oklog/ulid/v2"
 	"go.uber.org/fx"
 
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 	"github.com/raitonbl/sauron/cli/pkg/fs"
@@ -34,12 +36,14 @@ type scheduler struct {
 	apiEvents           *event.Bus[service.APIEvent]
 	now                 func() time.Time
 	submitToAppPondPool func(task func()) error
+	reportPattern       string
 }
 
 type schedulerParams struct {
 	fx.In
 	Runner service.Runner
 	Encode service.APIEventEncoder
+	Cfg    config.Configuration
 	// Runs each execution's run; it never queues, so the scheduler has no bound of its own.
 	AppPondPool pond.Pool `name:"appPondPool"`
 }
@@ -52,6 +56,7 @@ func newScheduler(in schedulerParams) *scheduler {
 		apiEvents:           event.New[service.APIEvent](event.WithReplay(replaySize)),
 		now:                 time.Now,
 		submitToAppPondPool: in.AppPondPool.Go,
+		reportPattern:       in.Cfg.ReportDirectoryPattern(),
 	}
 	return s
 }
@@ -70,6 +75,14 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (s
 	if conflicts := s.conflicts(spec.Name, spec.ReportDirectory); len(conflicts) > 0 {
 		return service.ExecutionSnapshot{}, &service.ConflictError{Conflicts: conflicts}
 	}
+	var made string
+	if spec.ReportDirectory == "" {
+		dir, err := os.MkdirTemp("", s.reportPattern)
+		if err != nil {
+			return service.ExecutionSnapshot{}, fmt.Errorf("scheduler: report directory: %w", err)
+		}
+		made, spec.ReportDirectory = dir, dir
+	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	e := &execution{
 		snapshot: service.ExecutionSnapshot{
@@ -82,12 +95,13 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (s
 			State:              service.ExecutionStateStarting,
 			CreationDate:       s.now().UTC(),
 		},
-		cancel:         cancel,
-		drain:          make(chan struct{}),
-		done:           make(chan struct{}),
-		publish:        s.publish,
-		lastAPIEventID: s.apiEvents.LastID,
-		now:            s.now,
+		madeReportDirectory: made,
+		cancel:              cancel,
+		drain:               make(chan struct{}),
+		done:                make(chan struct{}),
+		publish:             s.publish,
+		lastAPIEventID:      s.apiEvents.LastID,
+		now:                 s.now,
 	}
 	s.executions[e.snapshot.ID] = e
 	created := e.announceCreated()
@@ -115,6 +129,7 @@ func (s *scheduler) run(ctx context.Context, e *execution, spec service.Executio
 			ID:                 e.snapshot.ID,
 			Name:               spec.Name,
 			Path:               spec.Path,
+			WorkDirectory:      spec.WorkDirectory,
 			ReportDirectory:    spec.ReportDirectory,
 			Events:             bus,
 			Drain:              e.drain,
@@ -129,33 +144,26 @@ func (s *scheduler) run(ctx context.Context, e *execution, spec service.Executio
 	e.finish(err)
 }
 
-func (s *scheduler) Conflicts(name, reportDirectory string) ([]error, error) {
+func (s *scheduler) Conflicts(name string) ([]error, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.stopping {
 		return nil, service.ErrShuttingDown
 	}
-	return s.conflicts(name, reportDirectory), nil
+	return s.conflicts(name, ""), nil
 }
 
-// Lists the name's clash first; the caller holds the lock. A name clashes with every
-// execution in memory, a report directory only with the unfinished ones.
+// Lists the name's clash first; the caller holds the lock. A name clashes with every execution in memory; a
+// report directory the caller gave must be empty or missing.
 func (s *scheduler) conflicts(name, reportDirectory string) []error {
-	var nameTaken, directoryInUse bool
-	for _, e := range s.executions {
-		snapshot := e.readSnapshot()
-		nameTaken = nameTaken || (name != "" && snapshot.Name == name)
-		directoryInUse = directoryInUse ||
-			(reportDirectory != "" && snapshot.ReportDirectory == reportDirectory && !snapshot.State.Finished())
-	}
 	var out []error
-	if nameTaken {
-		out = append(out, service.ErrNameTaken)
+	for _, e := range s.executions {
+		if name != "" && e.readSnapshot().Name == name {
+			out = append(out, service.ErrNameTaken)
+			break
+		}
 	}
-	switch {
-	case directoryInUse:
-		out = append(out, service.ErrReportDirectoryInUse)
-	case reportDirectory != "":
+	if reportDirectory != "" {
 		if err := fs.CheckEmptyDir(reportDirectory); err != nil {
 			out = append(out, fmt.Errorf("report directory %s: %w", reportDirectory, err))
 		}
@@ -190,7 +198,8 @@ func (s *scheduler) Drain(id string) error {
 	return nil
 }
 
-// Leaves the report directory on disk.
+// Deletes the report folder Schedule made first, so a failed delete leaves the execution listed and the delete can be
+// retried; a folder the caller gave stays on disk.
 func (s *scheduler) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -201,6 +210,11 @@ func (s *scheduler) Remove(id string) error {
 	last := e.readSnapshot()
 	if !last.State.Finished() {
 		return service.ErrExecutionNotFinished
+	}
+	if e.madeReportDirectory != "" {
+		if err := os.RemoveAll(e.madeReportDirectory); err != nil {
+			return fmt.Errorf("scheduler: remove report directory: %w", err)
+		}
 	}
 	delete(s.executions, id)
 	s.publish(service.ExecutionChange{Kind: service.ExecutionDeleted, Execution: last})

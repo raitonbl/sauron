@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 type ErrorKind int
@@ -26,8 +25,6 @@ const (
 	CodeInvalidStateTransition  = "INVALID_STATE_TRANSITION"
 	CodeNotFound                = "NOT_FOUND"
 	CodeExecutionNameTaken      = "EXECUTION_NAME_TAKEN"
-	CodeReportDirectoryInUse    = "REPORT_DIRECTORY_IN_USE"
-	CodeReportDirectoryNotEmpty = "REPORT_DIRECTORY_NOT_EMPTY"
 	CodeNotFinished             = "NOT_FINISHED"
 	CodeAlreadyFinished         = "ALREADY_FINISHED"
 	CodeShuttingDown            = "SHUTTING_DOWN"
@@ -83,7 +80,7 @@ func invalidRequest(reason string, detail []FieldError, validation *ValidateResu
 	parts := make([]string, 0, len(detail))
 	for _, d := range detail {
 		parts = append(parts, d.Field+": "+d.Reason)
-		if !isConflictCode(d.Code) {
+		if d.Code != CodeExecutionNameTaken {
 			e.Kind = ErrorKindInvalid
 		}
 	}
@@ -97,14 +94,6 @@ func invalidRequest(reason string, detail []FieldError, validation *ValidateResu
 		e.Message += ": " + strings.Join(parts, "; ")
 	}
 	return e
-}
-
-func isConflictCode(code string) bool {
-	switch code {
-	case CodeExecutionNameTaken, CodeReportDirectoryInUse, CodeReportDirectoryNotEmpty:
-		return true
-	}
-	return false
 }
 
 func executionErrorOf(id string, err error) error {
@@ -130,16 +119,8 @@ func conflictDetails(conflicts []error) []FieldError {
 }
 
 func conflictDetail(err error) FieldError {
-	const used = "used by a live execution"
-	switch {
-	case errors.Is(err, service.ErrNameTaken):
-		return FieldError{Field: "name", Code: CodeExecutionNameTaken, Reason: used}
-	case errors.Is(err, service.ErrReportDirectoryInUse):
-		return FieldError{Field: "reportDirectory", Code: CodeReportDirectoryInUse, Reason: used}
-	case errors.Is(err, fs.ErrDirNotEmpty):
-		return FieldError{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not empty"}
-	case errors.Is(err, fs.ErrNotDir):
-		return FieldError{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not a directory"}
+	if errors.Is(err, service.ErrNameTaken) {
+		return FieldError{Field: "name", Code: CodeExecutionNameTaken, Reason: "used by a live execution"}
 	}
-	return FieldError{Field: "reportDirectory", Code: CodeInvalidRequest, Reason: err.Error()}
+	return FieldError{Field: "name", Code: CodeInvalidRequest, Reason: err.Error()}
 }

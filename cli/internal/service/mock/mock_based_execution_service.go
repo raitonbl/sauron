@@ -19,8 +19,8 @@ func (m *MockBasedExecutionService) Schedule(ctx context.Context, spec service.E
 	return snapshot, args.Error(1)
 }
 
-func (m *MockBasedExecutionService) Conflicts(name, reportDirectory string) ([]error, error) {
-	args := m.Called(name, reportDirectory)
+func (m *MockBasedExecutionService) Conflicts(name string) ([]error, error) {
+	args := m.Called(name)
 	conflicts, _ := args.Get(0).([]error)
 	return conflicts, args.Error(1)
 }

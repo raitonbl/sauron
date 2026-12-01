@@ -3,19 +3,22 @@ import { isApiError } from "../api/client";
 
 interface ErrorNoticeProps {
   error: unknown;
+  // False inside a polite live region, which announces the notice instead.
+  alert?: boolean;
 }
 
-export function ErrorNotice({ error }: ErrorNoticeProps): JSX.Element {
+export function ErrorNotice({ error, alert = true }: ErrorNoticeProps): JSX.Element {
+  const role = alert ? "alert" : undefined;
   if (!isApiError(error)) {
     return (
-      <div role="alert" className="notice notice-error">
+      <div role={role} className="notice notice-error">
         <p>Something went wrong. Try again.</p>
       </div>
     );
   }
   const { reason, message, detail = [] } = error.body;
   return (
-    <div role="alert" className="notice notice-error">
+    <div role={role} className="notice notice-error">
       <p className="notice-title">{reason}</p>
       {message !== undefined && <p>{message}</p>}
       {detail.length > 0 && (

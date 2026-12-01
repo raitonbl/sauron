@@ -325,7 +325,7 @@ The command prints the vocabulary document, and the Vocabulary page of the web a
 
 **The web app shows it too.** Its Vocabulary page lists the sentences, and its Types page the placeholder types and the dynamic values. Each offers the document for download, as JSON or YAML. The pages load nothing from another host ({{ <ref id="REQ-F-012.5" /> }}).
 
-**The web app is served by `sauron`.** With no command, `sauron` starts the web app on the loopback address and a free port, prints `http://127.0.0.1:<port>/?token=<token>` and serves the pages there until a signal ({{ <ref id="REQ-F-012.6" /> }}). [The web app](@/concepts/web-app.md) says who may open it.
+**The web app is served by `sauron`.** With no command, `sauron` starts the web app on the loopback address and port 7878, or the port `--port` or `web.port` names, prints `http://127.0.0.1:<port>/` and serves the pages there until a signal ({{ <ref id="REQ-F-012.6" /> }}). [The web app](@/concepts/web-app.md) says who may open it.
 
 {% <devlab.details summary="Exact rules"> %}
 The rules are on these pages:

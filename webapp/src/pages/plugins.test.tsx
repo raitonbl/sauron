@@ -63,6 +63,19 @@ describe("TestPlugins", () => {
     );
   });
 
+  test.each<[string]>([["no description: said in its place, the alias stays in the title"]])(
+    "%s",
+    async () => {
+      // Arrange
+      // Act
+      await opened();
+      // Assert
+      const card = screen.getByRole("heading", { name: "slack-notify" }).closest("li");
+      expect(card?.querySelector(".plugin-card-description")?.textContent).toBe("No description");
+      expect(card?.querySelector(".plugin-card-title .plugin-card-id")?.textContent).toBe("slack");
+    },
+  );
+
   test.each<[string]>([["the alias id shows only when it differs, the kind after the version"]])(
     "%s",
     async () => {

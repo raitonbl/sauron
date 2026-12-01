@@ -53,23 +53,6 @@ func TestResolveCollection(t *testing.T) {
 			},
 			given: "up", want: &FieldError{Field: "collection", Code: CodePathNotFound, Reason: reasonCollectionUnreachable},
 		},
-		{
-			name: "a feature file symlink that leads outside the work directory",
-			arrange: func(t *testing.T, workDirectory string) {
-				secret := filepath.Join(t.TempDir(), "credentials")
-				require.NoError(t, os.WriteFile(secret, nil, 0o600))
-				require.NoError(t, os.Symlink(secret, filepath.Join(workDirectory, "features", "x.feature")))
-			},
-			given: "features", want: &FieldError{Field: "collection", Code: CodePathNotFound, Reason: reasonCollectionUnreachable},
-		},
-		{
-			name: "a feature file symlink that stays inside the work directory",
-			arrange: func(t *testing.T, workDirectory string) {
-				require.NoError(t, os.WriteFile(filepath.Join(workDirectory, "shared.feature"), nil, 0o600))
-				require.NoError(t, os.Symlink("../shared.feature", filepath.Join(workDirectory, "features", "x.feature")))
-			},
-			given: "features", wantPath: "features",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -80,11 +63,14 @@ func TestResolveCollection(t *testing.T) {
 			}
 
 			// Act
-			got, refusal := resolveCollection(workDirectory, tt.given)
+			root, got, refusal := resolveCollection(workDirectory, tt.given)
 
 			// Assert
 			assert.Equal(t, tt.want, refusal)
 			if tt.want == nil {
+				require.NotNil(t, root)
+				assert.Equal(t, workDirectory, root.Name())
+				assert.NoError(t, root.Close())
 				assert.Equal(t, filepath.Join(workDirectory, tt.wantPath), got)
 			}
 		})
@@ -96,9 +82,10 @@ func TestResolveCollectionWithNoWorkDirectory(t *testing.T) {
 	workDirectory := filepath.Join(t.TempDir(), "missing")
 
 	// Act
-	got, refusal := resolveCollection(workDirectory, "features")
+	root, got, refusal := resolveCollection(workDirectory, "features")
 
 	// Assert
+	assert.Nil(t, root)
 	assert.Empty(t, got)
 	assert.Equal(t, &FieldError{Field: "collection", Code: CodePathNotFound, Reason: reasonCollectionUnreachable}, refusal)
 }

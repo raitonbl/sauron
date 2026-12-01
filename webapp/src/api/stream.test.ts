@@ -143,7 +143,7 @@ async function flush(): Promise<void> {
 async function apiError(status: number, file?: string): Promise<ApiError> {
   const body =
     file === undefined
-      ? { code: "INTERNAL", reason: "boom" }
+      ? { code: "INTERNAL" as const, reason: "boom" }
       : decodeApiErrorBody(await Bun.file(join(GOLDEN, file)).json());
   return new ApiError(status, body);
 }
@@ -278,9 +278,9 @@ describe("TestWatch", () => {
       assert: (h) => expect(h.loadCount()).toBe(1),
     },
     {
-      name: "GET answers 401: failed with UNAUTHENTICATED",
+      name: "GET answers 404: failed with NOT_FOUND",
       act: async (h) => {
-        await h.reject(await apiError(401, "error/UNAUTHENTICATED.json"));
+        await h.reject(await apiError(404, "error/NOT_FOUND.json"));
         jest.advanceTimersByTime(10_000);
       },
       assert: (h) => {
@@ -288,7 +288,7 @@ describe("TestWatch", () => {
         expect(last?.status).toBe("failed");
         if (last?.status === "failed") {
           expect(last.error).toBeInstanceOf(ApiError);
-          expect(last.error instanceof ApiError && last.error.body.code).toBe("UNAUTHENTICATED");
+          expect(last.error instanceof ApiError && last.error.body.code).toBe("NOT_FOUND");
         }
         expect(h.source.closed).toBe(true);
         expect(h.loadCount()).toBe(1);

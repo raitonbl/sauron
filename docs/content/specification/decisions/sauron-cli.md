@@ -128,13 +128,9 @@ The configuration holds exactly one repository and any number of named engines, 
 
 ### Decision
 
-GitLab, GitHub and Argo Workflows are compiled into the CLI and run in process. A Git host and an engine are separate contracts, and each scenario's driver pairs the two.
+GitLab, GitHub and Argo Workflows are compiled into the CLI and run in process. A Git host and an engine are separate contracts: the Git host is the one repository a scenario changes, and the engine runs its workflows. An engine that is the repository's own CI also reacts to the Git events the scenario causes, and may start a workflow on a merge request. Each scenario's driver pairs the configured repository with the selected engine, and nothing else combines them.
 
-{% <devlab.details summary="For engineers"> %}
-The providers are built in as `builtin/gitlab`, `builtin/github` and `builtin/argo`. The contracts stay apart: `integration/service` exposes `Repository`, the one Git host, and `Engine`, what runs workflows, with `GitEngine` embedding `Engine` for the repository's own CI, and `MergeRequestStarter` for an engine that starts a workflow on a merge request. Only `integration/builtin` combines them, in `builtin.Driver`.
-{% </devlab.details> %}
-
-The built-in tools and the providers meet only in the toolkit, and scenarios share no state.
+The built-in tools (HTTP downloads, checksums, archives, packages, images, programs and containers) and the providers never reach each other directly: a tool reads an engine's artifacts only through what the driver hands it. Scenarios share no state.
 
 ### Alternatives considered
 
@@ -144,14 +140,14 @@ Repository and Engine are separate so that one repository can pair with a differ
 
 ### Consequences
 
-- Each scenario gets one driver ({{ <ref id="cmp.int.providers" /> }}): the Git provider's CI when the engine is `$ref: repository` or none is selected; otherwise the Git provider's `Repository` paired with Argo, whose cleanup undoes the engine's workflow runs, then the repository's.
-- Argo Workflows is a plain `Engine`, not a `GitEngine`. The three Git-only sentences are bound all the same and fail with `integration.ErrNotGitEngine` when they run ({{ <ref id="REQ-F-004.3" /> }}); `sauron validate` reports them beforehand, and the vocabulary leaves them out. GitHub's CI is a `GitEngine` but no `MergeRequestStarter`: there the start on the merge request fails with `integration.ErrNoMergeRequestStart`, and is reported and left out the same way.
-- The driver factory has one switch on the repository kind and one on the engine kind. An unknown kind fails, naming it, and no kind falls back to another. Building a driver needs a repository, so `run` fails without one.
-- A provider implements only the calls to its service; the rules every provider shares are in the building blocks `lifecycle` and `expect` ({{ <ref id="cmp.int.lifecycle" /> }}). What a provider cannot do returns its `errUnsupported`, matching the list under "What each built-in integration does not support" in [The language](@/reference/language.md#the-language), but the start on a pull request: GitHub's CI has no method for it, and the sentence is refused before a provider is called.
+- Each scenario gets one driver ({{ <ref id="cmp.int.providers" /> }}): the Git host's own CI when the engine is `$ref: repository` or none is selected; otherwise the Git host paired with Argo, whose cleanup undoes the engine's workflow runs, then the repository's.
+- Argo Workflows reacts to no Git event. The three Git-only sentences are bound all the same and fail when they run, saying the engine is not the repository's CI ({{ <ref id="REQ-F-004.3" /> }}); `sauron validate` reports them beforehand, and the vocabulary leaves them out. GitHub's CI reacts to Git events but cannot start a workflow on a merge request: there that sentence fails, and is reported and left out the same way.
+- One choice on the repository kind and one on the engine kind build the driver. An unknown kind fails, naming it, and no kind falls back to another. Building a driver needs a repository, so `run` fails without one.
+- A provider implements only the calls to its service; the rules every provider shares are in common building blocks ({{ <ref id="cmp.int.lifecycle" /> }}). What a provider cannot do fails as unsupported, matching the list under "What each built-in integration does not support" in [The language](@/reference/language.md#the-language), but the start on a pull request: GitHub's CI has no method for it, and the sentence is refused before a provider is called.
 - A provider value belongs to one scenario and pushes an undo the moment it creates something; workflow runs are cancelled or stopped, never deleted.
-- Providers implement methods and never see the vocabulary: only the integration root binds the sentences.
-- A plugin is not a provider. `plugin` never imports `service` or `builtin`, and a plugin adds sentences ({{ <ref id="ADR-0004" /> }}).
-- The built-in tools and the providers never import each other; the tools reach an engine's artifacts only through `service.ArtifactSource`, which the driver embeds.
+- Providers implement calls and never see the vocabulary: the sentences are bound to those calls in one place.
+- A plugin is not a provider: it adds sentences and never implements the Git host or the engine ({{ <ref id="ADR-0004" /> }}).
+- The built-in tools and the providers never depend on each other; a tool reaches an engine's artifacts only through the driver.
 
 ## A layered CLI whose service layer binds scenarios through one contract {#adr-0008}
 
@@ -165,27 +161,25 @@ A run discovers and parses feature files, plans suites and runs them on the scen
 
 ### Decision
 
-The CLI is commands, use cases, a service layer and the integration, in that order. The service layer runs scenarios through one contract that the integration implements.
+The CLI is commands, use cases, a service layer and the integration, in that order, and each layer calls only the one below it or a contract of it. The commands read the command line and compose what each command needs. The use cases are the one entry that both the command line and the web API call. The service layer discovers and parses feature files, plans suites, runs them and schedules executions. The integration extends the language: it holds the sentences and their expressions, how a step's text is bound to a call, the built-in sentences with the Git-host and engine clients and the tools behind them, and the loading of the plugins that add sentences. Parsing and running Gherkin stay in the service layer.
 
-{% <devlab.details summary="For engineers"> %}
-The CLI is layered: `internal/cmd`, the commands; `internal/usecase`, the use cases behind the one contract `usecase.UseCase[R, O]`; `internal/service`, the service layer's contracts, implemented by `service/discovery` and `service/runner`; and `internal/integration`, the language and its binding. `internal/app` is the base graph, and only `internal/cmd` imports it. The service layer never imports the integration: the integration root implements the service layer's one binding contract, `service.ScenarioInitializer`, with which the execution service binds every scenario's steps. The service layer imports neither the commands nor the use cases, and nothing under the integration imports them. A lint rule enforces the order.
-{% </devlab.details> %}
+The service layer runs scenarios through one contract that the integration implements, the {{ <ref id="cmp.int.initializer" /> }}, and never learns a sentence, a provider or a plugin. Only the commands build the base every command shares. No layer depends on a layer above it, and a lint rule enforces the order.
 
 ### Alternatives considered
 
 **One flat package:** engine and Git-host details would leak into the run logic, and testing the service with fakes needs a contract to fake.
 
-The validate and vocabulary use cases reading the integration's SentenceCatalog directly is accepted because they only read it.
+The validate and vocabulary use cases reading the integration's catalog of sentences directly is accepted because they only read it.
 
 ### Consequences
 
-- The {{ <ref id="cmp.run.execution" /> }} runs suites without knowing a sentence, a provider or a plugin: the injected {{ <ref id="cmp.int.initializer" /> }} binds each scenario. The engine facts come back through the `ActivityReporter` the suite runner passes in, which returns nothing, so a report never fails a scenario.
-- Only the integration root and the plugin registry import `internal/service`: the root for `ScenarioInitializer`, its function types and the engine-activity values it reports, the registry for `PluginService` and the plugin descriptors.
-- The binding contract is the service layer's, not the only way in: the validate and vocabulary use cases read the integration's `SentenceCatalog` directly, and `internal/usecase` is the only importer of the integration root outside it.
-- A command adds the service packages its use cases need to its graph, so `internal/usecase` sees the service contracts only.
-- Use cases never import the command line's libraries or `internal/cmd`. The application's core never imports the command line's libraries, `internal/cmd`, `internal/usecase`, `internal/service` or `internal/integration`. A lint rule enforces each rule.
-- The scenario runner is confined: only the binding contract and its mock, `service/runner`, the integration root, `integration/runtime` and `integration/plugin` import it.
-- A command is tested through its sub-function with a mocked use case.
+- The {{ <ref id="cmp.run.execution" /> }} runs suites without knowing a sentence, a provider or a plugin: the injected scenario initializer binds each scenario. The engine facts come back through a reporter the suite runner passes in, which returns nothing, so a report never fails a scenario.
+- Inside the integration, only the binding of scenarios and the listing of the started plugins see the service layer's contracts: the first for the binding contract and the engine activity it reports, the second to describe each plugin.
+- The binding contract is the service layer's, not the only way in: the validate and vocabulary use cases read the integration's catalog of sentences directly. Outside the integration, only those use cases and the commands, which compose it, depend on it.
+- Each command composes the service implementations its use cases need, so the use cases see only the service layer's contracts.
+- The use cases never depend on the command line. The base every command shares depends on none of the commands, the use cases, the service layer or the integration. A lint rule enforces each rule.
+- What runs Gherkin is confined: only the binding contract, the service layer's runner, and the integration's binding, step runtime and plugins use it.
+- A command is tested with a fake use case.
 
 ## Parallel execution with ordered groups {#adr-0009}
 
@@ -237,7 +231,7 @@ The process has one pool with no limit, and every other pool is a part of it: on
 What only waits (an execution's run, the readers of its events, an open event stream, a run's drain and cancel watcher) runs on the pool with no limit directly, so no task waits for a task of the same limited pool or of a limited pool above it. Every limit belongs to the process, so executions share it: the web server starts every execution at once, and only their scenarios, and their plugin starts, wait for each other. The application's stop waits for every task, for at most 15 seconds. [Units of test](@/concepts/units-of-test.md) states the outcome.
 
 {% <devlab.details summary="For engineers"> %}
-`internal/app` builds the tree: the process's pool, the scenarios' and the plugins' parts at `config.MachineConcurrencyLimit()` each, and the suites' part with no limit. Its stop hook is the pool's own and is the last to stop, after everything that submits to its parts. The pool does not recover a panic, since a recovered panic in a task someone waits for would hang whoever waits; a suite's task and a plugin's start recover theirs into the task's error, so a panic still fails the run with an error. `internal/service/runner` takes the run's N slots from the scenarios' part, and refuses an N above it with `config: invalid: concurrency N: at most M`.
+The base graph builds the tree: the process's pool, the scenarios' and the plugins' parts at the machine's logical CPUs each, and the suites' part with no limit. Its stop hook is the pool's own and is the last to stop, after everything that submits to its parts. The pool does not recover a panic, since a recovered panic in a task someone waits for would hang whoever waits; a suite's task and a plugin's start recover theirs into the task's error, so a panic still fails the run with an error. The runner takes the run's N slots from the scenarios' part, and refuses an N above it with `config: invalid: concurrency N: at most M`.
 {% </devlab.details> %}
 
 ### Alternatives considered
@@ -266,7 +260,7 @@ A run tells what happens as events on a bus that its outputs subscribe to, such 
 The execution service tells what happens in a run as events on a bus. The lines on the error output and the report directory each subscribe to it.
 
 {% <devlab.details summary="For engineers"> %}
-The {{ <ref id="cmp.run.execution" /> }} publishes what happens as events on the plan's bus: `RunStartedEvent`, `GroupStartedEvent`, `FeatureStartedEvent`, `ScenarioStartedEvent`, `StepStartedEvent`, `StepProgressedEvent`, `ScenarioEngineActivityChangedEvent`, `StepFinishedEvent`, `ScenarioFinishedEvent`, `FeatureFinishedEvent`, `GroupFinishedEvent`, `RunDrainingEvent`, `RunCancellingEvent` and `RunFinishedEvent`. The bus delivers each event to every subscriber, in one global order: the execution's own subscriber, the observers its request lists, one of which `run` sets to the printer of its lines, and the report writer. The run's publish masks the secrets in an event's error before the bus delivers it.
+The {{ <ref id="cmp.run.execution" /> }} publishes what happens as events on the plan's bus: the run starting; each group, feature file, scenario and step starting; a step's progress while it waits; a change to a scenario's engine facts; each step, scenario, feature file and group finishing; the run draining, being cancelled and finishing. The bus delivers each event to every subscriber, in one global order: the execution's own subscriber, the observers its request lists, one of which `run` sets to the printer of its lines, and the report writer. The run's publish masks the secrets in an event's error before the bus delivers it.
 {% </devlab.details> %}
 
 The Commands reference states the outcome under [`sauron run`](@/reference/commands.md#sauron-run).
@@ -300,7 +294,7 @@ Scenarios in no group run in parallel, and several suites run at once in one pro
 
 `sauron run` records one trace per scenario, linked to the command's span. Under the scenario's span (`scenario <name>`) each step has a span (`step <text>`), never nested in the previous step's, and the HTTP requests and gRPC calls of a step and of the cleanup nest under them.
 
-Every span and every log line is filed by its trace id. The `TraceFileRouter` maps a trace id to the `traces.jsonl` and `logs.jsonl` of a scenario's folder; a span or a line of no open trace goes to the files at the report's root.
+Every span and every log line is filed by its trace id: a scenario's trace id maps to the `traces.jsonl` and `logs.jsonl` of a scenario's folder; a span or a line of no open trace goes to the files at the report's root.
 
 [Telemetry](@/reference/telemetry.md) and [Report directory](@/reference/report-directory.md) state the outcome.
 
@@ -330,7 +324,7 @@ A command writes to several outputs: log lines on the error output and in the re
 
 ### Decision
 
-Each command has one mask. The application's base graph builds the command's `SecretMask` from the configuration's credentials. The log lines, the spans, the errors the events carry and, in `validate`, each file's path and error mask with it, writing `***` in a secret's place, and it masks the error the command returns. The rest of an event is not masked: a step's text and a scenario's facts reach the report as they are; each line on the error output is masked as a whole. Secrets are added to it while the command runs: the plugin registry adds each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. No other code outside the tests builds a mask: a second instance would miss the secrets added to the first.
+Each command has one mask. The application's base graph builds the command's mask from the configuration's credentials. The log lines, the spans, the errors the events carry and, in `validate`, each file's path and error mask with it, writing `***` in a secret's place, and it masks the error the command returns. The rest of an event is not masked: a step's text and a scenario's facts reach the report as they are; each line on the error output is masked as a whole. Secrets are added to it while the command runs: the plugin registry adds each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. No other code outside the tests builds a mask: a second instance would miss the secrets added to the first.
 
 What may be secret is not written to the report at all: no parameter, and the configuration without its tokens, passwords or plugin settings. A sensitive setting comes only from its variable.
 
@@ -429,7 +423,7 @@ A scenario's steps change the repository and follow the engine: they push a bran
 
 ### Decision
 
-A scenario's engine facts are reported as soon as a step changes them. Through the `ActivityReporter` of the binding contract, the integration tells the execution service everything known so far while or after a step changed it; the run sends a `ScenarioEngineActivityChangedEvent` event, and the report writer rewrites that scenario's `overview.yaml`. It writes them again when the step ends.
+A scenario's engine facts are reported as soon as a step changes them. Through the reporter the binding contract hands it, the integration tells the execution service everything known so far while or after a step changed it; the run sends an event that the scenario's engine facts changed, and the report writer rewrites that scenario's `overview.yaml`. It writes them again when the step ends.
 
 {% <devlab.details summary="For engineers"> %}
 The integration binds a scenario's steps through the service layer's binding contract, which it implements; the execution service runs the scenarios and writes the report.
@@ -445,7 +439,7 @@ The integration binds a scenario's steps through the service layer's binding con
 
 - A workflow run's URL is in the scenario's `overview.yaml` while the step that found it still waits on it.
 - Each fact is left out until a step learns it: `branch`, `commit`, `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventAt`, and `workflows`, every workflow run the scenario started or found, in order, each with its `id` and `url`.
-- The `ActivityReporter` returns nothing, so a report never fails a scenario.
+- Reporting the facts returns nothing, so a report never fails a scenario.
 - The event rewrites only the scenario's `overview.yaml`: not its `bdd.txt`, nor the run's `overview.yaml`.
 - No other subscriber reads the event, so the lines on the error output show none of these facts.
 

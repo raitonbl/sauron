@@ -392,6 +392,13 @@ func TestLoad(t *testing.T) {
 			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, "/srv/collections", cfg.Web.WorkDirectory) },
 		},
 		{name: "a relative work directory", opts: []Option{WithOverrides("web.work_directory=collections")}, wantMsg: `config: invalid: web.work_directory "collections": not an absolute path or one under ~/`},
+		{name: "the web port defaults to 7878", want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 7878, cfg.Web.Port) }},
+		{
+			name: "the web port from the environment",
+			env:  map[string]string{"SAURON_WEB_PORT": "7880"},
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 7880, cfg.Web.Port) },
+		},
+		{name: "web port 0", opts: []Option{WithOverrides("web.port=0")}, wantMsg: "config: invalid: web.port 0: must be between 1 and 65535"},
 		{
 			name: "home from the environment",
 			env:  map[string]string{"SAURON_HOME": "/opt/sauron"},

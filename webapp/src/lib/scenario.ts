@@ -76,7 +76,7 @@ export interface StepStatus {
 
 // A running step's clock ticks from its start; a skipped or cancelled one never ran, so no clock.
 export function stepStatus(step: Step, now: number): StepStatus {
-  if (step.state === undefined) {
+  if (step.state === undefined || step.state === "PENDING") {
     return { word: "Not started" };
   }
   const word = STEP_WORDS[step.state];
@@ -131,6 +131,10 @@ function detail(label: string, value: string | undefined, url?: string): Detail[
 
 export function scenarioDetails(scenario: Scenario, engineName: string): readonly Detail[] {
   const engine = scenario.engine ?? {};
+  // A workflow carries only its id, already the value; several are told apart by their number.
+  const workflows = engine.workflow ?? [];
+  const workflowLabel = (i: number): string =>
+    workflows.length > 1 ? `WORKFLOW ${i + 1}` : "WORKFLOW";
   return [
     ...detail("ENGINE", engineName),
     ...detail("GROUP", scenario.executionGroup),
@@ -139,6 +143,6 @@ export function scenarioDetails(scenario: Scenario, engineName: string): readonl
     ...(engine.mergeRequest === undefined
       ? []
       : detail("MERGE REQUEST", `!${engine.mergeRequest.id}`, engine.mergeRequest.url)),
-    ...(engine.workflow ?? []).flatMap((w) => detail("WORKFLOW", `#${w.id}`, w.url)),
+    ...workflows.flatMap((w, i) => detail(workflowLabel(i), `#${w.id}`, w.url)),
   ];
 }

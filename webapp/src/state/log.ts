@@ -17,17 +17,12 @@ export function appendLog(tail: LogTail, page: Listed<LogEntry>, offset: number)
   return { lines: [...tail.lines, ...page.items], total: page.totalCount };
 }
 
-export type LogLevel = "INFO" | "WARN" | "ERROR";
-
-const LEVEL_NAMES: Readonly<Record<string, LogLevel>> = {
-  INFO: "INFO",
-  WARN: "WARN",
-  WARNING: "WARN",
-  ERROR: "ERROR",
-};
+// A level is its upper-case name; WARNING is read as WARN.
+export type LogLevel = string;
 
 export function levelOf(entry: LogEntry): LogLevel | undefined {
-  return entry.level === undefined ? undefined : LEVEL_NAMES[entry.level.toUpperCase()];
+  const level = entry.level?.toUpperCase();
+  return level === "WARNING" ? "WARN" : level;
 }
 
 export function filterLog(
@@ -49,18 +44,19 @@ export interface LevelChip {
   count: number;
 }
 
-const CHIPS: readonly [LogLevel, string][] = [
-  ["INFO", "Info"],
-  ["WARN", "Warn"],
-  ["ERROR", "Error"],
-];
+// Always shown, in severity order; any other level the lines carry follows, in the order it first appears.
+const KNOWN_LEVELS: readonly LogLevel[] = ["DEBUG", "INFO", "WARN", "ERROR"];
+
+const labelOf = (level: LogLevel): string => level.charAt(0) + level.slice(1).toLowerCase();
 
 export function levelChips(lines: readonly LogEntry[]): readonly LevelChip[] {
+  const carried = lines.map(levelOf).filter((l): l is LogLevel => l !== undefined && l !== "");
+  const levels = [...new Set([...KNOWN_LEVELS, ...carried])];
   return [
     { level: undefined, label: "All", count: lines.length },
-    ...CHIPS.map(([level, label]) => ({
+    ...levels.map((level) => ({
       level,
-      label,
+      label: labelOf(level),
       count: filterLog(lines, level, "").length,
     })),
   ];

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -32,10 +33,10 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 		flags   configFlags
 	)
 	c := &cobra.Command{
-		Use:   "run <path> <report-dir>",
-		Short: "Run the scenarios of a feature file (.feature) or of the feature files of a collection (a folder), and write their report to <report-dir>",
-		Args: cobra.MatchAll(cobra.ExactArgs(2), func(_ *cobra.Command, args []string) error {
-			if args[1] == "" {
+		Use:   "run <path> [<report-dir>]",
+		Short: "Run the scenarios of a feature file (.feature) or of the feature files of a collection (a folder), and write their report to <report-dir>, or to a new temporary folder without one",
+		Args: cobra.MatchAll(cobra.RangeArgs(1, 2), func(_ *cobra.Command, args []string) error {
+			if len(args) == 2 && args[1] == "" {
 				return errNoReportDir
 			}
 			return nil
@@ -48,7 +49,10 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			req := usecase.RunRequest{Path: args[0], ReportDirectory: args[1]}
+			req := usecase.RunRequest{Path: args[0]}
+			if len(args) == 2 {
+				req.ReportDirectory = args[1]
+			}
 			return run(c.Context(), c.OutOrStdout(), c.ErrOrStderr(), build, cfg, req, refresh, o.drain)
 		},
 	}
@@ -64,6 +68,7 @@ type runDeps struct {
 	Validate usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]
 	Run      usecase.UseCase[usecase.RunRequest, usecase.RunResult]
 	Mask     *config.SecretMask
+	Cfg      config.Configuration
 }
 
 // Running is published only while the run use case executes: before and after it, a first signal
@@ -74,7 +79,8 @@ func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg
 	}, fx.Options(newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(d.stepGroups())), fx.Options(opts...)), app.WithTracing()))
 }
 
-// Progress lines go to errOut; the closing line goes to out, once the run has started.
+// Progress lines go to errOut; the closing line goes to out, once the run has started. Without a report directory,
+// it makes a temporary one, announces it on errOut, and removes it when the run never started.
 func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req usecase.RunRequest, refresh time.Duration, d *drain) error {
 	validation, err := deps.Validate.Execute(ctx, usecase.ValidateRequest{Path: req.Path})
 	if err != nil {
@@ -82,6 +88,16 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	}
 	if !validation.Valid() {
 		return errors.Join(errInvalidFeatures, components.WriteValidation(errOut, validation))
+	}
+	made := req.ReportDirectory == ""
+	if made {
+		if req.ReportDirectory, err = os.MkdirTemp("", deps.Cfg.ReportDirectoryPattern()); err != nil {
+			return fmt.Errorf("report directory: %w", err)
+		}
+		// Announced before the run, so a run that fails midway has still said where its report is.
+		if _, werr := io.WriteString(errOut, deps.Mask.Mask("Report: "+req.ReportDirectory+"\n")); werr != nil {
+			return errors.Join(fmt.Errorf("print report directory: %w", werr), removeReportDirectory(req.ReportDirectory))
+		}
 	}
 	printer := newRunPrinter(errOut, refresh, deps.Mask)
 	defer printer.Close()
@@ -95,6 +111,9 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	})
 	closing := printer.ClosingLine()
 	if closing == "" {
+		if made {
+			return errors.Join(err, removeReportDirectory(req.ReportDirectory))
+		}
 		return err
 	}
 	// No heartbeat may follow the closing output.
@@ -108,6 +127,13 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 		return errors.Join(err, printErr)
 	case result.FinalState != service.ExecutionStateComplete:
 		return errScenariosFailed
+	}
+	return nil
+}
+
+func removeReportDirectory(dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("remove report directory: %w", err)
 	}
 	return nil
 }

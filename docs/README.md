@@ -20,7 +20,7 @@ docs/
 ├── adr/                  unpublished engineering records, indexed by the root DECISIONS.md; Zola never reads them
 ├── static/diagrams/      the rendered SVGs, committed
 ├── static/fonts/         the seven latin faces and their licences; static/logo.png, static/favicon.png: the mark and the favicon
-├── static/api/           the CLI's JSON Schemas, copied from cli/api/ so each is served at its $id, generated (see Commands)
+├── static/api/           the CLI's JSON Schemas and the web API's OpenAPI contract (web/v1/openapi.yaml), copied from cli/api/ so each is served at its $id, generated (see Commands)
 ├── vocabulary/           gitlab.yaml, github.yaml: credential-free configurations for `sauron export vocabulary`
 ├── data/glossary.toml    the glossary's terms, which the glossary and term components render (see Components in content)
 ├── data/vocabulary/      the four vocabulary documents the Language reference is built from, generated (see Vocabulary)
@@ -29,7 +29,7 @@ docs/
 └── scripts/              check.py (the checker) and check_test.py
 ```
 
-Generated and git-ignored: `public/` (the built site), `data/vocabulary/` (the vocabulary documents), `data/reference/` (the commands and configuration documents), `static/api/` (the CLI's schemas) and `scripts/__pycache__/` (the bytecode Python writes for the checker's tests).
+Generated and git-ignored: `public/` (the built site), `data/vocabulary/` (the vocabulary documents), `data/reference/` (the commands and configuration documents), `static/api/` (the CLI's schemas and the web API's contract) and `scripts/__pycache__/` (the bytecode Python writes for the checker's tests).
 
 ## Commands
 
@@ -45,7 +45,7 @@ make docs/reference    # builds the CLI the same way, then the commands and the 
 make docs/api          # clears static/api/, then copies cli/api/ into it as it is
 ```
 
-`build`, `serve` and `check` run `vocabulary` and `reference` first, because the Language reference loads the vocabulary documents, the Commands and Configuration references load the reference documents, and Zola fails without them; so the three need Go as well, to build the CLI. They run `api` too: Zola copies `static/` to the site's root, so each schema under `cli/api/` is served at its `$id`, and the Vocabulary document and Commands references link them. They refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
+`build`, `serve` and `check` run `vocabulary` and `reference` first, because the Language reference loads the vocabulary documents, the Commands and Configuration references load the reference documents, and Zola fails without them; so the three need Go as well, to build the CLI. They run `api` too: Zola copies `static/` to the site's root, so each schema under `cli/api/` is served at its `$id`, and the Vocabulary document and Commands references link them; the web API's contract, `cli/api/web/v1/openapi.yaml`, is served at `api/web/v1/openapi.yaml`, and the Web app page links it. They refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
 
 `python3 docs/scripts/check.py` runs rules R1 to R19 and takes `--only R5,R6` (those rules only), `--list-ids` (every defined ID, one per line: records, criteria, features and elements) and `--complete` (adds R4: every functional requirement is linked from a feature, every non-functional requirement from a feature, control or ADR). `make docs/check` passes `--complete`, so a requirement nothing delivers fails it. R4 runs only with `--complete`, so its rules are named as `--complete --only R4,R7`. R18 reads files outside `content/`: every link to `base_url` in the READMEs, the CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md`, `DECISIONS.md` and `docs/adr/*.md` (this file and `docs/CONSTITUTION.md` included) must name a page or a section of `content/`, and its fragment an explicit heading id, a record or criterion anchor or an element ID of that page. R1, R11 and R15 also read `data/glossary.toml`: each term has a unique `id` (`[a-z0-9-]+`), a `term` and a `short`, and only an optional `page` besides, an `@/` path to a page whose `#anchor`, when given, is an explicit id of that page; its terms and shorts hold no placeholder and point at no file of the repository. R19 reads `webapp/src/styles/tokens.css`, and each custom property of the `app-dark`, `app-light` and `app-base` mixins of `sass/site.scss` must have that block's value. The checker's tests run alone from `docs/`: `python3 -m unittest scripts/check_test.py`.
 

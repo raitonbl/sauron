@@ -10,7 +10,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// Logs the path alone: the printed URL's query holds the session token.
+// Logs the path alone, never the query.
 func requestLog(log *zap.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()

@@ -6,7 +6,8 @@ interface LinkProps {
   to: Route;
   children: ReactNode;
   className?: string;
-  current?: boolean;
+  // "page" when the link is the page shown, "true" when the page shown is within the link's section.
+  current?: "page" | "true";
 }
 
 // A plain left click navigates in place; any other click keeps the browser's own behaviour.
@@ -22,12 +23,7 @@ export function Link({ to, children, className, current }: LinkProps): JSX.Eleme
     }
   };
   return (
-    <a
-      href={pathOf(to)}
-      className={className}
-      aria-current={current === true ? "page" : undefined}
-      onClick={onClick}
-    >
+    <a href={pathOf(to)} className={className} aria-current={current} onClick={onClick}>
       {children}
     </a>
   );

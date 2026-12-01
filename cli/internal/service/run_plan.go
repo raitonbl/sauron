@@ -6,6 +6,8 @@ type RunPlan struct {
 	ID   string
 	Name string
 	Path string
+	// When set, Path is read only through this directory, opened for the whole run; "" reads Path as it is.
+	WorkDirectory string
 	// An absent ReportDirectory is created and a non-empty one refuses the run; "" writes no report.
 	ReportDirectory string
 	// The bus the run publishes on; the runner closes it once it has published its end.

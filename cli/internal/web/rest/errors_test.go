@@ -32,7 +32,7 @@ func TestStatusOf(t *testing.T) {
 		{name: usecase.CodeInvalidParameterName, err: invalid(usecase.CodeInvalidParameterName), want: http.StatusBadRequest},
 		{name: codeAttributeNotPatchable, err: invalid(codeAttributeNotPatchable), want: http.StatusBadRequest},
 		{name: usecase.CodeInvalidStateTransition, err: invalid(usecase.CodeInvalidStateTransition), want: http.StatusBadRequest},
-		{name: codeUnauthenticated, err: Unauthenticated(), want: http.StatusUnauthorized},
+		{name: codeUnsupportedMediaType, err: UnsupportedMediaType("the body must be application/json"), want: http.StatusUnsupportedMediaType},
 		{name: codeForbiddenOrigin, err: ForbiddenOrigin(), want: http.StatusForbidden},
 		{name: usecase.CodeNotFound, err: &usecase.Error{Kind: usecase.ErrorKindNotFound, Code: usecase.CodeNotFound}, want: http.StatusNotFound},
 		{name: usecase.CodeExecutionNameTaken, err: conflict(usecase.CodeExecutionNameTaken), want: http.StatusConflict},
@@ -123,7 +123,7 @@ func TestWriteErrors(t *testing.T) {
 		{name: usecase.CodeInvalidParameterName, err: invalid(usecase.CodeInvalidParameterName, "a parameter name is not valid", "1version"), wantStatus: http.StatusBadRequest},
 		{name: codeAttributeNotPatchable, err: invalid(codeAttributeNotPatchable, "only state can be changed", "name"), wantStatus: http.StatusBadRequest},
 		{name: usecase.CodeInvalidStateTransition, err: invalid(usecase.CodeInvalidStateTransition, "the state can only be changed to CANCELLING", ""), wantStatus: http.StatusBadRequest},
-		{name: codeUnauthenticated, err: Unauthenticated(), wantStatus: http.StatusUnauthorized},
+		{name: codeUnsupportedMediaType, err: UnsupportedMediaType("the body must be application/json"), wantStatus: http.StatusUnsupportedMediaType},
 		{name: codeForbiddenOrigin, err: ForbiddenOrigin(), wantStatus: http.StatusForbidden},
 		{name: usecase.CodeNotFound, err: &usecase.Error{Kind: usecase.ErrorKindNotFound, Code: usecase.CodeNotFound, Reason: "no execution has this id"}, wantStatus: http.StatusNotFound},
 		{name: usecase.CodeExecutionNameTaken, err: conflict(usecase.CodeExecutionNameTaken, "the name is used by a live execution"), wantStatus: http.StatusConflict},
@@ -177,7 +177,7 @@ func TestWriteErrorsWritesNothing(t *testing.T) {
 	}{
 		{name: "cancelled", ctx: gone, handler: failWith(context.Canceled), wantStatus: http.StatusOK},
 		{name: "cancelled and wrapped", ctx: gone, handler: failWith(fmt.Errorf("list: %w", context.Canceled)), wantStatus: http.StatusOK},
-		{name: "a refusal to a client that is gone", ctx: gone, handler: failWith(Unauthenticated()), wantStatus: http.StatusOK},
+		{name: "a refusal to a client that is gone", ctx: gone, handler: failWith(ForbiddenOrigin()), wantStatus: http.StatusOK},
 		{
 			name: "a use case cancelled on its own while the client waits", ctx: live, handler: failWith(fmt.Errorf("list: %w", context.Canceled)),
 			wantStatus: http.StatusInternalServerError, wantBody: `{"code":"INTERNAL","reason":"an internal error occurred","message":"list: context canceled"}`,
@@ -208,7 +208,7 @@ func TestWriteErrorsWritesNothing(t *testing.T) {
 		{
 			name: "the last error wins", ctx: live,
 			handler: func(c *gin.Context) {
-				fail(c, Unauthenticated())
+				fail(c, UnsupportedMediaType("the body must be application/json"))
 				fail(c, ForbiddenOrigin())
 			},
 			wantStatus: http.StatusForbidden, wantBody: `{"code":"FORBIDDEN_ORIGIN","reason":"the request came from another origin"}`,

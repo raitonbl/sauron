@@ -439,6 +439,12 @@
   cursor: pointer;
 }
 
+/* A long name wraps; title still gives it whole on hover. */
+.wizard-collection-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .wizard-collection:has(input:checked) {
   background: var(--accent-bg);
 }
@@ -1347,9 +1353,10 @@
   font-family: var(--font-mono);
 }
 
+/* --running-text keeps body text at 4.5:1 or more on the running panel (6.4:1 light, 8.6:1 dark). */
 .step-progress {
   font-size: 14px;
-  color: var(--running);
+  color: var(--running-text);
 }
 
 .step-outcome {

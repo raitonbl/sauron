@@ -11,7 +11,7 @@ Each module has its own constitution. Its rules add to these and, within its mod
 ### Mandatory
 
 - **A workflow's top level grants `contents: read`;** a job widens only what it needs (review).
-- **The web server binds loopback only,** checks Host and Origin, requires the session before any API route, and answers every response with the content security policy `default-src 'self'` (`TestSecurity`; `scanBundle`).
+- **The web server binds loopback only,** checks Host and Origin, refuses a body that changes state unless it is JSON, and answers every response with the content security policy `default-src 'self'` (`TestSecurity`; `scanBundle`).
 - **A secret never leaves unmasked:** not in the output, the events, an error or a result (`TestNewMaskedPublishMasks`).
 
 ### Recommended

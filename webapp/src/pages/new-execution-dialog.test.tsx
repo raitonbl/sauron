@@ -194,6 +194,25 @@ describe("TestNewExecutionDialog", () => {
     expect(fieldText(concurrency)).toContain("above the limit of 10");
   });
 
+  test.each<[string]>([["blank name: Next still validates, Start waits, the error is on Name"]])(
+    "%s",
+    async () => {
+      // Arrange
+      renderDialog();
+      await fillDetails("", "billing");
+      // Act
+      await click("Next");
+      // Assert
+      expect(currentStep()).toContain("Configuration");
+      expect(stepItem("Details").dataset.error).toBe("true");
+      expect(button("Start").disabled).toBe(true);
+      await click("Back");
+      await click("Back");
+      expect(fieldText(textbox("Name"))).toContain("is required");
+      expect(textbox("Name").getAttribute("aria-invalid")).toBe("true");
+    },
+  );
+
   test.each<[string]>([["free name: navigates to the execution"]])("%s", async () => {
     // Arrange
     const navigate = jest.fn((_to: Route) => {});
@@ -209,4 +228,37 @@ describe("TestNewExecutionDialog", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
     expect(navigate).toHaveBeenCalledWith({ page: "execution", executionId: created.id });
   });
+
+  test.each<[string]>([["validation in flight: the picker is locked until it answers"]])(
+    "%s",
+    async () => {
+      // Arrange
+      let answer: (validation: unknown) => void = () => {};
+      const client = {
+        ...fakeClient(),
+        validate: () => new Promise((resolve) => (answer = resolve)).then(decodeValidation),
+      } as unknown as ApiClient;
+      render(
+        <NewExecutionDialog client={client} info={info} onClose={() => {}} navigate={() => {}} />,
+      );
+      type(textbox("Name"), "Release check");
+      await act(async () => {
+        button("Choose").click();
+      });
+      fireEvent.click(await screen.findByRole("radio", { name: "billing", ...hidden }));
+      type(textbox("Report"), "/home/dev/cli/reports/release-check");
+      // Act
+      await act(async () => {
+        button("Next").click();
+      });
+      const locked = [button("Choose"), ...screen.getAllByRole("radio", hidden)].map((e) =>
+        e.matches(":disabled"),
+      );
+      const ok = await golden("validation-ok.json");
+      await act(async () => answer(ok));
+      // Assert
+      expect(locked).toEqual([true, true, true, true]);
+      expect(currentStep()).toContain("Files");
+    },
+  );
 });

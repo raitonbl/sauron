@@ -16,7 +16,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/web/rest"
 )
 
-func TestRequestLogNeverHoldsTheToken(t *testing.T) {
+func TestRequestLogNeverHoldsTheQuery(t *testing.T) {
 	// Arrange
 	core, logs := observer.New(zapcore.DebugLevel)
 	engine := gin.New()
@@ -24,7 +24,7 @@ func TestRequestLogNeverHoldsTheToken(t *testing.T) {
 	engine.NoRoute(func(c *gin.Context) { c.String(http.StatusOK, "ok") })
 
 	// Act
-	for _, target := range []string{"/?token=tok-unique", "/api/v1/info"} {
+	for _, target := range []string{"/?executionId=q-unique", "/api/v1/info"} {
 		engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, target, nil))
 	}
 
@@ -38,8 +38,7 @@ func TestRequestLogNeverHoldsTheToken(t *testing.T) {
 		assert.EqualValues(t, http.StatusOK, fields["status"])
 		assert.Contains(t, fields, "duration")
 		text := entries[i].Message + fmt.Sprint(fields)
-		assert.NotContains(t, text, "tok-unique")
-		assert.NotContains(t, text, "token=")
+		assert.NotContains(t, text, "q-unique")
 	}
 }
 

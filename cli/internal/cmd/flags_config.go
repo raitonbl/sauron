@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"strconv"
+
 	"github.com/spf13/pflag"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
@@ -16,6 +18,8 @@ type configFlags struct {
 	parameters         []string
 	concurrency        int
 	hasConcurrencyFlag bool
+	port               int
+	hasPort            bool
 }
 
 func (f *configFlags) bindSource(flags *pflag.FlagSet, build config.BuildInfo) {
@@ -48,7 +52,12 @@ func (f *configFlags) bindConcurrency(flags *pflag.FlagSet) {
 	f.hasConcurrencyFlag = true
 }
 
-// The --repository-* flags come after --set, so they win over it.
+func (f *configFlags) bindPort(flags *pflag.FlagSet) {
+	flags.IntVar(&f.port, "port", config.DefaultWebPort, "the port of 127.0.0.1 the web app listens on, over web.port")
+}
+
+// The --repository-* and --port flags come after --set, so they win over it. hasPort is set once the flags are
+// parsed: an unset --port leaves web.port alone.
 func (f configFlags) options() []config.Option {
 	opts := []config.Option{
 		config.WithFile(f.file),
@@ -56,6 +65,9 @@ func (f configFlags) options() []config.Option {
 		config.WithOverrides(f.repositoryOverrides()...),
 		config.WithEngine(f.engine),
 		config.WithParameters(f.parameters...),
+	}
+	if f.hasPort {
+		opts = append(opts, config.WithOverrides("web.port="+strconv.Itoa(f.port)))
 	}
 	if f.hasConcurrencyFlag {
 		opts = append(opts, config.WithConcurrency(f.concurrency))

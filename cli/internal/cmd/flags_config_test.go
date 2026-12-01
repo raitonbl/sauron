@@ -210,3 +210,43 @@ func TestLoadConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigFlagsLoadWebPort(t *testing.T) {
+	tests := []struct {
+		name     string
+		env      string
+		args     []string
+		wantPort int
+		wantMsg  string
+	}{
+		{name: "the default", wantPort: 7878},
+		{name: "the environment over the default", env: "7880", wantPort: 7880},
+		{name: "the key over the environment", env: "7880", args: []string{"--set", "web.port=7000"}, wantPort: 7000},
+		{name: "--port over the key", env: "7880", args: []string{"--set", "web.port=7000", "--port", "7879"}, wantPort: 7879},
+		{name: "--port 0", args: []string{"--port", "0"}, wantMsg: "config: invalid: web.port 0: must be between 1 and 65535"},
+		{name: "--port above 65535", args: []string{"--port", "65536"}, wantMsg: "config: invalid: web.port 65536: must be between 1 and 65535"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			t.Setenv("SAURON_WEB_PORT", tt.env)
+			var flags configFlags
+			set := pflag.NewFlagSet("test", pflag.ContinueOnError)
+			flags.bindSource(set, build)
+			flags.bindPort(set)
+			require.NoError(t, set.Parse(append([]string{"--config", writeConfig(t, specGitLab)}, tt.args...)))
+			flags.hasPort = set.Changed("port")
+
+			// Act
+			cfg, err := flags.load(build)
+
+			// Assert
+			if tt.wantMsg != "" {
+				assert.ErrorContains(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPort, cfg.Web.Port)
+		})
+	}
+}

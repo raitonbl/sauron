@@ -6,9 +6,9 @@ import (
 	"maps"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -28,37 +28,34 @@ func TestNewRouter(t *testing.T) {
 		name       string
 		method     string
 		target     string
-		cookie     string
 		header     http.Header
 		wantStatus int
 		wantCode   string
 		wantPage   bool
 		wantBody   string
 	}{
-		{name: "an API route", method: http.MethodGet, target: "/api/v1/info", cookie: cookie, wantStatus: http.StatusOK},
-		{name: "unknown API path", method: http.MethodGet, target: "/api/v1/nope", cookie: cookie, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
-		{name: "trailing slash", method: http.MethodGet, target: "/api/v1/info/", cookie: cookie, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
+		{name: "an API route", method: http.MethodGet, target: "/api/v1/info", wantStatus: http.StatusOK},
+		{name: "unknown API path", method: http.MethodGet, target: "/api/v1/nope", wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
+		{name: "trailing slash", method: http.MethodGet, target: "/api/v1/info/", wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
 		{
-			name: "wrong method", method: http.MethodPost, target: "/api/v1/info", cookie: cookie,
+			name: "wrong method", method: http.MethodPost, target: "/api/v1/info",
 			header: http.Header{"Content-Type": {"application/json"}}, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND",
 		},
-		{name: "a client-side route", method: http.MethodGet, target: "/execution/01J", cookie: cookie, wantStatus: http.StatusOK, wantPage: true},
-		{name: "the root", method: http.MethodGet, target: "/", cookie: cookie, wantStatus: http.StatusOK, wantPage: true},
-		{name: "no cookie on the page", method: http.MethodGet, target: "/", wantStatus: http.StatusOK, wantPage: true},
-		{name: "a panic is a masked 500", method: http.MethodGet, target: "/api/v1/execution/panic", cookie: cookie, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL", wantBody: "***"},
+		{name: "a client-side route", method: http.MethodGet, target: "/execution/01J", wantStatus: http.StatusOK, wantPage: true},
+		{name: "the root", method: http.MethodGet, target: "/", wantStatus: http.StatusOK, wantPage: true},
+		{name: "a panic is a masked 500", method: http.MethodGet, target: "/api/v1/execution/panic", wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL", wantBody: "***"},
 		{
-			name: "forwarded headers are ignored", method: http.MethodGet, target: "/api/v1/info", cookie: cookie,
+			name: "forwarded headers are ignored", method: http.MethodGet, target: "/api/v1/info",
 			header: http.Header{"X-Forwarded-For": {"10.0.0.1"}, "X-Forwarded-Host": {"evil.example"}}, wantStatus: http.StatusOK,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			engine, err := newRouter(testPort, testToken, newFixture(t), testMask, zap.NewNop(), page)
+			engine, err := newRouter(testPort, newFixture(t), testMask, zap.NewNop(), page)
 			require.NoError(t, err)
 			req := httptest.NewRequest(tt.method, tt.target, strings.NewReader("{}"))
 			req.Host = testHost
-			req.Header.Set("Cookie", tt.cookie)
 			maps.Copy(req.Header, tt.header)
 			rec := httptest.NewRecorder()
 
@@ -77,25 +74,12 @@ func TestNewRouter(t *testing.T) {
 	}
 }
 
-func startServer(t *testing.T) *Server {
+func startServer(t *testing.T, cfg Config) *Server {
 	t.Helper()
-	s := &Server{api: newFixture(t), mask: testMask, log: zap.NewNop()}
+	s := &Server{api: newFixture(t), cfg: cfg, mask: testMask, log: zap.NewNop()}
 	require.NoError(t, s.start(t.Context()))
 	t.Cleanup(func() { _ = s.stop(t.Context()) })
 	return s
-}
-
-func signedInClient(t *testing.T, s *Server) *http.Client {
-	t.Helper()
-	jar, err := cookiejar.New(nil)
-	require.NoError(t, err)
-	client := &http.Client{Jar: jar}
-	resp, err := client.Get(s.URL())
-	require.NoError(t, err)
-	_ = resp.Body.Close()
-	require.Equal(t, "/", resp.Request.URL.Path)
-	require.Empty(t, resp.Request.URL.RawQuery)
-	return client
 }
 
 func get(t *testing.T, client *http.Client, target string) (*http.Response, string) {
@@ -110,26 +94,24 @@ func get(t *testing.T, client *http.Client, target string) (*http.Response, stri
 
 func TestServer(t *testing.T) {
 	// Arrange
-	s := startServer(t)
-	other := startServer(t)
+	s := startServer(t, Config{})
+	other := startServer(t, Config{})
 	u, err := url.Parse(s.URL())
 	require.NoError(t, err)
 	base := "http://" + u.Host
 
 	// Act
-	client := signedInClient(t, s)
+	client := http.DefaultClient
 	info, _ := get(t, client, base+"/api/v1/info")
-	anonymous, _ := get(t, http.DefaultClient, base+"/api/v1/info")
 	route, routeBody := get(t, client, base+"/execution/01J")
 	unknown, unknownBody := get(t, client, base+"/api/v1/nope")
 	stopErr := s.stop(t.Context())
 	_, dialErr := net.Dial("tcp", u.Host)
 
 	// Assert
-	assert.Regexp(t, `^http://127\.0\.0\.1:\d+/\?token=\S{26,}$`, s.URL())
+	assert.Regexp(t, `^http://127\.0\.0\.1:\d+/$`, s.URL())
 	assert.Equal(t, "127.0.0.1", u.Hostname())
 	assert.Equal(t, http.StatusOK, info.StatusCode)
-	assert.Equal(t, http.StatusUnauthorized, anonymous.StatusCode)
 	assert.Equal(t, http.StatusOK, route.StatusCode)
 	assert.Contains(t, route.Header.Get("Content-Type"), "text/html")
 	assert.NotContains(t, routeBody, `"code"`)
@@ -143,8 +125,8 @@ func TestServer(t *testing.T) {
 
 func TestServerStopEndsOpenEventStreams(t *testing.T) {
 	// Arrange
-	s := startServer(t)
-	client := signedInClient(t, s)
+	s := startServer(t, Config{})
+	client := http.DefaultClient
 	u, err := url.Parse(s.URL())
 	require.NoError(t, err)
 	resp, err := client.Get("http://" + u.Host + "/api/v1/event")
@@ -166,7 +148,7 @@ func TestServerStopEndsOpenEventStreams(t *testing.T) {
 
 func TestServerStopClosesIdleConnections(t *testing.T) {
 	// Arrange
-	s := startServer(t)
+	s := startServer(t, Config{})
 	u, err := url.Parse(s.URL())
 	require.NoError(t, err)
 	conn, err := net.Dial("tcp", u.Host)
@@ -181,4 +163,41 @@ func TestServerStopClosesIdleConnections(t *testing.T) {
 	// Assert
 	assert.NoError(t, stopErr)
 	assert.Less(t, elapsed, shutdownGrace+time.Second)
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	port := ln.Addr().(*net.TCPAddr).Port
+	require.NoError(t, ln.Close())
+	return port
+}
+
+func TestServerStartListensOnTheConfiguredPort(t *testing.T) {
+	// Arrange
+	port := freePort(t)
+
+	// Act
+	s := startServer(t, Config{Port: port})
+
+	// Assert
+	assert.Equal(t, "http://127.0.0.1:"+strconv.Itoa(port)+"/", s.URL())
+}
+
+func TestServerStartRefusesAPortInUse(t *testing.T) {
+	// Arrange
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = taken.Close() }()
+	port := taken.Addr().(*net.TCPAddr).Port
+	s := &Server{api: newFixture(t), cfg: Config{Port: port}, mask: testMask, log: zap.NewNop()}
+
+	// Act
+	err = s.start(t.Context())
+
+	// Assert
+	assert.ErrorIs(t, err, syscall.EADDRINUSE)
+	assert.ErrorContains(t, err, "listen on 127.0.0.1:"+strconv.Itoa(port)+": ")
+	assert.Empty(t, s.URL())
 }

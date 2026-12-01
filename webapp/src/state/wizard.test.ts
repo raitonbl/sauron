@@ -4,6 +4,7 @@ import { ApiError } from "../api/client";
 import { decodeApiErrorBody, decodeInfo, decodeValidation } from "../api/decoders";
 import type { ApiErrorBody, Info, Validation } from "../api/types";
 import {
+  canStart,
   featureText,
   filesSummary,
   filterCollections,
@@ -77,6 +78,20 @@ describe("TestWizardReducer", () => {
       filled({ formError: "old" }),
       { type: "next" },
       { step: "details", busy: true, formError: undefined },
+    ],
+    [
+      "next on details with a blank name and report: both flagged, the validation still runs",
+      filled({ name: "  ", reportDirectory: "", fieldErrors: { collection: ["missing"] } }),
+      { type: "next" },
+      {
+        step: "details",
+        busy: true,
+        fieldErrors: {
+          collection: ["missing"],
+          name: ["is required"],
+          reportDirectory: ["is required"],
+        },
+      },
     ],
     [
       "validated OK moves to files",
@@ -223,6 +238,24 @@ describe("TestWizardReducer", () => {
       expect(after[key as keyof WizardState]).toEqual(value);
     }
     expect(state).toEqual(before);
+  });
+});
+
+describe("TestCanStart", () => {
+  const ready = (): WizardState => filled({ step: "configuration", validation: ok });
+  test.each<[string, WizardState, boolean]>([
+    ["OK and every required field", ready(), true],
+    ["blank name: the server would refuse it", { ...ready(), name: " " }, false],
+    ["empty report directory", { ...ready(), reportDirectory: "" }, false],
+    ["files not OK", { ...ready(), validation: invalid }, false],
+    ["busy", { ...ready(), busy: true }, false],
+    ["concurrency below 1", { ...ready(), maximumConcurrency: 0 }, false],
+  ])("%s", (_, state, want) => {
+    // Arrange
+    // Act
+    const got = canStart(state);
+    // Assert
+    expect(got).toBe(want);
   });
 });
 

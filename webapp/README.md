@@ -26,7 +26,7 @@ Three layers, each testable without the one above:
 2. `src/state` and `src/lib` hold pure functions: the event reducers, formatters, the router, the theme choice and link checks.
 3. `src/pages` and `src/components` render what hooks hand them. `src/hooks` is the only code that touches `history`, `localStorage`, timers, `watch` and the client.
 
-`App` reads `GET /info` first. While it loads, the Loading page shows; a 401 shows the session-ended text, any other failure "Sauron is not answering." with Retry. Once it answers, `AppShell` (header, navigation, theme toggle) draws the page of the current route.
+`App` reads `GET /info` first. While it loads, the Loading page shows; a failure shows "Sauron is not answering." with Retry. Once it answers, `AppShell` (header, navigation, theme toggle) draws the page of the current route.
 
 ### Routes
 
@@ -86,7 +86,7 @@ Run them from the repo root (the root `Makefile` delegates to `webapp/Makefile`)
 ```sh
 make webapp/install    # bun install --frozen-lockfile
 make webapp/build      # the bundle into cli/internal/web/app/static, the licences, then tests/bundle.test.ts
-make webapp/lint       # tsc --noEmit, then biome ci
+make webapp/lint       # src/api/openapi.ts up to date, tsc --noEmit, then biome ci
 make webapp/test       # bun test src dev scripts
 make webapp/dev        # the dev server, proxying /api to a running sauron
 make webapp/fixtures   # the dev server, answering /api from the golden fixtures
@@ -102,15 +102,11 @@ The dev server (`dev/server.ts`) listens on `http://127.0.0.1:3000`. It serves t
 ### Against a running sauron
 
 ```sh
-make webapp/dev SAURON_URL='<the URL sauron prints>'
+make webapp/dev                                   # the sauron on http://127.0.0.1:7878
+make webapp/dev SAURON_URL='http://127.0.0.1:7879/' # one on another port
 ```
 
-The server refuses to start without `SAURON_URL`. It opens that URL once, the way a browser does, and keeps the session cookie from the answer. It then forwards every `/api` request to that sauron with the same method, path, query and body, and rewrites three headers, because sauron accepts only its own:
-
-- `Host` and `Origin` become sauron's.
-- `Cookie` becomes the session cookie.
-
-Answers stream back as they arrive, so the event stream flows. Any `Set-Cookie` is removed.
+The server forwards every `/api` request to that sauron with the same method, path, query and body, and rewrites `Host` and `Origin` to sauron's, because sauron accepts only its own. Answers stream back as they arrive, so the event stream flows.
 
 ### Against the golden fixtures
 
@@ -157,9 +153,9 @@ The licences of the runtime packages (the three font families, `react`, `react-d
 
 ## The API contract
 
-The types of `src/api/types.ts` are written by hand from the REST API the server answers (its resources, its errors and the event stream), as the golden fixtures below show it. Every response passes a decoder of `src/api/decoders.ts` before the app reads it: a decoder narrows `unknown` into its type, drops keys the type does not name, and throws a `DecodeError` naming the path of a bad value (`execution.scenarioCount.PASSED: expected number`).
+`src/api/openapi.ts` is generated from the web API's contract, `cli/api/web/v1/openapi.yaml`, by `bun run openapi` (openapi-typescript, which runs on TypeScript 5's compiler API through the `typescript5` alias, since TypeScript 7 has none); never edit it by hand. `make webapp/lint` fails when it is stale. `src/api/types.ts` gives its schemas the names the app uses; only the setting entry, whose value the contract leaves untyped, and the vocabulary document, which the contract takes from the vocabulary schema, stay written by hand. Every response passes a decoder of `src/api/decoders.ts` before the app reads it: a decoder narrows `unknown` into its type, drops keys the type does not name, and throws a `DecodeError` naming the path of a bad value (`execution.scenarioCount.PASSED: expected number`).
 
-The golden fixtures, one JSON body per shape, per event type and per error code, live in `cli/internal/web/rest/testdata/golden/`. They are hand-written until the REST handler tests write them. `TestFixturesDecode` decodes every one and expects it back unchanged, so a key the types do not know fails it: it is the drift alarm between the server and the UI. `TestEveryFixtureIsCovered` fails when a fixture file has no row in its table.
+The golden fixtures, one JSON body per shape, per event type and per error code, live in `cli/internal/web/rest/testdata/golden/`. `configuration.json` and `vocabulary.json` are written from the real use case output by the CLI's usecase tests (with `-update`); the rest are hand-written. `TestFixturesDecode` decodes every one and expects it back unchanged, so a key the types do not know fails it: it is the drift alarm between the server and the UI. `TestEveryFixtureIsCovered` fails when a fixture file has no row in its table.
 
 ## CI
 

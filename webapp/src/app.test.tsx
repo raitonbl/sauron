@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
-import { type ApiClient, ApiError } from "./api/client";
-import { decodeApiErrorBody, decodeInfo } from "./api/decoders";
+import type { ApiClient } from "./api/client";
+import { decodeInfo } from "./api/decoders";
 import type { Info } from "./api/types";
 import { App } from "./app";
 
@@ -41,15 +41,6 @@ describe("TestApp", () => {
       () => new Promise<Info>(() => {}),
       async (page) => {
         expect(await page.findByText("Starting…")).toBeDefined();
-      },
-    ],
-    [
-      "info answers 401: the session has ended",
-      async () => {
-        throw new ApiError(401, decodeApiErrorBody(await golden("error/UNAUTHENTICATED.json")));
-      },
-      async (page) => {
-        expect(await page.findByText(/This session has ended/)).toBeDefined();
       },
     ],
     [

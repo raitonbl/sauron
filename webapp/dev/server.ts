@@ -1,10 +1,10 @@
 // The dev server. /api goes to the golden fixtures (--fixtures) or to the sauron that
-// SAURON_URL names; everything else is the app in development mode, or with --dist the built
+// SAURON_URL names, http://127.0.0.1:7878 by default; everything else is the app in development mode, or with --dist the built
 // bundle under the server's content security policy.
 import { join, resolve, sep } from "node:path";
 import index from "../src/index.html";
 import { fixtureResponse, GOLDEN_DIR } from "./fixtures";
-import { proxyRequest, signIn } from "./proxy";
+import { proxyRequest } from "./proxy";
 
 const PORT = 3000;
 const HOSTNAME = "127.0.0.1";
@@ -20,13 +20,8 @@ async function apiHandler(): Promise<(request: Request) => Promise<Response>> {
     return async (request) =>
       (await fixtureResponse(request, read)) ?? new Response("not found", { status: 404 });
   }
-  const printed = process.env.SAURON_URL;
-  if (printed === undefined || printed === "") {
-    console.error("SAURON_URL is not set: set it to the URL sauron prints, or use --fixtures");
-    process.exit(1);
-  }
-  const upstream = await signIn(printed);
-  return (request) => proxyRequest(request, upstream);
+  const origin = new URL(process.env.SAURON_URL || "http://127.0.0.1:7878").origin;
+  return async (request) => proxyRequest(request, origin);
 }
 
 // A path that is no file answers index.html, as sauron does for client routes.

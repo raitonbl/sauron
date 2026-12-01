@@ -69,6 +69,13 @@ boundary = "TB-2"
 stride = "I"
 status = "accepted-gap"
 elements = ["ctr.cli", "ctr.plugin"]
+
+[[extra.records]]
+id = "THR-010"
+boundary = "TB-5"
+stride = ["I", "E"]
+status = "accepted-gap"
+elements = ["ctr.cli", "ctr.webapp"]
 +++
 
 Each section below is one threat: how it could happen, what is exposed, how it is mitigated and what remains. The [Threat model](@/concepts/threat-model.md) says how to read them, describes the trust boundaries their flows cross, and lists every threat in one table with its boundary, its STRIDE category and its status.
@@ -338,3 +345,25 @@ No control answers this threat. {{ <ref id="CTL-003" /> }} withholds Sauron's en
 ### What remains
 
 A plugin can read the standard input of the `sauron` process that started it, whatever it carries. It is accepted for release 1 as a residual risk.
+
+## Another account or program on the computer uses the web app {#thr-010}
+
+The web app's API asks for no credential, so any account or program on the computer that runs `sauron` can read what it shows and start executions as the user who started it.
+
+### How it could happen
+
+`sauron` with no command serves the {{ <ref id="ctr.webapp" /> }} on the loopback interface, at a port that is the same at every start unless one is set. Every account and every program on the computer can reach that interface: another user of a shared machine, a program the user runs, or a script that calls the API on purpose. The web app tells none of them apart from the user's own browser.
+
+### What is exposed
+
+- **The data:** the executions, their scenarios, logs and traces, the configuration as the web app shows it, the vocabulary and the collections of the work directory.
+- **The actions:** validating and starting an execution, which runs the collection's scenarios against the Git host and the engine with the repository's token and the other credentials of the configuration, and cancelling or removing an execution.
+- **To whom:** every account and program on the computer that runs `sauron`.
+
+### Mitigation
+
+No control answers this threat. The web app listens on the loopback interface only, so nothing outside the computer reaches it. It answers only to the names `127.0.0.1` and `localhost` with its port, refuses a request from another site's page and a body that changes state unless it is JSON, which keeps a web page the user visits from using it, as [The web app](@/concepts/web-app.md) says. None of this tells one account or program on the computer from another.
+
+### What remains
+
+Any account or program on the computer can use the web app as the user who started it, for as long as it runs. Who and what runs on that computer is the user's responsibility. It is accepted for release 1 as a residual risk.

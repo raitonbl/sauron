@@ -144,7 +144,7 @@ A sentence is declared, never written as a regular expression. [Glossary](@/refe
 ### Consequences
 
 - `sauron show vocabulary` and the web app list every sentence a scenario can use with the configured repository, engine and plugins, Sauron's own each with its example ({{ <ref id="FEAT-04" /> }}) ({{ <ref id="REQ-F-012.1" /> }}).
-- A step that no sentence matches errors its scenario as not implemented: the scenario's status is `Undefined` and the command fails ({{ <ref id="REQ-F-001.1" /> }}). `sauron validate` reports it beforehand as `UNDEFINED-STEP`.
+- A step that no sentence matches errors its scenario as not implemented: the scenario errors with the reason `undefined` and the command fails ({{ <ref id="REQ-F-001.1" /> }}). `sauron validate` reports it beforehand as `UNDEFINED-STEP`.
 - A value is checked against its placeholder's type before the step acts, and a value that is not valid fails the step, naming its placeholder ({{ <ref id="REQ-F-001.2" /> }}).
 - The {{ <ref id="cmp.int.catalog" /> }} is the one list of sentences that `run`, `validate` and the vocabulary commands read: the core table first, then each plugin's sentences. A text declared twice, by the core and a plugin, is rejected, naming both sources.
 - A scenario never names its engine or its repository: the same step is bound to whatever the configuration selects ({{ <ref id="ADR-0003" /> }}).
@@ -163,7 +163,7 @@ Sauron is also tested from the outside: a test runs the built binary and checks 
 
 ### Decision
 
-Sauron's source tree holds three independent Go modules: `cli`, the `sauron` binary; `plugin-sdk`, what a plugin author imports and what Sauron and a plugin agree on ({{ <ref id="cmp.sdk.protocol" /> }}); and `integration-test`, the black-box tests. `cli` depends on `plugin-sdk`, never the reverse, and `integration-test` imports neither.
+Sauron's source tree holds three independent Go modules: the CLI module, the `sauron` binary; the SDK, what a plugin author imports and what Sauron and a plugin agree on ({{ <ref id="cmp.sdk.protocol" /> }}); and the black-box test module. The CLI depends on the SDK, never the reverse, and the black-box tests import neither.
 
 ### Alternatives considered
 
@@ -171,14 +171,14 @@ Sauron's source tree holds three independent Go modules: `cli`, the `sauron` bin
 
 ### Consequences
 
-- Code goes where the first matching rule puts it: what a plugin author calls or receives is public in `plugin-sdk`; what host and plugin must both agree on is in `plugin-sdk`, under `internal` unless `cli` must call it; everything else is in `cli/internal`, turning step text into values and all provider machinery included.
-- The client stays with the host: the SDK ships the shared wire and the plugin's server, and Sauron's client and factory live in `cli`.
-- `cli` has no public package. Nothing outside Sauron imports the CLI; a public library with no Sauron concept goes in `plugin-sdk/pkg`.
-- `cli/go.mod` commits a `replace` of `plugin-sdk` by `../plugin-sdk`, because `go.work` is git-ignored. The CLI builds against the sibling SDK, so `go install` of the CLI at a version does not work; `make cli/build` is the build.
-- The SDK has its own version, the `version` in `plugin-sdk/package.json`. A release is the Git tag `plugin-sdk/vX.Y.Z`, and a plugin requires the module at that version.
-- `integration-test` runs the binary that `make cli/build` produces, unless `SAURON_BINARY` names another, so it tests what a user runs.
-- CI calls one workflow per module. A change to `plugin-sdk/` runs all three; a change to `cli/` or `integration-test/` runs the CLI's workflow, then the integration tests on the binary it built.
-- No binary links a test dependency: the test library stays in tests and mock packages, and the scenario runner is never linked into a plugin binary. Lint rules enforce both in `cli` and `plugin-sdk`.
+- Code goes where the first matching rule puts it: what a plugin author calls or receives is public in the SDK; what host and plugin must both agree on is in the SDK, private to it unless the CLI must call it; everything else is private to the CLI, turning step text into values and all provider machinery included.
+- The client stays with the host: the SDK ships the shared wire and the plugin's server, and Sauron's client and factory live in the CLI.
+- Nothing outside Sauron imports the CLI: a general library with no Sauron concept that others may use goes in the SDK.
+- The CLI builds against the sibling SDK in the same tree, not a released one, so installing the CLI at a version with the Go toolchain does not work; the repository's build is the build.
+- The SDK has its own version and its own release, the Git tag `plugin-sdk/vX.Y.Z`, and a plugin requires the module at that version.
+- The black-box tests run the binary the CLI's build produces, unless told to run another, so they test what a user runs.
+- CI calls one workflow per module. A change to the SDK runs all three; a change to the CLI or the black-box tests runs the CLI's workflow, then the black-box tests on the binary it built.
+- No binary links a test dependency: the test library stays in tests and mocks, and the scenario runner is never linked into a plugin binary. Lint rules enforce both in the CLI and the SDK.
 
 ## Environment-neutral scenarios: the configuration chooses where and how {#adr-0003}
 
@@ -249,7 +249,7 @@ gRPC to a child process gives a language-neutral contract, process isolation and
 - A plugin process gets none of Sauron's environment and none of its HTTP transport: it has its own network and whatever its settings give it.
 - The wire is the protobuf contract of the SDK, which The plugin contract links under [Protocol](@/reference/plugin-contract.md#protocol). A plugin of another protocol version is refused at the handshake, and Sauron refuses the same settings schema from a plugin written in another language as the SDK would.
 - The generated gRPC code is committed; the SDK's CI generates it again and fails on any difference ({{ <ref id="NFR-MNT-001.1" /> }}).
-- The plugin host never imports the providers' contracts or `builtin`, which holds the providers and the built-in tools. The CLI's lint rules enforce it: extensions are not providers.
+- The plugin host never depends on the providers' contracts, the providers or the built-in tools. The CLI's lint rules enforce it: extensions are not providers.
 
 ## Plugins declare their sentences and settings before they are configured {#adr-0005}
 
@@ -339,7 +339,7 @@ The launcher starts a plugin binary with none of Sauron's environment, `OTEL_*` 
 A plugin's telemetry comes back through Sauron.
 
 {% <devlab.details summary="For engineers: how spans and log lines come back"> %}
-In `Configure`, Sauron serves the OTLP `TraceService` on a broker ID and sends that ID; the plugin continues the trace from each call's `traceparent` and sends its spans there, and Sauron ends each on its own span processors, as if it had ended in Sauron. The lines the plugin host parses from the plugin's stderr are written as entries of Sauron's logger.
+In `Configure`, Sauron serves the OTLP trace service on a broker ID and sends that ID; the plugin continues the trace from each call's `traceparent` and sends its spans there, and Sauron ends each on its own span processors, as if it had ended in Sauron. The lines the plugin host parses from the plugin's stderr are written as entries of Sauron's logger.
 {% </devlab.details> %}
 
 [Telemetry](@/reference/telemetry.md) states the outcome, and The plugin contract the plugin's half under [Protocol](@/reference/plugin-contract.md#protocol).
@@ -495,8 +495,8 @@ The build is pinned, static and scanned:
 - The tests run on Linux, in Debian containers; the macOS binaries are built and scanned, never run by CI ({{ <ref id="NFR-PRT-001.2" /> }}), and only code that passed lint and the tests is built.
 - Each binary has its SBOM ({{ <ref id="NFR-SUP-001.1" /> }}): the Go modules compiled into it, read from the build information Go embeds. The SBOM is kept whether the scan passes or not.
 - A dependency with a known HIGH or CRITICAL vulnerability fails the build ({{ <ref id="NFR-SUP-001.2" /> }}), in a binary or in the web app's packages, unless an entry that has not expired excepts it.
-- A failure reproduces locally with `make cli/<target>`: `make cli/dist`, `make cli/sbom` and `make cli/scan` build, describe and scan the binary of one platform, and `make webapp/sbom` and `make webapp/scan` the web app's packages.
-- `sauron version` prints `<name> <version> (<commit>)` ({{ <ref id="NFR-SUP-001.3" /> }}). The version is the `package.json` version and a suffix CI passes (`RELEASE`, `PRE-RELEASE.<n>` or `SNAPSHOT.<n>`); a local build is a `SNAPSHOT`, and a build without ldflags is `dev` (`none`).
+- A failure reproduces locally: the repository's build targets build, describe and scan the binary of one platform, and describe and scan the web app's packages.
+- `sauron version` prints `<name> <version> (<commit>)` ({{ <ref id="NFR-SUP-001.3" /> }}). The version is the one the repository declares and a suffix CI passes (`RELEASE`, `PRE-RELEASE.<n>` or `SNAPSHOT.<n>`); a local build is a `SNAPSHOT`, and a build without ldflags is `dev` (`none`).
 - A run's `overview.yaml` holds the CLI's version and commit, so a report names the build that wrote it.
 - The integration tests run on the `linux_amd64` binary that was built and scanned.
 - The macOS binaries are not signed.
@@ -517,7 +517,7 @@ A scenario is a Gherkin feature file. Given/When/Then reads as plain language, i
 
 {% <devlab.details summary="For engineers: the parser and the runner"> %}
 - The CLI parses a `.feature` file, recording each scenario's group and each step's keyword as written, `And` and `But` included, and runs a suite on the scenario runner.
-- The scenario runner may be imported only by the service contracts (the scenario initializer contract and its mock), `service/runner`, the integration root (step registration), `integration/runtime` and `integration/plugin`. A lint rule enforces it in `cli`.
+- Only these parts of the CLI may depend on the scenario runner: the service layer's scenario initializer contract and its mock, the runner, the integration's step registration, its parameter types and its plugin host. A lint rule enforces it in the CLI.
 - The scenario runner receives only what it converts itself (strings and the block); typed values come from the binder.
 {% </devlab.details> %}
 
@@ -532,5 +532,5 @@ A scenario is a Gherkin feature file. Given/When/Then reads as plain language, i
 - A group is a tag: a scenario tagged `@sauron_group_<name>`, on its Feature, a Rule, the Scenario or Outline, or an Examples table, belongs to the group `<name>` (see [Units of test](@/concepts/units-of-test.md)).
 - A step's keyword is kept as written, `And` and `But` included: the report and the printed failures show each step with its keyword as written (see [Report directory](@/reference/report-directory.md)).
 - A sentence's `keyword` in the vocabulary is the usual Gherkin keyword; plugins' sentences are always `Then` (see [The vocabulary document](@/reference/vocabulary-document.md)).
-- The scenario runner stays out of every contract: `step.Table` and `step.DocString` are the only block models a bound function takes. It is never linked into a plugin binary; a lint rule enforces it in `cli` and `plugin-sdk`.
+- The scenario runner stays out of every contract: the SDK's `Table` and `DocString` are the only block models a bound step receives. It is never linked into a plugin binary; a lint rule enforces it in the CLI and the SDK.
 - The vocabulary ({{ <ref id="ADR-0001" /> }}) and the suites ({{ <ref id="ADR-0009" /> }}) build on it.

@@ -16,6 +16,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
@@ -160,7 +161,7 @@ func TestProcessStateKillStepGroups(t *testing.T) {
 	}
 }
 
-func runStepIgnoringSIGTERM(t *testing.T, groups *process.Groups) int {
+func runStepIgnoringSIGTERM(t *testing.T, groups *procgroup.Registry) int {
 	t.Helper()
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	step := service.Command{Path: "sh", Args: []string{"-c", `trap "" TERM; echo $$ > "$1"; exec sleep 60`, "sh", pidFile}}

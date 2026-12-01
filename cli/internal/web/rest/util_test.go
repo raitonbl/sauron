@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"flag"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -185,14 +186,16 @@ func newRESTOnlyRouter(t *testing.T, api *API) *gin.Engine {
 }
 
 const (
-	executionID       = "01M8GP3TQRW088ZJQAN1ZWNZ86"
-	scenarioID        = "01M8GP3WPC7BESTJQ5A2C701EV"
-	failedScenarioID  = "01M8GP3WPB4Q2CE1D33DD7Z4HR"
-	featureID         = "01M8GP3VQ0XV756EAVK8JAZM6J"
-	eventID           = "01M8GP4A8E8P0B6KJ1Q9S5V3WX"
-	executionPath     = BasePath + "/execution/" + executionID
-	scenarioPath      = executionPath + "/scenario/" + scenarioID
-	createBodyFixture = "execution-create.json"
+	executionID           = "01M8GP3TQRW088ZJQAN1ZWNZ86"
+	scenarioID            = "01M8GP3WPC7BESTJQ5A2C701EV"
+	failedScenarioID      = "01M8GP3WPB4Q2CE1D33DD7Z4HR"
+	featureID             = "01M8GP3VQ0XV756EAVK8JAZM6J"
+	eventID               = "01M8GP4A8E8P0B6KJ1Q9S5V3WX"
+	executionPath         = BasePath + "/execution/" + executionID
+	scenarioPath          = executionPath + "/scenario/" + scenarioID
+	createBodyFixture     = "execution-create.json"
+	patchBodyFixture      = "execution-patch.json"
+	validationBodyFixture = "validation-request.json"
 )
 
 type routeCase struct {
@@ -268,11 +271,16 @@ func encodeVocabulary(t *testing.T, v *usecase.Vocabulary, format string) []byte
 
 func sendRoute(t *testing.T, engine *gin.Engine, tt routeCase) *httptest.ResponseRecorder {
 	t.Helper()
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, routeRequest(t, tt))
+	return w
+}
+
+func routeRequest(t *testing.T, tt routeCase) *http.Request {
+	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), tt.method, tt.target, strings.NewReader(tt.body))
 	r.Header.Set("Accept", tt.accept)
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, r)
-	return w
+	return r
 }
 
 func runRoutes(t *testing.T, cases []routeCase) {
@@ -294,6 +302,7 @@ func runRoutes(t *testing.T, cases []routeCase) {
 				assert.Equal(t, want, w.Header().Get(key), key)
 			}
 			tt.assertBody(t, w.Body.Bytes())
+			assertResponseFollowsOpenAPI(t, routeRequest(t, tt), w)
 		})
 	}
 }

@@ -13,7 +13,7 @@ import (
 const (
 	codeInvalidBody           = "INVALID_BODY"
 	codeAttributeNotPatchable = "ATTRIBUTE_NOT_PATCHABLE"
-	codeUnauthenticated       = "UNAUTHENTICATED"
+	codeUnsupportedMediaType  = "UNSUPPORTED_MEDIA_TYPE"
 	codeForbiddenOrigin       = "FORBIDDEN_ORIGIN"
 	codeInternal              = "INTERNAL"
 )
@@ -28,8 +28,8 @@ func (r *statusError) Error() string {
 	return r.body.Error()
 }
 
-func Unauthenticated() error {
-	return &statusError{status: http.StatusUnauthorized, body: &usecase.Error{Code: codeUnauthenticated, Reason: "open the link the server printed to sign in"}}
+func UnsupportedMediaType(reason string) error {
+	return &statusError{status: http.StatusUnsupportedMediaType, body: &usecase.Error{Code: codeUnsupportedMediaType, Reason: reason}}
 }
 
 func ForbiddenOrigin() error {

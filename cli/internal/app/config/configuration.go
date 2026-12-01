@@ -112,6 +112,11 @@ func MachineConcurrencyLimit() int {
 	return runtime.GOMAXPROCS(0)
 }
 
+// The os.MkdirTemp pattern of a report folder the application chooses, named as the home folder is (sauron-report-*).
+func (c Configuration) ReportDirectoryPattern() string {
+	return strings.ToLower(c.EnvPrefix) + "-report-*"
+}
+
 func (c Configuration) Public() map[string]any {
 	return c.prune(c.PublicWithEmpty())
 }

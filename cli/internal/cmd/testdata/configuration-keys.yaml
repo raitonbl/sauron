@@ -246,6 +246,10 @@ spec:
     - path: types.<name>.type
       type: string
       env: SAURON_TYPES_<NAME>_TYPE
+    - path: web.port
+      type: integer
+      default: 7878
+      env: SAURON_WEB_PORT
     - path: web.work_directory
       type: string
       default: ~/.sauron/collections

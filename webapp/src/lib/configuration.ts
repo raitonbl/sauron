@@ -49,6 +49,8 @@ const SECTIONS: readonly SectionSpec[] = [
       url: "URL",
       namespace: "Namespace",
       refParameter: "Ref parameter",
+      // `$ref: repository`: the engine is the repository's own CI.
+      $ref: "Same as",
       token: "Token",
     },
   },
@@ -144,11 +146,15 @@ function ordered(
 // Adds what /configuration leaves out but /info knows: the engine's name, and the kinds.
 export function withInfo(entries: readonly Entry[], info: Info): Entry[] {
   const keys = new Set(entries.map((e) => e.key));
-  const engineKey = `engines.${info.engine.name}.`;
+  const { name = "", kind = "" } = info.engine;
   const extra: Entry[] = [
-    { key: "repository.kind", value: info.repository.kind },
-    { key: `${engineKey}name`, value: info.engine.name },
-    { key: `${engineKey}kind`, value: info.engine.kind },
+    { key: "repository.kind", value: info.repository.kind ?? "" },
+    ...(name === ""
+      ? []
+      : [
+          { key: `engines.${name}.name`, value: name },
+          { key: `engines.${name}.kind`, value: kind },
+        ]),
   ].filter((e) => e.value !== "" && !keys.has(e.key));
   return [...entries, ...extra];
 }
@@ -188,6 +194,8 @@ export function groupRegistries(rows: readonly ConfigurationRow[]): Configuratio
 export function selectPlugins(plugins: readonly Plugin[], query: string): Plugin[] {
   const q = query.trim().toLowerCase();
   return plugins.filter((p) =>
-    [p.id, p.name, p.description ?? "", p.kind ?? ""].some((f) => f.toLowerCase().includes(q)),
+    [p.id, p.name ?? "", p.description ?? "", p.kind ?? ""].some((f) =>
+      f.toLowerCase().includes(q),
+    ),
   );
 }

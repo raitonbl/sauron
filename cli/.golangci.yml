@@ -102,6 +102,7 @@ linters:
             - go.uber.org/fx
             - github.com/raitonbl/sauron/cli/internal/usecase
             - github.com/stretchr/testify
+            - github.com/pb33f/libopenapi
         # The web app's handler serves the embedded bundle as a gin handler and imports no code of Sauron.
         webapp:
           list-mode: strict
@@ -124,6 +125,20 @@ linters:
           list-mode: strict
           files:
             - "**/pkg/fs/**"
+          allow:
+            - $gostd
+            - github.com/stretchr/testify
+        pkgbrowser:
+          list-mode: strict
+          files:
+            - "**/pkg/browser/**"
+          allow:
+            - $gostd
+            - github.com/stretchr/testify
+        pkgprocgroup:
+          list-mode: strict
+          files:
+            - "**/pkg/procgroup/**"
           allow:
             - $gostd
             - github.com/stretchr/testify
@@ -457,17 +472,26 @@ linters:
           deny:
             - pkg: github.com/stretchr/testify
               desc: testify is for _test.go files and mock packages only
+        # The OpenAPI validator checks the REST goldens against the web API's contract, in tests only.
+        openapitestonly:
+          files:
+            - "$all"
+            - "!$test"
+          deny:
+            - pkg: github.com/pb33f
+              desc: the OpenAPI validator is for _test.go files only
         # builtin/process alone starts a scenario's programs, so every run gets its closed
         # stdin, allowlisted environment, output caps and group kill. The plugin launcher
-        # starts the plugins' binaries through go-plugin.
+        # starts the plugins' binaries through go-plugin, and pkg/browser the system's browser.
         exec:
           files:
             - "$all"
             - "!**/internal/integration/builtin/process/**"
             - "!**/internal/integration/plugin/launcher.go"
+            - "!**/pkg/browser/**"
           deny:
             - pkg: os/exec
-              desc: only builtin/process starts a scenario's programs
+              desc: only builtin/process starts a scenario's programs, and pkg/browser the system's browser
   exclusions:
     rules:
       # Tests may use the process-wide defaults; the context and os.Exit bans still apply to them.

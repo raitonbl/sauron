@@ -15,6 +15,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 )
 
 // Between SIGTERM and SIGKILL.
@@ -29,12 +30,12 @@ type Runner struct {
 	deniedEnvPrefix  string
 	maxOutput        int64
 	terminationGrace time.Duration
-	groups           *Groups
+	groups           *procgroup.Registry
 }
 
 // Passes a run alwaysPassedEnv and cfg's variables, never one named <envPrefix>_*. Each run's group
 // is in groups while it runs.
-func New(cfg config.Commands, envPrefix string, groups *Groups) *Runner {
+func New(cfg config.Commands, envPrefix string, groups *procgroup.Registry) *Runner {
 	r := &Runner{deniedEnvPrefix: strings.ToUpper(envPrefix) + "_", maxOutput: int64(cfg.MaxOutput), terminationGrace: terminationGrace, groups: groups}
 	for _, name := range slices.Concat(alwaysPassedEnv, cfg.Environment) {
 		if r.allowed(name) {
@@ -61,11 +62,11 @@ func (r *Runner) Run(ctx context.Context, cmd service.Command) (service.CommandR
 	if err := c.Start(); err != nil {
 		return service.CommandResult{}, fmt.Errorf("process: %s: %w", cmd.Path, err)
 	}
-	r.groups.add(c.Process.Pid)
+	r.groups.Register(c.Process.Pid)
 	err := c.Wait()
 	// What is left of the group, children that outlived the process or ignored SIGTERM.
 	_ = r.signalGroup(c.Process, syscall.SIGKILL)
-	r.groups.remove(c.Process.Pid)
+	r.groups.Remove(c.Process.Pid)
 	if cause := context.Cause(ctx); cause != nil {
 		return service.CommandResult{}, fmt.Errorf("process: %s: %w", cmd.Path, cause)
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/alitto/pond/v2"
 	"go.opentelemetry.io/otel/trace"
@@ -53,7 +54,14 @@ func newPlanRunner(in struct {
 }
 
 func (s *planRunner) Run(ctx context.Context, plan service.RunPlan) (err error) {
-	suites, err := s.loadSuitePlan(ctx, plan.Path)
+	var root *os.Root
+	if plan.WorkDirectory != "" {
+		if root, err = os.OpenRoot(plan.WorkDirectory); err != nil {
+			return fmt.Errorf("runner: %w", err)
+		}
+		defer func() { err = errors.Join(err, root.Close()) }()
+	}
+	suites, err := s.loadSuitePlan(ctx, root, plan.Path)
 	if err != nil {
 		return err
 	}
@@ -67,8 +75,8 @@ func (s *planRunner) Run(ctx context.Context, plan service.RunPlan) (err error) 
 }
 
 // A file that cannot be read fails the run before a group error does.
-func (s *planRunner) loadSuitePlan(ctx context.Context, path string) (suitePlan, error) {
-	sources, err := s.discovery.Discover(ctx, path)
+func (s *planRunner) loadSuitePlan(ctx context.Context, root *os.Root, path string) (suitePlan, error) {
+	sources, err := s.discovery.Discover(ctx, root, path)
 	if err != nil {
 		return suitePlan{}, fmt.Errorf("runner: %w", err)
 	}

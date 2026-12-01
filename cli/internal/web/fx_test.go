@@ -12,7 +12,7 @@ import (
 func fixtureOptions() fx.Option {
 	return fx.Options(
 		fx.NopLogger,
-		fx.Supply(MaskSecrets(testMask), zap.NewNop()),
+		fx.Supply(MaskSecrets(testMask), zap.NewNop(), Config{}),
 		useCaseOptions(),
 	)
 }

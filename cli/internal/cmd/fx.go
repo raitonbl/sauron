@@ -5,7 +5,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/integration"
-	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
 	"github.com/raitonbl/sauron/cli/internal/service"
 	"github.com/raitonbl/sauron/cli/internal/service/discovery"
@@ -19,7 +19,7 @@ type graphOption func(*graphOptions)
 
 type graphOptions struct {
 	plugins []plugin.Option
-	groups  *process.Groups
+	groups  *procgroup.Registry
 	server  bool
 }
 
@@ -28,7 +28,7 @@ func withPlugins(opts ...plugin.Option) graphOption {
 	return func(o *graphOptions) { o.plugins = opts }
 }
 
-func withStepGroups(groups *process.Groups) graphOption {
+func withStepGroups(groups *procgroup.Registry) graphOption {
 	return func(o *graphOptions) { o.groups = groups }
 }
 
@@ -60,7 +60,7 @@ func newFxOption(opts ...graphOption) fx.Option {
 			// plugins are closed before that wait, which may outlast the stop deadline.
 			fx.Invoke(func(service.ExecutionService) {}),
 			graph,
-			fx.Provide(newExecutionRunner, newWebMask),
+			fx.Provide(newExecutionRunner, newWebMask, newWebConfig),
 			web.NewFxOption(),
 		)
 	}
@@ -69,4 +69,8 @@ func newFxOption(opts ...graphOption) fx.Option {
 
 func newWebMask(m *config.SecretMask) web.MaskSecrets {
 	return m.Mask
+}
+
+func newWebConfig(cfg config.Configuration) web.Config {
+	return web.Config{Port: cfg.Web.Port}
 }

@@ -63,7 +63,7 @@ export function ScenarioPage({
         <ScenarioBody
           scenario={scenario}
           summary={stepSummary(scenario)}
-          engineName={info.engine.name}
+          engineName={info.engine.name ?? ""}
           executionId={executionId}
           now={live.now}
         />

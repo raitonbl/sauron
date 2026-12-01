@@ -27,7 +27,9 @@ build: install
 	$(foreach p,$(JS_LICENCES),cp node_modules/$(p)/LICENSE $(DIST)/licenses/$(p)-MIT.txt;)
 	bun test ./tests/bundle.test.ts
 
+# src/api/openapi.ts is generated from the web API's OpenAPI file: lint fails when it is stale.
 lint: install
+	bun run scripts/openapi-types.ts --check
 	bunx tsc --noEmit
 	bunx biome ci .
 

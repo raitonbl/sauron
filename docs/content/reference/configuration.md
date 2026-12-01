@@ -93,6 +93,11 @@ Named. Each engine is either:
 - A leading `~` or `~/` is expanded to the user's home. The path must then be absolute, or loading fails with `config: invalid: web.work_directory "<value>": not an absolute path or one under ~/`.
 - Only the web app uses it. `run` and `validate` take their own path and never make the folder.
 
+`web.port` is the port of `127.0.0.1` the web app listens on ([How it is reached](@/concepts/web-app.md#how-it-is-reached)).
+- 7878 unless set, so the address stays the same and can be bookmarked.
+- Overridden by `--port`.
+- From 1 to 65535, or loading fails with `config: invalid: web.port <value>: must be between 1 and 65535`.
+
 ## plugins {#plugins}
 
 Every plugin must be declared, by name, under `plugins.<name>`: [Set a plugin's settings](@/tasks/set-a-plugins-settings.md) declares one.

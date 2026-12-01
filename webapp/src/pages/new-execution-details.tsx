@@ -41,11 +41,12 @@ export function NewExecutionDetails({
           client={client}
           collection={state.collection}
           errors={state.fieldErrors.collection}
+          disabled={state.busy}
           onChoose={(value) => dispatch({ type: "edit", field: "collection", value })}
         />
         <NewExecutionField
           label="Report"
-          hint="The directory where report is written"
+          hint="The folder the report is written to. It must be empty or not exist yet."
           boxed
           errors={state.fieldErrors.reportDirectory}
           input={(props) => (
@@ -55,6 +56,7 @@ export function NewExecutionDetails({
               className="input input-mono"
               required
               autoComplete="off"
+              placeholder="/home/dev/reports/release-check"
               title={state.reportDirectory}
               value={state.reportDirectory}
               onChange={(e) =>

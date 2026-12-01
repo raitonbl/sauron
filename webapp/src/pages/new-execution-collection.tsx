@@ -7,6 +7,8 @@ interface NewExecutionCollectionProps {
   client: ApiClient;
   collection: string;
   errors?: readonly string[];
+  // While a validation is in flight, the collection it checks cannot change.
+  disabled?: boolean;
   onChoose: (collection: string) => void;
 }
 
@@ -15,6 +17,7 @@ export function NewExecutionCollection({
   client,
   collection,
   errors = [],
+  disabled = false,
   onChoose,
 }: NewExecutionCollectionProps): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -41,6 +44,7 @@ export function NewExecutionCollection({
             aria-controls={`${id}-list`}
             aria-describedby={describedBy}
             aria-invalid={errors.length > 0 ? true : undefined}
+            disabled={disabled}
             onClick={() => setOpen(!open)}
           >
             <Icon name="folder" size={16} />
@@ -55,7 +59,12 @@ export function NewExecutionCollection({
         </p>
         {open && (
           <div id={`${id}-list`}>
-            <NewExecutionCollectionList client={client} chosen={collection} onChoose={onChoose} />
+            <NewExecutionCollectionList
+              client={client}
+              chosen={collection}
+              disabled={disabled}
+              onChoose={onChoose}
+            />
           </div>
         )}
       </div>

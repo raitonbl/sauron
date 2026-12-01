@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Glob } from "bun";
-import { arr, type Decoder } from "./decode";
+import { arr, type Decoder, obj, str } from "./decode";
 import {
   decodeApiErrorBody,
   decodeCollection,
@@ -32,7 +32,7 @@ const ERROR_CODES = [
   "INVALID_PARAMETER_NAME",
   "ATTRIBUTE_NOT_PATCHABLE",
   "INVALID_STATE_TRANSITION",
-  "UNAUTHENTICATED",
+  "UNSUPPORTED_MEDIA_TYPE",
   "FORBIDDEN_ORIGIN",
   "NOT_FOUND",
   "EXECUTION_NAME_TAKEN",
@@ -52,8 +52,11 @@ const FIXTURES: [string, Decoder<unknown>][] = [
   ["vocabulary.json", decodeVocabulary],
   ["validation-ok.json", decodeValidation],
   ["validation-invalid.json", decodeValidation],
+  ["validation-request.json", obj<{ collection: string }>({ collection: str })],
   ["execution-create.json", decodeExecutionCreate],
   ["execution.json", decodeExecution],
+  ["execution-patch.json", obj<{ state: string }>({ state: str })],
+  ["execution-cancelled.json", decodeExecution],
   ["execution-list.json", arr(decodeExecution)],
   ["feature-list.json", arr(decodeFeature)],
   ["scenario-list.json", arr(decodeScenarioSummary)],
