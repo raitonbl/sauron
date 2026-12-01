@@ -136,8 +136,9 @@ jobs:
           pattern: cli-binary-*
           path: cli/bin
       # each artifact lands in bin/cli-binary-<target>/, make reads bin/<target>/; a missing one
-      # fails here
-      - run: for t in $TARGETS; do mv "bin/cli-binary-$t" "bin/$t"; done
+      # fails here. Artifacts drop the executable bit, and trivy reads no Go module from a
+      # file that is not executable.
+      - run: for t in $TARGETS; do mv "bin/cli-binary-$t" "bin/$t" && chmod +x "bin/$t/sauron"; done
       - id: tools
         run: echo "trivy=v$(make -s print-TRIVY_VERSION)" >> "$GITHUB_OUTPUT"
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
