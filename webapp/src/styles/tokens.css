@@ -12,7 +12,10 @@
   --text: #f1eadb;
   --muted: #9a917f;
   --accent: #e0a030;
-  --accent-hover: #f6cf7e;
+  --primary: #e0a030;
+  --on-primary: #0e0d0b;
+  --button-bg: #26221a;
+  --button-border: #5a5140;
   --accent-bg: #2a2010;
   --passed: #7fc77a;
   --passed-bg: #1b2a1a;
@@ -42,7 +45,10 @@
   --text: #1c1a16;
   --muted: #6b6557;
   --accent: #8f6200;
-  --accent-hover: #6b4a00;
+  --primary: #e9a829;
+  --on-primary: #1c1a16;
+  --button-bg: #ffffff;
+  --button-border: #a8a294;
   --accent-bg: #f6ecd4;
   --passed: #2e7d32;
   --passed-bg: #e3f1e2;

@@ -4,6 +4,7 @@ import { CountsBar } from "../components/counts-bar";
 import { Icon } from "../components/icon";
 import { Link } from "../components/link";
 import { StateBadge } from "../components/state-badge";
+import { TagList } from "../components/tag-list";
 import { displayName, executionActions, executionCountsText } from "../lib/execution";
 import { clock, countsLabel, elapsed } from "../lib/format";
 import { isFinished } from "../state/execution";
@@ -38,6 +39,10 @@ export function ExecutionCard({
         </h2>
         <StateBadge state={execution.state} />
       </div>
+      {execution.description !== undefined && (
+        <p className="execution-description">{execution.description}</p>
+      )}
+      <TagList tags={execution.tags} />
       <p className="execution-card-path">
         <Icon name="folder" size={16} />
         <span>{execution.path}</span>

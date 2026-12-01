@@ -32,11 +32,11 @@ p {
 }
 
 a {
-  color: var(--accent);
+  color: var(--text);
 }
 
 a:hover {
-  color: var(--accent-hover);
+  color: var(--accent);
 }
 
 code,

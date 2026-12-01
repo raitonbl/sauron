@@ -14,6 +14,7 @@ const (
 	ErrorKindNotFound
 	ErrorKindConflict
 	ErrorKindUnavailable
+	ErrorKindTooLarge
 )
 
 const (
@@ -28,6 +29,7 @@ const (
 	CodeNotFinished            = "NOT_FINISHED"
 	CodeAlreadyFinished        = "ALREADY_FINISHED"
 	CodeShuttingDown           = "SHUTTING_DOWN"
+	CodeFileTooLarge           = "FILE_TOO_LARGE"
 )
 
 // A refusal a caller can act on; its JSON is the API's error body.

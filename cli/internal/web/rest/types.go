@@ -25,6 +25,8 @@ type createExecutionRequest struct {
 	Collection         string            `json:"collection"         binding:"required"`
 	Parameters         map[string]string `json:"parameters"`
 	MaximumConcurrency int               `json:"maximumConcurrency" binding:"min=0"`
+	Tags               []string          `json:"tags"`
+	Description        string            `json:"description"`
 }
 
 type listExecutionsRequest struct {
@@ -40,6 +42,11 @@ type listScenariosRequest struct {
 
 type subscribeEventsRequest struct {
 	ExecutionID string `form:"executionId"`
+}
+
+// The use case checks path, so that every refusal of it reads the same.
+type readCollectionFileRequest struct {
+	Path string `form:"path"`
 }
 
 type validateRequest struct {

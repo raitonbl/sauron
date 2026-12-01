@@ -277,20 +277,20 @@ func TestExecutionOf(t *testing.T) {
 			name: "every field is copied",
 			in: service.ExecutionSnapshot{
 				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
-				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2,
+				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2, Tags: []string{"release"}, Description: "Before the tag",
 				State: service.ExecutionStateFailed, Error: "run: boom",
 				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),
 				Count: service.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 			},
 			want: Execution{
 				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", Collection: "features", ReportDirectory: "/home/dev/report",
-				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2,
+				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2, Tags: []string{"release"}, Description: "Before the tag",
 				State: service.ExecutionStateFailed, Error: "run: boom",
 				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),
 				ScenarioCount: service.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 			},
 		},
-		{name: "the zero snapshot is the zero execution"},
+		{name: "the zero snapshot is the zero execution but for its empty tags", want: Execution{Tags: []string{}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

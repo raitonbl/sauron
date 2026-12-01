@@ -24,6 +24,7 @@ export type Problem = Schemas["ValidateProblem"];
 export type ValidationFeature = Schemas["ValidateFeature"];
 export type Validation = Schemas["ValidateResult"];
 export type Collection = Schemas["Collection"];
+export type CollectionParameter = Schemas["CollectionParameter"];
 export type ExecutionCreate = Schemas["CreateExecutionRequest"];
 // A REST resource carries the link to itself; an event does not (the UI builds links from ids).
 export type WithHref<T> = T & { href: string };
@@ -120,6 +121,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "CONCURRENCY_ABOVE_LIMIT",
   "INVALID_PARAMETER_NAME",
   "NOT_FOUND",
+  "FILE_TOO_LARGE",
   "EXECUTION_NAME_TAKEN",
   "NOT_FINISHED",
   "ALREADY_FINISHED",

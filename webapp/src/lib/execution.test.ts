@@ -28,6 +28,7 @@ function execution(state: ExecutionState, overrides: Partial<Execution> = {}): E
     path: "/features",
     collection: "features",
     maximumConcurrency: 1,
+    tags: [],
     reportDirectory: "/reports",
     state,
     creationDate: "2026-11-28T09:00:00Z",

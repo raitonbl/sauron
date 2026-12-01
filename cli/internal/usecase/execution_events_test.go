@@ -153,12 +153,12 @@ func TestEncodeExecutionChange(t *testing.T) {
 	state.Apply(service.ScenarioStartedEvent{Scenario: sc[0], At: atSecond(1)})
 	created := service.ExecutionSnapshot{
 		ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
-		Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2,
+		Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2, Tags: []string{"release"}, Description: "Before the tag",
 		State: service.ExecutionStateStarting, CreationDate: testNow, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 	}
 	counted := created
 	counted.Count = service.ScenarioCount{Pending: 1, Running: 1}
-	createdData := `{"execution":{"id":"` + testExecutionID + `","name":"Release check","path":"/home/dev/features","collection":"features","parameters":{"version":"1"},"maximumConcurrency":2,"reportDirectory":"/home/dev/report","state":"STARTING","creationDate":"` + testNow.UTC().Format(time.RFC3339Nano) + `","scenarioCount":{"PENDING":0,"RUNNING":0,"PASSED":0,"FAILED":0,"ERRORED":0,"SKIPPED":0,"CANCELLED":0}}}`
+	createdData := `{"execution":{"id":"` + testExecutionID + `","name":"Release check","path":"/home/dev/features","collection":"features","parameters":{"version":"1"},"maximumConcurrency":2,"tags":["release"],"description":"Before the tag","reportDirectory":"/home/dev/report","state":"STARTING","creationDate":"` + testNow.UTC().Format(time.RFC3339Nano) + `","scenarioCount":{"PENDING":0,"RUNNING":0,"PASSED":0,"FAILED":0,"ERRORED":0,"SKIPPED":0,"CANCELLED":0}}}`
 
 	tests := []struct {
 		name         string
@@ -345,7 +345,8 @@ func TestEncodeExecutionChangeMatchesTheGoldenFixtures(t *testing.T) {
 	starting := service.ExecutionSnapshot{
 		ID: goldenExecutionID, Name: "Release check", Path: "/home/dev/cli/features",
 		ReportDirectory: "/home/dev/cli/reports/release-check", Parameters: map[string]string{"version": "0.1.0"},
-		MaximumConcurrency: 4, State: service.ExecutionStateStarting, CreationDate: goldenAt("08:59:55"), EventID: "01M8GP57N8D72FM5VP5V1KK7QG",
+		MaximumConcurrency: 4, Tags: []string{"release", "smoke"}, Description: "The release candidate, before the tag",
+		State: service.ExecutionStateStarting, CreationDate: goldenAt("08:59:55"), EventID: "01M8GP57N8D72FM5VP5V1KK7QG",
 	}
 	running := starting
 	running.State, running.StartDate, running.Count = service.ExecutionStateRunning, goldenAt("09:00:00"), run.Count

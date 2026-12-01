@@ -4,6 +4,8 @@ import { parseRoute, pathOf, type Route } from "./route";
 describe("TestParseRoute", () => {
   test.each<[string, Route]>([
     ["/", { page: "home" }],
+    ["/?tag=release", { page: "home", tag: "release" }],
+    ["/new", { page: "new" }],
     ["/vocabulary", { page: "vocabulary" }],
     ["/vocabulary/types", { page: "vocabulary-types" }],
     ["/configuration", { page: "configuration" }],
@@ -30,6 +32,8 @@ describe("TestParseRoute", () => {
   test.each<[string, Route]>([
     ["/execution/01A/", { page: "execution", executionId: "01A" }],
     ["/nope", { page: "not-found" }],
+    ["/?tag=", { page: "home" }],
+    ["/vocabulary?tag=release", { page: "vocabulary" }],
     ["/execution", { page: "not-found" }],
     ["/execution/01A/scenario", { page: "not-found" }],
     ["/execution/%E0%A4%A", { page: "not-found" }],

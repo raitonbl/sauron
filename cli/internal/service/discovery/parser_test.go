@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ func TestFeatureParserParse(t *testing.T) {
 		"empty.feature":  "",
 		"broken.feature": "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
 	})
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "folder.feature"), 0o750))
 	tests := []struct {
 		name      string
 		path      string
@@ -34,6 +36,7 @@ func TestFeatureParserParse(t *testing.T) {
 		{name: "an empty file has no scenario", path: "empty.feature"},
 		{name: "a syntax error names the file", path: "broken.feature", wantMsg: "parser: " + filepath.Join(dir, "broken.feature")},
 		{name: "a missing file", path: "absent.feature", wantMsg: "parser: open " + filepath.Join(dir, "absent.feature")},
+		{name: "a folder", path: "folder.feature", wantMsg: "parser: " + filepath.Join(dir, "folder.feature") + ": not a regular file"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

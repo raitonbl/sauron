@@ -19,6 +19,8 @@ type ExecutionSpec struct {
 	WorkDirectory      string
 	Parameters         map[string]string
 	MaximumConcurrency int
+	Tags               []string
+	Description        string
 	// Attached to the execution's bus before it starts.
 	Observers []Observer
 }
@@ -27,6 +29,8 @@ type ExecutionSnapshot struct {
 	ID, Name, Path, ReportDirectory string
 	Parameters                      map[string]string
 	MaximumConcurrency              int
+	Tags                            []string
+	Description                     string
 	State                           ExecutionState
 	// Cut to 8 KiB.
 	Error                                   string

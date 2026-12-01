@@ -44,3 +44,12 @@ func resolveCollection(workDirectory, name string) (*os.Root, string, *FieldErro
 	}
 	return refuse(CodePathNotFound, reasonCollectionNotDir)
 }
+
+// As resolveCollection, for a route that names the collection in its path: any refusal is a 404.
+func openCollection(workDirectory, name string) (*os.Root, string, error) {
+	root, path, refusal := resolveCollection(workDirectory, name)
+	if refusal != nil {
+		return nil, "", notFound("collection", name)
+	}
+	return root, path, nil
+}

@@ -62,6 +62,8 @@ func statusOf(err error) int {
 		return http.StatusConflict
 	case usecase.ErrorKindUnavailable:
 		return http.StatusServiceUnavailable
+	case usecase.ErrorKindTooLarge:
+		return http.StatusRequestEntityTooLarge
 	default:
 		return http.StatusInternalServerError
 	}

@@ -342,3 +342,26 @@ func TestValidateUseCaseResolvesTheCollection(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateUseCaseGivesThePathTheFileEndpointReads(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"s3cr3t-suite/deploy.feature": "Feature: Deploy\n  Scenario: S\n    Given a\n"})
+	mask := &config.SecretMask{}
+	mask.Add("s3cr3t")
+	cfg := config.Configuration{Web: config.Web{WorkDirectory: dir}}
+	discovery, parser := featureServices(t)
+	validate := newValidateUseCase(parser, discovery, catalogOf(nil), mask, cfg)
+	read := newReadCollectionFileUseCase(mask, cfg)
+
+	// Act
+	result, err := validate.Execute(t.Context(), ValidateRequest{Collection: "s3cr3t-suite"})
+	require.NoError(t, err)
+	require.Len(t, result.Feature, 1)
+	got, err := read.Execute(t.Context(), ReadCollectionFileRequest{Collection: "s3cr3t-suite", Path: result.Feature[0].Path})
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, "deploy.feature", result.Feature[0].Path)
+	assert.Equal(t, "Feature: Deploy\n  Scenario: S\n    Given a\n", got.Text)
+}

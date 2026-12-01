@@ -94,7 +94,7 @@ Every sentence, with what it does, an example, its placeholders and their types,
   - `.Git` (`Branch`, `Commit.SHA`/`ShortSHA`, `Event`, `At`), `.MergeRequest` (`ID`, `URL`) and `.Workflow` (`ID`, `URL`), once a step has produced them;
   - `.Values`/`.Execution.Values`, the scenario's shared values;
   - `.Files`, the absolute path of each of the scenario's files, by name, once a step or a plugin sets one.
-- No logic: only fields and the functions `trunc`, `lower`, `upper`, `replace`, `trimPrefix`, `trimSuffix`, `regexQuote` and `printf`. A missing value fails the step, naming it; there is no default. A literal `{{` is written `{{"{{"}}`.
+- No logic: only fields, each named outright (a parameter as `.Parameters.<name>`, never through parentheses), and the functions `trunc`, `lower`, `upper`, `replace`, `trimPrefix`, `trimSuffix`, `regexQuote` and `printf`. A missing value fails the step, naming it; there is no default. A literal `{{` is written `{{"{{"}}`.
 
 <a id="custom-placeholders"></a>**Custom placeholders:** a plugin's sentence may name a type the configuration defines (`spec.types`, see [Configuration](@/reference/configuration.md#configuration)), such as `the service is deployed to {environment}`; Sauron's own sentences use built-in placeholders only.
 - A value is written as the built-in placeholder of its type: a `string` like `{string}`, quoted (`"{environment}"`) or bare as the sentence writes it; an `integer` like `{int}`, a `number` like `{float}`, a `boolean` like `{bool}`, always bare.

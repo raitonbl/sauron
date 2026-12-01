@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,6 +33,8 @@ func newWorkDirectory(t *testing.T) string {
 }
 
 type validateMock = usecasemock.MockBasedUseCase[ValidateRequest, *ValidateResult]
+
+type parametersMock = usecasemock.MockBasedUseCase[ListCollectionParametersRequest, *ListCollectionParametersResult]
 
 func validates(validate *validateMock, result *ValidateResult, err error) {
 	validate.On("Execute", mock.Anything, mock.Anything).Return(result, err).Once()
@@ -73,6 +76,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 		name           string
 		req            func(t *testing.T) CreateExecutionRequest
 		setup          func(t *testing.T, workDirectory string, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock)
+		used           []CollectionParameter
 		neverCalled    []string
 		want           *Execution
 		wantKind       ErrorKind
@@ -85,7 +89,10 @@ func TestCreateExecutionUseCase(t *testing.T) {
 		{
 			name: "created",
 			req: func(*testing.T) CreateExecutionRequest {
-				return CreateExecutionRequest{Name: "  Release check ", Collection: "features", Parameters: map[string]string{"version": "0.1.0"}}
+				return CreateExecutionRequest{
+					Name: "  Release check ", Collection: "features", Parameters: map[string]string{"version": "0.1.0", "unused": "x"},
+					Tags: []string{" Release ", "smoke-1"}, Description: " Before the tag ",
+				}
 			},
 			setup: func(_ *testing.T, workDirectory string, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
 				validate.On("Execute", mock.Anything, ValidateRequest{Collection: "features"}).Return(validOneFeature, nil).Once()
@@ -95,8 +102,11 @@ func TestCreateExecutionUseCase(t *testing.T) {
 					WorkDirectory:      workDirectory,
 					Parameters:         map[string]string{"version": "0.1.0"},
 					MaximumConcurrency: 1,
+					Tags:               []string{"release", "smoke-1"},
+					Description:        "Before the tag",
 				}).Return(started, nil).Once()
 			},
+			used:        []CollectionParameter{{Name: "version", NumberOfScenarios: 1}},
 			neverCalled: []string{"Conflicts"},
 			want:        &created,
 		},
@@ -187,6 +197,80 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			},
 		},
 		{
+			name: "tags",
+			req: func(t *testing.T) CreateExecutionRequest {
+				req := valid(t)
+				req.Tags = []string{"a", "b_c", "A", "d", "", strings.Repeat("e", 33)}
+				return req
+			},
+			setup:       noConflict(validOneFeature, nil),
+			neverCalled: []string{"Schedule"},
+			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
+			wantMessage: "the execution cannot be created: tags: more than 5 tags; tags.1: 1 to 32 lowercase letters, digits and dashes; tags.2: appears more than once; tags.4: 1 to 32 lowercase letters, digits and dashes; tags.5: 1 to 32 lowercase letters, digits and dashes",
+			wantDetail: []FieldError{
+				{Field: "tags", Code: CodeInvalidRequest, Reason: "more than 5 tags"},
+				{Field: "tags.1", Code: CodeInvalidRequest, Reason: "1 to 32 lowercase letters, digits and dashes"},
+				{Field: "tags.2", Code: CodeInvalidRequest, Reason: "appears more than once"},
+				{Field: "tags.4", Code: CodeInvalidRequest, Reason: "1 to 32 lowercase letters, digits and dashes"},
+				{Field: "tags.5", Code: CodeInvalidRequest, Reason: "1 to 32 lowercase letters, digits and dashes"},
+			},
+		},
+		{
+			name: "a description of 280 characters",
+			req: func(t *testing.T) CreateExecutionRequest {
+				req := valid(t)
+				req.Description = strings.Repeat("é", 280)
+				return req
+			},
+			setup:       schedules(started, nil),
+			neverCalled: []string{"Conflicts"},
+			want:        &created,
+		},
+		{
+			name: "a description over 280 characters",
+			req: func(t *testing.T) CreateExecutionRequest {
+				req := valid(t)
+				req.Description = strings.Repeat("é", 281)
+				return req
+			},
+			setup:       noConflict(validOneFeature, nil),
+			neverCalled: []string{"Schedule"},
+			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
+			wantMessage: "the execution cannot be created: description: more than 280 characters",
+			wantDetail:  []FieldError{{Field: "description", Code: CodeInvalidRequest, Reason: "more than 280 characters"}},
+		},
+		{
+			name: "parameters the collection uses, missing or empty",
+			req: func(t *testing.T) CreateExecutionRequest {
+				req := valid(t)
+				req.Parameters = map[string]string{"env": "", "unused": "x"}
+				return req
+			},
+			setup:       noConflict(validOneFeature, nil),
+			used:        []CollectionParameter{{Name: "env", NumberOfScenarios: 2}, {Name: "version", NumberOfScenarios: 1}},
+			neverCalled: []string{"Schedule"},
+			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
+			wantMessage: "the execution cannot be created: parameters.env: needs a value; parameters.version: needs a value",
+			wantDetail: []FieldError{
+				{Field: "parameters.env", Code: CodeInvalidRequest, Reason: "needs a value"},
+				{Field: "parameters.version", Code: CodeInvalidRequest, Reason: "needs a value"},
+			},
+		},
+		{
+			name: "a parameter of whitespace only",
+			req: func(t *testing.T) CreateExecutionRequest {
+				req := valid(t)
+				req.Parameters = map[string]string{"env": " \t\n", "version": " 1.0 "}
+				return req
+			},
+			setup:       noConflict(validOneFeature, nil),
+			used:        []CollectionParameter{{Name: "env", NumberOfScenarios: 2}, {Name: "version", NumberOfScenarios: 1}},
+			neverCalled: []string{"Schedule"},
+			wantKind:    ErrorKindInvalid, wantCode: CodeInvalidRequest, wantReason: createRefused,
+			wantMessage: "the execution cannot be created: parameters.env: needs a value",
+			wantDetail:  []FieldError{{Field: "parameters.env", Code: CodeInvalidRequest, Reason: "needs a value"}},
+		},
+		{
 			name:        "a collection that cannot be read",
 			req:         valid,
 			setup:       noConflict(nil, &Error{Kind: ErrorKindInvalid, Code: CodePathNotFound, Reason: "the path cannot be read", Message: "boom"}),
@@ -263,7 +347,10 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			workDirectory := newWorkDirectory(t)
 			req := tt.req(t)
 			tt.setup(t, workDirectory, req, executions, validate)
-			uc := newCreateExecutionUseCase(executions, validate, config.Configuration{Web: config.Web{WorkDirectory: workDirectory}})
+			parameters := &parametersMock{}
+			parameters.On("Execute", mock.Anything, ListCollectionParametersRequest{Collection: req.Collection}).
+				Return(&ListCollectionParametersResult{Items: tt.used}, nil).Maybe()
+			uc := newCreateExecutionUseCase(executions, validate, parameters, config.Configuration{Web: config.Web{WorkDirectory: workDirectory}})
 
 			// Act
 			got, err := uc.Execute(t.Context(), req)
@@ -334,7 +421,9 @@ func TestCreateExecutionUseCaseReturnsAnyOtherErrorAsItIs(t *testing.T) {
 			executions := &servicemock.MockBasedExecutionService{}
 			validate := &validateMock{}
 			tt.setup(executions, validate)
-			uc := newCreateExecutionUseCase(executions, validate, config.Configuration{Web: config.Web{WorkDirectory: newWorkDirectory(t)}})
+			parameters := &parametersMock{}
+			parameters.On("Execute", mock.Anything, mock.Anything).Return(&ListCollectionParametersResult{}, nil).Maybe()
+			uc := newCreateExecutionUseCase(executions, validate, parameters, config.Configuration{Web: config.Web{WorkDirectory: newWorkDirectory(t)}})
 
 			// Act
 			got, err := uc.Execute(t.Context(), validCreate("Release check"))

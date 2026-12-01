@@ -2,6 +2,7 @@ import { arr, bool, type Decoder, num, obj, oneOf, opt, raw, rec, type Shape, st
 import {
   type ApiErrorBody,
   type Collection,
+  type CollectionParameter,
   type CurrentStep,
   type EngineActivity,
   type Entry,
@@ -119,13 +120,23 @@ export const decodeValidation: Decoder<Validation> = obj<Validation>({
   ),
 });
 
-export const decodeCollection: Decoder<Collection> = obj<Collection>({ name: str });
+export const decodeCollection: Decoder<Collection> = obj<Collection>({
+  name: str,
+  numberOfFeatures: num,
+});
+
+export const decodeCollectionParameter: Decoder<CollectionParameter> = obj<CollectionParameter>({
+  name: str,
+  numberOfScenarios: num,
+});
 
 export const decodeExecutionCreate: Decoder<ExecutionCreate> = obj<ExecutionCreate>({
   name: str,
   collection: str,
   parameters: opt(rec(str)),
   maximumConcurrency: opt(num),
+  tags: opt(arr(str)),
+  description: opt(str),
 });
 
 const executionShape: Shape<Execution> = {
@@ -135,6 +146,8 @@ const executionShape: Shape<Execution> = {
   collection: str,
   parameters: opt(rec(str)),
   maximumConcurrency: num,
+  tags: arr(str),
+  description: opt(str),
   reportDirectory: str,
   state: executionState,
   error: opt(str),

@@ -31,6 +31,10 @@ export async function fixtureResponse(request: Request, read: Read): Promise<Res
       return list(await read("plugin.json"), query);
     case "GET collection":
       return list(await read("collection-list.json"), query);
+    case "GET collection/{}/parameter":
+      return list(await read("collection-parameter-list.json"), query);
+    case "GET collection/{}/file":
+      return collectionFile(query.get("path") ?? "", read);
     case "GET vocabulary":
       return vocabulary(request, await read("vocabulary.json"));
     case "POST validation":
@@ -111,10 +115,14 @@ function delivered(eventType: string, executionId: string | undefined): boolean 
   return true;
 }
 
-// In execution/{id}/scenario/{sid}/…, the segments after "execution" and "scenario" are ids.
+// In execution/{id}/scenario/{sid}/… and collection/{name}/…, the segments after "execution",
+// "collection" and "scenario" are ids.
 function isIdAt(segments: string[], i: number): boolean {
   const before = segments[i - 1];
-  return (before === "execution" && i === 1) || (before === "scenario" && i === 3);
+  return (
+    ((before === "execution" || before === "collection") && i === 1) ||
+    (before === "scenario" && i === 3)
+  );
 }
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -191,4 +199,12 @@ async function create(request: Request, read: Read): Promise<Response> {
 async function scenario(sid: string, read: Read): Promise<Response> {
   const failed = asObject(await read(FAILED_SCENARIO_FIXTURE));
   return state(sid === failed.id ? failed : await read("scenario.json"));
+}
+
+async function collectionFile(path: string, read: Read): Promise<Response> {
+  if (!path.endsWith(".feature")) return error(read, 400, "INVALID_REQUEST");
+  if (path.includes("large")) return error(read, 413, "FILE_TOO_LARGE");
+  return new Response(await Bun.file(join(GOLDEN_DIR, "collection-file.txt")).text(), {
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
 }

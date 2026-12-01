@@ -682,7 +682,8 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	feature := filepath.Join(dir, "smoke", "deploy.feature")
 	reading, release := make(chan struct{}), make(chan struct{})
 	releaseOnce := sync.OnceFunc(func() { close(release) })
-	wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 2, func() {
+	// Create validates the file and scans its parameters; the run's read is the third.
+	wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 3, func() {
 		close(reading)
 		<-release
 	})

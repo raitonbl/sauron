@@ -14,11 +14,13 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
+	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap/zapcore"
 
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/service/discovery"
 	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
 )
 
@@ -117,5 +119,29 @@ func nextEvent(t *testing.T, ch <-chan StreamEvent) StreamEvent {
 	case <-time.After(time.Second):
 		require.FailNow(t, "no event")
 		return StreamEvent{}
+	}
+}
+
+// The discovery and the parser the server's graph builds, for a test that reads real feature files.
+func featureServices(t *testing.T) (service.DiscoveryService, service.FeatureParser) {
+	t.Helper()
+	var graph struct {
+		fx.In
+		Discovery service.DiscoveryService
+		Parser    service.FeatureParser
+	}
+	app := fxtest.New(t, baseGraph(config.Configuration{}), discovery.NewFxOption(), fx.Populate(&graph))
+	app.RequireStart()
+	t.Cleanup(app.RequireStop)
+	return graph.Discovery, graph.Parser
+}
+
+// Writes each file, relative to dir, making its folders.
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
 }

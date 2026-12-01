@@ -94,6 +94,8 @@ type fixtureMocks struct {
 	GetConfiguration  *usecasemock.MockBasedUseCase[usecase.GetConfigurationRequest, *usecase.GetConfigurationResult]
 	ListPlugins       *usecasemock.MockBasedUseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]
 	ListCollections   *usecasemock.MockBasedUseCase[usecase.ListCollectionsRequest, *usecase.ListCollectionsResult]
+	ListParameters    *usecasemock.MockBasedUseCase[usecase.ListCollectionParametersRequest, *usecase.ListCollectionParametersResult]
+	ReadFile          *usecasemock.MockBasedUseCase[usecase.ReadCollectionFileRequest, *usecase.ReadCollectionFileResult]
 	GetVocabulary     *usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]
 	Validate          *usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]
 	ListExecutions    *usecasemock.MockBasedUseCase[usecase.ListExecutionsRequest, *usecase.ListExecutionsResult]
@@ -115,6 +117,8 @@ func (m *fixtureMocks) assertExpectations(t *testing.T) {
 	m.GetConfiguration.AssertExpectations(t)
 	m.ListPlugins.AssertExpectations(t)
 	m.ListCollections.AssertExpectations(t)
+	m.ListParameters.AssertExpectations(t)
+	m.ReadFile.AssertExpectations(t)
 	m.GetVocabulary.AssertExpectations(t)
 	m.Validate.AssertExpectations(t)
 	m.ListExecutions.AssertExpectations(t)
@@ -136,7 +140,7 @@ func useCase[R, O any](m *usecasemock.MockBasedUseCase[R, O]) fx.Option {
 
 func (m *fixtureMocks) options() fx.Option {
 	return fx.Options(
-		useCase(m.GetInfo), useCase(m.GetConfiguration), useCase(m.ListPlugins), useCase(m.ListCollections), useCase(m.GetVocabulary),
+		useCase(m.GetInfo), useCase(m.GetConfiguration), useCase(m.ListPlugins), useCase(m.ListCollections), useCase(m.ListParameters), useCase(m.ReadFile), useCase(m.GetVocabulary),
 		useCase(m.Validate), useCase(m.ListExecutions), useCase(m.CreateExecution), useCase(m.GetExecution),
 		useCase(m.CancelExecution), useCase(m.DeleteExecution), useCase(m.ListFeatures), useCase(m.ListScenarios),
 		useCase(m.GetScenario), useCase(m.ReadScenarioLog), useCase(m.ReadScenarioTrace), useCase(m.SubscribeEvents),
@@ -149,6 +153,8 @@ func newFixtureMocks() *fixtureMocks {
 		GetConfiguration:  &usecasemock.MockBasedUseCase[usecase.GetConfigurationRequest, *usecase.GetConfigurationResult]{},
 		ListPlugins:       &usecasemock.MockBasedUseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]{},
 		ListCollections:   &usecasemock.MockBasedUseCase[usecase.ListCollectionsRequest, *usecase.ListCollectionsResult]{},
+		ListParameters:    &usecasemock.MockBasedUseCase[usecase.ListCollectionParametersRequest, *usecase.ListCollectionParametersResult]{},
+		ReadFile:          &usecasemock.MockBasedUseCase[usecase.ReadCollectionFileRequest, *usecase.ReadCollectionFileResult]{},
 		GetVocabulary:     &usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]{},
 		Validate:          &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{},
 		ListExecutions:    &usecasemock.MockBasedUseCase[usecase.ListExecutionsRequest, *usecase.ListExecutionsResult]{},

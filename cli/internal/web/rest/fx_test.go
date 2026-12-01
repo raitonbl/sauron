@@ -31,6 +31,8 @@ func TestNewFxOption(t *testing.T) {
 	assert.Equal(t, []string{
 		"DELETE /api/v1/execution/:id",
 		"GET /api/v1/collection",
+		"GET /api/v1/collection/:name/file",
+		"GET /api/v1/collection/:name/parameter",
 		"GET /api/v1/configuration",
 		"GET /api/v1/event",
 		"GET /api/v1/execution",

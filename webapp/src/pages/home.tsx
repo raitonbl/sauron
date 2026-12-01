@@ -1,29 +1,27 @@
 import { type JSX, useState } from "react";
 import type { ApiClient } from "../api/client";
-import type { Execution, Info } from "../api/types";
+import type { Execution } from "../api/types";
 import { ConnectionBanner } from "../components/connection-banner";
 import { ErrorNotice } from "../components/error-notice";
 import { Icon } from "../components/icon";
+import { Link } from "../components/link";
 import { Logo } from "../components/logo";
 import { useLive } from "../hooks/use-live";
 import { useNow } from "../hooks/use-now";
-import { useRoute } from "../hooks/use-route";
 import { homeHeading } from "../lib/execution";
 import { isFinished } from "../state/execution";
-import { applyHomeEvent, type HomeState, homeState } from "../state/home";
+import { applyHomeEvent, type HomeState, homeState, withTag } from "../state/home";
 import { ExecutionCard } from "./execution-card";
-import { NewExecutionDialog } from "./new-execution-dialog";
 import { ReportDialog } from "./report-dialog";
 import { StopDialog } from "./stop-dialog";
 
 interface HomeProps {
   client: ApiClient;
-  info: Info;
+  // The tag the address filters by.
+  tag?: string;
 }
 
-export function Home({ client, info }: HomeProps): JSX.Element {
-  const { navigate } = useRoute();
-  const [creating, setCreating] = useState(false);
+export function Home({ client, tag }: HomeProps): JSX.Element {
   const live = useLive<HomeState>("home", {
     url: "/api/v1/event",
     load: async () => {
@@ -48,6 +46,7 @@ export function Home({ client, info }: HomeProps): JSX.Element {
   };
 
   const heading = homeHeading(executions);
+  const shown = withTag(executions, tag);
   return (
     <div className="home">
       <ConnectionBanner live={live} />
@@ -63,22 +62,30 @@ export function Home({ client, info }: HomeProps): JSX.Element {
               <h1 className="page-title">{heading.title}</h1>
               <p className="home-lead">{heading.line}</p>
             </div>
-            <button
-              type="button"
-              className="button button-primary"
-              onClick={() => setCreating(true)}
-            >
+            <Link to={{ page: "new" }} className="button button-primary">
               <Icon name="plus" />
               New
-            </button>
+            </Link>
           </section>
           <section className="home-executions" aria-labelledby="home-executions-title">
             <h2 id="home-executions-title" className="home-section-title">
               Executions
             </h2>
+            {tag !== undefined && (
+              <p className="home-filter">
+                <Link to={{ page: "home" }} className="chip home-filter-chip">
+                  Tag: {tag}
+                  <span className="visually-hidden">, clear the filter</span>
+                  <Icon name="close" size={16} />
+                </Link>
+              </p>
+            )}
             {removeError !== undefined && <ErrorNotice error={removeError} />}
+            {shown.length === 0 && tag !== undefined && (
+              <p className="muted">No execution has the tag {tag}.</p>
+            )}
             <div className="execution-grid">
-              {executions.map((e) => (
+              {shown.map((e) => (
                 <ExecutionCard
                   key={e.id}
                   execution={e}
@@ -91,14 +98,6 @@ export function Home({ client, info }: HomeProps): JSX.Element {
             </div>
           </section>
         </>
-      )}
-      {creating && (
-        <NewExecutionDialog
-          client={client}
-          info={info}
-          onClose={() => setCreating(false)}
-          navigate={navigate}
-        />
       )}
       {reporting !== undefined && (
         <ReportDialog execution={reporting} onClose={() => setReportId(undefined)} />

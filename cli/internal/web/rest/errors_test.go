@@ -39,6 +39,7 @@ func TestStatusOf(t *testing.T) {
 		{name: usecase.CodeNotFinished, err: conflict(usecase.CodeNotFinished), want: http.StatusConflict},
 		{name: usecase.CodeAlreadyFinished, err: conflict(usecase.CodeAlreadyFinished), want: http.StatusConflict},
 		{name: usecase.CodeShuttingDown, err: &usecase.Error{Kind: usecase.ErrorKindUnavailable, Code: usecase.CodeShuttingDown}, want: http.StatusServiceUnavailable},
+		{name: usecase.CodeFileTooLarge, err: &usecase.Error{Kind: usecase.ErrorKindTooLarge, Code: usecase.CodeFileTooLarge}, want: http.StatusRequestEntityTooLarge},
 		{name: "a use-case error with no kind", err: &usecase.Error{Code: "X"}, want: http.StatusInternalServerError},
 		{name: "a plain error", err: errors.New("boom"), want: http.StatusInternalServerError},
 		{name: "a wrapped use-case error", err: fmt.Errorf("x: %w", invalid(usecase.CodeInvalidRequest)), want: http.StatusBadRequest},
@@ -131,6 +132,11 @@ func TestWriteErrors(t *testing.T) {
 			name:       usecase.CodeShuttingDown,
 			err:        &usecase.Error{Kind: usecase.ErrorKindUnavailable, Code: usecase.CodeShuttingDown, Reason: "the server is shutting down"},
 			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       usecase.CodeFileTooLarge,
+			err:        &usecase.Error{Kind: usecase.ErrorKindTooLarge, Code: usecase.CodeFileTooLarge, Reason: "the file is larger than 1 MiB"},
+			wantStatus: http.StatusRequestEntityTooLarge,
 		},
 		{name: codeInternal, err: errors.New("dial tcp: token=s3cr3t"), wantStatus: http.StatusInternalServerError},
 	}

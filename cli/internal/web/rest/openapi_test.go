@@ -3,6 +3,7 @@ package rest
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -115,7 +116,7 @@ func TestOpenAPIDeclaresEveryRoute(t *testing.T) {
 	var registered []string
 	for _, r := range engine.Routes() {
 		path := strings.TrimPrefix(r.Path, BasePath)
-		for _, param := range []string{"id", "sid"} {
+		for _, param := range []string{"id", "sid", "name"} {
 			path = strings.ReplaceAll(path, ":"+param, "{"+param+"}")
 		}
 		registered = append(registered, r.Method+" "+path)
@@ -170,7 +171,7 @@ func declaredQueryParameters(item *v3.PathItem, op *v3.Operation) []string {
 // The validator lets an undeclared query parameter through, so each operation's declared parameters are compared with
 // the ones its route reads: a route reads a parameter when sending it changes the request its use case gets.
 func TestOpenAPIDeclaresEveryQueryParameter(t *testing.T) {
-	values := map[string]string{"offset": "1", "limit": "1", "state": "RUNNING", "featureId": featureID, "executionId": executionID}
+	values := map[string]string{"offset": "1", "limit": "1", "state": "RUNNING", "featureId": featureID, "executionId": executionID, "path": "deploy.feature"}
 	bodies := map[string]string{
 		"POST /execution":       string(goldenFile(t, createBodyFixture)),
 		"POST /validation":      string(goldenFile(t, validationBodyFixture)),
@@ -186,7 +187,7 @@ func TestOpenAPIDeclaresEveryQueryParameter(t *testing.T) {
 			method = strings.ToUpper(method)
 			t.Run(method+" "+path, func(t *testing.T) {
 				// Arrange
-				target := BasePath + strings.NewReplacer("{id}", executionID, "{sid}", scenarioID).Replace(path)
+				target := BasePath + strings.NewReplacer("{id}", executionID, "{sid}", scenarioID, "{name}", "features").Replace(path)
 				body := bodies[method+" "+path]
 				baseline := useCaseRequest(t, method, target, body)
 
@@ -227,8 +228,12 @@ func TestRESTGoldensFollowTheOpenAPIContract(t *testing.T) {
 		target  string
 		status  int
 		request bool
+		// application/json when empty.
+		contentType string
 	}{
 		{golden: "collection-list.json", method: http.MethodGet, target: "/collection", status: http.StatusOK},
+		{golden: "collection-parameter-list.json", method: http.MethodGet, target: "/collection/features/parameter", status: http.StatusOK},
+		{golden: "collection-file.txt", method: http.MethodGet, target: "/collection/features/file?path=deploy.feature", status: http.StatusOK, contentType: contentTypeText},
 		{golden: "configuration.json", method: http.MethodGet, target: "/configuration", status: http.StatusOK},
 		{golden: createBodyFixture, method: http.MethodPost, target: "/execution", request: true},
 		{golden: "execution.json", method: http.MethodPost, target: "/execution", status: http.StatusCreated},
@@ -278,11 +283,12 @@ func TestRESTGoldensFollowTheOpenAPIContract(t *testing.T) {
 		t.Run(tt.method+" "+tt.target+" "+tt.golden, func(t *testing.T) {
 			// Arrange
 			body := goldenFile(t, tt.golden)
+			contentType := cmp.Or(tt.contentType, contentTypeJSON)
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, BasePath+tt.target, bytes.NewReader(body))
-			req.Header.Set("Content-Type", contentTypeJSON)
+			req.Header.Set("Content-Type", contentType)
 			res := &http.Response{
 				StatusCode: tt.status,
-				Header:     http.Header{"Content-Type": {contentTypeJSON}},
+				Header:     http.Header{"Content-Type": {contentType}},
 				Body:       io.NopCloser(bytes.NewReader(body)),
 			}
 

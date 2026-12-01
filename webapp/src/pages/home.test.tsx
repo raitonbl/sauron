@@ -3,15 +3,13 @@ import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { type ApiClient, ApiError, type Listed } from "../api/client";
 import { arr } from "../api/decode";
-import { decodeApiErrorBody, decodeExecution, decodeInfo } from "../api/decoders";
-import type { Execution, Info } from "../api/types";
+import { decodeApiErrorBody, decodeExecution } from "../api/decoders";
+import type { Execution } from "../api/types";
 import { Home } from "./home";
 
 const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
-
-const info: Info = decodeInfo(await golden("info.json"));
 
 // Stands in for the browser's EventSource, which happy-dom does not provide.
 class FakeSource {
@@ -109,7 +107,7 @@ describe("TestHome", () => {
     // Arrange
     const client = clientWith({});
     // Act
-    render(<Home client={client} info={info} />);
+    render(<Home client={client} />);
     // Assert
     expect(await screen.findByRole("heading", { name: "3 executions running" })).toBeDefined();
     expect(screen.getByText("6 in total. Open one to watch it live.")).toBeDefined();
@@ -130,7 +128,7 @@ describe("TestHome", () => {
       listExecutions: async () => ({ items, totalCount: 0, resultCount: 0 }),
     });
     // Act
-    render(<Home client={client} info={info} />);
+    render(<Home client={client} />);
     // Assert
     expect(await screen.findByRole("heading", { name: heading })).toBeDefined();
     expect(screen.getByText(line)).toBeDefined();
@@ -167,7 +165,7 @@ describe("TestHomeLive", () => {
     ],
   ])("%s", async (_, emit, rows) => {
     // Arrange
-    render(<Home client={clientWith({})} info={info} />);
+    render(<Home client={clientWith({})} />);
     await screen.findByRole("heading", { name: "3 executions running" });
     // Act
     await act(emit);
@@ -182,7 +180,7 @@ describe("TestHomeLive", () => {
     const listExecutions = jest
       .fn(() => new Promise<Listed<Execution>>(() => {}))
       .mockImplementationOnce(async () => first);
-    render(<Home client={clientWith({ listExecutions })} info={info} />);
+    render(<Home client={clientWith({ listExecutions })} />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -210,7 +208,7 @@ describe("TestHomeRemove", () => {
     const deleteExecution = jest.fn(async (_id: string): Promise<void> => {
       throw failure;
     });
-    render(<Home client={clientWith({ deleteExecution })} info={info} />);
+    render(<Home client={clientWith({ deleteExecution })} />);
     const remove = within(await screen.findByRole("article", { name: "Release 0.0.8" })).getByRole(
       "button",
       { name: "Remove" },
@@ -234,7 +232,7 @@ describe("TestHomeStop", () => {
       throw new Error("execution-list.json is empty");
     }
     const cancelExecution = jest.fn(async (_id: string) => cancelled);
-    render(<Home client={clientWith({ cancelExecution })} info={info} />);
+    render(<Home client={clientWith({ cancelExecution })} />);
     const stop = within(await screen.findByRole("article", { name: "Release check" })).getByRole(
       "button",
       { name: "Stop" },
@@ -263,7 +261,7 @@ describe("TestHomeReport", () => {
     ],
   ])("%s", async (_, name, report) => {
     // Arrange
-    render(<Home client={clientWith({})} info={info} />);
+    render(<Home client={clientWith({})} />);
     const button = within(await screen.findByRole("article", { name })).getByRole("button", {
       name: "Report",
     });
@@ -274,4 +272,61 @@ describe("TestHomeReport", () => {
     act(() => screen.getByRole("button", { name: "Close", hidden: true }).click());
     expect(document.querySelector("dialog")).toBeNull();
   });
+});
+
+describe("TestHomeTags", () => {
+  // execution-list.json carries no tags; execution.json, the same execution, does.
+  async function tagged(): Promise<Listed<Execution>> {
+    const listed = await executions();
+    const withTags = decodeExecution(await golden("execution.json"));
+    const items = listed.items.map((e) => (e.id === withTags.id ? withTags : e));
+    return { ...listed, items };
+  }
+
+  test.each<[string, string | undefined, string[], string | undefined]>([
+    ["no tag: every card, the tagged one with its description and tags", undefined, [], undefined],
+    ["a tag: only its cards, and a chip to clear it", "smoke", ["Release check"], "/"],
+    ["a tag none has: no card, and says so", "nightly", [], "/"],
+  ])("%s", async (_, tag, names, clear) => {
+    // Arrange
+    const client = clientWith({ listExecutions: tagged });
+    // Act
+    render(<Home client={client} tag={tag} />);
+    // Assert
+    await screen.findByRole("heading", { name: "3 executions running" });
+    const chip = screen
+      .queryAllByRole("link")
+      .find((l) => l.textContent === `Tag: ${tag}, clear the filter`);
+    expect(chip?.getAttribute("href") ?? undefined).toBe(clear);
+    if (tag === undefined) {
+      expect(screen.getAllByRole("article")).toHaveLength(6);
+      const release = card("Release check");
+      expect(release.textContent).toContain("The release candidate, before the tag");
+      const tags = within(within(release).getByRole("list", { name: "Tags" })).getAllByRole("link");
+      expect(tags.map((t) => [t.textContent, t.getAttribute("href")])).toEqual([
+        ["release", "/?tag=release"],
+        ["smoke", "/?tag=smoke"],
+      ]);
+      return;
+    }
+    expect(screen.queryAllByRole("article").map((a) => a.querySelector("h2")?.textContent)).toEqual(
+      names,
+    );
+    if (names.length === 0) {
+      expect(screen.getByText(`No execution has the tag ${tag}.`)).toBeDefined();
+    }
+  });
+
+  test.each<[string, string]>([["a card's tag filters Home by it", "release"]])(
+    "%s",
+    async (_, tag) => {
+      // Arrange
+      render(<Home client={clientWith({ listExecutions: tagged })} />);
+      const link = await screen.findByRole("link", { name: tag });
+      // Act
+      act(() => link.click());
+      // Assert
+      expect(window.location.pathname + window.location.search).toBe(`/?tag=${tag}`);
+    },
+  );
 });

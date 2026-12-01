@@ -2,6 +2,7 @@ import { arr, type Decoder } from "./decode";
 import {
   decodeApiErrorBody,
   decodeCollection,
+  decodeCollectionParameter,
   decodeEntry,
   decodeExecution,
   decodeFeature,
@@ -17,6 +18,7 @@ import {
 import type {
   ApiErrorBody,
   Collection,
+  CollectionParameter,
   Entry,
   Execution,
   ExecutionCreate,
@@ -71,6 +73,8 @@ export type ApiClient = {
   getVocabulary(): Promise<Vocabulary>;
   getVocabularyText(format: "json" | "yaml"): Promise<string>;
   listCollections(): Promise<Listed<Collection>>;
+  listCollectionParameters(collection: string): Promise<Listed<CollectionParameter>>;
+  readCollectionFile(collection: string, path: string): Promise<string>;
   validate(collection: string): Promise<Validation>;
   listExecutions(): Promise<Listed<Execution>>;
   createExecution(body: ExecutionCreate): Promise<Execution>;
@@ -180,6 +184,17 @@ export function createApiClient(fetchFn: FetchFn = fetch): ApiClient {
       return response.text();
     },
     listCollections: () => list(`${BASE}/collection`, decodeCollection),
+    listCollectionParameters: (collection) =>
+      list(
+        `${BASE}/collection/${encodeURIComponent(collection)}/parameter`,
+        decodeCollectionParameter,
+      ),
+    readCollectionFile: async (collection, path) => {
+      const response = await send(
+        withQuery(`${BASE}/collection/${encodeURIComponent(collection)}/file`, { path }),
+      );
+      return response.text();
+    },
     validate: (collection) =>
       get(`${BASE}/validation`, decodeValidation, { method: "POST", ...jsonBody({ collection }) }),
     listExecutions: () => list(`${BASE}/execution`, decodeExecution),

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { arr } from "../api/decode";
 import { decodeEventEnvelope, decodeExecution } from "../api/decoders";
 import { EVENT_TYPES, type EventEnvelope, type EventType, type Execution } from "../api/types";
-import { applyHomeEvent, type HomeState, homeState } from "./home";
+import { applyHomeEvent, type HomeState, homeState, withTag } from "./home";
 
 const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
 
@@ -54,6 +54,25 @@ describe("TestHomeState", () => {
 
     // Assert
     expect(ids(got)).toEqual(ids(list));
+  });
+});
+
+describe("TestWithTag", () => {
+  test.each<[string, string | undefined, number]>([
+    ["no tag: every execution", undefined, 7],
+    ["a tag one execution has: that one", "smoke", 1],
+    ["a tag none has: none", "nightly", 0],
+  ])("%s", async (_, tag, expected) => {
+    // Arrange
+    const tagged = decodeExecution(await Bun.file(join(GOLDEN, "execution.json")).json());
+    const state = homeState([...list, { ...tagged, id: "01TAGGED" }]);
+
+    // Act
+    const got = withTag(state, tag);
+
+    // Assert
+    expect(got).toHaveLength(expected);
+    expect(got.every((e) => tag === undefined || e.tags.includes(tag))).toBe(true);
   });
 });
 

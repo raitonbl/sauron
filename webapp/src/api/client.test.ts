@@ -89,6 +89,22 @@ describe("TestClientRequests", () => {
       url: "/api/v1/collection",
     },
     {
+      name: "listCollectionParameters",
+      call: (c) => c.listCollectionParameters("smoke tests"),
+      answer: ok("collection-parameter-list.json"),
+      method: "GET",
+      url: "/api/v1/collection/smoke%20tests/parameter",
+    },
+    {
+      name: "readCollectionFile",
+      call: (c) => c.readCollectionFile("billing", "deploy/a b.feature"),
+      answer: ok("collection-file.txt"),
+      method: "GET",
+      url: "/api/v1/collection/billing/file?path=deploy%2Fa+b.feature",
+      resolves:
+        'Feature: Deploy\n\n  Scenario: The pipeline passes\n    Given a pipeline for "{{ .Parameters.version }}"\n',
+    },
+    {
       name: "getVocabulary",
       call: (c) => c.getVocabulary(),
       answer: ok("vocabulary.json"),

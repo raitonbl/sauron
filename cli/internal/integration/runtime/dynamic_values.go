@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"text/template"
@@ -79,6 +80,30 @@ func templateOf(text string) (*template.Template, error) {
 	return t, nil
 }
 
+// The names text refers to as .Parameters.<name>, each once, in the order they first appear; nil when it has no
+// dynamic value. It refuses what the resolver refuses.
+func ParameterNames(text string) ([]string, error) {
+	if !strings.Contains(text, "{{") {
+		return nil, nil
+	}
+	t, err := templateOf(text)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	var walk func(n parse.Node)
+	walk = func(n parse.Node) {
+		if f, ok := n.(*parse.FieldNode); ok && len(f.Ident) > 1 && f.Ident[0] == "Parameters" && !slices.Contains(names, f.Ident[1]) {
+			names = append(names, f.Ident[1])
+		}
+		for _, c := range children(n) {
+			walk(c)
+		}
+	}
+	walk(t.Root)
+	return names, nil
+}
+
 func checkTemplateNode(n parse.Node) error {
 	if err := refusalOf(n); err != nil {
 		return err
@@ -104,6 +129,12 @@ func refusalOf(n parse.Node) error {
 	case *parse.IdentifierNode:
 		if !allowedFunctionNames[n.Ident] {
 			return fmt.Errorf("function %q is not allowed", n.Ident)
+		}
+	case *parse.ChainNode:
+		return errors.New("a chain is not allowed: name the field directly")
+	case *parse.FieldNode:
+		if len(n.Ident) == 1 && n.Ident[0] == "Parameters" {
+			return errors.New("name a parameter: .Parameters.<name>")
 		}
 	}
 	return nil

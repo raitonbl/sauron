@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type ApiClient, ApiError } from "../api/client";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { type JSX, useReducer } from "react";
+import type { ApiClient } from "../api/client";
 import { arr } from "../api/decode";
-import { decodeApiErrorBody, decodeCollection, decodeEntry } from "../api/decoders";
-import type { Collection, Entry } from "../api/types";
+import { decodeCollection } from "../api/decoders";
+import { initialWizard, wizardReducer } from "../state/wizard";
 import { NewExecutionCollection } from "./new-execution-collection";
 
 const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
@@ -12,231 +13,154 @@ const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/go
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 
 const collections = arr(decodeCollection)(await golden("collection-list.json"));
-const configuration = arr(decodeEntry)(await golden("configuration.json"));
-const withoutWorkDirectory = configuration.filter((e) => e.key !== "web.work_directory");
 
-const listed = <T,>(rows: T[]) => ({
-  items: rows,
-  totalCount: rows.length,
-  resultCount: rows.length,
-});
+// The step calls only listCollections.
+const client = {
+  listCollections: async () => ({
+    items: collections,
+    totalCount: collections.length,
+    resultCount: collections.length,
+  }),
+} as unknown as ApiClient;
 
-// The picker calls only listCollections and, when there is none, listConfiguration.
-function fakeClient(items: Collection[], entries: Entry[]): ApiClient {
-  return {
-    listCollections: async () => listed(items),
-    listConfiguration: async () => listed(entries),
-  } as unknown as ApiClient;
+function Step(): JSX.Element {
+  const [state, dispatch] = useReducer(wizardReducer, undefined, initialWizard);
+  return <NewExecutionCollection client={client} state={state} dispatch={dispatch} />;
 }
 
-const internal = new ApiError(500, decodeApiErrorBody(await golden("error/INTERNAL.json")));
-
-// listCollections answers each call with the next of answers: a list, an error, or never.
-function scriptedClient(...answers: ("never" | Error | Collection[])[]): ApiClient {
-  return {
-    listCollections: () => {
-      const answer = answers.shift() ?? "never";
-      return answer === "never"
-        ? new Promise(() => {})
-        : answer instanceof Error
-          ? Promise.reject(answer)
-          : Promise.resolve(listed(answer));
-    },
-    listConfiguration: async () => listed(configuration),
-  } as unknown as ApiClient;
-}
-
-interface Picked {
-  chosen: string[];
-}
-
-async function renderPicker(
-  items: Collection[],
-  entries: Entry[] = configuration,
-  client: ApiClient = fakeClient(items, entries),
-): Promise<Picked> {
-  const picked: Picked = { chosen: [] };
-  render(
-    <NewExecutionCollection
-      client={client}
-      collection=""
-      onChoose={(c) => picked.chosen.push(c)}
-    />,
-  );
+async function renderStep(): Promise<void> {
   await act(async () => {
-    screen.getByRole("button", { name: "Choose" }).click();
+    render(<Step />);
   });
-  return picked;
 }
 
-const status = (): string => screen.getByRole("status").textContent ?? "";
+const tagInput = (): HTMLInputElement => screen.getByRole("textbox", { name: "Tags" });
 
-const radioNames = (): string[] =>
-  screen.getAllByRole<HTMLInputElement>("radio").map((r) => r.labels?.[0]?.textContent ?? "");
+const chips = (): string[] =>
+  [...document.querySelectorAll(".tag-chip")].map((c) => c.textContent ?? "");
+
+function addTag(text: string, key = "Enter"): void {
+  fireEvent.change(tagInput(), { target: { value: text } });
+  fireEvent.keyDown(tagInput(), { key });
+}
+
+function hintOf(input: HTMLElement): string {
+  return (input.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" | ");
+}
 
 afterEach(cleanup);
 
-describe("TestNewExecutionCollection", () => {
-  test.each<[string, Collection[], Entry[], RegExp]>([
-    [
-      "empty work directory: names it and says where collections go",
-      [],
-      configuration,
-      /No collection in \/home\/me\/\.sauron\/collections\. Put each collection in its own folder there\./,
-    ],
-    [
-      "empty, the work directory not in the configuration: says the work directory",
-      [],
-      withoutWorkDirectory,
-      /No collection in the work directory\. Put each collection in its own folder there\./,
-    ],
-  ])("%s", async (_, items, entries, expected) => {
+describe("TestNewExecutionCollectionStep", () => {
+  test.each<[string, string, RegExp]>([
+    ["Name: a labelled input with its hint", "Name", /^Filled in from the collection\./],
+    ["Tags: a labelled input with its count", "Tags", /^0 of 5 tags used$/],
+    ["Description: a labelled textarea with its counter", "Description (optional)", /^0 of 280/],
+  ])("%s", async (_, label, hint) => {
     // Arrange
     // Act
-    await renderPicker(items, entries);
+    await renderStep();
     // Assert
-    expect(document.body.textContent).toMatch(expected);
-    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(hintOf(screen.getByRole("textbox", { name: label }))).toMatch(hint);
   });
 
-  test.each<[string, string, string[]]>([
-    ["no filter: every collection, as one radio group", "", ["billing", "deploy", "smoke"]],
-    ["filter narrows by name, any case", "DEP", ["deploy"]],
-    ["filter matching nothing: no radio", "zzz", []],
-  ])("%s", async (_, query, expected) => {
-    // Arrange
-    await renderPicker(collections);
-    // Act
-    fireEvent.change(screen.getByRole("searchbox", { name: "Filter collections" }), {
-      target: { value: query },
-    });
-    // Assert
-    expect(screen.queryAllByRole("radio").length > 0 ? radioNames() : []).toEqual(expected);
-    expect(new Set(screen.queryAllByRole<HTMLInputElement>("radio").map((r) => r.name)).size).toBe(
-      Math.min(expected.length, 1),
-    );
-  });
-
-  test.each<[string]>([["keyboard: Choose is a disclosure button, a radio picks the collection"]])(
+  test.each<[string, string]>([["choosing a collection fills the name", "deploy"]])(
     "%s",
-    async () => {
+    async (_, collection) => {
       // Arrange
-      const picked = await renderPicker(collections);
-      const choose = screen.getByRole("button", { name: "Choose" });
+      await renderStep();
       // Act
-      fireEvent.click(screen.getByRole("radio", { name: "deploy" }));
+      fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${collection}`) }));
       // Assert
-      expect(picked.chosen).toEqual(["deploy"]);
-      expect(choose.getAttribute("aria-expanded")).toBe("true");
-      expect(document.getElementById(choose.getAttribute("aria-controls") ?? "")).not.toBeNull();
-      expect(radioNames()).toEqual(["billing", "deploy", "smoke"]);
-      await act(async () => {
-        choose.click();
-      });
-      expect(choose.getAttribute("aria-expanded")).toBe("false");
-      expect(screen.queryAllByRole("radio")).toHaveLength(0);
+      expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Name" }).value).toBe(
+        collection,
+      );
     },
   );
 
-  test.each<[string, ApiClient, RegExp]>([
-    ["loading: announced politely", scriptedClient("never"), /^Loading the collections…$/],
+  test.each<[string, () => void, string[], string]>([
+    ["Enter adds a lowered tag", () => addTag("Release"), ["release"], "1 of 5 tags used"],
+    ["a comma adds a tag", () => addTag("cli", ","), ["cli"], "1 of 5 tags used"],
     [
-      "empty: announced politely",
-      scriptedClient([]),
-      /^No collection in \/home\/me\/\.sauron\/collections\./,
+      "leaving the input adds the typed tag",
+      () => {
+        fireEvent.change(tagInput(), { target: { value: "Cli" } });
+        fireEvent.blur(tagInput());
+      },
+      ["cli"],
+      "1 of 5 tags used",
     ],
-    ["load error: announced politely, not as an alert", scriptedClient(internal), /\S/],
-    ["collections: nothing to announce", scriptedClient(collections), /^$/],
-  ])("%s", async (_, client, expected) => {
+    [
+      "Backspace in the empty input removes the last tag",
+      () => {
+        addTag("a");
+        addTag("b");
+        fireEvent.keyDown(tagInput(), { key: "Backspace" });
+      },
+      ["a"],
+      "1 of 5 tags used",
+    ],
+    [
+      "Backspace with text typed removes nothing",
+      () => {
+        addTag("a");
+        fireEvent.change(tagInput(), { target: { value: "b" } });
+        fireEvent.keyDown(tagInput(), { key: "Backspace" });
+      },
+      ["a"],
+      "1 of 5 tags used",
+    ],
+  ])("%s", async (_, act, expected, count) => {
     // Arrange
+    await renderStep();
     // Act
-    await renderPicker([], configuration, client);
+    act();
     // Assert
-    await waitFor(() => expect(status()).toMatch(expected));
-    expect(screen.queryAllByRole("alert")).toHaveLength(0);
+    expect(chips()).toEqual(expected);
+    expect(hintOf(tagInput())).toBe(count);
   });
 
-  test.each<[string]>([["load error: Try again loads the collections again"]])("%s", async () => {
-    // Arrange
-    await renderPicker([], configuration, scriptedClient(internal, collections));
-    const retry = await screen.findByRole("button", { name: "Try again" });
-    // Act
-    await act(async () => {
-      retry.click();
-    });
-    // Assert
-    await waitFor(() => expect(radioNames()).toEqual(["billing", "deploy", "smoke"]));
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    expect(status()).toBe("");
-  });
-
-  test.each<[string]>([["load error: focus stays in the picker through a retry"]])(
+  test.each<[string, string]>([["the remove button removes its tag and focus returns", "release"]])(
     "%s",
-    async () => {
+    async (_, tag) => {
       // Arrange
-      let answer: (rows: Collection[]) => void = () => {};
-      const pending = new Promise<Collection[]>((resolve) => {
-        answer = resolve;
-      });
-      let calls = 0;
-      const client = {
-        listCollections: async () =>
-          calls++ === 0 ? Promise.reject(internal) : listed(await pending),
-        listConfiguration: async () => listed(configuration),
-      } as unknown as ApiClient;
-      await renderPicker([], configuration, client);
-      const retry = await screen.findByRole("button", { name: "Try again" });
-      retry.focus();
+      await renderStep();
+      addTag(tag);
+      const remove = screen.getByRole("button", { name: `Remove the tag ${tag}` });
+      remove.focus();
       // Act
-      await act(async () => {
-        retry.click();
-      });
-      const whileLoading = document.activeElement;
-      await act(async () => {
-        answer(collections);
-      });
+      fireEvent.click(remove);
       // Assert
-      expect(whileLoading).toBe(retry);
-      expect(retry.getAttribute("aria-disabled")).toBe("true");
-      await waitFor(() => expect(document.activeElement?.tagName).toBe("INPUT"));
+      expect(chips()).toEqual([]);
+      expect(document.activeElement).toBe(tagInput());
     },
   );
 
-  test.each<[string, boolean, boolean[]]>([
-    ["disabled: Choose and every radio are locked", true, [true, true, true, true]],
-    ["enabled: Choose and every radio answer", false, [false, false, false, false]],
-  ])("%s", async (_, disabled, expected) => {
+  test.each<[string, string, string]>([
+    ["a tag with a space: refused at the field", "no space", "A tag is 1 to 32 of a-z, 0-9 and -"],
+  ])("%s", async (_, text, error) => {
     // Arrange
-    const client = fakeClient(collections, configuration);
-    const picker = (locked: boolean) => (
-      <NewExecutionCollection client={client} collection="" disabled={locked} onChoose={() => {}} />
-    );
-    const { rerender } = render(picker(false));
-    await act(async () => {
-      screen.getByRole("button", { name: "Choose" }).click();
-    });
-    await screen.findAllByRole("radio");
+    await renderStep();
     // Act
-    rerender(picker(disabled));
+    addTag(text);
     // Assert
-    const controls = [
-      screen.getByRole("button", { name: "Choose" }),
-      ...screen.getAllByRole("radio"),
-    ];
-    expect(controls.map((c) => c.matches(":disabled"))).toEqual(expected);
+    expect(chips()).toEqual([]);
+    expect(tagInput().getAttribute("aria-invalid")).toBe("true");
+    expect(hintOf(tagInput())).toBe(`0 of 5 tags used | ${error}`);
+    expect(screen.getByRole("alert").textContent).toBe(error);
   });
 
-  test.each<[string, string]>([
-    ["long name: the whole name is in title", "a-collection-whose-name-runs-past-the-picker-width"],
-  ])("%s", async (_, name) => {
+  test.each<[string, string, string]>([
+    ["the counter follows the description", "Checks the release", "18 of 280 characters"],
+  ])("%s", async (_, text, counter) => {
     // Arrange
+    await renderStep();
+    const description = screen.getByRole("textbox", { name: "Description (optional)" });
     // Act
-    await renderPicker([{ name }]);
+    fireEvent.change(description, { target: { value: text } });
     // Assert
-    expect(
-      screen
-        .getByRole<HTMLInputElement>("radio", { name })
-        .labels?.[0]?.querySelector(`[title="${name}"]`),
-    ).not.toBeNull();
+    expect(hintOf(description)).toBe(counter);
   });
 });

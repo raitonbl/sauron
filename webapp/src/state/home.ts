@@ -42,3 +42,8 @@ export function applyHomeEvent(state: HomeState, event: EventEnvelope): HomeStat
       return state;
   }
 }
+
+// The executions Home shows: all of them, or those with the tag the address names.
+export function withTag(state: HomeState, tag: string | undefined): HomeState {
+  return tag === undefined ? state : state.filter((e) => e.tags.includes(tag));
+}

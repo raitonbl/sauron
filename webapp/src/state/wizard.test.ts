@@ -1,19 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { ApiError } from "../api/client";
-import { decodeApiErrorBody, decodeInfo, decodeValidation } from "../api/decoders";
-import type { ApiErrorBody, Info, Validation } from "../api/types";
+import { arr } from "../api/decode";
+import { decodeApiErrorBody, decodeCollectionParameter, decodeValidation } from "../api/decoders";
+import type { ApiErrorBody, Validation } from "../api/types";
 import {
-  canStart,
+  errorsUnder,
   featureText,
   filesSummary,
   filterCollections,
   filterFeatures,
+  firstFile,
+  freeName,
+  holdsChoices,
   initialWizard,
   problemLines,
-  problemsHeading,
+  problemLinesOf,
   stepsWithErrors,
   toExecutionCreate,
+  unlistedParameterErrors,
   type WizardAction,
   type WizardState,
   type WizardStep,
@@ -25,9 +30,9 @@ const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/go
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 
-const info: Info = decodeInfo(await golden("info.json"));
 const ok: Validation = decodeValidation(await golden("validation-ok.json"));
 const invalid: Validation = decodeValidation(await golden("validation-invalid.json"));
+const scanned = arr(decodeCollectionParameter)(await golden("collection-parameter-list.json"));
 const invalidRequest = decodeApiErrorBody(await golden("error/INVALID_REQUEST.json"));
 const shuttingDown = decodeApiErrorBody(await golden("error/SHUTTING_DOWN.json"));
 const pathNotFound = decodeApiErrorBody(await golden("error/PATH_NOT_FOUND.json"));
@@ -38,102 +43,276 @@ const nameTaken: ApiErrorBody = {
   detail: [{ field: "name", code: "EXECUTION_NAME_TAKEN", reason: "used by a live execution" }],
 };
 
-const concurrencyOnly: ApiErrorBody = {
-  code: "INVALID_REQUEST",
-  reason: "the execution cannot be created",
-  detail: [
-    { field: "maximumConcurrency", code: "CONCURRENCY_ABOVE_LIMIT", reason: "above the limit" },
-  ],
-};
+const refused = (...detail: [string, string][]): ApiError =>
+  new ApiError(400, {
+    code: "INVALID_REQUEST",
+    reason: "the execution cannot be created",
+    detail: detail.map(([field, reason]) => ({ field, code: "INVALID_REQUEST", reason })),
+  });
 
 function filled(overrides: Partial<WizardState> = {}): WizardState {
   return {
-    ...initialWizard(info),
+    ...initialWizard(),
     name: "Release check",
+    nameEdited: true,
     collection: "features",
     ...overrides,
   };
 }
 
-const atConfiguration = (): WizardState =>
-  filled({ step: "configuration", validation: ok, busy: true });
+const atConfirm = (): WizardState =>
+  filled({
+    step: "confirm",
+    validation: ok,
+    scanned,
+    parameters: { environment: "staging", version: "0.1.0" },
+    busy: true,
+  });
+
+function run(state: WizardState, actions: WizardAction[]): WizardState {
+  return actions.reduce(wizardReducer, state);
+}
 
 describe("TestWizardReducer", () => {
-  test.each<[string, WizardState, WizardAction, Partial<WizardState>]>([
+  test.each<[string, WizardState, WizardAction[], Partial<WizardState>]>([
+    // The name follows the collection until it is edited.
     [
-      "edit clears that field's errors only",
-      filled({ fieldErrors: { name: ["taken"], collection: ["missing"] } }),
-      { type: "edit", field: "name", value: "Other" },
-      { name: "Other", fieldErrors: { collection: ["missing"] } },
+      "choosing a collection names the execution after it",
+      initialWizard(),
+      [{ type: "collection", value: "billing" }],
+      { collection: "billing", name: "billing", nameEdited: false },
     ],
     [
-      "next on details waits for the validation",
-      filled({ formError: "old" }),
-      { type: "next" },
-      { step: "details", busy: true, formError: undefined },
+      "a taken name gets the first free suffix",
+      initialWizard(),
+      [
+        { type: "taken", names: ["billing", "billing 2"] },
+        { type: "collection", value: "billing" },
+      ],
+      { name: "billing 3" },
     ],
     [
-      "next on details with a blank name: flagged, the validation still runs",
-      filled({ name: "  ", fieldErrors: { collection: ["missing"] } }),
-      { type: "next" },
+      "the list arriving later still renames",
+      initialWizard(),
+      [
+        { type: "collection", value: "billing" },
+        { type: "taken", names: ["billing"] },
+      ],
+      { name: "billing 2" },
+    ],
+    [
+      "an edited name stays when the collection changes",
+      initialWizard(),
+      [
+        { type: "collection", value: "billing" },
+        { type: "name", value: "Mine" },
+        { type: "collection", value: "deploy" },
+      ],
+      { name: "Mine", nameEdited: true, collection: "deploy" },
+    ],
+    [
+      "another collection drops the old validation and scan",
+      filled({ validation: ok, scanned }),
+      [{ type: "collection", value: "deploy" }],
+      { validation: undefined, scanned: undefined },
+    ],
+    [
+      "busy: the collection cannot change",
+      filled({ busy: true }),
+      [{ type: "collection", value: "deploy" }],
+      { collection: "features" },
+    ],
+    // Tags.
+    [
+      "a tag is trimmed and lowered",
+      filled(),
+      [{ type: "tag-draft", value: " Release " }, { type: "tag-add" }],
+      { tags: ["release"], tagDraft: "", fieldErrors: {} },
+    ],
+    [
+      "an empty tag is no tag",
+      filled(),
+      [{ type: "tag-draft", value: "  " }, { type: "tag-add" }],
+      { tags: [], fieldErrors: {} },
+    ],
+    [
+      "a tag out of a-z, 0-9 and - is refused, the draft kept",
+      filled(),
+      [{ type: "tag-draft", value: "no space" }, { type: "tag-add" }],
       {
-        step: "details",
-        busy: true,
+        tags: [],
+        tagDraft: "no space",
+        fieldErrors: { tags: ["A tag is 1 to 32 of a-z, 0-9 and -"] },
+      },
+    ],
+    [
+      "a tag over 32 characters is refused",
+      filled(),
+      [{ type: "tag-draft", value: "a".repeat(33) }, { type: "tag-add" }],
+      { tags: [], fieldErrors: { tags: ["A tag is 1 to 32 of a-z, 0-9 and -"] } },
+    ],
+    [
+      "a duplicate is refused",
+      filled({ tags: ["cli"] }),
+      [{ type: "tag-draft", value: "CLI" }, { type: "tag-add" }],
+      { tags: ["cli"], fieldErrors: { tags: ["The tag cli is already there"] } },
+    ],
+    [
+      "a sixth tag is refused",
+      filled({ tags: ["a", "b", "c", "d", "e"] }),
+      [{ type: "tag-draft", value: "f" }, { type: "tag-add" }],
+      { tags: ["a", "b", "c", "d", "e"], fieldErrors: { tags: ["At most 5 tags"] } },
+    ],
+    [
+      "removing a tag clears the tags' errors",
+      filled({ tags: ["a", "b"], fieldErrors: { "tags.1": ["bad"], name: ["taken"] } }),
+      [{ type: "tag-remove", tag: "a" }],
+      { tags: ["b"], fieldErrors: { name: ["taken"] } },
+    ],
+    // The collection step.
+    [
+      "next on collection asks for the validation",
+      filled({ formError: "old" }),
+      [{ type: "next" }],
+      { step: "collection", busy: true, formError: undefined },
+    ],
+    [
+      "next on collection with a blank name, no collection and a long description: flagged",
+      initialWizard(),
+      [
+        { type: "name", value: " " },
+        { type: "description", value: "x".repeat(281) },
+        { type: "next" },
+      ],
+      {
+        step: "collection",
+        busy: false,
         fieldErrors: {
-          collection: ["missing"],
           name: ["is required"],
+          collection: ["Choose a collection"],
+          description: ["At most 280 characters"],
         },
       },
     ],
     [
-      "validated OK moves to files",
-      filled({ busy: true, fieldErrors: { collection: ["1 file has problems"], name: ["taken"] } }),
-      { type: "validated", validation: ok },
-      { step: "files", busy: false, validation: ok, fieldErrors: { name: ["taken"] } },
+      "next on collection adds the typed tag first",
+      filled({ tagDraft: "Release" }),
+      [{ type: "next" }],
+      { tags: ["release"], tagDraft: "", busy: true },
     ],
     [
-      "validated INVALID moves to files",
-      filled({ busy: true }),
-      { type: "validated", validation: invalid },
-      { step: "files", validation: invalid },
+      "next on collection with a refused typed tag: flagged, nothing asked",
+      filled({ tagDraft: "no space" }),
+      [{ type: "next" }],
+      {
+        tags: [],
+        busy: false,
+        fieldErrors: { tags: ["A tag is 1 to 32 of a-z, 0-9 and -"] },
+      },
     ],
+    [
+      "a description of 280 characters passes",
+      filled({ description: "é".repeat(280) }),
+      [{ type: "next" }],
+      { busy: true, fieldErrors: {} },
+    ],
+    [
+      "validated moves to files and answers the collection's errors",
+      filled({ busy: true, fieldErrors: { collection: ["1 file has problems"], name: ["taken"] } }),
+      [{ type: "validated", validation: invalid }],
+      { step: "files", busy: false, validation: invalid, fieldErrors: { name: ["taken"] } },
+    ],
+    [
+      "validate rejected with PATH_NOT_FOUND: reason under collection",
+      filled({ busy: true }),
+      [{ type: "rejected", error: new ApiError(404, pathNotFound) }],
+      { step: "collection", busy: false, fieldErrors: { collection: ["the path does not exist"] } },
+    ],
+    // The files step.
     [
       "INVALID on files: next is a no-op",
       filled({ step: "files", validation: invalid }),
-      { type: "next" },
-      { step: "files" },
+      [{ type: "next" }],
+      { step: "files", busy: false },
     ],
     [
-      "OK on files: next moves to configuration",
+      "check again re-validates in place",
+      filled({ step: "files", validation: invalid }),
+      [{ type: "check" }, { type: "validated", validation: ok }],
+      { step: "files", busy: false, validation: ok },
+    ],
+    [
+      "OK on files: next scans the parameters, then moves on",
       filled({ step: "files", validation: ok }),
-      { type: "next" },
-      { step: "configuration" },
+      [{ type: "next" }, { type: "scanned", parameters: scanned }],
+      { step: "parameters", busy: false, scanned },
     ],
     [
-      "validate rejected with PATH_NOT_FOUND: reason under collection, stays on details",
-      filled({ busy: true }),
-      { type: "rejected", error: new ApiError(404, pathNotFound) },
-      { step: "details", busy: false, fieldErrors: { collection: ["the path does not exist"] } },
+      "the scan rejected: a form error, still on files",
+      filled({ step: "files", validation: ok, busy: true }),
+      [{ type: "rejected", error: new TypeError("Failed to fetch") }],
+      { step: "files", busy: false, formError: "Sauron is not answering." },
     ],
+    // The parameters step.
     [
-      "validate rejected with a collection detail: its reason under collection",
-      filled({ busy: true }),
+      "next with a parameter missing or blank: each flagged",
+      filled({ step: "parameters", scanned, parameters: { version: " " } }),
+      [{ type: "next" }],
       {
-        type: "rejected",
-        error: new ApiError(400, {
-          code: "INVALID_REQUEST",
-          reason: "the collection cannot be validated",
-          detail: [{ field: "collection", code: "PATH_NOT_FOUND", reason: "no such collection" }],
-        }),
+        step: "parameters",
+        fieldErrors: {
+          "parameters.environment": ["needs a value"],
+          "parameters.version": ["needs a value"],
+        },
       },
-      { step: "details", busy: false, fieldErrors: { collection: ["no such collection"] } },
     ],
     [
-      "400 with detail on name, collection and maximumConcurrency: all three kept, step moves to the first one",
-      atConfiguration(),
-      { type: "rejected", error: new ApiError(400, invalidRequest) },
+      "a value clears its parameter's error only",
+      filled({
+        step: "parameters",
+        scanned,
+        fieldErrors: { "parameters.environment": ["x"], "parameters.version": ["x"] },
+      }),
+      [{ type: "parameter", name: "version", value: "0.1.0" }],
+      { parameters: { version: "0.1.0" }, fieldErrors: { "parameters.environment": ["x"] } },
+    ],
+    [
+      "concurrency below 1 is flagged",
+      filled({ step: "parameters", scanned: [] }),
+      [{ type: "concurrency", value: 0 }, { type: "next" }],
       {
-        step: "details",
+        step: "parameters",
+        fieldErrors: { maximumConcurrency: ["is a whole number of at least 1"] },
+      },
+    ],
+    [
+      "every value given: next moves to confirm",
+      filled({ step: "parameters", scanned, parameters: { environment: "s", version: "1" } }),
+      [{ type: "next" }],
+      { step: "confirm", fieldErrors: {} },
+    ],
+    // Back.
+    [
+      "back walks the steps and keeps the fields",
+      atConfirm(),
+      [
+        { type: "rejected", error: new ApiError(503, shuttingDown) },
+        { type: "back" },
+        { type: "back" },
+      ],
+      {
+        step: "files",
+        name: "Release check",
+        parameters: { environment: "staging", version: "0.1.0" },
+      },
+    ],
+    // Create rejected: each field on its step, the earliest shown.
+    [
+      "name, collection and maximumConcurrency: all kept, step moves to collection",
+      atConfirm(),
+      [{ type: "rejected", error: new ApiError(400, invalidRequest) }],
+      {
+        step: "collection",
         busy: false,
         fieldErrors: {
           name: ["used by a live execution"],
@@ -145,104 +324,118 @@ describe("TestWizardReducer", () => {
       },
     ],
     [
-      "409 with one detail on name → details",
-      atConfiguration(),
-      { type: "rejected", error: new ApiError(409, nameTaken) },
-      { step: "details", fieldErrors: { name: ["used by a live execution"] } },
+      "409 on name → collection",
+      atConfirm(),
+      [{ type: "rejected", error: new ApiError(409, nameTaken) }],
+      { step: "collection", fieldErrors: { name: ["used by a live execution"] } },
     ],
     [
-      "INVALID_COLLECTION on collection with a validation → files",
-      atConfiguration(),
+      "parameters.version → parameters",
+      atConfirm(),
+      [{ type: "rejected", error: refused(["parameters.version", "needs a value"]) }],
+      { step: "parameters", fieldErrors: { "parameters.version": ["needs a value"] } },
+    ],
+    [
+      "parameters.region, not scanned → parameters, busy for the rescan",
+      atConfirm(),
+      [{ type: "rejected", error: refused(["parameters.region", "needs a value"]) }],
+      { step: "parameters", busy: true, fieldErrors: { "parameters.region": ["needs a value"] } },
+    ],
+    [
+      "a bare parameters error → parameters, busy for the rescan",
+      atConfirm(),
+      [{ type: "rejected", error: refused(["parameters", "is wrong"]) }],
+      { step: "parameters", busy: true },
+    ],
+    [
+      "the rescan lists the name: still on parameters, its error kept",
+      atConfirm(),
+      [
+        { type: "rejected", error: refused(["parameters.region", "needs a value"]) },
+        { type: "scanned", parameters: [...scanned, { name: "region", numberOfScenarios: 1 }] },
+      ],
+      { step: "parameters", busy: false, fieldErrors: { "parameters.region": ["needs a value"] } },
+    ],
+    [
+      "tags.1 and description → collection",
+      atConfirm(),
+      [
+        {
+          type: "rejected",
+          error: refused(["tags.1", "is a duplicate"], ["description", "too long"]),
+        },
+      ],
       {
-        type: "rejected",
-        error: new ApiError(409, {
-          code: "INVALID_COLLECTION",
-          reason: "1 file has problems",
-          detail: [
-            { field: "collection", code: "INVALID_COLLECTION", reason: "1 file has problems" },
-          ],
-          validation: invalid,
-        }),
-      },
-      { step: "files", validation: invalid, fieldErrors: { collection: ["1 file has problems"] } },
-    ],
-    [
-      "detail on maximumConcurrency only → stays on configuration",
-      atConfiguration(),
-      { type: "rejected", error: new ApiError(400, concurrencyOnly) },
-      { step: "configuration", fieldErrors: { maximumConcurrency: ["above the limit"] } },
-    ],
-    [
-      "503 SHUTTING_DOWN → formError",
-      atConfiguration(),
-      { type: "rejected", error: new ApiError(503, shuttingDown) },
-      {
-        step: "configuration",
-        busy: false,
-        formError: "Sauron is shutting down.",
-        fieldErrors: {},
-      },
-    ],
-    [
-      "an error that is no ApiError → formError 'Sauron is not answering.'",
-      atConfiguration(),
-      { type: "rejected", error: new TypeError("Failed to fetch") },
-      { step: "configuration", formError: "Sauron is not answering." },
-    ],
-    [
-      "back from files keeps the fields",
-      filled({ step: "files", validation: ok, parameters: [{ key: "version", value: "0.1.0" }] }),
-      { type: "back" },
-      {
-        step: "details",
-        name: "Release check",
-        collection: "features",
-        parameters: [{ key: "version", value: "0.1.0" }],
+        step: "collection",
+        fieldErrors: { "tags.1": ["is a duplicate"], description: ["too long"] },
       },
     ],
     [
-      "parameter edit clears the parameters' errors",
-      filled({
-        parameters: [{ key: "bad key", value: "x" }],
-        fieldErrors: { "parameters.bad key": ["invalid"], name: ["taken"] },
-      }),
-      { type: "parameter-edit", index: 0, parameter: { key: "good", value: "x" } },
-      { parameters: [{ key: "good", value: "x" }], fieldErrors: { name: ["taken"] } },
+      "INVALID_COLLECTION with a validation → files",
+      atConfirm(),
+      [
+        {
+          type: "rejected",
+          error: new ApiError(409, {
+            code: "INVALID_COLLECTION",
+            reason: "1 file has problems",
+            detail: [
+              { field: "collection", code: "INVALID_COLLECTION", reason: "1 file has problems" },
+            ],
+            validation: invalid,
+          }),
+        },
+      ],
+      { step: "files", validation: invalid },
     ],
     [
-      "concurrency clears its errors",
-      filled({ step: "configuration", fieldErrors: { maximumConcurrency: ["above"] } }),
-      { type: "concurrency", value: 4 },
-      { maximumConcurrency: 4, fieldErrors: {} },
+      "503 SHUTTING_DOWN → formError, stays",
+      atConfirm(),
+      [{ type: "rejected", error: new ApiError(503, shuttingDown) }],
+      { step: "confirm", busy: false, formError: "Sauron is shutting down.", fieldErrors: {} },
     ],
-  ])("%s", (_, state, action, expected) => {
+    ["submit off confirm is a no-op", filled(), [{ type: "submit" }], { busy: false }],
+  ])("%s", (_, state, actions, expected) => {
     // Arrange
     const before = structuredClone(state);
     // Act
-    const after = wizardReducer(state, action);
+    const after = run(state, actions);
     // Assert
-    expect(after).toMatchObject(expected);
     for (const [key, value] of Object.entries(expected)) {
-      expect(after[key as keyof WizardState]).toEqual(value);
+      expect([key, after[key as keyof WizardState]]).toEqual([key, value]);
     }
     expect(state).toEqual(before);
   });
 });
 
-describe("TestCanStart", () => {
-  const ready = (): WizardState => filled({ step: "configuration", validation: ok });
-  test.each<[string, WizardState, boolean]>([
-    ["OK and every required field", ready(), true],
-    ["blank name: the server would refuse it", { ...ready(), name: " " }, false],
-    ["files not OK", { ...ready(), validation: invalid }, false],
-    ["busy", { ...ready(), busy: true }, false],
-    ["concurrency below 1", { ...ready(), maximumConcurrency: 0 }, false],
-  ])("%s", (_, state, want) => {
+describe("TestFreeName", () => {
+  test.each<[string, string, string[], string]>([
+    ["free", "billing", ["deploy"], "billing"],
+    ["taken", "billing", ["billing"], "billing 2"],
+    ["taken with a gap", "billing", ["billing", "billing 3"], "billing 2"],
+    ["taken twice", "billing", ["billing", "billing 2"], "billing 3"],
+  ])("%s", (_, base, taken, expected) => {
     // Arrange
     // Act
-    const got = canStart(state);
+    const name = freeName(base, taken);
     // Assert
-    expect(got).toBe(want);
+    expect(name).toBe(expected);
+  });
+});
+
+describe("TestHoldsChoices", () => {
+  test.each<[string, Partial<WizardState>, boolean]>([
+    ["nothing chosen", {}, false],
+    ["a collection", { collection: "billing" }, true],
+    ["a tag being typed", { tagDraft: "re" }, true],
+    ["a description", { description: "x" }, true],
+  ])("%s", (_, overrides, expected) => {
+    // Arrange
+    const state = { ...initialWizard(), ...overrides };
+    // Act
+    const holds = holdsChoices(state);
+    // Assert
+    expect(holds).toBe(expected);
   });
 });
 
@@ -250,9 +443,9 @@ describe("TestStepsWithErrors", () => {
   test.each<[string, Partial<WizardState>, WizardStep[]]>([
     ["none", {}, []],
     [
-      "name, concurrency and an invalid validation",
-      { fieldErrors: { name: ["x"], maximumConcurrency: ["y"] }, validation: invalid },
-      ["details", "configuration", "files"],
+      "name, a parameter and an invalid validation",
+      { fieldErrors: { name: ["x"], "parameters.version": ["y"] }, validation: invalid },
+      ["collection", "parameters", "files"],
     ],
   ])("%s", (_, overrides, expected) => {
     // Arrange
@@ -267,29 +460,27 @@ describe("TestStepsWithErrors", () => {
 describe("TestToExecutionCreate", () => {
   test.each<[string, Partial<WizardState>, Record<string, unknown>]>([
     [
-      "empty-key parameters are left out",
+      "only the scanned parameters, tags and the trimmed description",
       {
-        parameters: [
-          { key: "version", value: "0.1.0" },
-          { key: "", value: "x" },
-        ],
+        scanned,
+        parameters: { version: "0.1.0", environment: "staging", stale: "x" },
+        tags: ["release", "smoke"],
+        description: "  The release candidate  ",
         maximumConcurrency: 4,
       },
       {
         name: "Release check",
         collection: "features",
-        parameters: { version: "0.1.0" },
+        parameters: { environment: "staging", version: "0.1.0" },
+        tags: ["release", "smoke"],
+        description: "The release candidate",
         maximumConcurrency: 4,
       },
     ],
     [
-      "no parameters: no parameters key",
-      {},
-      {
-        name: "Release check",
-        collection: "features",
-        maximumConcurrency: 1,
-      },
+      "nothing optional: no parameters, tags or description key",
+      { parameters: { stale: "x" }, description: "  " },
+      { name: "Release check", collection: "features", maximumConcurrency: 1 },
     ],
   ])("%s", (_, overrides, expected) => {
     // Arrange
@@ -301,43 +492,34 @@ describe("TestToExecutionCreate", () => {
   });
 });
 
-describe("TestFilesSummary", () => {
-  test.each<[string, Validation, string]>([
-    ["validation-invalid.json", invalid, "5 files, 27 scenarios. 4 files are valid."],
-    [
-      "one file, one scenario, valid",
-      { state: "OK", feature: [{ path: "a.feature", numberOfScenarios: 1 }] },
-      "1 file, 1 scenario. 1 file is valid.",
-    ],
-  ])("%s", (_, validation, expected) => {
-    // Arrange
-    // Act
-    const text = filesSummary(validation);
-    // Assert
-    expect(text).toBe(expected);
-  });
-});
-
 describe("TestValidationTexts", () => {
   test.each<[string, () => unknown, unknown]>([
+    ["OK summary", () => filesSummary(ok), "5 files, 27 scenarios. Every file is valid."],
     [
-      "feature with a problem",
+      "INVALID summary",
+      () => filesSummary(invalid),
+      "1 problem in 1 of 5 files. Fix the file, then check again.",
+    ],
+    [
+      "feature with a problem: its problems",
       () =>
         featureText({
           path: "a.feature",
           numberOfScenarios: 4,
           problem: invalid.feature?.[1]?.problem,
         }),
-      "4 scenarios, 1 error",
+      "1 problem",
     ],
     [
-      "feature without problems",
+      "feature without problems: its scenarios",
       () => featureText({ path: "a.feature", numberOfScenarios: 1 }),
       "1 scenario",
     ],
-    ["problems heading", () => problemsHeading(invalid), "1 validation error in 1 file"],
+    ["first file: the first with a problem", () => firstFile(invalid), "approvals.feature"],
+    ["first file: else the first", () => firstFile(ok), "gitlab/merge_request.feature"],
+    ["first file: none", () => firstFile({ state: "OK" }), undefined],
     [
-      "problem lines, line left out when absent",
+      "problem lines carry the type, the line left out when absent",
       () =>
         problemLines({
           state: "INVALID",
@@ -353,14 +535,39 @@ describe("TestValidationTexts", () => {
           ],
         }),
       [
-        { where: "a.feature:3", reason: "bad" },
-        { where: "a.feature", reason: "worse" },
+        { type: "SYNTAX", path: "a.feature", line: 3, where: "a.feature:3", reason: "bad" },
+        { type: "GROUP", path: "a.feature", where: "a.feature", reason: "worse" },
       ],
+    ],
+    ["the problem lines of one file", () => problemLinesOf(invalid, "approvals.feature"), [14]],
+    ["a file without problems has none", () => problemLinesOf(invalid, "release/tags.feature"), []],
+    [
+      "unlisted parameter errors: a bare one and a name not scanned",
+      () =>
+        unlistedParameterErrors(
+          filled({
+            scanned,
+            fieldErrors: {
+              parameters: ["a"],
+              "parameters.region": ["b"],
+              "parameters.version": ["c"],
+              maximumConcurrency: ["d"],
+            },
+          }),
+        ),
+      ["a", "b"],
     ],
     [
       "filter collections by name, any case",
-      () => filterCollections([{ name: "billing" }, { name: "Deploy" }], " DEP "),
-      [{ name: "Deploy" }],
+      () =>
+        filterCollections(
+          [
+            { name: "billing", numberOfFeatures: 1 },
+            { name: "Deploy", numberOfFeatures: 2 },
+          ],
+          " DEP ",
+        ),
+      [{ name: "Deploy", numberOfFeatures: 2 }],
     ],
     [
       "work directory from the configuration",
@@ -370,9 +577,18 @@ describe("TestValidationTexts", () => {
     ],
     ["work directory absent", () => workDirectoryOf([{ key: "other", value: "x" }]), undefined],
     [
-      "filter by path, any case",
+      "filter files by path, any case",
       () => filterFeatures(invalid, "GITLAB").map((f) => f.path),
       ["gitlab/merge_request.feature", "gitlab/schedules.feature"],
+    ],
+    [
+      "errors under tags: tags and tags.<i>, not tagsx",
+      () =>
+        errorsUnder(
+          filled({ fieldErrors: { tags: ["a"], "tags.2": ["b"], tagsx: ["c"] } }),
+          "tags",
+        ),
+      ["a", "b"],
     ],
   ])("%s", (_, act, expected) => {
     // Arrange

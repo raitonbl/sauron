@@ -11,6 +11,7 @@ import { FeaturePage } from "./pages/feature";
 import { Home } from "./pages/home";
 import { Loading } from "./pages/loading";
 import { LogsPage } from "./pages/logs";
+import { NewExecutionPage } from "./pages/new-execution";
 import { NotFound } from "./pages/not-found";
 import { PluginsPage } from "./pages/plugins";
 import { ScenarioPage } from "./pages/scenario";
@@ -26,7 +27,9 @@ interface AppProps {
 function pageOf(route: Route, client: ApiClient, info: Info): JSX.Element {
   switch (route.page) {
     case "home":
-      return <Home client={client} info={info} />;
+      return <Home client={client} tag={route.tag} />;
+    case "new":
+      return <NewExecutionPage client={client} info={info} />;
     case "execution":
       return (
         <ExecutionLive key={route.executionId} client={client} executionId={route.executionId} />

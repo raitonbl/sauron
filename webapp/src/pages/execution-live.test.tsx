@@ -74,6 +74,9 @@ describe("TestExecutionLive", () => {
     expect(within(region("Features")).getAllByRole("article")).toHaveLength(5);
     expect(within(region("Features")).getAllByText(/, [A-Z]+$/)).toHaveLength(27);
     expect(screen.getByRole("img", { name: /^Progress: 11 passed/ })).toBeDefined();
+    expect(screen.getByText("The release candidate, before the tag")).toBeDefined();
+    const tags = within(screen.getByRole("list", { name: "Tags" })).getAllByRole("link");
+    expect(tags.map((t) => t.getAttribute("href"))).toEqual(["/?tag=release", "/?tag=smoke"]);
   });
 
   test.each<[string, () => Promise<void>, () => void]>([

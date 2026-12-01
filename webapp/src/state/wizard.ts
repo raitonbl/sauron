@@ -1,24 +1,29 @@
 import { isApiError } from "../api/client";
 import type {
   Collection,
+  CollectionParameter,
   Entry,
   ExecutionCreate,
-  Info,
   Validation,
   ValidationFeature,
 } from "../api/types";
 import { plural } from "../lib/format";
 
-export type WizardStep = "details" | "files" | "configuration";
-export interface Parameter {
-  key: string;
-  value: string;
-}
+export type WizardStep = "collection" | "files" | "parameters" | "confirm";
 export interface WizardState {
   step: WizardStep;
   name: string;
+  // Until the user edits the name, it follows the collection's.
+  nameEdited: boolean;
+  tags: readonly string[];
+  tagDraft: string;
+  description: string;
   collection: string;
-  parameters: readonly Parameter[];
+  // The names Home lists, so the name the wizard fills in is not one already taken.
+  takenNames: readonly string[];
+  // The parameters the collection uses, once scanned; parameters holds their values.
+  scanned?: readonly CollectionParameter[];
+  parameters: Readonly<Record<string, string>>;
   maximumConcurrency: number;
   validation?: Validation;
   busy: boolean;
@@ -26,29 +31,46 @@ export interface WizardState {
   formError?: string;
 }
 export type WizardAction =
-  | { type: "edit"; field: "name" | "collection"; value: string }
-  | { type: "parameter-add" }
-  | { type: "parameter-edit"; index: number; parameter: Parameter }
-  | { type: "parameter-remove"; index: number }
+  | { type: "name"; value: string }
+  | { type: "description"; value: string }
+  | { type: "collection"; value: string }
+  | { type: "taken"; names: readonly string[] }
+  | { type: "tag-draft"; value: string }
+  | { type: "tag-add" }
+  | { type: "tag-remove"; tag: string }
+  | { type: "parameter"; name: string; value: string }
   | { type: "concurrency"; value: number }
   | { type: "back" }
   | { type: "next" }
+  | { type: "check" }
   | { type: "submit" }
   | { type: "validated"; validation: Validation }
+  | { type: "scanned"; parameters: readonly CollectionParameter[] }
   | { type: "rejected"; error: unknown };
 
-export const WIZARD_STEPS: readonly WizardStep[] = ["details", "files", "configuration"];
+export const WIZARD_STEPS: readonly WizardStep[] = ["collection", "files", "parameters", "confirm"];
+
+export const MAX_TAGS = 5;
+export const MAX_DESCRIPTION = 280;
+const TAG = /^[a-z0-9-]{1,32}$/;
 
 const NOT_ANSWERING = "Sauron is not answering.";
 const SHUTTING_DOWN = "Sauron is shutting down.";
+const REQUIRED = "is required";
+const NEEDS_VALUE = "needs a value";
 
 // maximumConcurrency starts at 1, as `sauron run` does.
-export function initialWizard(_info: Info): WizardState {
+export function initialWizard(): WizardState {
   return {
-    step: "details",
+    step: "collection",
     name: "",
+    nameEdited: false,
+    tags: [],
+    tagDraft: "",
+    description: "",
     collection: "",
-    parameters: [],
+    takenNames: [],
+    parameters: {},
     maximumConcurrency: 1,
     busy: false,
     fieldErrors: {},
@@ -56,7 +78,44 @@ export function initialWizard(_info: Info): WizardState {
 }
 
 export function stepOfField(field: string): WizardStep {
-  return field === "maximumConcurrency" ? "configuration" : "details";
+  if (field === "maximumConcurrency" || field === "parameters" || field.startsWith("parameters.")) {
+    return "parameters";
+  }
+  return "collection";
+}
+
+// The collection's name, or the first of "name 2", "name 3"… no listed execution has.
+export function freeName(base: string, taken: readonly string[]): string {
+  if (!taken.includes(base)) {
+    return base;
+  }
+  let n = 2;
+  while (taken.includes(`${base} ${n}`)) {
+    n++;
+  }
+  return `${base} ${n}`;
+}
+
+// Why a tag cannot be added, or undefined when it can.
+export function tagProblem(tag: string, tags: readonly string[]): string | undefined {
+  if (tags.length >= MAX_TAGS) {
+    return `At most ${MAX_TAGS} tags`;
+  }
+  if (!TAG.test(tag)) {
+    return "A tag is 1 to 32 of a-z, 0-9 and -";
+  }
+  return tags.includes(tag) ? `The tag ${tag} is already there` : undefined;
+}
+
+// Whether leaving now would lose something the user chose.
+export function holdsChoices(state: WizardState): boolean {
+  return (
+    state.collection !== "" ||
+    state.name !== "" ||
+    state.tags.length > 0 ||
+    state.tagDraft !== "" ||
+    state.description !== ""
+  );
 }
 
 function without(
@@ -66,8 +125,7 @@ function without(
   return Object.fromEntries(Object.entries(errors).filter(([field]) => !drop(field)));
 }
 
-const isParameterField = (field: string): boolean =>
-  field === "parameters" || field.startsWith("parameters.");
+const isTagField = (field: string): boolean => field === "tags" || field.startsWith("tags.");
 
 interface Errors {
   fields: Record<string, string[]>;
@@ -104,14 +162,20 @@ function errorsOf(error: unknown): Errors {
   return errors;
 }
 
-// Details is the only step that calls validate, so a rejection there is validate's: every message
-// is about the collection.
+// On the collection step, the rejection is validate's: every message is about the collection.
 function rejectedValidation(state: WizardState, error: unknown): WizardState {
   const { fields, form } = errorsOf(error);
   const messages = [...Object.values(fields).flat(), ...form];
   return { ...state, busy: false, fieldErrors: { ...state.fieldErrors, collection: messages } };
 }
 
+// On the files step, a rejection is the validation's (Check again) or the parameter scan's.
+function rejectedOnFiles(state: WizardState, error: unknown): WizardState {
+  const { fields, form } = errorsOf(error);
+  return { ...state, busy: false, formError: [...Object.values(fields).flat(), ...form].join(" ") };
+}
+
+// A parameter error no listed input can show keeps the wizard busy: the page scans again.
 function rejectedCreate(state: WizardState, error: unknown): WizardState {
   const { fields, form, collectionInvalid, validation } = errorsOf(error);
   const steps = Object.keys(fields).map((field) =>
@@ -120,66 +184,164 @@ function rejectedCreate(state: WizardState, error: unknown): WizardState {
       : stepOfField(field),
   );
   const earliest = WIZARD_STEPS.find((step) => steps.includes(step));
-  return {
+  const rejected: WizardState = {
     ...state,
-    busy: false,
     step: earliest ?? state.step,
     fieldErrors: fields,
     formError: form.length === 0 ? undefined : form.join(" "),
     validation: validation ?? state.validation,
   };
+  return { ...rejected, busy: unlistedParameterErrors(rejected).length > 0 };
 }
 
-// The field the server refuses as "is required" when blank; it trims the name.
-function requiredErrors(state: WizardState): Record<string, string[]> {
-  return state.name.trim() === "" ? { name: ["is required"] } : {};
+// The parameter messages no input shows: a bare parameters error, or a name the scan did not list.
+export function unlistedParameterErrors(state: WizardState): readonly string[] {
+  const listed = new Set((state.scanned ?? []).map((p) => `parameters.${p.name}`));
+  return Object.entries(state.fieldErrors)
+    .filter(([f]) => (f === "parameters" || f.startsWith("parameters.")) && !listed.has(f))
+    .flatMap(([, reasons]) => reasons);
 }
 
-// Next on details always validates, so the files step shows the collection's problems; a blank
-// required field is flagged on details and holds Start back instead.
+// What the collection step refuses before it asks the server; the server refuses the same.
+function collectionErrors(state: WizardState): Record<string, string[]> {
+  const errors: Record<string, string[]> = {};
+  if (state.name.trim() === "") {
+    errors.name = [REQUIRED];
+  }
+  if (state.collection === "") {
+    errors.collection = ["Choose a collection"];
+  }
+  if ([...state.description.trim()].length > MAX_DESCRIPTION) {
+    errors.description = [`At most ${MAX_DESCRIPTION} characters`];
+  }
+  return errors;
+}
+
+function parameterErrors(state: WizardState): Record<string, string[]> {
+  const errors: Record<string, string[]> = {};
+  for (const p of state.scanned ?? []) {
+    if ((state.parameters[p.name] ?? "").trim() === "") {
+      errors[`parameters.${p.name}`] = [NEEDS_VALUE];
+    }
+  }
+  if (!Number.isInteger(state.maximumConcurrency) || state.maximumConcurrency < 1) {
+    errors.maximumConcurrency = ["is a whole number of at least 1"];
+  }
+  return errors;
+}
+
 function next(state: WizardState): WizardState {
   switch (state.step) {
-    case "details":
-      return {
-        ...state,
-        busy: true,
-        formError: undefined,
-        fieldErrors: { ...state.fieldErrors, ...requiredErrors(state) },
-      };
+    case "collection": {
+      // A typed tag not yet added is added now, by the same rules.
+      const tagged = addTag(state);
+      const errors = collectionErrors(tagged);
+      return Object.keys(errors).length > 0 || tagged.tagDraft.trim() !== ""
+        ? { ...tagged, fieldErrors: { ...tagged.fieldErrors, ...errors } }
+        : { ...tagged, busy: true, formError: undefined };
+    }
     case "files":
-      return state.validation?.state === "OK" ? { ...state, step: "configuration" } : state;
-    case "configuration":
+      return state.validation?.state === "OK"
+        ? { ...state, busy: true, formError: undefined }
+        : state;
+    case "parameters": {
+      const errors = parameterErrors(state);
+      return Object.keys(errors).length > 0
+        ? { ...state, fieldErrors: { ...state.fieldErrors, ...errors } }
+        : { ...state, step: "confirm" };
+    }
+    case "confirm":
       return state;
   }
 }
 
 const previous: Readonly<Record<WizardStep, WizardStep>> = {
-  details: "details",
-  files: "details",
-  configuration: "files",
+  collection: "collection",
+  files: "collection",
+  parameters: "files",
+  confirm: "parameters",
 };
+
+function chooseCollection(state: WizardState, collection: string): WizardState {
+  return {
+    ...state,
+    collection,
+    name: state.nameEdited ? state.name : freeName(collection, state.takenNames),
+    // A new collection is checked and scanned again.
+    validation: collection === state.collection ? state.validation : undefined,
+    scanned: collection === state.collection ? state.scanned : undefined,
+    fieldErrors: without(
+      state.fieldErrors,
+      (f) => f === "collection" || (!state.nameEdited && f === "name"),
+    ),
+  };
+}
+
+function addTag(state: WizardState): WizardState {
+  const tag = state.tagDraft.trim().toLowerCase();
+  if (tag === "") {
+    return state;
+  }
+  const problem = tagProblem(tag, state.tags);
+  if (problem !== undefined) {
+    return { ...state, fieldErrors: { ...state.fieldErrors, tags: [problem] } };
+  }
+  return {
+    ...state,
+    tags: [...state.tags, tag],
+    tagDraft: "",
+    fieldErrors: without(state.fieldErrors, isTagField),
+  };
+}
 
 export function wizardReducer(state: WizardState, action: WizardAction): WizardState {
   switch (action.type) {
-    case "edit":
+    case "name":
       return {
         ...state,
-        [action.field]: action.value,
-        fieldErrors: without(state.fieldErrors, (f) => f === action.field),
+        name: action.value,
+        nameEdited: true,
+        fieldErrors: without(state.fieldErrors, (f) => f === "name"),
       };
-    case "parameter-add":
-      return { ...state, parameters: [...state.parameters, { key: "", value: "" }] };
-    case "parameter-edit":
+    case "description":
       return {
         ...state,
-        parameters: state.parameters.map((p, i) => (i === action.index ? action.parameter : p)),
-        fieldErrors: without(state.fieldErrors, isParameterField),
+        description: action.value,
+        fieldErrors: without(state.fieldErrors, (f) => f === "description"),
       };
-    case "parameter-remove":
+    case "collection":
+      return state.busy ? state : chooseCollection(state, action.value);
+    case "taken":
       return {
         ...state,
-        parameters: state.parameters.filter((_, i) => i !== action.index),
-        fieldErrors: without(state.fieldErrors, isParameterField),
+        takenNames: action.names,
+        name:
+          state.nameEdited || state.collection === ""
+            ? state.name
+            : freeName(state.collection, action.names),
+      };
+    case "tag-draft":
+      return {
+        ...state,
+        tagDraft: action.value,
+        fieldErrors: without(state.fieldErrors, (f) => f === "tags"),
+      };
+    case "tag-add":
+      return addTag(state);
+    case "tag-remove":
+      return {
+        ...state,
+        tags: state.tags.filter((t) => t !== action.tag),
+        fieldErrors: without(state.fieldErrors, isTagField),
+      };
+    case "parameter":
+      return {
+        ...state,
+        parameters: { ...state.parameters, [action.name]: action.value },
+        fieldErrors: without(
+          state.fieldErrors,
+          (f) => f === "parameters" || f === `parameters.${action.name}`,
+        ),
       };
     case "concurrency":
       return {
@@ -188,11 +350,15 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         fieldErrors: without(state.fieldErrors, (f) => f === "maximumConcurrency"),
       };
     case "back":
-      return state.busy ? state : { ...state, step: previous[state.step] };
+      return state.busy ? state : { ...state, step: previous[state.step], formError: undefined };
     case "next":
       return state.busy ? state : next(state);
+    case "check":
+      return state.step === "files" && !state.busy
+        ? { ...state, busy: true, formError: undefined }
+        : state;
     case "submit":
-      return state.step === "configuration" && !state.busy
+      return state.step === "confirm" && !state.busy
         ? { ...state, busy: true, formError: undefined }
         : state;
     case "validated":
@@ -204,10 +370,23 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         validation: action.validation,
         fieldErrors: without(state.fieldErrors, (f) => f === "collection"),
       };
+    // From Files, the scan moves on; after a refused create, it rescans in place.
+    case "scanned":
+      return {
+        ...state,
+        busy: false,
+        step: state.step === "files" ? "parameters" : state.step,
+        scanned: action.parameters,
+      };
     case "rejected":
-      return state.step === "details"
-        ? rejectedValidation(state, action.error)
-        : rejectedCreate(state, action.error);
+      switch (state.step) {
+        case "collection":
+          return rejectedValidation(state, action.error);
+        case "files":
+          return rejectedOnFiles(state, action.error);
+        default:
+          return rejectedCreate(state, action.error);
+      }
   }
 }
 
@@ -220,26 +399,26 @@ export function stepsWithErrors(state: WizardState): ReadonlySet<WizardStep> {
   return steps;
 }
 
-export function canStart(state: WizardState): boolean {
-  return (
-    !state.busy &&
-    state.validation?.state === "OK" &&
-    Object.keys(requiredErrors(state)).length === 0 &&
-    Number.isInteger(state.maximumConcurrency) &&
-    state.maximumConcurrency >= 1
-  );
-}
-
 export function toExecutionCreate(state: WizardState): ExecutionCreate {
   const parameters = Object.fromEntries(
-    state.parameters.filter((p) => p.key !== "").map((p) => [p.key, p.value]),
+    (state.scanned ?? []).map((p) => [p.name, state.parameters[p.name] ?? ""]),
   );
+  const description = state.description.trim();
   return {
     name: state.name,
     collection: state.collection,
     ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
+    ...(state.tags.length > 0 ? { tags: [...state.tags] } : {}),
+    ...(description === "" ? {} : { description }),
     maximumConcurrency: state.maximumConcurrency,
   };
+}
+
+// The messages of a field and of the fields below it, as tags.0 is below tags.
+export function errorsUnder(state: WizardState, field: string): readonly string[] {
+  return Object.entries(state.fieldErrors)
+    .filter(([f]) => f === field || f.startsWith(`${field}.`))
+    .flatMap(([, reasons]) => reasons);
 }
 
 export function filterCollections(
@@ -259,18 +438,28 @@ export function workDirectoryOf(entries: readonly Entry[]): string | undefined {
 
 const problemsOf = (f: ValidationFeature): number => f.problem?.length ?? 0;
 
-export function filesSummary(v: Validation): string {
+export function filesCount(v: Validation): string {
   const features = v.feature ?? [];
   const scenarios = features.reduce((n, f) => n + f.numberOfScenarios, 0);
-  const valid = features.filter((f) => problemsOf(f) === 0).length;
-  const validText = valid === 1 ? "1 file is valid." : `${valid} files are valid.`;
-  return `${plural(features.length, "file", "files")}, ${plural(scenarios, "scenario", "scenarios")}. ${validText}`;
+  return `${plural(features.length, "file", "files")}, ${plural(scenarios, "scenario", "scenarios")}`;
+}
+
+export function filesSummary(v: Validation): string {
+  const features = v.feature ?? [];
+  const problems = features.reduce((n, f) => n + problemsOf(f), 0);
+  const failing = features.filter((f) => problemsOf(f) > 0).length;
+  if (v.state === "OK" || problems === 0) {
+    return `${filesCount(v)}. Every file is valid.`;
+  }
+  const fix = failing === 1 ? "Fix the file" : "Fix the files";
+  return `${plural(problems, "problem", "problems")} in ${failing} of ${plural(features.length, "file", "files")}. ${fix}, then check again.`;
 }
 
 export function featureText(f: ValidationFeature): string {
-  const scenarios = plural(f.numberOfScenarios, "scenario", "scenarios");
   const problems = problemsOf(f);
-  return problems === 0 ? scenarios : `${scenarios}, ${plural(problems, "error", "errors")}`;
+  return problems === 0
+    ? plural(f.numberOfScenarios, "scenario", "scenarios")
+    : plural(problems, "problem", "problems");
 }
 
 export function filterFeatures(v: Validation, query: string): readonly ValidationFeature[] {
@@ -278,7 +467,16 @@ export function filterFeatures(v: Validation, query: string): readonly Validatio
   return (v.feature ?? []).filter((f) => f.path.toLowerCase().includes(needle));
 }
 
+// The file the viewer opens first: the first with a problem, else the first.
+export function firstFile(v: Validation): string | undefined {
+  const features = v.feature ?? [];
+  return (features.find((f) => problemsOf(f) > 0) ?? features[0])?.path;
+}
+
 export interface ProblemLine {
+  type: string;
+  path: string;
+  line?: number;
   where: string;
   reason: string;
 }
@@ -286,15 +484,16 @@ export interface ProblemLine {
 export function problemLines(v: Validation): readonly ProblemLine[] {
   return (v.feature ?? []).flatMap((f) =>
     (f.problem ?? []).map((p) => ({
+      type: p.type,
+      path: f.path,
+      ...(p.line === undefined ? {} : { line: p.line }),
       where: p.line === undefined ? f.path : `${f.path}:${p.line}`,
       reason: p.reason,
     })),
   );
 }
 
-export function problemsHeading(v: Validation): string {
-  const features = v.feature ?? [];
-  const problems = features.reduce((n, f) => n + problemsOf(f), 0);
-  const files = features.filter((f) => problemsOf(f) > 0).length;
-  return `${plural(problems, "validation error", "validation errors")} in ${plural(files, "file", "files")}`;
+// The lines of one file that hold a problem.
+export function problemLinesOf(v: Validation, path: string): readonly number[] {
+  return problemLines(v).flatMap((p) => (p.path === path && p.line !== undefined ? [p.line] : []));
 }

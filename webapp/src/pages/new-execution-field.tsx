@@ -8,18 +8,23 @@ export interface FieldInputProps {
 
 interface NewExecutionFieldProps {
   label: string;
+  optional?: boolean;
+  // Marks the label with *; the input carries required itself.
+  required?: boolean;
+  mono?: boolean;
   hint?: string;
   errors?: readonly string[];
   input: (props: FieldInputProps) => JSX.Element;
-  boxed?: boolean;
 }
 
 export function NewExecutionField({
   label,
+  optional = false,
+  required = false,
+  mono = false,
   hint,
   errors = [],
   input,
-  boxed = false,
 }: NewExecutionFieldProps): JSX.Element {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -39,20 +44,18 @@ export function NewExecutionField({
   );
   return (
     <div className="field wizard-field">
-      <label htmlFor={id} className="field-label">
+      <label htmlFor={id} className={mono ? "field-label field-label-mono" : "field-label"}>
         {label}
+        {required && (
+          <span className="field-required" aria-hidden="true">
+            {" "}
+            *
+          </span>
+        )}
+        {optional && <span className="field-optional"> (optional)</span>}
       </label>
-      {boxed ? (
-        <div className="wizard-pick">
-          {control}
-          {hintText}
-        </div>
-      ) : (
-        <>
-          {control}
-          {hintText}
-        </>
-      )}
+      {control}
+      {hintText}
       {errors.length > 0 && (
         <ul id={errorId} className="field-errors">
           {errors.map((e) => (

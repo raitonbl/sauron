@@ -4,6 +4,7 @@ import { CountsBar } from "../components/counts-bar";
 import { Icon } from "../components/icon";
 import { Logo } from "../components/logo";
 import { StateBadge } from "../components/state-badge";
+import { TagList } from "../components/tag-list";
 import {
   displayName,
   executionActions,
@@ -61,6 +62,10 @@ export function ExecutionOverview({
           </p>
           <h1 className="page-title">{heading.title}</h1>
           <p className="home-lead">{heading.line}</p>
+          {execution.description !== undefined && (
+            <p className="execution-description live-description">{execution.description}</p>
+          )}
+          <TagList tags={execution.tags} />
           <div className="live-actions">
             <button type="button" className="button" onClick={onReport}>
               <Icon name="logs" />

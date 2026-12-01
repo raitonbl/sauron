@@ -5,6 +5,7 @@ import { arr, type Decoder, obj, str } from "./decode";
 import {
   decodeApiErrorBody,
   decodeCollection,
+  decodeCollectionParameter,
   decodeEntry,
   decodeEventEnvelope,
   decodeExecution,
@@ -35,6 +36,7 @@ const ERROR_CODES = [
   "UNSUPPORTED_MEDIA_TYPE",
   "FORBIDDEN_ORIGIN",
   "NOT_FOUND",
+  "FILE_TOO_LARGE",
   "EXECUTION_NAME_TAKEN",
   "NOT_FINISHED",
   "ALREADY_FINISHED",
@@ -47,6 +49,7 @@ const FIXTURES: [string, Decoder<unknown>][] = [
   ["configuration.json", arr(decodeEntry)],
   ["plugin.json", arr(decodePlugin)],
   ["collection-list.json", arr(decodeCollection)],
+  ["collection-parameter-list.json", arr(decodeCollectionParameter)],
   ["vocabulary.json", decodeVocabulary],
   ["validation-ok.json", decodeValidation],
   ["validation-invalid.json", decodeValidation],

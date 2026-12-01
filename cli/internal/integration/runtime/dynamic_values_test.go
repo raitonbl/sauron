@@ -52,6 +52,11 @@ func TestResolver(t *testing.T) {
 		{name: "default is not a function", text: `{{ .Values.x | default "y" }}`, wantMsg: `function "default" not defined`},
 		{name: "a Go function not in the set", text: "{{ len .Values }}", wantMsg: `function "len" is not allowed`},
 		{name: "a template that does not parse", text: "{{ .Values.x", wantMsg: "dynamic value"},
+		{name: "a chain on a field", text: "{{ (.Parameters).version }}", wantMsg: "a chain is not allowed: name the field directly"},
+		{name: "a chain on a Go function", text: `{{ (index .Parameters "version").x }}`, wantMsg: "a chain is not allowed: name the field directly"},
+		{name: "a chain on call", text: "{{ (call .Parameters).x }}", wantMsg: "a chain is not allowed: name the field directly"},
+		{name: "the parameters with no name", text: "{{ .Parameters }}", wantMsg: "name a parameter: .Parameters.<name>"},
+		{name: "the parameters with no name, piped", text: "{{ .Parameters | printf \"%v\" }}", wantMsg: "name a parameter: .Parameters.<name>"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,4 +95,41 @@ func TestResolverBeforeAnAction(t *testing.T) {
 
 	// Assert
 	assert.ErrorContains(t, err, `.Workflow.ID: map has no entry for key "Workflow"`)
+}
+
+func TestParameterNames(t *testing.T) {
+	tests := []struct {
+		name    string
+		text    string
+		want    []string
+		wantErr error
+	}{
+		{name: "plain text", text: "a pipeline runs"},
+		{name: "a parameter", text: "version {{ .Parameters.version }}", want: []string{"version"}},
+		{name: "a piped parameter", text: "{{ .Parameters.env | upper }}", want: []string{"env"}},
+		{name: "a function's argument", text: `{{ printf "%s-%s" .Parameters.a .Values.b }}`, want: []string{"a"}},
+		{name: "several, each once", text: "{{ .Parameters.b }}/{{ .Parameters.a }}/{{ .Parameters.b }}", want: []string{"b", "a"}},
+		{name: "no parameter", text: "{{ .Git.Branch }} {{ .Values.x }}"},
+		{name: "a template that does not parse", text: "{{ .Parameters.x", wantErr: errTemplate},
+		{name: "a template the resolver refuses", text: "{{ if .Parameters.x }}y{{ end }}", wantErr: errTemplate},
+		{name: "a chain that hides a parameter", text: "{{ (.Parameters).x }}", wantErr: errTemplate},
+		{name: "the parameters with no name", text: "{{ printf \"%v\" .Parameters }}", wantErr: errTemplate},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			text := tt.text
+
+			// Act
+			got, err := ParameterNames(text)
+
+			// Assert
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

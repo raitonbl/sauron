@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	gherkin "github.com/cucumber/gherkin/go/v42"
 	messages "github.com/cucumber/messages/go/v34"
@@ -70,17 +72,38 @@ func (p *featureParser) parse(ctx context.Context, src service.FeatureSource) (f
 	return feature, nil
 }
 
+// Opened non-blocking, so that a named pipe with no writer reads as empty instead of waiting for one; a named pipe
+// is read (the command's tests hold a run on one), any other file that is not regular is refused.
 func (p *featureParser) read(src service.FeatureSource) ([]byte, error) {
-	read := os.ReadFile
+	const flag = os.O_RDONLY | syscall.O_NONBLOCK
+	open := func(name string) (*os.File, error) { return os.OpenFile(name, flag, 0) }
 	name := src.Path
 	if src.Root != nil {
 		rel, err := filepath.Rel(src.Root.Name(), src.Path)
 		if err != nil {
 			return nil, fmt.Errorf("parser: %w", err)
 		}
-		read, name = src.Root.ReadFile, rel
+		open = func(name string) (*os.File, error) { return src.Root.OpenFile(name, flag, 0) }
+		name = rel
 	}
-	content, err := read(name)
+	f, err := open(name)
+	if err != nil {
+		return nil, fmt.Errorf("parser: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("parser: %w", err)
+	}
+	switch {
+	case info.Mode().Type() == os.ModeNamedPipe:
+		if err := readBlocking(f); err != nil {
+			return nil, fmt.Errorf("parser: %w", err)
+		}
+	case !info.Mode().IsRegular():
+		return nil, fmt.Errorf("parser: %s: not a regular file", src.Path)
+	}
+	content, err := io.ReadAll(f)
 	if err != nil {
 		return nil, fmt.Errorf("parser: %w", err)
 	}

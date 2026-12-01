@@ -71,6 +71,55 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/collection/{name}/parameter": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The collection's name inside the work directory. */
+        name: components["parameters"]["collectionName"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The parameters the collection's scenarios use, sorted by name.
+     * @description Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
+     *     are expanded, with the number of scenarios that use it. A file or a dynamic value that cannot be read is
+     *     skipped: validation reports it.
+     */
+    get: operations["listCollectionParameters"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/collection/{name}/file": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The collection's name inside the work directory. */
+        name: components["parameters"]["collectionName"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The text of one feature file of the collection.
+     * @description The file is read inside the collection: a path that leaves it, by `..`, as an absolute path or through a
+     *     symbolic link, is refused. Secret values are masked.
+     */
+    get: operations["readCollectionFile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/vocabulary": {
     parameters: {
       query?: never;
@@ -310,6 +359,7 @@ export interface components {
       | "NOT_FINISHED"
       | "ALREADY_FINISHED"
       | "SHUTTING_DOWN"
+      | "FILE_TOO_LARGE"
       | "FORBIDDEN_ORIGIN"
       | "UNSUPPORTED_MEDIA_TYPE"
       | "INTERNAL";
@@ -361,6 +411,13 @@ export interface components {
     Collection: {
       /** @description The directory's name inside the work directory. */
       name: string;
+      /** @description The `*.feature` files directly inside it, as a run finds them; they are not parsed. */
+      numberOfFeatures: number;
+    };
+    CollectionParameter: {
+      name: string;
+      /** @description The scenarios that use it, each outline row counted as a scenario. */
+      numberOfScenarios: number;
     };
     ValidateRequest: {
       /** @description A collection's name, never a path. */
@@ -372,7 +429,7 @@ export interface components {
       feature?: components["schemas"]["ValidateFeature"][];
     };
     ValidateFeature: {
-      /** @description The file's path inside the collection. */
+      /** @description The file's name inside the collection, the `path` the file endpoint takes. */
       path: string;
       name?: string;
       numberOfScenarios: number;
@@ -389,11 +446,16 @@ export interface components {
       name: string;
       /** @description A collection's name inside the work directory, never a path. */
       collection: string;
+      /** @description A value for each parameter the collection uses, none empty. A parameter it does not use is dropped. */
       parameters?: {
         [key: string]: string;
       };
       /** @description How many scenarios run at once; absent or 0 is 1. */
       maximumConcurrency?: number;
+      /** @description Each trimmed and lowered, then 1 to 32 of `a-z`, `0-9` and `-`, with no tag twice. */
+      tags?: string[];
+      /** @description At most 280 characters, trimmed. */
+      description?: string;
     };
     CancelExecutionRequest: {
       /** @constant */
@@ -440,6 +502,10 @@ export interface components {
         [key: string]: string;
       };
       maximumConcurrency: number;
+      /** @description Empty when the execution has none. */
+      tags: string[];
+      /** @description Absent when the execution has none. */
+      description?: string;
       /** @description The new temporary folder the server made for the report, deleted with the execution. */
       reportDirectory: string;
       state: components["schemas"]["ExecutionState"];
@@ -861,6 +927,15 @@ export interface components {
         "application/json": components["schemas"]["Error"];
       };
     };
+    /** @description The file is larger than 1 MiB (`FILE_TOO_LARGE`). */
+    FileTooLarge: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["Error"];
+      };
+    };
     /** @description The server is shutting down (`SHUTTING_DOWN`). */
     ShuttingDown: {
       headers: {
@@ -878,6 +953,8 @@ export interface components {
     limit: number;
     /** @description The execution's id. */
     executionId: string;
+    /** @description The collection's name inside the work directory. */
+    collectionName: string;
     /** @description The scenario's id. */
     scenarioId: string;
   };
@@ -1003,6 +1080,71 @@ export interface operations {
       };
       400: components["responses"]["Invalid"];
       403: components["responses"]["ForbiddenOrigin"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  listCollectionParameters: {
+    parameters: {
+      query?: {
+        /** @description How many items to skip. */
+        offset?: components["parameters"]["offset"];
+        /** @description How many items to return at most; all of them when absent. */
+        limit?: components["parameters"]["limit"];
+      };
+      header?: never;
+      path: {
+        /** @description The collection's name inside the work directory. */
+        name: components["parameters"]["collectionName"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The parameters. */
+      200: {
+        headers: {
+          "X-Total-Count": components["headers"]["X-Total-Count"];
+          "X-Result-Count": components["headers"]["X-Result-Count"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionParameter"][];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  readCollectionFile: {
+    parameters: {
+      query: {
+        /** @description The name of a feature file directly inside the collection, one a run reads; it ends in `.feature`. */
+        path: string;
+      };
+      header?: never;
+      path: {
+        /** @description The collection's name inside the work directory. */
+        name: components["parameters"]["collectionName"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file's text. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/plain": string;
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      413: components["responses"]["FileTooLarge"];
       500: components["responses"]["Internal"];
     };
   };

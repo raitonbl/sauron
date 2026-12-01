@@ -356,7 +356,7 @@ The web app's API asks for no credential, so any account or program on the compu
 
 ### What is exposed
 
-- **The data:** the executions, their scenarios, logs and traces, the configuration as the web app shows it, the vocabulary and the collections of the work directory.
+- **The data:** the executions, their scenarios, logs and traces, the configuration as the web app shows it, the vocabulary, and the collections of the work directory with the text of their feature files, secret values masked.
 - **The actions:** validating and starting an execution, which runs the collection's scenarios against the Git host and the engine with the repository's token and the other credentials of the configuration, and cancelling or removing an execution.
 - **To whom:** every account and program on the computer that runs `sauron`.
 

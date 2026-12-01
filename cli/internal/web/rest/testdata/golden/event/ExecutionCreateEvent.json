@@ -12,6 +12,11 @@
         "version": "0.1.0"
       },
       "maximumConcurrency": 4,
+      "tags": [
+        "release",
+        "smoke"
+      ],
+      "description": "The release candidate, before the tag",
       "reportDirectory": "/home/dev/cli/reports/release-check",
       "state": "STARTING",
       "creationDate": "2026-11-28T08:59:55Z",

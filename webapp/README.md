@@ -32,7 +32,8 @@ Three layers, each testable without the one above:
 
 | Path | Page |
 |---|---|
-| `/` | home |
+| `/` | home; `/?tag=<tag>` lists only the executions with that tag |
+| `/new` | new execution |
 | `/vocabulary` | vocabulary |
 | `/vocabulary/types` | vocabulary types |
 | `/configuration` | configuration |
@@ -43,7 +44,7 @@ Three layers, each testable without the one above:
 | `/execution/<id>/scenario/<sid>/logs` | logs |
 | `/execution/<id>/scenario/<sid>/traces` | traces |
 
-`src/lib/route.ts` turns a path into a route and back; ids are URL-encoded. Any other path is the not-found page. Links navigate with `history.pushState`, so the server only answers `index.html` for a deep link.
+`src/lib/route.ts` turns a path, with its query, into a route and back; ids are URL-encoded. Any other path is the not-found page. Links navigate with `history.pushState`, so the server only answers `index.html` for a deep link.
 
 ### Pages
 
@@ -52,9 +53,9 @@ Every page reads `/api/v1`. "Live" means the page holds its state through `watch
 | Page | File | Endpoints |
 |---|---|---|
 | loading | `src/pages/loading.tsx` (drawn by `src/app.tsx`) | `GET /info` |
-| home | `src/pages/home.tsx` | live: `GET /event`, `GET /execution`; `DELETE /execution/{id}` |
+| home | `src/pages/home.tsx` (one card: `execution-card.tsx`) | live: `GET /event`, `GET /execution`; `DELETE /execution/{id}` |
 | stop dialog | `src/pages/stop-dialog.tsx` | `PATCH /execution/{id}` (`CANCELLING`) |
-| new execution | `src/pages/new-execution-dialog.tsx` (steps: `new-execution-details.tsx`, `new-execution-files.tsx`, `new-execution-configuration.tsx`) | `POST /validation`, `POST /execution` |
+| new execution | `src/pages/new-execution.tsx` (steps: `new-execution-collection.tsx`, `new-execution-files.tsx`, `new-execution-parameters.tsx`, `new-execution-confirm.tsx`) | `GET /execution`, `GET /collection`, `POST /validation`, `GET /collection/{name}/file?path=<p>`, `GET /collection/{name}/parameter`, `POST /execution` |
 | execution live | `src/pages/execution-live.tsx` | live: `GET /event?executionId=<id>`, `GET /execution/{id}`, `GET /execution/{id}/feature`, `GET /execution/{id}/scenario`; `PATCH /execution/{id}` |
 | feature | `src/pages/feature.tsx` | as execution live |
 | scenario | `src/pages/scenario.tsx` | as execution live, plus `GET /execution/{id}/scenario/{sid}` |
@@ -65,6 +66,8 @@ Every page reads `/api/v1`. "Live" means the page holds its state through `watch
 | configuration | `src/pages/configuration.tsx` | `GET /configuration`; the concurrency row comes from `GET /info` |
 | plugins | `src/pages/plugins.tsx` (one card: `plugin-card.tsx`) | `GET /plugin` |
 | not found | `src/pages/not-found.tsx` | none |
+
+The new execution page keeps its choices in `src/state/wizard.ts`, a reducer over four steps: Collection (name, tags, description, the collection), Files (the validation, a file's text with Gherkin highlighting from `src/lib/gherkin.ts`), Parameters (one value for each parameter the collection uses, and the maximum concurrency) and Confirm. The name follows the collection's until it is edited, with " 2", " 3"… when Home lists that name already. A typed tag is added on Enter, a comma, leaving the input or Next, by the same rules. A refused field goes back to its step, and focus goes to the first field in error, or to the step's heading when the step changes; a refused parameter the scan did not list makes the page scan again, and one still missing is told as the step's error. A problem in Files opens its file at its marked line. A create answered after the user left is dropped. While the page holds a choice, `useLeaveGuard` (`src/hooks/use-route.ts`) holds a reload or a closed tab with the browser's question and an in-app link with a dialog. Each tag on Home's cards and the live header links to Home filtered by it (`withTag`, `src/state/home.ts`).
 
 `src/lib/configuration.ts` groups the configuration into sections by key prefix (repository, engine, scenarios, commands, package registries) and puts any key it does not know under "Other", so no entry is hidden. A sensitive entry or plugin setting is drawn `****` by `MaskedValue`.
 
@@ -119,6 +122,7 @@ make webapp/fixtures
 - Every GET answers its fixture with `X-Event-Id: 01JE0000000000000000000000`, which is below every event fixture's id. Lists honour `offset`, `limit`, `state` (executions and scenarios) and `featureId` (scenarios), and answer `X-Total-Count` (the items that match) and `X-Result-Count` (the items in the page).
 - `GET …/scenario/{sid}` answers `scenario-failed.json` when `sid` is that fixture's id, and `scenario.json` for any other id.
 - `GET /vocabulary` with `Accept: application/yaml` answers the same document as YAML.
+- `GET /collection/{name}/file` answers `collection-file.txt` as text, 400 `INVALID_REQUEST` when the path does not end in `.feature`, and 413 `FILE_TOO_LARGE` when it contains `large`.
 - `POST /validation` answers `validation-invalid.json` when the path contains `invalid`, 400 `PATH_NOT_FOUND` when it contains `missing`, and `validation-ok.json` for any other path.
 - `POST /execution` answers 400 `INVALID_REQUEST` (three details) when the name is `taken`, and 201 `execution.json` with a `Location` otherwise.
 - `PATCH /execution/{id}` answers `execution.json` with the state `CANCELLING`. `DELETE` answers 204.

@@ -73,6 +73,32 @@ describe("TestFixtureResponse", () => {
       body: async (r) => expect(await r.json()).toEqual(await read("collection-list.json")),
     },
     {
+      name: "collection parameters: the fixture, counted",
+      request: () => new Request(`${API}/collection/billing/parameter`),
+      status: 200,
+      headers: { "X-Total-Count": "2", "X-Result-Count": "2" },
+      body: async (r) =>
+        expect(await r.json()).toEqual(await read("collection-parameter-list.json")),
+    },
+    {
+      name: "collection file: the text fixture",
+      request: () => new Request(`${API}/collection/billing/file?path=deploy.feature`),
+      status: 200,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+      body: async (r) =>
+        expect(await r.text()).toBe(await Bun.file(join(GOLDEN_DIR, "collection-file.txt")).text()),
+    },
+    {
+      name: "collection file: a path that is no feature file is refused",
+      request: () => new Request(`${API}/collection/billing/file?path=notes.txt`),
+      status: 400,
+    },
+    {
+      name: "collection file: a large one is too large",
+      request: () => new Request(`${API}/collection/billing/file?path=large.feature`),
+      status: 413,
+    },
+    {
       name: "scenario list by state: only that state, counted",
       request: () => new Request(`${API}/execution/${EXECUTION_ID}/scenario?state=RUNNING`),
       status: 200,

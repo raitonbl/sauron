@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
@@ -25,6 +26,7 @@ const (
 )
 
 // Path is the command line's; Collection, a name inside the web app's work directory, is the API's.
+// A feature's path is "[<collection>/]<file name>" for Path and "<file name>" for Collection.
 type ValidateRequest struct {
 	Path       string
 	Collection string
@@ -89,12 +91,17 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 		return nil, e
 	}
 	result := &ValidateResult{State: validationOK, Feature: make([]ValidateFeature, 0, len(sources))}
+	// The API's path is the one its file endpoint takes: the file's name inside the collection.
+	pathOf := service.FeatureSource.DisplayPath
+	if req.Collection != "" {
+		pathOf = func(src service.FeatureSource) string { return filepath.Base(src.Path) }
+	}
 	for _, src := range sources {
 		// A group error comes with its feature, whose steps are still checked.
 		feature, err := u.parser.Parse(ctx, src)
 		problems := append(u.parseProblems(err), u.stepProblems(feature)...)
 		f := ValidateFeature{
-			Path:              u.mask.Mask(src.DisplayPath()),
+			Path:              u.mask.Mask(pathOf(src)),
 			Name:              feature.Name,
 			NumberOfScenarios: len(feature.Pickles),
 			Problem:           u.reportableProblems(problems),

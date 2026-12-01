@@ -116,6 +116,74 @@ paths:
           $ref: "#/components/responses/ForbiddenOrigin"
         "500":
           $ref: "#/components/responses/Internal"
+  /collection/{name}/parameter:
+    parameters:
+      - $ref: "#/components/parameters/collectionName"
+    get:
+      operationId: listCollectionParameters
+      summary: The parameters the collection's scenarios use, sorted by name.
+      description: |
+        Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
+        are expanded, with the number of scenarios that use it. A file or a dynamic value that cannot be read is
+        skipped: validation reports it.
+      parameters:
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The parameters.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CollectionParameter"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /collection/{name}/file:
+    parameters:
+      - $ref: "#/components/parameters/collectionName"
+    get:
+      operationId: readCollectionFile
+      summary: The text of one feature file of the collection.
+      description: |
+        The file is read inside the collection: a path that leaves it, by `..`, as an absolute path or through a
+        symbolic link, is refused. Secret values are masked.
+      parameters:
+        - name: path
+          in: query
+          required: true
+          description: The name of a feature file directly inside the collection, one a run reads; it ends in `.feature`.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The file's text.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/FileTooLarge"
+        "500":
+          $ref: "#/components/responses/Internal"
   /vocabulary:
     get:
       operationId: getVocabulary
@@ -524,6 +592,13 @@ components:
       description: The execution's id.
       schema:
         type: string
+    collectionName:
+      name: name
+      in: path
+      required: true
+      description: The collection's name inside the work directory.
+      schema:
+        type: string
     scenarioId:
       name: sid
       in: path
@@ -581,6 +656,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    FileTooLarge:
+      description: The file is larger than 1 MiB (`FILE_TOO_LARGE`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     ShuttingDown:
       description: The server is shutting down (`SHUTTING_DOWN`).
       content:
@@ -604,6 +685,7 @@ components:
         - NOT_FINISHED
         - ALREADY_FINISHED
         - SHUTTING_DOWN
+        - FILE_TOO_LARGE
         - FORBIDDEN_ORIGIN
         - UNSUPPORTED_MEDIA_TYPE
         - INTERNAL
@@ -700,11 +782,26 @@ components:
     Collection:
       type: object
       additionalProperties: false
-      required: [name]
+      required: [name, numberOfFeatures]
       properties:
         name:
           type: string
           description: The directory's name inside the work directory.
+        numberOfFeatures:
+          type: integer
+          minimum: 0
+          description: The `*.feature` files directly inside it, as a run finds them; they are not parsed.
+    CollectionParameter:
+      type: object
+      additionalProperties: false
+      required: [name, numberOfScenarios]
+      properties:
+        name:
+          type: string
+        numberOfScenarios:
+          type: integer
+          minimum: 1
+          description: The scenarios that use it, each outline row counted as a scenario.
     ValidateRequest:
       type: object
       additionalProperties: false
@@ -732,7 +829,7 @@ components:
       properties:
         path:
           type: string
-          description: The file's path inside the collection.
+          description: The file's name inside the collection, the `path` the file endpoint takes.
         name:
           type: string
         numberOfScenarios:
@@ -766,12 +863,24 @@ components:
           description: A collection's name inside the work directory, never a path.
         parameters:
           type: object
+          description: |
+            A value for each parameter the collection uses, none empty. A parameter it does not use is dropped.
           additionalProperties:
             type: string
         maximumConcurrency:
           type: integer
           minimum: 0
           description: How many scenarios run at once; absent or 0 is 1.
+        tags:
+          type: array
+          maxItems: 5
+          description: |
+            Each trimmed and lowered, then 1 to 32 of `a-z`, `0-9` and `-`, with no tag twice.
+          items:
+            type: string
+        description:
+          type: string
+          description: At most 280 characters, trimmed.
     CancelExecutionRequest:
       type: object
       additionalProperties: false
@@ -825,7 +934,7 @@ components:
     ExecutionFields:
       description: The members of an execution, open, for the schemas that add to them.
       type: object
-      required: [id, name, path, collection, maximumConcurrency, reportDirectory, state, creationDate, scenarioCount]
+      required: [id, name, path, collection, maximumConcurrency, tags, reportDirectory, state, creationDate, scenarioCount]
       properties:
         id:
           type: string
@@ -842,6 +951,15 @@ components:
             type: string
         maximumConcurrency:
           type: integer
+        tags:
+          type: array
+          description: Empty when the execution has none.
+          items:
+            type: string
+            pattern: "^[a-z0-9-]{1,32}$"
+        description:
+          type: string
+          description: Absent when the execution has none.
         reportDirectory:
           type: string
           description: The new temporary folder the server made for the report, deleted with the execution.

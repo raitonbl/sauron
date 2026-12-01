@@ -62,7 +62,7 @@
   font-size: 12px;
   color: var(--muted);
   padding: 3px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--button-border);
   border-radius: var(--radius-pill);
 }
 
@@ -92,7 +92,7 @@
 
 .nav-link[aria-current] {
   color: var(--text);
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--text);
 }
 
 .theme-toggle {
@@ -105,7 +105,7 @@
   font-weight: 600;
   color: var(--text);
   background: transparent;
-  border: 1px solid var(--border);
+  border: 1px solid var(--button-border);
   border-radius: var(--radius-pill);
   cursor: pointer;
 }
@@ -214,28 +214,27 @@
   font-size: 15px;
   font-weight: 600;
   color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--button-bg);
+  border: 1px solid var(--button-border);
   border-radius: var(--radius-m);
   cursor: pointer;
 }
 
 .button:hover {
   color: var(--text);
-  border-color: var(--border-strong);
+  border-color: var(--muted);
 }
 
 .button-primary {
   font-weight: 700;
-  color: var(--on-accent);
-  background: var(--accent);
-  border-color: var(--accent);
+  color: var(--on-primary);
+  background: var(--primary);
+  border-color: var(--primary);
 }
 
 .button-primary:hover {
-  color: var(--on-accent);
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  color: var(--on-primary);
+  border-color: var(--text);
 }
 
 .button-danger {
@@ -250,7 +249,8 @@
   border-color: var(--failed-border);
 }
 
-.button:disabled {
+.button:disabled,
+.button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -277,7 +277,7 @@
   min-height: 44px;
   padding: 0 16px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
+  border: 1px solid var(--button-border);
   background: transparent;
   color: var(--muted);
   font-size: 14px;

@@ -17,6 +17,8 @@ type Execution struct {
 	Collection         string                 `json:"collection"`
 	Parameters         map[string]string      `json:"parameters,omitempty"`
 	MaximumConcurrency int                    `json:"maximumConcurrency"`
+	Tags               []string               `json:"tags"`
+	Description        string                 `json:"description,omitempty"`
 	ReportDirectory    string                 `json:"reportDirectory"`
 	State              service.ExecutionState `json:"state"`
 	Error              string                 `json:"error,omitempty"`
@@ -115,6 +117,8 @@ func executionOf(s service.ExecutionSnapshot) Execution {
 	if s.Path != "" {
 		collection = filepath.Base(s.Path)
 	}
+	// Never nil, so that the events' encoding writes [], as the API's does.
+	tags := append([]string{}, s.Tags...)
 	return Execution{
 		ID:                 s.ID,
 		Name:               s.Name,
@@ -122,6 +126,8 @@ func executionOf(s service.ExecutionSnapshot) Execution {
 		Collection:         collection,
 		Parameters:         s.Parameters,
 		MaximumConcurrency: s.MaximumConcurrency,
+		Tags:               tags,
+		Description:        s.Description,
 		ReportDirectory:    s.ReportDirectory,
 		State:              s.State,
 		Error:              s.Error,

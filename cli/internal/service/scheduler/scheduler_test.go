@@ -40,6 +40,7 @@ func TestSchedulerSchedule(t *testing.T) {
 		given := spec(t, "Release check")
 		given.Parameters = map[string]string{"version": "1"}
 		given.MaximumConcurrency = 3
+		given.Tags, given.Description = []string{"release"}, "Before the tag"
 		requestCtx, endRequest := context.WithCancel(t.Context())
 
 		// Act
@@ -57,6 +58,8 @@ func TestSchedulerSchedule(t *testing.T) {
 		assert.Equal(t, given.ReportDirectory, got.ReportDirectory)
 		assert.Equal(t, map[string]string{"version": "1"}, got.Parameters)
 		assert.Equal(t, 3, got.MaximumConcurrency)
+		assert.Equal(t, []string{"release"}, got.Tags)
+		assert.Equal(t, "Before the tag", got.Description)
 		assert.NotEmpty(t, got.EventID)
 		assert.Equal(t, s.apiEvents.LastID(), got.EventID)
 

@@ -1,5 +1,6 @@
 export type Route =
-  | { page: "home" }
+  | { page: "home"; tag?: string }
+  | { page: "new" }
   | { page: "vocabulary" }
   | { page: "vocabulary-types" }
   | { page: "configuration" }
@@ -13,6 +14,7 @@ const NOT_FOUND: Route = { page: "not-found" };
 
 const STATIC: Readonly<Record<string, Route>> = {
   "": { page: "home" },
+  new: { page: "new" },
   vocabulary: { page: "vocabulary" },
   "vocabulary/types": { page: "vocabulary-types" },
   configuration: { page: "configuration" },
@@ -56,7 +58,9 @@ function executionRoute(rest: readonly string[]): Route {
   return NOT_FOUND;
 }
 
-export function parseRoute(pathname: string): Route {
+// location is a path with its query, as "/?tag=release"; only Home reads a query.
+export function parseRoute(location: string): Route {
+  const [pathname = "", search = ""] = location.split("?", 2);
   const parts = segments(pathname);
   if (parts === undefined) {
     return NOT_FOUND;
@@ -65,7 +69,9 @@ export function parseRoute(pathname: string): Route {
   if (first === "execution") {
     return executionRoute(rest);
   }
-  return STATIC[parts.join("/")] ?? NOT_FOUND;
+  const route = STATIC[parts.join("/")] ?? NOT_FOUND;
+  const tag = new URLSearchParams(search).get("tag");
+  return route.page === "home" && tag !== null && tag !== "" ? { page: "home", tag } : route;
 }
 
 const at = (...parts: string[]): string => `/${parts.map(encodeURIComponent).join("/")}`;
@@ -73,8 +79,11 @@ const at = (...parts: string[]): string => `/${parts.map(encodeURIComponent).joi
 export function pathOf(route: Route): string {
   switch (route.page) {
     case "home":
+      return route.tag === undefined ? "/" : `/?${new URLSearchParams({ tag: route.tag })}`;
     case "not-found":
       return "/";
+    case "new":
+      return "/new";
     case "vocabulary":
       return "/vocabulary";
     case "vocabulary-types":

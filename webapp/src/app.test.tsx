@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ApiClient } from "./api/client";
 import { decodeInfo } from "./api/decoders";
 import type { Info } from "./api/types";
@@ -12,7 +12,11 @@ const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).
 
 function clientWith(getInfo: () => Promise<Info>): ApiClient {
   // getInfo is read before a page renders; Home's list never answers here.
-  return { getInfo, listExecutions: () => new Promise(() => {}) } as unknown as ApiClient;
+  return {
+    getInfo,
+    listExecutions: () => new Promise(() => {}),
+    listCollections: () => new Promise(() => {}),
+  } as unknown as ApiClient;
 }
 
 // happy-dom has no EventSource; Home opens one.
@@ -70,4 +74,23 @@ describe("TestApp", () => {
     // Assert
     await check(screen);
   });
+});
+
+describe("TestAppRoutes", () => {
+  test.each<[string, string, string]>([["/new: the new execution page", "/new", "New execution"]])(
+    "%s",
+    async (_, path, heading) => {
+      // Arrange
+      window.history.replaceState(null, "", path);
+      const client = clientWith(async () => decodeInfo(await golden("info.json")));
+      // Act
+      render(<App client={client} />);
+      // Assert
+      expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeDefined();
+      const sections = within(screen.getByRole("navigation", { name: "Sections" }));
+      expect(sections.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe(
+        "true",
+      );
+    },
+  );
 });

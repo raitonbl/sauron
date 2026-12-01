@@ -24,6 +24,7 @@ const SECTIONS: readonly { section: Section; label: string; icon: IconName; to: 
 function sectionOf(route: Route): Section | undefined {
   switch (route.page) {
     case "home":
+    case "new":
     case "execution":
     case "feature":
     case "scenario":
