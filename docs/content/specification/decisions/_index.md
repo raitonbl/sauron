@@ -305,7 +305,7 @@ Scenarios in no group run in parallel, each with its own trace, and a signal can
 
 ### Decision
 
-The report directory is what a program reads, and every run writes one: `<report-dir>` is a required argument of `run`. Its overviews declare an `apiVersion` and a `kind`. What the command prints is for people; scripts read the report's `overview.yaml`.
+The report directory is what a program reads, and every run writes one: to the `<report-dir>` given to `run`, or, without one, to a folder `run` makes and names. Its overviews declare an `apiVersion` and a `kind`. What the command prints is for people; scripts read the report's `overview.yaml`.
 
 [Report directory](@/reference/report-directory.md) states the outcome, and the Commands reference under [`sauron run`](@/reference/commands.md#sauron-run).
 

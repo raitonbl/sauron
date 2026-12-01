@@ -4,6 +4,5 @@
   "parameters": {
     "version": "0.1.0"
   },
-  "maximumConcurrency": 4,
-  "reportDirectory": "/home/dev/cli/reports/release-check"
+  "maximumConcurrency": 4
 }

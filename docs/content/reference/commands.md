@@ -31,19 +31,20 @@ sauron --config sauron.yaml
 
 {{ <commands path="sauron run" /> }}
 
-Needs: the repository's token, an engine, and a `<report-dir>` that does not exist or is empty.
+Needs: the repository's token, an engine, and, when one is given, a `<report-dir>` that does not exist or is empty.
 
-`sauron run <path> <report-dir>` runs the scenarios of one feature file or collection (see [Units of test](@/concepts/units-of-test.md)) and writes their report to `<report-dir>` (see [Report directory](@/reference/report-directory.md)). It checks the collection first, as `validate` does, and refuses an invalid one before anything starts: it prints the verdict on the error output and exits with status 1.
+`sauron run <path> [<report-dir>]` runs the scenarios of one feature file or collection (see [Units of test](@/concepts/units-of-test.md)) and writes their report to `<report-dir>`, or, without one, to a folder it makes (see [Report directory](@/reference/report-directory.md)). It checks the collection first, as `validate` does, and refuses an invalid one before anything starts: it prints the verdict on the error output and exits with status 1.
 - **The error output** carries one plain line per event that matters, with no colour and no table. The first line says the run started: `sauron: RUNNING  3 scenarios in 1 feature`. A line follows each finished scenario: its outcome in capitals, its name, its location (`<file>:<line>`), how many scenarios have finished out of how many there are, and how long it took (`PASSED     Open a merge request  merge_request.feature:3  1/3  12.4s`). A line follows when the run starts draining and when it is cancelled: `sauron: DRAINING  1 running, 2/3 finished, 31.2s`, and `sauron: CANCELLING` in the same form. After `--refresh` of silence, a heartbeat of the same form says how the run is doing, so a long wait never leaves the log silent; its first word is the run's state: `CANCELLING`, `DRAINING` while the run drains, and `RUNNING` otherwise.
 - **The output** carries, once the run has ended, the totals and how long it took: `sauron: FAILED  2 passed, 1 failed  1m5s`, where the first word is the run's state (`COMPLETE`, `FAILED`, `ERRORED` or `STOPPED`) and the counts of errored, skipped and cancelled scenarios follow when they are not zero. Then `Report: <report-dir>`. A run that fails as a whole prints what ran, then fails; it prints nothing on the output when the run never started.
 - A script reads the report's `overview.yaml`, never these lines. It exits with status 1 when a feature file did not pass.
 - `--refresh <duration>` is the longest silence on the error output before the heartbeat. It must be greater than zero: `--refresh must be greater than zero`.
 - `--concurrency <n>` is the most scenarios that run at once, at least 1 and at most the machine's logical CPUs. A value outside that range fails the command before anything starts: `config: invalid: concurrency 0: at least 1`, `config: invalid: concurrency 9999: at most 12 on this machine` (the number is the machine's). It is a flag of the run: no configuration key sets it.
 - `--parameter name=value` (repeatable) sets one of the run's [parameters](@/concepts/configuration.md#parameters).
-- `<report-dir>` is required and may not be empty: `<report-dir> is empty: every run writes a report`.
+- `<report-dir>` is optional. One that is given may not be empty: `<report-dir> is empty: every run writes a report`. Without it, once the collection is checked, `run` makes a folder in the system's temporary folder, `sauron-report-` and random digits, readable by your user only, and prints `Report: <dir>` on the error output before the run starts, so a run that stops midway has still said where its report is. The error output carries it because the output holds only the result, once the run has ended. When the run never starts, the folder is removed.
 
 ```sh
 sauron run --config sauron.yaml --parameter base=<server URL> --concurrency 4 download.feature <report-dir>
+sauron run --config sauron.yaml download.feature
 ```
 
 ## sauron validate {#sauron-validate}
@@ -123,7 +124,7 @@ Every command ends with one of four statuses:
 |---|---|
 | `0` | It succeeded. |
 | `1` | The command ran and failed: a scenario failed, a feature file is `INVALID` in `validate` or in the check `run` makes first, a plugin did not start, or any other failure once the command started. |
-| `2` | The command line or the configuration was refused before anything ran: a flag or argument the command refuses, an unknown command, `--refresh` that is not greater than zero, an empty `<report-dir>`, a `--format` the command does not know, a configuration that does not load. |
+| `2` | The command line or the configuration was refused before anything ran: a flag or argument the command refuses, an unknown command, `--refresh` that is not greater than zero, a `<report-dir>` given as an empty string, a `--format` the command does not know, a configuration that does not load. |
 | `130` | A signal ended it. It wins over the three others: a run drained by a signal exits 130 even when every scenario that finished passed, and the web app, stopped by any signal, exits 130 too. |
 
 The error line is on the error output, as `Error: <message>`.

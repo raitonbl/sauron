@@ -124,7 +124,7 @@ export interface paths {
     put?: never;
     /**
      * Validates a collection of the work directory and starts an execution of it.
-     * @description Every problem of the request is reported together in `detail`, and an invalid collection's result in
+     * @description The report goes to a new temporary folder the server makes once the request is accepted. Every problem of the request is reported together in `detail`, and an invalid collection's result in
      *     `validation`. The answer is a 409 when every problem is a conflict with a live execution, else a 400.
      */
     post: operations["createExecution"];
@@ -148,7 +148,7 @@ export interface paths {
     get: operations["getExecution"];
     put?: never;
     post?: never;
-    /** Deletes a finished execution; its report directory stays. */
+    /** Deletes a finished execution and its report directory. */
     delete: operations["deleteExecution"];
     options?: never;
     head?: never;
@@ -307,8 +307,6 @@ export interface components {
       | "INVALID_PARAMETER_NAME"
       | "NOT_FOUND"
       | "EXECUTION_NAME_TAKEN"
-      | "REPORT_DIRECTORY_IN_USE"
-      | "REPORT_DIRECTORY_NOT_EMPTY"
       | "NOT_FINISHED"
       | "ALREADY_FINISHED"
       | "SHUTTING_DOWN"
@@ -396,8 +394,6 @@ export interface components {
       };
       /** @description How many scenarios run at once; absent or 0 is 1. */
       maximumConcurrency?: number;
-      /** @description Any path; it must be empty or missing, and used by no live execution. */
-      reportDirectory: string;
     };
     CancelExecutionRequest: {
       /** @constant */
@@ -444,6 +440,7 @@ export interface components {
         [key: string]: string;
       };
       maximumConcurrency: number;
+      /** @description The new temporary folder the server made for the report, deleted with the execution. */
       reportDirectory: string;
       state: components["schemas"]["ExecutionState"];
       error?: string;

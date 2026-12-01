@@ -35,7 +35,7 @@ The operator runs `sauron`, `sauron run`, `validate`, `show vocabulary`, `export
 | Command | Does | Credentials | Reaches |
 |---|---|---|---|
 | `sauron` | Starts the web app on loopback and prints its address | the repository's token and the `http.servers` secrets | for each execution made in the web app, what `run` reaches |
-| `sauron run <path> <report-dir>` | Runs the scenarios of a feature file or a collection and writes their report | the repository's token and the `http.servers` secrets | the Git Repository Server, the engine, Artifactory, the container runtime, the plugins (launched, checked, configured) |
+| `sauron run <path> [<report-dir>]` | Runs the scenarios of a feature file or a collection and writes their report | the repository's token and the `http.servers` secrets | the Git Repository Server, the engine, Artifactory, the container runtime, the plugins (launched, checked, configured) |
 | `sauron validate <path>` | Checks every feature file before anything runs: `OK`, or `INVALID` and a line per problem | none | the plugins only (launched, settings checked, never configured) |
 | `sauron show vocabulary` | Prints the sentences, types and dynamic values the configuration allows | none | the plugins only (launched; sentences read) |
 | `sauron export vocabulary [path]` | Writes the same document to a file, or to the standard output | none | the plugins only (launched; sentences read) |

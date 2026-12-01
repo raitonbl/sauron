@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -273,20 +272,13 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			wantMasked:         `Get \"http://127.0.0.1:1/***/api/v4/projects/group%2Fx\"`,
 			wantExecutionError: `^$`,
 		},
-		{
-			name: "the run fails on a temporary folder whose path holds the token",
-			arrange: func(t *testing.T, dir string) string {
-				t.Setenv("TMPDIR", filepath.Join(dir, "missing-"+token))
-				return "http://127.0.0.1:1"
-			},
-			wantMasked:         `/missing-***`,
-			wantExecutionError: `^run: runner: run dir: .*/missing-\*\*\*`,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			t.Setenv("SAURON_LOG_LEVEL", "error")
+			// The execution's report folder is made there and left, as the execution is never deleted.
+			t.Setenv("TMPDIR", t.TempDir())
 			dir := t.TempDir()
 			collection := filepath.Join(dir, "smoke")
 			require.NoError(t, os.MkdirAll(collection, 0o755))
@@ -302,7 +294,7 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			streaming := &http.Client{Jar: client.Jar}
 			overview := bufio.NewReader(openStream(ctx, t, streaming, srv.base+"/api/v1/event", ""))
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.base+"/api/v1/execution",
-				strings.NewReader(fmt.Sprintf(`{"name":"Release check","collection":"smoke","reportDirectory":%q}`, filepath.Join(dir, "out"))))
+				strings.NewReader(`{"name":"Release check","collection":"smoke"}`))
 			require.NoError(t, err)
 			req.Header.Set("Content-Type", "application/json")
 
@@ -347,6 +339,45 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			assert.Contains(t, all, tt.wantMasked)
 		})
 	}
+}
+
+// The report folder is made in the temporary folder before the run, so a temporary folder that cannot be used
+// refuses the execution, and the refusal names it masked.
+func TestServerNoSecretReachesTheAPIWhenNoReportFolderIsMade(t *testing.T) {
+	// Arrange
+	const token = "tok-7c1e-unique"
+	t.Setenv("SAURON_LOG_LEVEL", "error")
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", filepath.Join(dir, "missing-"+token))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "smoke"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "smoke", "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
+	spec := strings.NewReplacer("token: unused", "token: "+token).Replace(specLocalRepository)
+	cfg, err := serverConfig(build, configFlags{file: writeConfig(t, spec), set: []string{"web.work_directory=" + dir}})
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, nil, nil) })
+	client := newClient(t, true)
+	get(t, client, srv.url)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.base+"/api/v1/execution", strings.NewReader(`{"name":"Release check","collection":"smoke"}`))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+
+	// Act
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	_, list := get(t, client, srv.base+"/api/v1/execution")
+	cancel()
+	<-srv.done
+
+	// Assert
+	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+	assert.Contains(t, string(body), "/missing-***")
+	assert.NotContains(t, string(body)+list, token)
+	assert.NotContains(t, list, "Release check")
 }
 
 func TestExecutionRunnerTraces(t *testing.T) {

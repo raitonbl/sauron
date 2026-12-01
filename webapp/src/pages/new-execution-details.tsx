@@ -44,27 +44,6 @@ export function NewExecutionDetails({
           disabled={state.busy}
           onChoose={(value) => dispatch({ type: "edit", field: "collection", value })}
         />
-        <NewExecutionField
-          label="Report"
-          hint="The folder the report is written to. It must be empty or not exist yet."
-          boxed
-          errors={state.fieldErrors.reportDirectory}
-          input={(props) => (
-            <input
-              {...props}
-              type="text"
-              className="input input-mono"
-              required
-              autoComplete="off"
-              placeholder="/home/dev/reports/release-check"
-              title={state.reportDirectory}
-              value={state.reportDirectory}
-              onChange={(e) =>
-                dispatch({ type: "edit", field: "reportDirectory", value: e.target.value })
-              }
-            />
-          )}
-        />
       </div>
       <fieldset className="wizard-parameters">
         <legend className="wizard-legend">Parameters</legend>

@@ -14,7 +14,7 @@ A run takes one path: a feature file, or a collection. A collection holds featur
 
 A scenario changes its repository and asserts on its engine. The configuration, never the scenario, names the Git host and the engine.
 
-Every run writes a report to the report directory it is given.
+Every run writes a report to the report directory it is given, or to a folder it makes when it is given none.
 
 ## Feature files, collections and groups {#units-of-test}
 

@@ -94,7 +94,7 @@ The report directory is the run's machine output: what `sauron run` prints is fo
 
 {{ <diagram src="c2-report-directory" alt="The operator runs sauron run on the Sauron CLI. The CLI writes the report directory as the run goes. The operator reads overview.yaml in the report directory with a script." /> }}
 
-The operator runs `sauron run <path> <report-dir>` on the CLI. The CLI writes the report to `<report-dir>`, its second argument, rewriting each file as the run goes. The operator, or a script, reads the run's `overview.yaml` there, and each scenario's files beside it.
+The operator runs `sauron run <path> [<report-dir>]` on the CLI. The CLI writes the report to `<report-dir>`, its second argument, or to a folder it makes in the system's temporary folder without one, rewriting each file as the run goes. The operator, or a script, reads the run's `overview.yaml` there, and each scenario's files beside it.
 
 | Element | Type | Role | Details |
 |---|---|---|---|

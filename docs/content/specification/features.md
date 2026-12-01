@@ -75,14 +75,14 @@ Feature: Download
 The integration tests run this scenario against a local server that serves `app.zip` and `SHA256SUMS`; the server's address is the parameter `base`.
 
 {% <devlab.callout type="tip" title="Takeaways"> %}
-- One command, two arguments: the feature file and a report directory.
+- One command: the feature file, and the report directory when you choose it.
 - The scenario says what to do and what to expect; the configuration says on which Git host and engine.
 - The feature file passes when every one of its scenarios passes, and the command exits with status 1 when it does not.
 {% </devlab.callout> %}
 
 ### Behaviour
 
-**You give a feature file and a report directory.** `sauron run <path> <report-dir>` takes both, and both are required. A file must end in `.feature`; any other file is an error. A directory is read as a collection. The report directory is made when it does not exist and refused, before anything runs, when it is not empty.
+**You give a feature file, and a report directory if you choose one.** `sauron run <path> [<report-dir>]` requires the path. A file must end in `.feature`; any other file is an error. A directory is read as a collection. A report directory you give is made when it does not exist and refused, before anything runs, when it is not empty; without one, `run` makes a folder in the system's temporary folder and prints where it is.
 
 **The configuration says where.** It names exactly one repository, of kind `gitlab` or `github`, and the engines, each either the repository's own CI or Argo Workflows. The scenarios of a command run on one engine, chosen as [Which engine runs](@/concepts/configuration.md#which-engine-runs) says, and [Units of test](@/concepts/units-of-test.md) says what names the Git host and the engine. `run` needs the repository's token ([What a command needs](@/concepts/configuration.md#what-a-command-needs)).
 
@@ -187,7 +187,7 @@ report/
 
 ### Behaviour
 
-**`sauron run <path> <report-dir>` takes a feature file or a {{ <term id="collection" text="collection" /> }}.** How it judges each feature file, and the run, is in [Units of test](@/concepts/units-of-test.md#units-of-test). The command exits non-zero when a feature file did not pass, and the scenarios of every feature file of a collection run: in a collection of two feature files, the scenarios of both run ({{ <ref id="REQ-F-008.3" /> }}). A single feature file is the subject of {{ <ref id="FEAT-01" /> }}.
+**`sauron run <path> [<report-dir>]` takes a feature file or a {{ <term id="collection" text="collection" /> }}.** How it judges each feature file, and the run, is in [Units of test](@/concepts/units-of-test.md#units-of-test). The command exits non-zero when a feature file did not pass, and the scenarios of every feature file of a collection run: in a collection of two feature files, the scenarios of both run ({{ <ref id="REQ-F-008.3" /> }}). A single feature file is the subject of {{ <ref id="FEAT-01" /> }}.
 
 **Scenarios in no group run in parallel,** up to the run's N slots, which `run --concurrency <n>` sets ([`sauron run`](@/reference/commands.md#sauron-run)). With a concurrency of 2 and three scenarios in no group, at most two run at once ({{ <ref id="REQ-F-009.1" /> }}). How the scenarios share the slots, and what they may not assume of each other, is in [Units of test](@/concepts/units-of-test.md#units-of-test).
 
@@ -197,7 +197,7 @@ report/
 
 **A signal stops the run by degrees.** The first SIGINT drains the run: no further scenario starts, the scenarios that are waiting or not yet started are skipped with the reason drained, and the running ones finish their steps and clean up. With one scenario running and two waiting, one Ctrl-C skips the two and lets the one finish ({{ <ref id="REQ-F-015.1" /> }}). A SIGTERM, or a second SIGINT, cancels the run: scenarios that have not started are skipped, and the step running in each scenario fails, which still runs its cleanup. The next signal ends the process. A run ended by any signal exits with status 130, even when every scenario that finished passed ([Signals](@/reference/commands.md#signals)). Only a run's scenarios drain: a first signal during `validate` or a vocabulary command, or while `run` starts and configures its plugins or stops, cancels the command, and the second ends the process.
 
-**The report directory is the evidence.** It is made, with its parents, when it does not exist, and refused, before anything runs, when it is not empty. The files are rewritten as the run goes, so a run that stops leaves what it reached. The run's `overview.yaml` is the file a script reads: its `kind` is `RunReport`, its `status` is `running` until the run ends and then `finished`, and its `verdict` is `failed` or `passed` ({{ <ref id="REQ-F-014.1" /> }}). Each scenario has a folder of its own, and [Report directory](@/reference/report-directory.md) says what every file of the tree holds and how the folders are named.
+**The report directory is the evidence.** One you give is made, with its parents, when it does not exist, and refused, before anything runs, when it is not empty; without one, `run` makes a folder of its own and prints it. The files are rewritten as the run goes, so a run that stops leaves what it reached. The run's `overview.yaml` is the file a script reads: its `kind` is `RunReport`, its `status` is `running` until the run ends and then `finished`, and its `verdict` is `failed` or `passed` ({{ <ref id="REQ-F-014.1" /> }}). Each scenario has a folder of its own, and [Report directory](@/reference/report-directory.md) says what every file of the tree holds and how the folders are named.
 
 **Each scenario is traced.** `run` records one trace per scenario: a span `scenario <name>` with a span `step <text>` for each step, none nested in another, and the HTTP requests and gRPC calls of a step under it. The scenario's overview holds its trace id. Every span is written to a `traces.jsonl`, as OTLP JSON Lines, in the folder of the scenario whose trace it carries; the run's own `traces.jsonl` holds the others, such as the command's span and the discovery and parsing of the files. With `OTEL_TRACES_EXPORTER=console` the spans are also written to the error output. Sauron exports no span over the network, and `validate` and the vocabulary commands record none.
 

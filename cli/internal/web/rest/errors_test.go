@@ -36,8 +36,6 @@ func TestStatusOf(t *testing.T) {
 		{name: codeForbiddenOrigin, err: ForbiddenOrigin(), want: http.StatusForbidden},
 		{name: usecase.CodeNotFound, err: &usecase.Error{Kind: usecase.ErrorKindNotFound, Code: usecase.CodeNotFound}, want: http.StatusNotFound},
 		{name: usecase.CodeExecutionNameTaken, err: conflict(usecase.CodeExecutionNameTaken), want: http.StatusConflict},
-		{name: usecase.CodeReportDirectoryInUse, err: conflict(usecase.CodeReportDirectoryInUse), want: http.StatusConflict},
-		{name: usecase.CodeReportDirectoryNotEmpty, err: conflict(usecase.CodeReportDirectoryNotEmpty), want: http.StatusConflict},
 		{name: usecase.CodeNotFinished, err: conflict(usecase.CodeNotFinished), want: http.StatusConflict},
 		{name: usecase.CodeAlreadyFinished, err: conflict(usecase.CodeAlreadyFinished), want: http.StatusConflict},
 		{name: usecase.CodeShuttingDown, err: &usecase.Error{Kind: usecase.ErrorKindUnavailable, Code: usecase.CodeShuttingDown}, want: http.StatusServiceUnavailable},
@@ -54,7 +52,7 @@ func TestStatusOf(t *testing.T) {
 		{
 			name: "conflicts only are 409",
 			err: &usecase.Error{Kind: usecase.ErrorKindConflict, Code: usecase.CodeExecutionNameTaken, Detail: []usecase.FieldError{
-				{Field: "name", Code: usecase.CodeExecutionNameTaken}, {Field: "reportDirectory", Code: usecase.CodeReportDirectoryInUse},
+				{Field: "name", Code: usecase.CodeExecutionNameTaken},
 			}},
 			want: http.StatusConflict,
 		},
@@ -127,8 +125,6 @@ func TestWriteErrors(t *testing.T) {
 		{name: codeForbiddenOrigin, err: ForbiddenOrigin(), wantStatus: http.StatusForbidden},
 		{name: usecase.CodeNotFound, err: &usecase.Error{Kind: usecase.ErrorKindNotFound, Code: usecase.CodeNotFound, Reason: "no execution has this id"}, wantStatus: http.StatusNotFound},
 		{name: usecase.CodeExecutionNameTaken, err: conflict(usecase.CodeExecutionNameTaken, "the name is used by a live execution"), wantStatus: http.StatusConflict},
-		{name: usecase.CodeReportDirectoryInUse, err: conflict(usecase.CodeReportDirectoryInUse, "the report directory is used by a live execution"), wantStatus: http.StatusConflict},
-		{name: usecase.CodeReportDirectoryNotEmpty, err: conflict(usecase.CodeReportDirectoryNotEmpty, "the report directory is not empty"), wantStatus: http.StatusConflict},
 		{name: usecase.CodeNotFinished, err: conflict(usecase.CodeNotFinished, "the execution has not finished"), wantStatus: http.StatusConflict},
 		{name: usecase.CodeAlreadyFinished, err: fmt.Errorf("cancel: %w", conflict(usecase.CodeAlreadyFinished, "the execution has already finished")), wantStatus: http.StatusConflict},
 		{

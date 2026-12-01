@@ -114,9 +114,8 @@ func TestNewRunCmdArguments(t *testing.T) {
 			},
 		},
 		{name: "an empty report directory is refused before anything runs", args: []string{"--config", w.cfg, w.collection, ""}, wantErr: errNoReportDir, wantMsg: "<report-dir> is empty"},
-		{name: "needs a path and a report directory", wantMsg: "accepts 2 arg(s), received 0"},
-		{name: "a path alone is not enough", args: []string{w.collection}, wantMsg: "accepts 2 arg(s), received 1"},
-		{name: "takes two arguments only", args: []string{w.collection, unused, unused}, wantMsg: "accepts 2 arg(s), received 3"},
+		{name: "needs a path", wantMsg: "accepts between 1 and 2 arg(s), received 0"},
+		{name: "takes two arguments at most", args: []string{w.collection, unused, unused}, wantMsg: "accepts between 1 and 2 arg(s), received 3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -449,6 +448,88 @@ func TestRunWith(t *testing.T) {
 					assert.Equal(t, tt.wantOut, written.String())
 				}
 				assert.Equal(t, tt.wantErrOut, errOut.String())
+			})
+		})
+	}
+}
+
+// TMPDIR names the folder os.MkdirTemp uses, so the test sees every report folder runWith made.
+func TestRunWithMakesATemporaryReportDirectory(t *testing.T) {
+	a := printerScenario(3, "deploys")
+	ok := &usecase.ValidateResult{State: "OK"}
+	invalid := &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
+		{Path: "books/smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "UNDEFINED-STEP", Line: 4, Reason: "no sentence matches"}}},
+	}}
+	finished := func(publish func(service.Event)) {
+		publish(printerRunStarted(a))
+		publish(scenarioStartedEvent(a, 0))
+		publish(printerScenarioFinished(a, service.OutcomePassed, time.Second))
+		publish(service.RunFinishedEvent{At: epochPlus(time.Second)})
+	}
+	tests := []struct {
+		name        string
+		validation  *usecase.ValidateResult
+		events      func(publish func(service.Event))
+		runErr      error
+		noRun       bool
+		wantFolders int
+		wantOut     string
+		wantErrOut  string
+		wantErr     error
+	}{
+		{
+			name:       "a run that started keeps the folder and names it before and after",
+			validation: ok, events: finished, wantFolders: 1,
+			wantOut:    `Report: .*/sauron-report-\d+\n$`,
+			wantErrOut: `^Report: .*/sauron-report-\d+\nsauron: RUNNING`,
+		},
+		{
+			name:       "a run that never started removes the folder it announced",
+			validation: ok, runErr: errBoom,
+			wantOut:    `^$`,
+			wantErrOut: `^Report: .*/sauron-report-\d+\n$`,
+			wantErr:    errBoom,
+		},
+		{
+			name:       "an INVALID collection makes no folder",
+			validation: invalid, noRun: true,
+			wantOut:    `^$`,
+			wantErrOut: `^INVALID\n`,
+			wantErr:    errInvalidFeatures,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			t.Setenv("TMPDIR", tmp)
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange
+				validate := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
+				validate.On("Execute", mock.Anything, mock.Anything).Return(tt.validation, nil).Once()
+				run := &usecasemock.MockBasedUseCase[usecase.RunRequest, usecase.RunResult]{}
+				if !tt.noRun {
+					inTmp := mock.MatchedBy(func(r usecase.RunRequest) bool { return filepath.Dir(r.ReportDirectory) == tmp })
+					run.On("Execute", mock.Anything, inTmp).Run(func(args mock.Arguments) {
+						if tt.events != nil {
+							publishToObservers(args.Get(1).(usecase.RunRequest).Observers, tt.events)
+						}
+					}).Return(usecase.RunResult{FinalState: service.ExecutionStateComplete}, tt.runErr).Once()
+				}
+				cfg := config.Configuration{EnvPrefix: "SAURON"}
+				deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(cfg), Cfg: cfg}
+				var out, errOut bytes.Buffer
+
+				// Act
+				err := runWith(t.Context(), &out, &errOut, deps, usecase.RunRequest{Path: "books/smoke"}, time.Minute, nil)
+
+				// Assert
+				run.AssertExpectations(t)
+				assertErr(t, err, tt.wantErr, "")
+				folders, globErr := filepath.Glob(filepath.Join(tmp, "sauron-report-*"))
+				require.NoError(t, globErr)
+				assert.Len(t, folders, tt.wantFolders)
+				assert.Regexp(t, tt.wantOut, out.String())
+				assert.Regexp(t, tt.wantErrOut, errOut.String())
 			})
 		})
 	}

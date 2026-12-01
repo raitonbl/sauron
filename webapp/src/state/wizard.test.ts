@@ -32,16 +32,10 @@ const invalidRequest = decodeApiErrorBody(await golden("error/INVALID_REQUEST.js
 const shuttingDown = decodeApiErrorBody(await golden("error/SHUTTING_DOWN.json"));
 const pathNotFound = decodeApiErrorBody(await golden("error/PATH_NOT_FOUND.json"));
 
-const reportInUse: ApiErrorBody = {
-  code: "REPORT_DIRECTORY_IN_USE",
-  reason: "the report directory is used by a live execution",
-  detail: [
-    {
-      field: "reportDirectory",
-      code: "REPORT_DIRECTORY_IN_USE",
-      reason: "the report directory is used by a live execution",
-    },
-  ],
+const nameTaken: ApiErrorBody = {
+  code: "EXECUTION_NAME_TAKEN",
+  reason: "the execution cannot be created",
+  detail: [{ field: "name", code: "EXECUTION_NAME_TAKEN", reason: "used by a live execution" }],
 };
 
 const concurrencyOnly: ApiErrorBody = {
@@ -57,7 +51,6 @@ function filled(overrides: Partial<WizardState> = {}): WizardState {
     ...initialWizard(info),
     name: "Release check",
     collection: "features",
-    reportDirectory: "/home/dev/cli/reports/release-check",
     ...overrides,
   };
 }
@@ -80,8 +73,8 @@ describe("TestWizardReducer", () => {
       { step: "details", busy: true, formError: undefined },
     ],
     [
-      "next on details with a blank name and report: both flagged, the validation still runs",
-      filled({ name: "  ", reportDirectory: "", fieldErrors: { collection: ["missing"] } }),
+      "next on details with a blank name: flagged, the validation still runs",
+      filled({ name: "  ", fieldErrors: { collection: ["missing"] } }),
       { type: "next" },
       {
         step: "details",
@@ -89,7 +82,6 @@ describe("TestWizardReducer", () => {
         fieldErrors: {
           collection: ["missing"],
           name: ["is required"],
-          reportDirectory: ["is required"],
         },
       },
     ],
@@ -153,13 +145,10 @@ describe("TestWizardReducer", () => {
       },
     ],
     [
-      "409 with one detail on reportDirectory → details",
+      "409 with one detail on name → details",
       atConfiguration(),
-      { type: "rejected", error: new ApiError(409, reportInUse) },
-      {
-        step: "details",
-        fieldErrors: { reportDirectory: ["the report directory is used by a live execution"] },
-      },
+      { type: "rejected", error: new ApiError(409, nameTaken) },
+      { step: "details", fieldErrors: { name: ["used by a live execution"] } },
     ],
     [
       "INVALID_COLLECTION on collection with a validation → files",
@@ -208,7 +197,6 @@ describe("TestWizardReducer", () => {
         step: "details",
         name: "Release check",
         collection: "features",
-        reportDirectory: "/home/dev/cli/reports/release-check",
         parameters: [{ key: "version", value: "0.1.0" }],
       },
     ],
@@ -246,7 +234,6 @@ describe("TestCanStart", () => {
   test.each<[string, WizardState, boolean]>([
     ["OK and every required field", ready(), true],
     ["blank name: the server would refuse it", { ...ready(), name: " " }, false],
-    ["empty report directory", { ...ready(), reportDirectory: "" }, false],
     ["files not OK", { ...ready(), validation: invalid }, false],
     ["busy", { ...ready(), busy: true }, false],
     ["concurrency below 1", { ...ready(), maximumConcurrency: 0 }, false],
@@ -291,7 +278,6 @@ describe("TestToExecutionCreate", () => {
       {
         name: "Release check",
         collection: "features",
-        reportDirectory: "/home/dev/cli/reports/release-check",
         parameters: { version: "0.1.0" },
         maximumConcurrency: 4,
       },
@@ -302,17 +288,6 @@ describe("TestToExecutionCreate", () => {
       {
         name: "Release check",
         collection: "features",
-        reportDirectory: "/home/dev/cli/reports/release-check",
-        maximumConcurrency: 1,
-      },
-    ],
-    [
-      "empty report directory is still sent",
-      { reportDirectory: "" },
-      {
-        name: "Release check",
-        collection: "features",
-        reportDirectory: "",
         maximumConcurrency: 1,
       },
     ],

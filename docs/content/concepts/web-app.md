@@ -34,7 +34,7 @@ The web app runs only the collections of one folder, its work directory: [`web.w
 - **The picker.** A new execution chooses its collection from the list of the work directory's collections, sorted by name, and the request carries the collection's name, never a path. A browser never gives a page a folder's full path, which is why the list comes from the server.
 - **A name is resolved inside the work directory,** and nothing can lead out of it. A name that holds `/` or `\`, or is `.` or `..`, is refused as `a collection's name, not a path`. A name that matches nothing is refused as `no such collection`, a file as `not a directory`, and the collection's own symbolic link that leads outside, or an entry that cannot be read, as `cannot be opened inside the work directory`. Every file of a collection is read inside the work directory too: a feature file that leads outside through a symbolic link, at any depth and through any number of links, cannot be read, and the validation reports it as a problem of that file.
 - **An execution** shows both its collection's name and its absolute path, `<work directory>/<name>`.
-- **The report directory** stays any path you give.
+- **The report directory** is a folder the server makes for each execution when it creates it, in the system's temporary folder (`sauron-report-` and random digits), readable by your user only. A request never names it, and one that does is refused. Deleting the execution deletes its folder; when the folder cannot be deleted, the execution stays, and deleting it again tries again.
 - **On the command line,** `sauron run` and `sauron validate` still take any path, a feature file or a collection, wherever it is ([Commands](@/reference/commands.md)).
 
 ## The pages {#the-pages}

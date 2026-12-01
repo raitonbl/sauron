@@ -31,9 +31,9 @@ func TestIsUsage(t *testing.T) {
 		},
 		{
 			name:    "too few arguments",
-			act:     func(t *testing.T) error { return executeRoot(t, "run", "x") },
+			act:     func(t *testing.T) error { return executeRoot(t, "run") },
 			want:    true,
-			wantMsg: "accepts 2 arg(s), received 1",
+			wantMsg: "accepts between 1 and 2 arg(s), received 0",
 		},
 		{
 			name:    "--refresh 0",

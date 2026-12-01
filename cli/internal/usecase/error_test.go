@@ -11,13 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/service"
-	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 var (
-	nameTaken      = FieldError{Field: "name", Code: CodeExecutionNameTaken, Reason: "used by a live execution"}
-	directoryInUse = FieldError{Field: "reportDirectory", Code: CodeReportDirectoryInUse, Reason: "used by a live execution"}
-	badCollection  = FieldError{Field: "path", Code: CodeInvalidCollection, Reason: "2 files have problems"}
+	nameTaken     = FieldError{Field: "name", Code: CodeExecutionNameTaken, Reason: "used by a live execution"}
+	badCollection = FieldError{Field: "path", Code: CodeInvalidCollection, Reason: "2 files have problems"}
 )
 
 func TestInvalidRequest(t *testing.T) {
@@ -29,7 +27,6 @@ func TestInvalidRequest(t *testing.T) {
 	}{
 		{"request problem only", []FieldError{{Field: "path", Code: CodePathNotFound, Reason: "no such path"}}, ErrorKindInvalid, CodeInvalidRequest},
 		{"conflict only", []FieldError{nameTaken}, ErrorKindConflict, CodeExecutionNameTaken},
-		{"two conflicts", []FieldError{nameTaken, directoryInUse}, ErrorKindConflict, CodeExecutionNameTaken},
 		{"mixed", []FieldError{nameTaken, badCollection}, ErrorKindInvalid, CodeInvalidRequest},
 	}
 	for _, tt := range tests {
@@ -176,7 +173,7 @@ func TestExecutionErrorOf(t *testing.T) {
 func TestConflictDetails(t *testing.T) {
 	// Arrange
 	other := errors.New("open /r: permission denied")
-	conflicts := []error{service.ErrNameTaken, service.ErrReportDirectoryInUse, pkgfs.ErrDirNotEmpty, pkgfs.ErrNotDir, other}
+	conflicts := []error{service.ErrNameTaken, other}
 
 	// Act
 	got := conflictDetails(conflicts)
@@ -184,9 +181,6 @@ func TestConflictDetails(t *testing.T) {
 	// Assert
 	assert.Equal(t, []FieldError{
 		{Field: "name", Code: CodeExecutionNameTaken, Reason: "used by a live execution"},
-		{Field: "reportDirectory", Code: CodeReportDirectoryInUse, Reason: "used by a live execution"},
-		{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not empty"},
-		{Field: "reportDirectory", Code: CodeReportDirectoryNotEmpty, Reason: "not a directory"},
-		{Field: "reportDirectory", Code: CodeInvalidRequest, Reason: "open /r: permission denied"},
+		{Field: "name", Code: CodeInvalidRequest, Reason: "open /r: permission denied"},
 	}, got)
 }

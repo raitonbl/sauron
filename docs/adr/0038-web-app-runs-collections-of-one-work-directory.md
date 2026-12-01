@@ -16,7 +16,7 @@ Status: Accepted · Date: 2026-11-30 · Importance: normal
 - **The API lists the collections, and a request to validate or create an execution names one,** never a path. The server resolves the name inside the work directory, with a root that no path separator, `..` or symbolic link can leave, and refuses the request when the name is not a directory there.
 - **Every read of a collection goes through that root,** at any depth and for the execution's whole life: the validation lists and reads the collection through it, and the execution opens the work directory as its root when it starts, closes it when it ends, and reads the collection only through it. A symbolic link anywhere in the collection that leads outside cannot be read, even one swapped in after the request was checked: a validation reports that file, and an execution fails before any scenario runs.
 - **An execution keeps its absolute path** and gains its collection's name.
-- **The report directory stays a free path,** and the command line keeps taking any path.
+- **The server chooses an execution's report directory.** A request never names one: when the server creates the execution, once the request is accepted, it makes a folder of its own in the system's temporary folder, readable by the user only, and deleting the execution deletes that folder. The command line keeps taking any path for the report, or makes such a folder when it is given none.
 
 [Web app](https://raitonbl.github.io/sauron/concepts/web-app/#work-directory) and [Configuration](https://raitonbl.github.io/sauron/reference/configuration/#web) state the outcome.
 
@@ -28,12 +28,13 @@ Status: Accepted · Date: 2026-11-30 · Importance: normal
 
 **A folder browser served by the server,** navigating the disk one folder at a time: a picker on the server is not needed when the collections sit in one folder, and a browser of any folder would let the page explore everything the user can read.
 
-**Confining the report directory to the work directory too:** reports are written, not run, so they stay a free path wherever the user wants them; only what the web app reads and runs is confined.
+**A report directory the request names, free or confined to the work directory:** the page would ask for a path a browser cannot pick, a typed path could clash with another execution's or hold old files, and the server could never safely delete a folder it did not make. A folder the server makes is always empty, unique and its own to delete.
 
 ## Consequences
 
 - A collection outside the work directory cannot run from the web app; it is moved into the folder first, or run with `sauron run`.
 - The web app can read and run only what lies under one folder, which reading through its root enforces at every depth, with the server's tests on separators, `.`, `..`, symbolic links that lead outside (a collection's, a feature file's, and one reached through a nested symbolic link) and symbolic links that stay inside, which work.
 - A feature file that leads outside is no longer refused up front as part of resolving the name: the read that would follow it fails instead, so it is reported where the file is read.
-- Requests that sent a path no longer validate: the API changed in place, with no other client and no release.
+- Requests that sent a path no longer validate: the API changed in place, with no other client and no release. Neither does a request that names a report directory.
+- A report of the web app lasts as long as its execution: deleting the execution deletes the report, and a report outlives a restart of the server only as a folder nothing lists.
 - Published: [Web app](https://raitonbl.github.io/sauron/concepts/web-app/#work-directory), [Configuration](https://raitonbl.github.io/sauron/reference/configuration/#web).

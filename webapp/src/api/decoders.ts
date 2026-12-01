@@ -124,7 +124,6 @@ export const decodeCollection: Decoder<Collection> = obj<Collection>({ name: str
 export const decodeExecutionCreate: Decoder<ExecutionCreate> = obj<ExecutionCreate>({
   name: str,
   collection: str,
-  reportDirectory: str,
   parameters: opt(rec(str)),
   maximumConcurrency: opt(num),
 });

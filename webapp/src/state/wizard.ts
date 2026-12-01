@@ -18,7 +18,6 @@ export interface WizardState {
   step: WizardStep;
   name: string;
   collection: string;
-  reportDirectory: string;
   parameters: readonly Parameter[];
   maximumConcurrency: number;
   validation?: Validation;
@@ -27,7 +26,7 @@ export interface WizardState {
   formError?: string;
 }
 export type WizardAction =
-  | { type: "edit"; field: "name" | "collection" | "reportDirectory"; value: string }
+  | { type: "edit"; field: "name" | "collection"; value: string }
   | { type: "parameter-add" }
   | { type: "parameter-edit"; index: number; parameter: Parameter }
   | { type: "parameter-remove"; index: number }
@@ -49,7 +48,6 @@ export function initialWizard(_info: Info): WizardState {
     step: "details",
     name: "",
     collection: "",
-    reportDirectory: "",
     parameters: [],
     maximumConcurrency: 1,
     busy: false,
@@ -132,10 +130,9 @@ function rejectedCreate(state: WizardState, error: unknown): WizardState {
   };
 }
 
-// The fields the server refuses as "is required" when blank; it trims the name.
+// The field the server refuses as "is required" when blank; it trims the name.
 function requiredErrors(state: WizardState): Record<string, string[]> {
-  const blank = (["name", "reportDirectory"] as const).filter((f) => state[f].trim() === "");
-  return Object.fromEntries(blank.map((f) => [f, ["is required"]]));
+  return state.name.trim() === "" ? { name: ["is required"] } : {};
 }
 
 // Next on details always validates, so the files step shows the collection's problems; a blank
@@ -240,7 +237,6 @@ export function toExecutionCreate(state: WizardState): ExecutionCreate {
   return {
     name: state.name,
     collection: state.collection,
-    reportDirectory: state.reportDirectory,
     ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
     maximumConcurrency: state.maximumConcurrency,
   };

@@ -733,9 +733,10 @@ func TestServerGraph(t *testing.T) {
 
 			sub := graph.Executions.Subscribe("", nil)
 			t.Cleanup(sub.Close)
-			req := usecase.CreateExecutionRequest{Name: "Release check", Collection: "smoke", ReportDirectory: filepath.Join(dir, "out")}
+			req := usecase.CreateExecutionRequest{Name: "Release check", Collection: "smoke"}
 			created, err := graph.Create.Execute(t.Context(), req)
 			require.NoError(t, err)
+			t.Cleanup(func() { _ = os.RemoveAll(created.ReportDirectory) })
 			select {
 			case ev := <-sub.C():
 				assert.Equal(t, "ExecutionCreateEvent", ev.Event.Type)
@@ -782,8 +783,9 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 	defer cancel()
 
 	// Act
-	created, err := graph.Create.Execute(ctx, usecase.CreateExecutionRequest{Name: "Release check", Collection: "smoke", ReportDirectory: filepath.Join(dir, "out")})
+	created, err := graph.Create.Execute(ctx, usecase.CreateExecutionRequest{Name: "Release check", Collection: "smoke"})
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(created.ReportDirectory) })
 	sub, err := graph.Subscribe.Execute(ctx, usecase.SubscribeEventsRequest{LastEventID: created.EventID, ExecutionID: created.ID})
 	require.NoError(t, err)
 	t.Cleanup(sub.Close)

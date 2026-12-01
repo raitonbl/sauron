@@ -42,7 +42,7 @@ The scenario names a project and a branch; [Units of test](@/concepts/units-of-t
 
 ## One run, start to report
 
-You run `sauron run <path> <report-dir>`. The path is a feature file, or a collection: a directory of them. Sauron parses every feature file before anything runs.
+You run `sauron run <path> [<report-dir>]`. The path is a feature file, or a collection: a directory of them. Sauron parses every feature file before anything runs.
 
 It carries out the steps in order: it opens a merge request from `develop` into `main`, waits for the workflow the engine starts on it, waits until the jobs match the table, checks a log, starts the job that waits for a person, and waits for that job and the workflow to succeed. After a step fails, the steps behind it are skipped.
 

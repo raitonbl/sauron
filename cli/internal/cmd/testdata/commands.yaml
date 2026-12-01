@@ -205,8 +205,8 @@ spec:
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
       inheritedFlags: []
     - path: sauron run
-      synopsis: sauron run <path> <report-dir> [flags]
-      short: Run the scenarios of a feature file (.feature) or of the feature files of a collection (a folder), and write their report to <report-dir>
+      synopsis: sauron run <path> [<report-dir>] [flags]
+      short: Run the scenarios of a feature file (.feature) or of the feature files of a collection (a folder), and write their report to <report-dir>, or to a new temporary folder without one
       flags:
         - name: concurrency
           type: int

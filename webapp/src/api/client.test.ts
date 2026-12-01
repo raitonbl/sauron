@@ -123,12 +123,12 @@ describe("TestClientRequests", () => {
     },
     {
       name: "createExecution",
-      call: (c) => c.createExecution({ name: "n", collection: "billing", reportDirectory: "/r" }),
+      call: (c) => c.createExecution({ name: "n", collection: "billing" }),
       answer: async () => ({ status: 201, body: await golden("execution.json") }),
       method: "POST",
       url: "/api/v1/execution",
       headers: { "Content-Type": "application/json" },
-      body: '{"name":"n","collection":"billing","reportDirectory":"/r"}',
+      body: '{"name":"n","collection":"billing"}',
     },
     {
       name: "getExecution",

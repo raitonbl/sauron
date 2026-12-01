@@ -674,6 +674,8 @@ func TestServe(t *testing.T) {
 func TestServeTwoSignalsMessage(t *testing.T) {
 	// Arrange
 	t.Setenv("SAURON_LOG_LEVEL", "error")
+	// The execution's report folder is made there and left, as the execution is never deleted.
+	t.Setenv("TMPDIR", t.TempDir())
 	cfg := writeConfig(t, specLocalRepository)
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "smoke"), 0o750))
@@ -698,7 +700,7 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	})
 	client := newClient(t, true)
 	get(t, client, srv.url)
-	id := createExecution(t, client, srv.base, `{"name":"Release check","collection":"smoke","reportDirectory":"`+filepath.Join(dir, "report")+`"}`)
+	id := createExecution(t, client, srv.base, `{"name":"Release check","collection":"smoke"}`)
 	<-reading
 	close(stop)
 	require.Eventually(t, func() bool {

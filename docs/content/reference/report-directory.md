@@ -12,7 +12,7 @@ audience = ["operator", "developer"]
 
 ## Where it is written {#report-directory}
 
-`run` writes its report to `<report-dir>`, its second argument: a folder that does not exist is made, with its parents, and one that is not empty, or an empty `<report-dir>`, is refused before anything runs. The files are rewritten as the run goes, so a run that stops leaves what it reached.
+`run` writes its report to `<report-dir>`, its second argument: a folder that does not exist is made, with its parents, and one that is not empty, or an empty `<report-dir>`, is refused before anything runs. Without the argument, `run` makes a folder of its own in the system's temporary folder, `sauron-report-` and random digits, and prints where it is ([`sauron run`](@/reference/commands.md#sauron-run)). An execution of the web app always writes to such a folder, which the server makes when it creates the execution and deletes with it ([The web app](@/concepts/web-app.md#work-directory)). The files are rewritten as the run goes, so a run that stops leaves what it reached.
 
 ```text
 <report-dir>/

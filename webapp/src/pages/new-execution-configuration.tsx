@@ -76,10 +76,6 @@ export function NewExecutionConfiguration({
             <dt>Collection</dt>
             <dd className="wizard-mono">{state.collection}</dd>
           </div>
-          <div>
-            <dt>Report</dt>
-            <dd className="wizard-mono">{state.reportDirectory}</dd>
-          </div>
           {state.validation !== undefined && (
             <div>
               <dt>Files</dt>

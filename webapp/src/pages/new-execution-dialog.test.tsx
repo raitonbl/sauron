@@ -91,7 +91,6 @@ async function fillDetails(name: string, collection: string): Promise<void> {
   });
   // listCollections reads a fixture file, which outlasts one act.
   fireEvent.click(await screen.findByRole("radio", { name: collection, ...hidden }));
-  type(textbox("Report"), "/home/dev/cli/reports/release-check");
   await click("Next");
 }
 
@@ -108,16 +107,21 @@ function renderDialog(navigate: (to: Route) => void = () => {}): void {
 afterEach(cleanup);
 
 describe("TestNewExecutionDialog", () => {
-  test.each<[string]>([["Collection is a Choose button, Report a text input"]])("%s", () => {
-    // Arrange
-    // Act
-    renderDialog();
-    // Assert
-    expect(button("Choose").getAttribute("aria-expanded")).toBe("false");
-    expect(document.querySelector(".wizard-pick-value")?.textContent).toBe("No collection chosen");
-    expect(textbox("Report")).toBeDefined();
-    expect(currentStep()).toContain("Details");
-  });
+  test.each<[string]>([["Collection is a Choose button, and no field asks for a report folder"]])(
+    "%s",
+    () => {
+      // Arrange
+      // Act
+      renderDialog();
+      // Assert
+      expect(button("Choose").getAttribute("aria-expanded")).toBe("false");
+      expect(document.querySelector(".wizard-pick-value")?.textContent).toBe(
+        "No collection chosen",
+      );
+      expect(screen.queryByRole("textbox", { name: "Report", ...hidden })).toBeNull();
+      expect(currentStep()).toContain("Details");
+    },
+  );
 
   test.each<[string]>([["PATH_NOT_FOUND: reason under Collection, stays on Details"]])(
     "%s",
@@ -246,7 +250,6 @@ describe("TestNewExecutionDialog", () => {
         button("Choose").click();
       });
       fireEvent.click(await screen.findByRole("radio", { name: "billing", ...hidden }));
-      type(textbox("Report"), "/home/dev/cli/reports/release-check");
       // Act
       await act(async () => {
         button("Next").click();

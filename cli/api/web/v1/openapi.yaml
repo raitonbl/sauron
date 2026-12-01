@@ -201,7 +201,7 @@ paths:
       operationId: createExecution
       summary: Validates a collection of the work directory and starts an execution of it.
       description: |
-        Every problem of the request is reported together in `detail`, and an invalid collection's result in
+        The report goes to a new temporary folder the server makes once the request is accepted. Every problem of the request is reported together in `detail`, and an invalid collection's result in
         `validation`. The answer is a 409 when every problem is a conflict with a live execution, else a 400.
       requestBody:
         required: true
@@ -291,7 +291,7 @@ paths:
           $ref: "#/components/responses/ShuttingDown"
     delete:
       operationId: deleteExecution
-      summary: Deletes a finished execution; its report directory stays.
+      summary: Deletes a finished execution and its report directory.
       responses:
         "204":
           description: Deleted.
@@ -601,8 +601,6 @@ components:
         - INVALID_PARAMETER_NAME
         - NOT_FOUND
         - EXECUTION_NAME_TAKEN
-        - REPORT_DIRECTORY_IN_USE
-        - REPORT_DIRECTORY_NOT_EMPTY
         - NOT_FINISHED
         - ALREADY_FINISHED
         - SHUTTING_DOWN
@@ -758,7 +756,7 @@ components:
     CreateExecutionRequest:
       type: object
       additionalProperties: false
-      required: [name, collection, reportDirectory]
+      required: [name, collection]
       properties:
         name:
           type: string
@@ -774,9 +772,6 @@ components:
           type: integer
           minimum: 0
           description: How many scenarios run at once; absent or 0 is 1.
-        reportDirectory:
-          type: string
-          description: Any path; it must be empty or missing, and used by no live execution.
     CancelExecutionRequest:
       type: object
       additionalProperties: false
@@ -849,6 +844,7 @@ components:
           type: integer
         reportDirectory:
           type: string
+          description: The new temporary folder the server made for the report, deleted with the execution.
         state:
           $ref: "#/components/schemas/ExecutionState"
         error:

@@ -642,7 +642,7 @@ The exact values are in [Configuration](@/reference/configuration.md#configurati
 
 ## Run a feature file or a collection {#req-f-008}
 
-When `sauron run <path> <report-dir>` is given a feature file or a collection, the CLI shall run its scenarios, show their progress and, without colour, the totals, and exit non-zero when a feature file did not pass.
+When `sauron run <path> [<report-dir>]` is given a feature file or a collection, the CLI shall run its scenarios, show their progress and, without colour, the totals, and exit non-zero when a feature file did not pass.
 
 The one command that tests the CI; its exit code lets a pipeline gate on the verdict, and its lines and totals land in CI logs and files.
 
