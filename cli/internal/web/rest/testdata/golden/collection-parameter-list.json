@@ -1,0 +1,10 @@
+[
+  {
+    "name": "environment",
+    "numberOfScenarios": 3
+  },
+  {
+    "name": "version",
+    "numberOfScenarios": 12
+  }
+]
