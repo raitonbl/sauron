@@ -98,8 +98,13 @@ describe("TestHome", () => {
   test.each<[string, string, string[], string | undefined]>([
     ["RUNNING: Open and Stop", "Release check", ["Open", "Stop"], undefined],
     ["CANCELLING: Open only", "Hotfix 0.0.9", ["Open"], "1 still running"],
-    ["COMPLETE: Open and Remove", "Release 0.0.8", ["Open", "Remove"], undefined],
-    ["FAILED: Open and Remove", "Merge request checks", ["Open", "Remove"], undefined],
+    ["COMPLETE: Open, Report and Remove", "Release 0.0.8", ["Open", "Report", "Remove"], undefined],
+    [
+      "FAILED: Open, Report and Remove",
+      "Merge request checks",
+      ["Open", "Report", "Remove"],
+      undefined,
+    ],
   ])("%s", async (_, name, expected, text) => {
     // Arrange
     const client = clientWith({});
@@ -245,6 +250,28 @@ describe("TestHomeStop", () => {
     });
     // Assert
     expect(cancelExecution).toHaveBeenCalledWith("01M8GP3TQRW088ZJQAN1ZWNZ86");
+    expect(document.querySelector("dialog")).toBeNull();
+  });
+});
+
+describe("TestHomeReport", () => {
+  test.each<[string, string, string]>([
+    [
+      "Report opens the dialog with that execution's paths",
+      "Release 0.0.8",
+      "/home/dev/cli/reports/release-0.0.8",
+    ],
+  ])("%s", async (_, name, report) => {
+    // Arrange
+    render(<Home client={clientWith({})} info={info} />);
+    const button = within(await screen.findByRole("article", { name })).getByRole("button", {
+      name: "Report",
+    });
+    // Act
+    act(() => button.click());
+    // Assert
+    expect(screen.getByLabelText<HTMLInputElement>("Report").value).toBe(report);
+    act(() => screen.getByRole("button", { name: "Close", hidden: true }).click());
     expect(document.querySelector("dialog")).toBeNull();
   });
 });

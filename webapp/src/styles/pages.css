@@ -213,7 +213,8 @@
 }
 
 /* Stop dialog */
-.stop-dialog {
+/* Compound: pages.css loads before components.css, so a lone class would lose to .modal. */
+.modal.stop-dialog {
   margin-top: 150px;
 }
 
@@ -252,6 +253,33 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
+}
+
+/* Report dialog */
+/* Compound: pages.css loads before components.css, so a lone class would lose to .modal. */
+.modal.report-dialog {
+  max-width: 640px;
+  margin-top: 170px;
+}
+
+.report-path {
+  display: flex;
+  gap: 8px;
+}
+
+.report-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.report-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 
 /* New execution */
@@ -985,6 +1013,17 @@
 .square-running {
   background: var(--running);
   animation: pulse 1.4s ease-in-out infinite;
+}
+
+/* A linked square keeps its 14 px look but gets a 44 px tap area. */
+a.square {
+  position: relative;
+}
+
+a.square::before {
+  content: "";
+  position: absolute;
+  inset: -15px;
 }
 
 .squares-l .square {

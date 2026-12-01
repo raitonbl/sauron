@@ -7,6 +7,7 @@ import {
   executionCountsText,
   homeHeading,
   liveHeading,
+  reportStatus,
   totalOf,
 } from "./execution";
 
@@ -184,5 +185,22 @@ describe("TestLiveHeading", () => {
     const heading = liveHeading(subject);
     // Assert
     expect(heading).toEqual({ title, line });
+  });
+});
+
+describe("TestReportStatus", () => {
+  test.each<[ExecutionState, string]>([
+    ["STARTING", "The report is still being written."],
+    ["RUNNING", "The report is still being written."],
+    ["CANCELLING", "The report is still being written."],
+    ["COMPLETE", "The report is complete."],
+    ["FAILED", "The report is complete."],
+    ["STOPPED", "The report is complete."],
+  ])("%s", (state, want) => {
+    // Arrange
+    // Act
+    const got = reportStatus(state);
+    // Assert
+    expect(got).toBe(want);
   });
 });

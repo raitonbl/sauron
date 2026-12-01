@@ -39,9 +39,9 @@ The web app runs only the collections of one folder, its work directory: [`web.w
 
 ## The pages {#the-pages}
 
-- **Executions** lists the executions live, with the choice to stop one or delete one.
+- **Executions** lists the executions live, with the choice to stop one or delete one, and shows a finished one's report.
 - **A new execution** takes a collection of the [work directory](#work-directory) and the configuration of the execution, and validates the collection before the execution is created.
-- **An execution** shows its features and scenarios live, and lets you cancel it.
+- **An execution** shows its features and scenarios live, lets you cancel it, and shows where its collection and its report are: both absolute paths, each to copy.
 - **A feature** and **a scenario** show their steps and outcome, live.
 - **Logs** and **traces** show a scenario's log lines and its trace, and refresh while the scenario waits or runs.
 - **The vocabulary** lists the sentences, and **the vocabulary types** the placeholder types and dynamic values.

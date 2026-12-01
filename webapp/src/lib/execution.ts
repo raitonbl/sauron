@@ -85,3 +85,7 @@ export const LIVE_COUNTERS: readonly ScenarioState[] = [
 export function featureName(feature: Feature): string {
   return feature.name ?? feature.path;
 }
+
+export function reportStatus(state: ExecutionState): string {
+  return isFinished(state) ? "The report is complete." : "The report is still being written.";
+}

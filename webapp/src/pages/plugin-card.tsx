@@ -24,9 +24,6 @@ export function PluginCard({ plugin }: PluginCardProps): JSX.Element {
             <h2 className="plugin-card-name">{plugin.name ?? plugin.id}</h2>
             {plugin.version !== undefined && <span className="pill">{plugin.version}</span>}
             {plugin.kind !== undefined && <span className="pill">{plugin.kind}</span>}
-            {plugin.name !== undefined && plugin.id !== plugin.name && (
-              <code className="plugin-card-id muted">{plugin.id}</code>
-            )}
           </div>
           <p className="plugin-card-description">{plugin.description ?? "No description"}</p>
         </div>

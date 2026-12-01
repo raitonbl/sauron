@@ -53,7 +53,9 @@ describe("TestExecutionLive", () => {
     expect(source().url).toBe(`/api/v1/event?executionId=${EXECUTION_ID}`);
     expect(screen.getByText("16 of 27 finished. 8 more are pending.")).toBeDefined();
     expect(screen.getByText("LIVE")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Stop" })).toBeDefined();
+    expect(
+      [...document.querySelectorAll(".live-actions button")].map((b) => b.textContent),
+    ).toEqual(["Report", "Stop"]);
     expect([...document.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
       "RUNNING",
       "PENDING",
@@ -115,6 +117,7 @@ describe("TestExecutionLive", () => {
       },
       () => {
         expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+        expect(screen.getByRole("button", { name: "Report" })).toBeDefined();
         expect(screen.queryByText("LIVE")).toBeNull();
         expect(screen.getByRole("heading", { level: 1, name: "STOPPED" })).toBeDefined();
         expect(document.querySelector(".live-status .badge")?.textContent).toBe("STOPPED");
@@ -141,6 +144,22 @@ describe("TestExecutionLive", () => {
     await act(emit);
     // Assert
     check();
+  });
+
+  test.each<[string, string, RegExp]>([
+    ["Stop opens the stop dialog over the live page", "Stop", /^Stop Release check/],
+    ["Report opens the report dialog over the live page", "Report", /^Access the Report$/],
+  ])("%s", async (_, button, title) => {
+    // Arrange
+    await opened();
+    // Act
+    act(() => screen.getByRole("button", { name: button }).click());
+    // Assert
+    expect(screen.getByRole("dialog", { name: title, hidden: true })).toBeDefined();
+    expect(window.location.pathname).toBe(`/execution/${EXECUTION_ID}`);
+    expect(
+      screen.getByRole("heading", { name: "Watching 3 scenarios", hidden: true }),
+    ).toBeDefined();
   });
 
   test.each<[string]>([["load answers NOT_FOUND: no longer exists"]])("%s", async () => {

@@ -147,12 +147,29 @@ describe("TestGroupRegistries", () => {
       const registries = groupRegistries(rows);
       // Assert
       expect(registries.map((r) => [r.title, r.rows.map((row) => row.label)])).toEqual([
-        ["Container", ["Provider", "Platform", "Pull wait"]],
         ["npm", ["Server", "Client"]],
+        ["Container", ["Provider", "Platform", "Pull wait"]],
         ["Other", ["Max attempts"]],
       ]);
     },
   );
+
+  test.each<[string, string[], string[]]>([
+    ["known ones in a fixed order", ["container", "npm", "maven"], ["Maven", "npm", "Container"]],
+    [
+      "unknown ones after, by name",
+      ["zeta", "container", "alpha", "maven"],
+      ["Maven", "Container", "Alpha", "Zeta"],
+    ],
+  ])("%s", (_, names, want) => {
+    // Arrange
+    const entries: Entry[] = names.map((n) => ({ key: `registries.${n}.server`, value: "s" }));
+    const rows = groupEntries(entries)[0]?.rows ?? [];
+    // Act
+    const registries = groupRegistries(rows);
+    // Assert
+    expect(registries.map((r) => r.title)).toEqual(want);
+  });
 });
 
 describe("TestReadableLabel", () => {

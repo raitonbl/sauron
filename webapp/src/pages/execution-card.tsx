@@ -13,6 +13,7 @@ interface ExecutionCardProps {
   now: number;
   onStop: () => void;
   onRemove: () => void;
+  onReport: () => void;
 }
 
 export function ExecutionCard({
@@ -20,6 +21,7 @@ export function ExecutionCard({
   now,
   onStop,
   onRemove,
+  onReport,
 }: ExecutionCardProps): JSX.Element {
   const titleId = useId();
   const actions = executionActions(execution.state);
@@ -57,6 +59,12 @@ export function ExecutionCard({
           <Icon name="arrow" />
           Open
         </Link>
+        {isFinished(execution.state) && (
+          <button type="button" className="button" onClick={onReport}>
+            <Icon name="logs" />
+            Report
+          </button>
+        )}
         {actions.includes("stop") && (
           <button type="button" className="button button-danger" onClick={onStop}>
             <Icon name="stop" />

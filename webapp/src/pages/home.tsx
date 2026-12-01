@@ -13,6 +13,7 @@ import { isFinished } from "../state/execution";
 import { applyHomeEvent, type HomeState, homeState } from "../state/home";
 import { ExecutionCard } from "./execution-card";
 import { NewExecutionDialog } from "./new-execution-dialog";
+import { ReportDialog } from "./report-dialog";
 import { StopDialog } from "./stop-dialog";
 
 interface HomeProps {
@@ -37,6 +38,8 @@ export function Home({ client, info }: HomeProps): JSX.Element {
   const [removeError, setRemoveError] = useState<unknown>();
   // Derived from the live list, so the dialog shows the current counts and leaves with the row.
   const stopping = executions.find((e) => e.id === stopId);
+  const [reportId, setReportId] = useState<string>();
+  const reporting = executions.find((e) => e.id === reportId);
 
   // The row leaves on ExecutionDeleteEvent, not here.
   const remove = (id: string): void => {
@@ -82,6 +85,7 @@ export function Home({ client, info }: HomeProps): JSX.Element {
                   now={now}
                   onStop={() => setStopId(e.id)}
                   onRemove={() => remove(e.id)}
+                  onReport={() => setReportId(e.id)}
                 />
               ))}
             </div>
@@ -95,6 +99,9 @@ export function Home({ client, info }: HomeProps): JSX.Element {
           onClose={() => setCreating(false)}
           navigate={navigate}
         />
+      )}
+      {reporting !== undefined && (
+        <ReportDialog execution={reporting} onClose={() => setReportId(undefined)} />
       )}
       {stopping !== undefined && (
         <StopDialog

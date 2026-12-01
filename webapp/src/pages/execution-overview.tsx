@@ -20,9 +20,15 @@ interface ExecutionOverviewProps {
   view: ExecutionView;
   now: number;
   onStop: () => void;
+  onReport: () => void;
 }
 
-export function ExecutionOverview({ view, now, onStop }: ExecutionOverviewProps): JSX.Element {
+export function ExecutionOverview({
+  view,
+  now,
+  onStop,
+  onReport,
+}: ExecutionOverviewProps): JSX.Element {
   const { execution, features, scenarios } = view;
   const count = execution.scenarioCount;
   const finished = isFinished(execution.state);
@@ -55,14 +61,18 @@ export function ExecutionOverview({ view, now, onStop }: ExecutionOverviewProps)
           </p>
           <h1 className="page-title">{heading.title}</h1>
           <p className="home-lead">{heading.line}</p>
-          {executionActions(execution.state).includes("stop") && (
-            <div className="live-actions">
+          <div className="live-actions">
+            <button type="button" className="button" onClick={onReport}>
+              <Icon name="logs" />
+              Report
+            </button>
+            {executionActions(execution.state).includes("stop") && (
               <button type="button" className="button button-danger" onClick={onStop}>
                 <Icon name="stop" />
                 Stop
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
         <dl className="live-counters" aria-label="Scenario counts">
           {LIVE_COUNTERS.map((state) => (

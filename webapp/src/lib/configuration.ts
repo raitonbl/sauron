@@ -178,14 +178,18 @@ export function groupEntries(entries: readonly Entry[]): ConfigurationSection[] 
   });
 }
 
-// `registries.<name>.<field>` grouped by registry, in the API's order of names.
+// `registries.<name>.<field>` grouped by registry: the known ones in REGISTRY_TITLES' order, then the rest by name.
 export function groupRegistries(rows: readonly ConfigurationRow[]): ConfigurationSection[] {
   const byName = new Map<string, { entry: Entry; rest: string }[]>();
   for (const row of rows) {
     const [name = "", ...field] = row.key.replace(/^registries\./, "").split(".");
     byName.set(name, [...(byName.get(name) ?? []), { entry: row.entry, rest: field.join(".") }]);
   }
-  return [...byName].map(([name, entries]) => ({
+  const known = Object.keys(REGISTRY_TITLES);
+  const rank = (name: string): number =>
+    known.includes(name) ? known.indexOf(name) : known.length;
+  const sorted = [...byName].sort(([a], [b]) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+  return sorted.map(([name, entries]) => ({
     title: REGISTRY_TITLES[name] ?? readableLabel(name),
     rows: ordered(entries, REGISTRY_FIELDS),
   }));

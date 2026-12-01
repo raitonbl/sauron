@@ -7,6 +7,7 @@ import { executionActions } from "../lib/execution";
 import { isFinished } from "../state/execution";
 import { ExecutionOverview } from "./execution-overview";
 import { ExecutionRemoved } from "./execution-removed";
+import { ReportDialog } from "./report-dialog";
 import { StopDialog } from "./stop-dialog";
 
 interface ExecutionLiveProps {
@@ -20,6 +21,7 @@ export function ExecutionLive({ client, executionId }: ExecutionLiveProps): JSX.
   const ticking = live.status === "live" && view !== undefined && !isFinished(view.execution.state);
   const now = useNow(ticking);
   const [stopping, setStopping] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   if (view?.removed === true) {
     return <ExecutionRemoved />;
@@ -28,7 +30,12 @@ export function ExecutionLive({ client, executionId }: ExecutionLiveProps): JSX.
     <div className="home">
       <ConnectionBanner live={live} />
       {view !== undefined && (
-        <ExecutionOverview view={view} now={now} onStop={() => setStopping(true)} />
+        <ExecutionOverview
+          view={view}
+          now={now}
+          onStop={() => setStopping(true)}
+          onReport={() => setReporting(true)}
+        />
       )}
       {stopping &&
         view !== undefined &&
@@ -41,6 +48,9 @@ export function ExecutionLive({ client, executionId }: ExecutionLiveProps): JSX.
             }}
           />
         )}
+      {reporting && view !== undefined && (
+        <ReportDialog execution={view.execution} onClose={() => setReporting(false)} />
+      )}
     </div>
   );
 }
