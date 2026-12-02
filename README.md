@@ -28,7 +28,7 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 
 ## CI
 
-`.github/workflows/ci.yaml` filters the changed paths and calls one workflow per module; what each workflow does is in its module's README. Every job runs on the self-hosted runners labelled `self-hosted`, `Linux`, `X64`, in a container pinned by digest. A change to a Markdown file alone (`**/*.md`) runs only `docs.yaml`.
+`.github/workflows/ci.yaml` runs once per push, on any branch; a pull request shows the run of its head commit. It filters the changed paths and calls one workflow per module; what each workflow does is in its module's README. Every job runs on the self-hosted runners labelled `self-hosted`, `Linux`, `X64`, in a container pinned by digest. A change to a Markdown file alone (`**/*.md`) runs only `docs.yaml`.
 
 | A change to | Runs, in this order |
 |---|---|
@@ -40,4 +40,4 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 - `integration-test.yaml` runs on the `linux_amd64` binary `cli.yaml` built and scanned.
 - Every change runs `docs.yaml`, after `cli.yaml` when that runs: the site's build generates its vocabulary documents with the CLI built from the tree, and its checker reads files anywhere in the tree (the links the READMEs, CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md` and `DECISIONS.md` make into the site, the `.proto` contract and `cli/package.json`).
 
-The `gate` job is the one check to require on `main`, under the name `ci / gate (pull_request)` ([CONSTITUTION.md, pillar IX](CONSTITUTION.md#ix-build-cicd-and-supply-chain-security)). It fails when a job it needs failed or was cancelled, and passes a job skipped on purpose.
+The `gate` job is the one check to require on `main`, under the name `ci / gate` ([CONSTITUTION.md, pillar IX](CONSTITUTION.md#ix-build-cicd-and-supply-chain-security)). It fails when a job it needs failed or was cancelled, and passes a job skipped on purpose.

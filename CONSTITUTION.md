@@ -184,7 +184,7 @@ None.
 - **One Make target per CI job, in every component, `webapp` included,** so a failure reproduces with `make <component>/<target>` (review).
 - **`go.mod` and `go.sum` are tidy** in every module (the tidy steps of `cli.yaml` and `plugin-sdk.yaml`).
 - **The binary and the web bundle each have a CycloneDX SBOM, and a HIGH or CRITICAL vulnerability fails the build.** An SBOM that lists no package fails; a vulnerability with no fix fails too. An exception is only an entry of `.trivyignore.yaml` with the advisory's id, a statement of why, and an expiry at most 90 days ahead, never a flag or a lower severity (`make cli/scan`, `make webapp/scan`).
-- **The one required check is `ci.yaml`'s `gate`, as `gate (pull_request)`;** the job is named after its event, so a covered push's run cannot meet it; every other job of `ci.yaml` is one of its needs, and only `gate` runs under `if: always()` (review).
+- **The one required check is `ci.yaml`'s `gate`;** `ci.yaml` runs once per push, so a pull request shows its head commit's run; every other job of `ci.yaml` is one of its needs, and only `gate` runs under `if: always()` (review).
 - **The binary embeds the bundle the web app's workflow built and scanned;** the Go job installs no Bun (review).
 - **GitHub Actions are pinned by SHA** (review).
 - **Container images are pinned by digest** (review).

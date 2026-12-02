@@ -1,10 +1,9 @@
-# The one workflow changes trigger. It runs each commit once, as its pull request when one is
-# open and as a push otherwise, and checks only the components that changed.
+# The one workflow changes trigger. It runs once per push, on any branch, and checks only the
+# components that changed; a pull request shows the checks of its head commit.
 name: ci
 
 on:
   push:
-  pull_request:
 
 permissions:
   contents: read
@@ -15,39 +14,17 @@ jobs:
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     permissions:
       contents: read
-      pull-requests: read
     outputs:
-      run: ${{ steps.covered.outputs.run }}
       version-suffix: ${{ steps.version.outputs.suffix }}
       cli: ${{ steps.changes.outputs.cli }}
       plugin-sdk: ${{ steps.changes.outputs.plugin-sdk }}
       docs: ${{ steps.changes.outputs.docs }}
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git gh
-      # A push to a branch with an open pull request stops here: the pull request's run
-      # checks the same commit merged into its target. main always runs.
-      - id: covered
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          BRANCH: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          run=true
-          if [ "$EVENT" = push ] && [ "$BRANCH" != main ]; then
-            pr="$(gh pr list --repo "$REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number')"
-            if [ -n "$pr" ]; then
-              run=false
-              echo "Covered by the run of pull request #$pr." >> "$GITHUB_STEP_SUMMARY"
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-
-      # <kind>[.<build>] from the branch: a pull request takes its source branch's kind.
+      # <kind>[.<build>] from the branch.
       - id: version
-        if: steps.covered.outputs.run == 'true'
         env:
-          BRANCH: ${{ github.head_ref || github.ref_name }}
+          BRANCH: ${{ github.ref_name }}
           BUILD: ${{ github.run_number }}
         run: |
           case "$BRANCH" in
@@ -60,8 +37,7 @@ jobs:
 
       # Keeps the read-only token: on a push the filter fetches the base branch from this
       # private repository. The job uploads nothing, so the token never leaves it.
-      - if: steps.covered.outputs.run == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The CLI builds against plugin-sdk and embeds the web app's bundle, and the integration
       # tests run the binary cli.yaml builds, so a plugin-sdk change checks all three. A webapp/
       # or CLI change runs webapp.yaml, then cli.yaml, then the integration tests: the web app
@@ -72,7 +48,6 @@ jobs:
       # (**/*.md) checks no component. The site is the exception: its pages link to files
       # anywhere in the tree (the READMEs, the code, the tests), so every change checks it.
       - id: changes
-        if: steps.covered.outputs.run == 'true'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           predicate-quantifier: some-with-excludes
@@ -98,9 +73,9 @@ jobs:
   # older run, except on main, where every run has its own group and finishes.
   plugin-sdk:
     needs: guard
-    if: needs.guard.outputs.run == 'true' && needs.guard.outputs['plugin-sdk'] == 'true'
+    if: needs.guard.outputs['plugin-sdk'] == 'true'
     concurrency:
-      group: ci-plugin-sdk-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
+      group: ci-plugin-sdk-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/plugin-sdk.yaml
 
@@ -108,9 +83,9 @@ jobs:
   # does: cli.yaml's build downloads the bundle it uploads to this run.
   webapp:
     needs: guard
-    if: needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true'
+    if: needs.guard.outputs.cli == 'true'
     concurrency:
-      group: ci-webapp-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
+      group: ci-webapp-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/webapp.yaml
 
@@ -119,9 +94,9 @@ jobs:
   # the default success(), which a skipped ancestor turns false.
   cli:
     needs: [guard, plugin-sdk, webapp]
-    if: ${{ !cancelled() && !failure() && needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true' }}
+    if: ${{ !cancelled() && !failure() && needs.guard.outputs.cli == 'true' }}
     concurrency:
-      group: ci-cli-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
+      group: ci-cli-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/cli.yaml
     with:
@@ -131,9 +106,9 @@ jobs:
   # the same reason as cli: plugin-sdk, its ancestor, may be skipped.
   integration-test:
     needs: [guard, cli]
-    if: ${{ !cancelled() && !failure() && needs.guard.outputs.run == 'true' && needs.guard.outputs.cli == 'true' }}
+    if: ${{ !cancelled() && !failure() && needs.guard.outputs.cli == 'true' }}
     concurrency:
-      group: ci-integration-test-${{ github.ref_name == 'main' && github.run_id || github.head_ref || github.ref_name }}
+      group: ci-integration-test-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/integration-test.yaml
     with:
@@ -148,9 +123,9 @@ jobs:
   # change) runs it at once. !failure() for the same reason as cli.
   docs:
     needs: [guard, cli]
-    if: ${{ !cancelled() && !failure() && needs.guard.outputs.run == 'true' && needs.guard.outputs.docs == 'true' }}
+    if: ${{ !cancelled() && !failure() && needs.guard.outputs.docs == 'true' }}
     concurrency:
-      group: ci-docs-${{ github.head_ref || github.ref_name }}
+      group: ci-docs-${{ github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     permissions:
       contents: read
@@ -160,13 +135,10 @@ jobs:
     with:
       deploy: ${{ github.ref_name == 'main' }}
 
-  # The one required check, as `gate (pull_request)`. It runs whatever happened above, and fails
-  # when a job it needs failed or was cancelled; a job skipped on purpose (path filter, covered
-  # push) passes. The name carries the event because a covered push's run skips everything and
-  # passes at once: under one name it would meet the requirement before the pull request's run ends.
+  # The one required check. It runs whatever happened above, and fails when a job it needs failed
+  # or was cancelled; a job skipped on purpose (path filter) passes.
   # always() belongs here only: anywhere else it would run a job whose upstream failed.
   gate:
-    name: gate (${{ github.event_name }})
     if: always()
     needs: [guard, plugin-sdk, webapp, cli, integration-test, docs]
     runs-on: [self-hosted, Linux, X64]
