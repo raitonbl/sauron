@@ -1,12 +1,17 @@
-# The web app's checks, in order, each after the previous passes: lint, unit tests, the bundle the CLI embeds and the SBOM of
-# the packages it ships, scanned for vulnerabilities.
-# `ci.yaml` calls it in parallel with plugin-sdk.yaml, and cli.yaml, after it, builds the binaries from the bundle uploaded here;
-# it also runs on its own from the Actions tab.
-# Each job reproduces with `make webapp/<target>`.
+# The web app's checks and its bundle. The check stage runs lint, the unit tests and the scan of the SBOM
+# of the packages it ships, in parallel; the build stage, once every check passed, builds the bundle
+# the CLI embeds. `ci.yaml` calls each stage on its own, so the CLI's checks need not wait for the
+# bundle, and cli.yaml builds the binaries from the bundle uploaded here; run from the Actions tab,
+# it runs both. Each job reproduces with `make webapp/<target>`.
 name: webapp
 
 on:
   workflow_call:
+    inputs:
+      stage:
+        description: check (lint, test, scan), build (the bundle), or empty for both.
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -18,7 +23,9 @@ defaults:
 
 jobs:
   lint:
+    if: inputs.stage != 'build'
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make unzip
@@ -31,15 +38,17 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ steps.tools.outputs.bun }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /root/.bun/install/cache
+          key: bun-${{ hashFiles('webapp/bun.lock') }}
+          restore-keys: bun-
       - run: make lint
-      # bun.lock must already match package.json.
-      - run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git diff --exit-code bun.lock
 
   test:
-    needs: lint
+    if: inputs.stage != 'build'
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make unzip
@@ -52,12 +61,21 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ steps.tools.outputs.bun }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /root/.bun/install/cache
+          key: bun-${{ hashFiles('webapp/bun.lock') }}
+          restore-keys: bun-
       - run: make test
 
   # Builds the bundle into cli/internal/console/web/app/static, checks it against the bundle rules and uploads it for cli.yaml.
   build:
-    needs: test
+    needs: [lint, test, scan]
+    # !failure(), not the default success(): in the build stage the checks are skipped, and a
+    # skipped need turns success() false.
+    if: ${{ !cancelled() && !failure() && inputs.stage != 'check' }}
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make unzip
@@ -70,6 +88,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ steps.tools.outputs.bun }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /root/.bun/install/cache
+          key: bun-${{ hashFiles('webapp/bun.lock') }}
+          restore-keys: bun-
       - run: make build
       - id: bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -85,8 +108,9 @@ jobs:
   # The bill of materials of the packages the bundle ships, read from bun.lock without installing them and scanned like the CLI's:
   # a HIGH or CRITICAL vulnerability fails the job. The SBOM is kept either way.
   scan:
-    needs: build
+    if: inputs.stage != 'build'
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make curl
@@ -95,7 +119,16 @@ jobs:
         with:
           persist-credentials: false
       - id: tools
-        run: echo "trivy=v$(make -s print-TRIVY_VERSION)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "trivy=v$(make -s print-TRIVY_VERSION)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # The vulnerability database, downloaded once a day for both scans; trivy still fetches a
+      # newer one when the restored one is stale.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /root/.cache/trivy
+          key: trivy-db-${{ steps.tools.outputs.day }}
+          restore-keys: trivy-db-
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: ${{ steps.tools.outputs.trivy }}

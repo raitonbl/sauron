@@ -11,6 +11,7 @@ permissions:
 jobs:
   guard:
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 10
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     permissions:
       contents: read
@@ -20,7 +21,7 @@ jobs:
       plugin-sdk: ${{ steps.changes.outputs.plugin-sdk }}
       docs: ${{ steps.changes.outputs.docs }}
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git gh
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
       - id: version
         env:
           BRANCH: ${{ github.ref_name }}
@@ -68,8 +69,13 @@ jobs:
             docs:
               - '**'
 
-  # Each component's concurrency group holds one run per branch: a newer push cancels the
-  # older run, except on main, where every run has its own group and finishes.
+  # Each call's concurrency group holds one run per branch: a newer push cancels the older run,
+  # except on main, where every run has its own group and finishes.
+  #
+  # The checks of every component start at once; a build waits only for what it reads or must
+  # not outrun. plugin-sdk, webapp-check, cli-check and docs-check run in parallel; webapp-build
+  # follows webapp-check, cli-build follows plugin-sdk, webapp-build and cli-check, and
+  # integration-test and docs-build follow cli-build.
   plugin-sdk:
     needs: guard
     if: needs.guard.outputs['plugin-sdk'] == 'true'
@@ -78,33 +84,60 @@ jobs:
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/plugin-sdk.yaml
 
-  # The web app's lint, tests, bundle and scan, in parallel with plugin-sdk. It runs whenever cli
-  # does: cli.yaml's build downloads the bundle it uploads to this run.
-  webapp:
+  # The web app's lint, tests and scan. It runs whenever cli does: cli-build downloads the bundle
+  # webapp-build uploads to this run.
+  webapp-check:
     needs: guard
     if: needs.guard.outputs.cli == 'true'
     concurrency:
-      group: ci-webapp-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
+      group: ci-webapp-check-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/webapp.yaml
+    with:
+      stage: check
 
-  # After plugin-sdk.yaml, which the CLI builds against, and webapp.yaml, whose bundle it embeds:
-  # a red one stops it, a skipped plugin-sdk (no change to it) does not. !failure() rather than
-  # the default success(), which a skipped ancestor turns false.
-  cli:
-    needs: [guard, plugin-sdk, webapp]
-    if: ${{ !cancelled() && !failure() && needs.guard.outputs.cli == 'true' }}
+  # The bundle, only from a web app whose checks passed.
+  webapp-build:
+    needs: [guard, webapp-check]
+    if: needs.guard.outputs.cli == 'true'
     concurrency:
-      group: ci-cli-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
+      group: ci-webapp-build-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
+      cancel-in-progress: ${{ github.ref_name != 'main' }}
+    uses: ./.github/workflows/webapp.yaml
+    with:
+      stage: build
+
+  # The CLI's lint and tests, which need no bundle, in parallel with the web app's.
+  cli-check:
+    needs: guard
+    if: needs.guard.outputs.cli == 'true'
+    concurrency:
+      group: ci-cli-check-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     uses: ./.github/workflows/cli.yaml
     with:
       version-suffix: ${{ needs.guard.outputs.version-suffix }}
+      stage: check
 
-  # After cli.yaml (lint, tests, build, scan), on the linux_amd64 binary it built. !failure() for
-  # the same reason as cli: plugin-sdk, its ancestor, may be skipped.
+  # The binaries and their scan, after plugin-sdk.yaml, which the CLI builds against, the bundle
+  # every binary embeds, and the CLI's own checks: a red one stops it, a skipped plugin-sdk (no
+  # change to it) does not. !failure() rather than the default success(), which a skipped
+  # ancestor turns false.
+  cli-build:
+    needs: [guard, plugin-sdk, webapp-build, cli-check]
+    if: ${{ !cancelled() && !failure() && needs.guard.outputs.cli == 'true' }}
+    concurrency:
+      group: ci-cli-build-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
+      cancel-in-progress: ${{ github.ref_name != 'main' }}
+    uses: ./.github/workflows/cli.yaml
+    with:
+      version-suffix: ${{ needs.guard.outputs.version-suffix }}
+      stage: build
+
+  # After cli-build (binaries and scan), on the linux_amd64 binary it built. !failure() for the
+  # same reason as cli-build: plugin-sdk, its ancestor, may be skipped.
   integration-test:
-    needs: [guard, cli]
+    needs: [guard, cli-build]
     if: ${{ !cancelled() && !failure() && needs.guard.outputs.cli == 'true' }}
     concurrency:
       group: ci-integration-test-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
@@ -114,17 +147,14 @@ jobs:
       version-suffix: ${{ needs.guard.outputs.version-suffix }}
       binary-artifact: cli-binary-linux_amd64
 
-  # Publishes to GitHub Pages from main only; elsewhere it checks and builds. On main, runs
-  # share one group and are never cancelled once started: a newer push waits, replacing any
-  # run still waiting, so the last deploy is always the newest commit's. It waits for cli.yaml,
-  # because the site's vocabulary documents come from the CLI built from this tree: a red CLI
-  # skips it, so no site is built or deployed from one; a skipped CLI (documentation-only
-  # change) runs it at once. !failure() for the same reason as cli.
-  docs:
-    needs: [guard, cli]
-    if: ${{ !cancelled() && !failure() && needs.guard.outputs.docs == 'true' }}
+  # The site's checks and diagrams, which read the tree but no binary, from the start. The
+  # permissions are docs.yaml's: a called workflow may ask only for what its caller grants, even
+  # for a job this stage skips.
+  docs-check:
+    needs: guard
+    if: needs.guard.outputs.docs == 'true'
     concurrency:
-      group: ci-docs-${{ github.ref_name }}
+      group: ci-docs-check-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     permissions:
       contents: read
@@ -132,6 +162,27 @@ jobs:
       id-token: write
     uses: ./.github/workflows/docs.yaml
     with:
+      stage: check
+
+  # Builds the site and publishes it to GitHub Pages from main only. On main, runs share one
+  # group and are never cancelled once started: a newer push waits, replacing any run still
+  # waiting, so the last deploy is always the newest commit's. It waits for cli-build, because
+  # the site's vocabulary documents come from the CLI built from this tree: a red CLI skips it,
+  # so no site is built or deployed from one; a skipped CLI (documentation-only change) runs it
+  # once docs-check passed. !failure() for the same reason as cli-build.
+  docs-build:
+    needs: [guard, docs-check, cli-build]
+    if: ${{ !cancelled() && !failure() && needs.guard.outputs.docs == 'true' }}
+    concurrency:
+      group: ci-docs-build-${{ github.ref_name }}
+      cancel-in-progress: ${{ github.ref_name != 'main' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yaml
+    with:
+      stage: build
       deploy: ${{ github.ref_name == 'main' }}
 
   # The one required check. It runs whatever happened above, and fails when a job it needs failed
@@ -139,8 +190,9 @@ jobs:
   # always() belongs here only: anywhere else it would run a job whose upstream failed.
   gate:
     if: always()
-    needs: [guard, plugin-sdk, webapp, cli, integration-test, docs]
+    needs: [guard, plugin-sdk, webapp-check, webapp-build, cli-check, cli-build, integration-test, docs-check, docs-build]
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
       - env:

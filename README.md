@@ -28,16 +28,16 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 
 ## CI
 
-`.github/workflows/ci.yaml` runs once per push, on any branch; a pull request shows the run of its head commit. It filters the changed paths and calls one workflow per module; what each workflow does is in its module's README. Every job runs on the self-hosted runners labelled `self-hosted`, `Linux`, `X64`, in a container pinned by digest. A change to a Markdown file alone (`**/*.md`) runs only `docs.yaml`.
+`.github/workflows/ci.yaml` runs once per push, on any branch; a pull request shows the run of its head commit. It filters the changed paths and calls one workflow per module; what each workflow does is in its module's README. `webapp.yaml`, `cli.yaml` and `docs.yaml` are each called twice, once per stage: the check stage (lint, tests, scans) starts at once, and the build stage waits only for what it reads or must not outrun. Every job runs on the self-hosted runners labelled `self-hosted`, `Linux`, `X64`, in a container pinned by digest. A change to a Markdown file alone (`**/*.md`) runs only `docs.yaml`.
 
-| A change to | Runs, in this order |
+| A change to | Runs |
 |---|---|
-| `plugin-sdk/`, the root `Makefile` or `.github/` | `plugin-sdk.yaml` and `webapp.yaml` in parallel, then `cli.yaml`, then `integration-test.yaml` and `docs.yaml` |
-| `cli/`, `webapp/`, `integration-test/` or `.trivyignore.yaml` | `webapp.yaml`, then `cli.yaml`, then `integration-test.yaml` and `docs.yaml` |
-| anything else | `docs.yaml` |
+| `plugin-sdk/`, the root `Makefile` or `.github/` | `plugin-sdk.yaml` and the check stages of `webapp.yaml`, `cli.yaml` and `docs.yaml` in parallel; the build stage of `webapp.yaml` after its checks; the build stage of `cli.yaml` after `plugin-sdk.yaml`, the web app's build and its own checks; then `integration-test.yaml` and the build stage of `docs.yaml` |
+| `cli/`, `webapp/`, `integration-test/` or `.trivyignore.yaml` | the same, without `plugin-sdk.yaml` |
+| anything else | `docs.yaml`, its checks then its build |
 
-- `webapp.yaml` uploads the bundle it built and scanned as `webapp-bundle`; `cli.yaml`'s build downloads it into every binary and never rebuilds it.
+- `webapp.yaml` builds the bundle only once its lint, tests and scan passed, and uploads it as `webapp-bundle`; `cli.yaml`'s build downloads it into every binary and never rebuilds it.
 - `integration-test.yaml` runs on the `linux_amd64` binary `cli.yaml` built and scanned.
-- Every change runs `docs.yaml`, after `cli.yaml` when that runs: the site's build generates its vocabulary documents with the CLI built from the tree, and its checker reads files anywhere in the tree (the links the READMEs, CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md` and `DECISIONS.md` make into the site, the `.proto` contract and `cli/package.json`).
+- Every change runs `docs.yaml`: its checks at once, its build after `cli.yaml`'s build stage when that runs, because the site's build generates its vocabulary documents with the CLI built from the tree, and its checker reads files anywhere in the tree (the links the READMEs, CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md` and `DECISIONS.md` make into the site, the `.proto` contract and `cli/package.json`).
 
 The `gate` job is the one check to require on `main`, under the name `ci / gate` ([CONSTITUTION.md, pillar IX](CONSTITUTION.md#ix-build-cicd-and-supply-chain-security)). It fails when a job it needs failed or was cancelled, and passes a job skipped on purpose.

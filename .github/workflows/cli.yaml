@@ -1,10 +1,12 @@
-# The CLI's checks, each after the previous passes: lint, unit tests on Linux (Debian
-# containers), static binaries for macOS and Linux on amd64 and arm64, cross-compiled on Linux
-# (the macOS ones are built, never run), and one SBOM per binary scanned for vulnerabilities.
-# ci.yaml calls it after webapp.yaml, whose bundle every binary embeds, then runs the integration
-# tests on the linux_amd64 binary built here. It has no manual trigger: its build needs the
-# bundle webapp.yaml uploads to the same run. Every job is one Make target, so a failure
-# reproduces with `make cli/<target>`, but for the bundle, which CI downloads (`make -o webapp`).
+# The CLI's checks and binaries. The check stage runs lint and the unit tests on Linux (Debian
+# containers), in parallel; neither needs the web bundle. The build stage, once every check passed,
+# builds static binaries for macOS and Linux on amd64 and arm64, cross-compiled on Linux (the macOS
+# ones are built, never run), then scans one SBOM per binary for vulnerabilities. ci.yaml calls
+# each stage on its own: the check stage at once, the build stage after webapp.yaml's build, whose
+# bundle every binary embeds; then it runs the integration tests on the linux_amd64 binary built
+# here. It has no manual trigger: its build needs the bundle webapp.yaml uploads to the same run.
+# Every job is one Make target, so a failure reproduces with `make cli/<target>`, but for the
+# bundle, which CI downloads (`make -o webapp`).
 name: cli
 
 on:
@@ -14,6 +16,10 @@ on:
         description: RELEASE, PRE-RELEASE.<n> or SNAPSHOT.<n>; ci.yaml derives it from the branch.
         type: string
         default: SNAPSHOT
+      stage:
+        description: check (lint, test), build (binaries, scan), or empty for both.
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -29,19 +35,18 @@ defaults:
 
 jobs:
   lint:
+    if: inputs.stage != 'build'
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/go-cache
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-cli-lint-${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
-          restore-keys: go-cli-lint-
+          name: cli-lint
+          go-sum: ${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
       - id: tools
         run: echo "golangci-lint=v$(make -s print-GOLANGCI_LINT_VERSION)" >> "$GITHUB_OUTPUT"
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -53,8 +58,9 @@ jobs:
       - run: go mod tidy -diff
 
   test:
-    needs: lint
+    if: inputs.stage != 'build'
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 20
     # --init: an init as PID 1 reaps the orphans the process tests kill; the default PID 1 never
     # does, so they stay zombies and the tests read them as still alive.
     container:
@@ -64,37 +70,35 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/go-cache
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-cli-test-${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
-          restore-keys: go-cli-test-
+          name: cli-test
+          go-sum: ${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
       - run: make cover
       - run: echo "Coverage \`$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}')\`" >> "$GITHUB_STEP_SUMMARY"
 
   # Only code that passed lint and test is built, from the bundle webapp.yaml uploaded to this
   # run. Every binary is static and cross-compiled here.
   build:
-    needs: test
+    needs: [lint, test]
+    # !failure(), not the default success(): in the build stage the checks are skipped, and a
+    # skipped need turns success() false.
+    if: ${{ !cancelled() && !failure() && inputs.stage != 'check' }}
     strategy:
       fail-fast: false
       matrix:
         target: [darwin_arm64, darwin_amd64, linux_amd64, linux_arm64]
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/go-cache
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-cli-build-${{ matrix.target }}-${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
-          restore-keys: go-cli-build-${{ matrix.target }}-
+          name: cli-build-${{ matrix.target }}
+          go-sum: ${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: webapp-bundle
@@ -117,7 +121,10 @@ jobs:
   # (webapp.yaml's scan downloads its own).
   scan:
     needs: build
+    # The same as build: the skipped checks are its ancestors too.
+    if: ${{ !cancelled() && !failure() && inputs.stage != 'check' }}
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     env:
       # the build matrix's targets
@@ -137,7 +144,16 @@ jobs:
       # file that is not executable.
       - run: for t in $TARGETS; do mv "bin/cli-binary-$t" "bin/$t" && chmod +x "bin/$t/sauron"; done
       - id: tools
-        run: echo "trivy=v$(make -s print-TRIVY_VERSION)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "trivy=v$(make -s print-TRIVY_VERSION)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # The vulnerability database, downloaded once a day for both scans; trivy still fetches a
+      # newer one when the restored one is stale.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /root/.cache/trivy
+          key: trivy-db-${{ steps.tools.outputs.day }}
+          restore-keys: trivy-db-
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: ${{ steps.tools.outputs.trivy }}

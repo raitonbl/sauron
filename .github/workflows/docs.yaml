@@ -1,6 +1,8 @@
 # The documentation site: checks, drift-checked diagrams, the Zola build and, when asked, the
-# deploy to GitHub Pages. ci.yaml calls it, deploying only from main; it also runs on its own
-# from the Actions tab. Every job is one Make target, so a failure reproduces with
+# deploy to GitHub Pages. The check stage runs the checks and the diagrams, in parallel; the build
+# stage, once both passed, builds the site and deploys it. ci.yaml calls each stage on its own,
+# the build stage after the CLI's, deploying only from main; it also runs on its own from the
+# Actions tab, both stages. Every job is one Make target, so a failure reproduces with
 # `make docs/<target>`.
 name: docs
 
@@ -11,6 +13,10 @@ on:
         description: Publish the built site to GitHub Pages; ci.yaml sets it on main only.
         type: boolean
         default: false
+      stage:
+        description: check (checks, diagrams), build (the site and its deploy), or empty for both.
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       deploy:
@@ -23,7 +29,9 @@ permissions:
 
 jobs:
   check:
+    if: inputs.stage != 'build'
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,20 +40,19 @@ jobs:
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: zola@0.23.6
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/go-cache
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-docs-check-${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
-          restore-keys: go-docs-check-
+          name: docs-check
+          go-sum: ${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
       - run: make docs/check
 
   # The committed SVGs must be what the pinned PlantUML image renders from the sources. The job
   # runs in that image (PLANTUML_IMAGE in docs/Makefile: bump both together) and calls PlantUML
   # itself instead of `docker run`. Root, because the image's own user cannot install git and make.
   diagrams:
+    if: inputs.stage != 'build'
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 10
     container:
       image: plantuml/plantuml:1.2026.10@sha256:2cf2f097652701319e29b9e6a809e68d4ddb06fbeeb696705c097da8fa6d0507
       options: --user root
@@ -61,19 +68,20 @@ jobs:
   # The vocabulary documents come from the CLI built from this tree.
   build:
     needs: [check, diagrams]
+    # !failure(), not the default success(): in the build stage the checks are skipped, and a
+    # skipped need turns success() false.
+    if: ${{ !cancelled() && !failure() && inputs.stage != 'check' }}
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/go-cache
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-docs-build-${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
-          restore-keys: go-docs-build-
+          name: docs-build
+          go-sum: ${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: zola@0.23.6
@@ -84,9 +92,12 @@ jobs:
 
   # Only main is published, even when dispatched from another branch with deploy ticked.
   deploy:
-    if: inputs.deploy && github.ref_name == 'main'
     needs: build
+    # Only a site that was built. !cancelled() keeps GitHub from adding success(), which the
+    # checks skipped in the build stage turn false.
+    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.deploy && github.ref_name == 'main' }}
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 10
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     concurrency:
       group: pages
