@@ -1,0 +1,46 @@
+{
+  "code": "INVALID_PROJECT",
+  "reason": "1 file has problems",
+  "validation": {
+    "state": "INVALID",
+    "feature": [
+      {
+        "path": "gitlab/merge_request.feature",
+        "name": "Merge request pipelines",
+        "numberOfScenarios": 7,
+        "selected": true
+      },
+      {
+        "path": "approvals.feature",
+        "name": "Manual approvals",
+        "numberOfScenarios": 4,
+        "problem": [
+          {
+            "type": "UNDEFINED-STEP",
+            "line": 14,
+            "reason": "no sentence matches \"the approver \\\"lead\\\" approves the job\""
+          }
+        ],
+        "selected": true
+      },
+      {
+        "path": "release/tags.feature",
+        "name": "Tag releases",
+        "numberOfScenarios": 6,
+        "selected": true
+      },
+      {
+        "path": "gitlab/schedules.feature",
+        "name": "Scheduled pipelines",
+        "numberOfScenarios": 5,
+        "selected": true
+      },
+      {
+        "path": "packages/publish.feature",
+        "name": "Package publishing",
+        "numberOfScenarios": 5,
+        "selected": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+Feature: Deploy
+
+  Scenario: The pipeline passes
+    Given a pipeline for "{{ .Parameters.version }}"
