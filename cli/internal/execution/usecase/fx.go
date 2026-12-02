@@ -3,7 +3,7 @@ package usecase
 import (
 	"go.uber.org/fx"
 
-	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 func NewFxOption() fx.Option {
@@ -23,7 +23,7 @@ func NewFxOption() fx.Option {
 		newReadScenarioTraceUseCase,
 		newListPluginsUseCase,
 		newListProjectParametersUseCase,
-		func() model.APIEventEncoder { return encodeExecutionChange },
+		func() service.APIEventEncoder { return encodeExecutionChange },
 		newRunUseCase,
 	)
 }

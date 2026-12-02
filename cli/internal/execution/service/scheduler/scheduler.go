@@ -37,7 +37,7 @@ type scheduler struct {
 	executions          map[string]*execution
 	stopping            bool
 	runner              service.Runner
-	encode              model.APIEventEncoder
+	encode              service.APIEventEncoder
 	apiEvents           *event.Bus[model.APIEvent]
 	now                 func() time.Time
 	submitToAppPondPool func(task func()) error
@@ -47,7 +47,7 @@ type scheduler struct {
 type schedulerParams struct {
 	fx.In
 	Runner service.Runner
-	Encode model.APIEventEncoder
+	Encode service.APIEventEncoder
 	Cfg    config.Configuration
 	// Runs each execution's run; it never queues, so the scheduler has no bound of its own.
 	AppPondPool pond.Pool `name:"appPondPool"`

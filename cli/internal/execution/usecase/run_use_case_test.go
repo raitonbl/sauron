@@ -233,7 +233,7 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 			}
 			var uc appusecase.UseCase[RunRequest, RunResult]
 			app := fxtest.New(t, baseGraph(config.Configuration{Concurrency: 1}), scheduler.NewFxOption(),
-				fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), model.APIEventEncoder(encodeExecutionChange)),
+				fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.APIEventEncoder(encodeExecutionChange)),
 				fx.Supply(fx.Annotate(&parametersMock{}, fx.As(new(appusecase.UseCase[ListProjectParametersRequest, *ListProjectParametersResult])))),
 				fx.Provide(newRunUseCase), fx.Populate(&uc))
 			app.RequireStart()

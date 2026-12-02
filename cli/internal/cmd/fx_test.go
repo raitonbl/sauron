@@ -74,7 +74,7 @@ func TestGraphs(t *testing.T) {
 			// Arrange
 			var got struct {
 				fx.In
-				Encode model.APIEventEncoder
+				Encode service.APIEventEncoder
 				Groups *procgroup.Registry `optional:"true"`
 			}
 			base := func(opts ...app.Option) fx.Option {

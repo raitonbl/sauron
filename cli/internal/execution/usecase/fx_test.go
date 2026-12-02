@@ -42,7 +42,7 @@ func TestNewFxOption(t *testing.T) {
 		Validate   appusecase.UseCase[ValidateRequest, *ValidateResult]
 		Vocabulary appusecase.UseCase[GetVocabularyRequest, *GetVocabularyResult]
 		Run        appusecase.UseCase[RunRequest, RunResult]
-		Encode     model.APIEventEncoder
+		Encode     service.APIEventEncoder
 	}
 	app := fxtest.New(t, baseGraph(config.Configuration{Repository: githubRepository}),
 		integration.NewFxOption(), plugin.NewFxOption(), discovery.NewFxOption(), scheduler.NewFxOption(), fx.Provide(func() service.Runner { return &servicemock.MockBasedRunner{} }),
