@@ -1,0 +1,13 @@
+apiVersion: sauron.raitonbl.github.io/v1alpha1
+kind: Project
+spec:
+  description: Smoke scenarios of the release and merge request pipelines.
+  parameters:
+    project:
+      type: string
+      pattern: "^[a-z]+/[a-z]+$"
+      default: group/app
+    version:
+      type: string
+      description: The version the release publishes.
+      default: 1.0.0

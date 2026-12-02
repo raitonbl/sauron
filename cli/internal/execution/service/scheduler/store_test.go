@@ -1,0 +1,372 @@
+package scheduler
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/alitto/pond/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/service/store"
+)
+
+var testCache = config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: 72 * time.Hour}
+
+func readRecord(t *testing.T, dir, project, id string) store.Record {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(dir, project, id, "execution.json"))
+	require.NoError(t, err)
+	var r store.Record
+	require.NoError(t, json.Unmarshal(content, &r))
+	return r
+}
+
+// A finished record of project on disk, completed at completion.
+func seedRecord(t *testing.T, dir, project, id, name string, state model.ExecutionState, completion time.Time) {
+	t.Helper()
+	st := store.New(dir)
+	_, err := st.Make(project, id)
+	require.NoError(t, err)
+	require.NoError(t, st.Save(store.Record{Execution: model.ExecutionSnapshot{
+		ID: id, Name: name, Project: project, State: state, CreationDate: completion.Add(-time.Minute), CompletionDate: completion,
+	}}))
+}
+
+// Every scenario passes.
+func passingRunner() service.Runner {
+	started, sc := runEvents()
+	return replayingRunner(nil,
+		started,
+		scenarioStarted(sc[0], 1), scenarioFinished(sc[0], model.OutcomePassed, nil, 2),
+		scenarioStarted(sc[1], 3), scenarioFinished(sc[1], model.OutcomePassed, nil, 4),
+		model.RunFinishedEvent{At: atSecond(5)},
+	)
+}
+
+func ids(snapshots []model.ExecutionSnapshot) []string {
+	var out []string
+	for _, s := range snapshots {
+		out = append(out, s.ID)
+	}
+	return out
+}
+
+func TestSchedulerScheduleWithAStore(t *testing.T) {
+	t.Run("Open gets the execution's folder, the report goes in it, the record is saved at creation", func(t *testing.T) {
+		// Arrange
+		dir := t.TempDir()
+		run := newHeldRun(t)
+		s, _ := newTestStoreScheduler(t, run.runner, testCache, dir)
+		var opened string
+		given := projectSpec(t, testProject, "Release check", func(_ context.Context, folder string) (*service.ProjectSource, error) {
+			opened = folder
+			return nil, nil
+		})
+		given.ReportDirectory = ""
+
+		// Act
+		got, err := s.Schedule(t.Context(), given)
+
+		// Assert
+		require.NoError(t, err)
+		folder := filepath.Join(dir, testProject, got.ID)
+		assert.Equal(t, folder, opened)
+		assert.Equal(t, filepath.Join(folder, "report"), got.ReportDirectory)
+		record := readRecord(t, dir, testProject, got.ID)
+		assert.Equal(t, model.ExecutionStateStarting, record.Execution.State)
+		assert.Equal(t, "Release check", record.Execution.Name)
+		// The final save ends before the folder is cleaned up.
+		_, _ = s.Cancel(got.ID)
+		run.release()
+		require.Eventually(t, func() bool {
+			return readRecord(t, dir, testProject, got.ID).Execution.State == model.ExecutionStateStopped
+		}, time.Second, time.Millisecond)
+	})
+
+	t.Run("the final record is saved when the run ends", func(t *testing.T) {
+		// Arrange
+		dir := t.TempDir()
+		s, _ := newTestStoreScheduler(t, passingRunner(), testCache, dir)
+		given := projectSpec(t, testProject, "Release check", nil)
+		given.ReportDirectory = ""
+
+		// Act
+		got, err := s.Schedule(t.Context(), given)
+		require.NoError(t, err)
+		_, _ = s.Wait(t.Context(), got.ID)
+
+		// Assert
+		require.Eventually(t, func() bool {
+			return readRecord(t, dir, testProject, got.ID).Execution.State == model.ExecutionStateComplete
+		}, time.Second, time.Millisecond)
+		record := readRecord(t, dir, testProject, got.ID)
+		require.NotNil(t, record.Run)
+		assert.Equal(t, 2, record.Run.Count.Passed)
+		assert.NotNil(t, record.Run.Scenario(testScenarioA))
+	})
+
+	t.Run("an Open that fails leaves no folder", func(t *testing.T) {
+		// Arrange
+		dir := t.TempDir()
+		var calls atomic.Int32
+		s, _ := newTestStoreScheduler(t, blockingRunner(&calls), testCache, dir)
+		given := projectSpec(t, testProject, "Release check", func(context.Context, string) (*service.ProjectSource, error) {
+			return nil, service.ErrProjectNotFound
+		})
+
+		// Act
+		_, err := s.Schedule(t.Context(), given)
+
+		// Assert
+		require.ErrorIs(t, err, service.ErrProjectNotFound)
+		entries, readErr := os.ReadDir(filepath.Join(dir, testProject))
+		require.NoError(t, readErr)
+		assert.Empty(t, entries)
+	})
+}
+
+func TestSchedulerRemoveWithAStore(t *testing.T) {
+	t.Run("Remove deletes the execution's folder", func(t *testing.T) {
+		// Arrange
+		dir := t.TempDir()
+		s, _ := newTestStoreScheduler(t, refusingRunner(nil), testCache, dir)
+		got, err := s.Schedule(t.Context(), projectSpec(t, testProject, "Release check", nil))
+		require.NoError(t, err)
+		_, _ = s.Wait(t.Context(), got.ID)
+
+		// Act
+		err = s.Remove(got.ID)
+
+		// Assert
+		require.NoError(t, err)
+		assert.NoDirExists(t, filepath.Join(dir, testProject, got.ID))
+	})
+
+	t.Run("RemoveProject deletes the project's folder before then", func(t *testing.T) {
+		// Arrange
+		dir := t.TempDir()
+		s, _ := newTestStoreScheduler(t, refusingRunner(nil), testCache, dir)
+		got, err := s.Schedule(t.Context(), projectSpec(t, testProject, "Release check", nil))
+		require.NoError(t, err)
+		_, _ = s.Wait(t.Context(), got.ID)
+		var folderLeft bool
+
+		// Act
+		err = s.RemoveProject(testProject, func() error {
+			_, statErr := os.Stat(filepath.Join(dir, testProject))
+			folderLeft = statErr == nil
+			return nil
+		})
+
+		// Assert
+		require.NoError(t, err)
+		assert.False(t, folderLeft)
+	})
+}
+
+// The folder is deleted before the execution is forgotten, so a failed delete can be retried.
+func TestSchedulerRemoveKeepsTheExecutionWhenItsFolderStays(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	run := newHeldRun(t)
+	s, _ := newTestStoreScheduler(t, run.runner, testCache, dir)
+	given := projectSpec(t, testProject, "Release check", nil)
+	given.ReportDirectory = ""
+	scheduled, err := s.Schedule(t.Context(), given)
+	require.NoError(t, err)
+	locked := filepath.Join(scheduled.ReportDirectory, "scenario")
+	require.NoError(t, os.MkdirAll(locked, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(locked, "bdd.txt"), []byte("x"), 0o600))
+	require.NoError(t, os.Chmod(locked, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	_, err = s.Cancel(scheduled.ID)
+	require.NoError(t, err)
+	run.release()
+	_, _ = s.Wait(t.Context(), scheduled.ID)
+	if os.Remove(filepath.Join(locked, "bdd.txt")) == nil {
+		t.Skip("the folder's mode does not stop a delete here")
+	}
+
+	// Act
+	err = s.Remove(scheduled.ID)
+	require.NoError(t, os.Chmod(locked, 0o755))
+	retryErr := s.Remove(scheduled.ID)
+
+	// Assert
+	require.Error(t, err)
+	require.NoError(t, retryErr)
+	assert.NoDirExists(t, filepath.Dir(scheduled.ReportDirectory))
+	_, getErr := s.Get(scheduled.ID)
+	require.ErrorIs(t, getErr, service.ErrExecutionNotFound)
+}
+
+func TestSchedulerPrunesTheProjectWhenAnExecutionFinishes(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	s, rec := newTestStoreScheduler(t, refusingRunner(nil), config.ExecutionCache{NumberOfRecords: 1, MaximumDuration: time.Hour}, dir)
+	// Each reading a second later, so no two executions finish at once.
+	var tick atomic.Int64
+	s.now = func() time.Time { return testNow.Add(time.Duration(tick.Add(1)) * time.Second) }
+	other, err := s.Schedule(t.Context(), projectSpec(t, "other", "First", nil))
+	require.NoError(t, err)
+	_, _ = s.Wait(t.Context(), other.ID)
+	first, err := s.Schedule(t.Context(), projectSpec(t, testProject, "First", nil))
+	require.NoError(t, err)
+	_, _ = s.Wait(t.Context(), first.ID)
+	requireListed(t, s, other.ID, first.ID)
+
+	// Act
+	second, err := s.Schedule(t.Context(), projectSpec(t, testProject, "Second", nil))
+	require.NoError(t, err)
+	_, _ = s.Wait(t.Context(), second.ID)
+
+	// Assert
+	requireListed(t, s, other.ID, second.ID)
+	assert.NoDirExists(t, filepath.Join(dir, testProject, first.ID))
+	assert.DirExists(t, filepath.Join(dir, "other", other.ID))
+	assert.Equal(t, 1, deletedSince(rec, 0))
+	conflicts, err := s.Conflicts(testProject, "First")
+	require.NoError(t, err)
+	assert.Empty(t, conflicts, "a pruned name is free")
+}
+
+func requireListed(t *testing.T, s *scheduler, want ...string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		all, _ := s.List()
+		return slices.Equal(ids(all), slices.Sorted(slices.Values(want)))
+	}, time.Second, time.Millisecond)
+}
+
+func TestSchedulerStartRecoversTheStore(t *testing.T) {
+	const (
+		running = "01JDZ8RUNNING0000000000000"
+		kept    = "01JDZ8KEPT0000000000000000"
+		expired = "01JDZ8EXPIRED0000000000000"
+	)
+	tests := []struct {
+		name       string
+		id         string
+		state      model.ExecutionState
+		completion time.Time
+		wantListed bool
+		wantState  model.ExecutionState
+		wantError  string
+	}{
+		{name: "an unfinished execution ends errored, interrupted", id: running, state: model.ExecutionStateRunning,
+			wantListed: true, wantState: model.ExecutionStateErrored, wantError: "interrupted: Sauron stopped"},
+		{name: "a finished execution within the limits is kept", id: kept, state: model.ExecutionStateComplete,
+			completion: time.Now().Add(-time.Hour), wantListed: true, wantState: model.ExecutionStateComplete},
+		{name: "a finished execution past the duration is pruned", id: expired, state: model.ExecutionStateFailed,
+			completion: time.Now().Add(-100 * time.Hour)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := t.TempDir()
+			seedRecord(t, dir, testProject, tt.id, "Release check", tt.state, tt.completion)
+			var calls atomic.Int32
+			s, _ := newTestStoreScheduler(t, blockingRunner(&calls), testCache, dir)
+
+			// Act
+			err := s.start(t.Context())
+
+			// Assert
+			require.NoError(t, err)
+			got, getErr := s.Get(tt.id)
+			conflicts, conflictsErr := s.Conflicts(testProject, "Release check")
+			require.NoError(t, conflictsErr)
+			if !tt.wantListed {
+				require.ErrorIs(t, getErr, service.ErrExecutionNotFound)
+				assert.NoDirExists(t, filepath.Join(dir, testProject, tt.id))
+				assert.Empty(t, conflicts)
+				return
+			}
+			require.NoError(t, getErr)
+			assert.Equal(t, tt.wantState, got.State)
+			assert.Equal(t, tt.wantError, got.Error)
+			assert.Equal(t, []error{service.ErrNameTaken}, conflicts)
+			_, waitErr := s.Wait(t.Context(), tt.id)
+			require.NoError(t, waitErr)
+			require.NoError(t, s.Remove(tt.id))
+			assert.NoDirExists(t, filepath.Join(dir, testProject, tt.id))
+		})
+	}
+}
+
+func TestSchedulerStartLogsAnUnreadableStore(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	seedRecord(t, dir, testProject, "01JDZ8KEPT0000000000000000", "Release check", model.ExecutionStateComplete, time.Now())
+	broken := filepath.Join(dir, testProject, "01JDZ8BROKEN00000000000000")
+	require.NoError(t, os.MkdirAll(broken, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(broken, "execution.json"), []byte("{"), 0o600))
+	core, logs := observer.New(zapcore.WarnLevel)
+	var calls atomic.Int32
+	s, _ := newTestStoreScheduler(t, blockingRunner(&calls), testCache, dir)
+	s.logger = zap.New(core)
+
+	// Act
+	err := s.start(t.Context())
+
+	// Assert
+	require.NoError(t, err)
+	all, _ := s.List()
+	assert.Equal(t, []string{"01JDZ8KEPT0000000000000000"}, ids(all))
+	require.Equal(t, 1, logs.Len())
+	assert.Contains(t, logs.All()[0].ContextMap()["error"], "01JDZ8BROKEN00000000000000")
+	assert.DirExists(t, broken)
+}
+
+// The sweep ends with Stop: the bubble would otherwise never empty.
+func TestSchedulerSweepsEveryHour(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		dir := t.TempDir()
+		const id = "01JDZ8KEPT0000000000000000"
+		seedRecord(t, dir, testProject, id, "Release check", model.ExecutionStateComplete, time.Now().Add(-90*time.Minute))
+		var calls atomic.Int32
+		s, _ := newTestStoreScheduler(t, blockingRunner(&calls), config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: 2 * time.Hour}, dir)
+		require.NoError(t, s.start(t.Context()))
+		_, err := s.Get(id)
+		require.NoError(t, err)
+
+		// Act
+		time.Sleep(time.Hour + time.Second)
+		synctest.Wait()
+
+		// Assert
+		_, err = s.Get(id)
+		require.ErrorIs(t, err, service.ErrExecutionNotFound)
+		assert.NoDirExists(t, filepath.Join(dir, testProject, id))
+	})
+}
+
+func TestSchedulerStartRefusedByAStoppedPool(t *testing.T) {
+	// Arrange
+	var calls atomic.Int32
+	s, _ := newTestStoreScheduler(t, blockingRunner(&calls), testCache, t.TempDir())
+	stopped := pond.NewPool(0)
+	stopped.StopAndWait()
+	s.submitToAppPondPool = stopped.Go
+
+	// Act
+	err := s.start(t.Context())
+
+	// Assert
+	require.ErrorIs(t, err, pond.ErrPoolStopped)
+}

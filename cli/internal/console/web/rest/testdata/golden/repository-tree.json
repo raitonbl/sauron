@@ -1,0 +1,21 @@
+{
+  "commit": "0123abcdef0123abcdef0123abcdef0123abcdef",
+  "folder": [
+    {
+      "path": "",
+      "numberOfFeatures": 0,
+      "index": false
+    },
+    {
+      "path": "features",
+      "numberOfFeatures": 5,
+      "index": true,
+      "name": "ci",
+      "description": "CI pipelines of Acme",
+      "tags": [
+        "release",
+        "smoke"
+      ]
+    }
+  ]
+}

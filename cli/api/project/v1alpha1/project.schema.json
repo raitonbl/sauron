@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raitonbl.github.io/sauron/api/project/v1alpha1/project.schema.json",
+  "title": "Project",
+  "description": "A project's index file, index.yaml or index.json: what the web app shows of the project, the parameters its scenarios use and its own placeholder types. A parameter it does not declare is a string with no default. What a schema cannot say is checked when the file is read: a type's name is no built-in placeholder, a $ref names a type of the project's or the configuration's types, the bounds leave a value, and the enum, the examples and the default are values of the type.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind"],
+  "properties": {
+    "apiVersion": {"const": "sauron.raitonbl.github.io/v1alpha1"},
+    "kind": {"const": "Project"},
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "types": {
+          "type": "object",
+          "description": "By type name, as a placeholder names it; within the project, a type of this name wins over the configuration's.",
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {
+            "oneOf": [{"$ref": "#/$defs/stringType"}, {"$ref": "#/$defs/integerOrNumberType"}, {"$ref": "#/$defs/booleanType"}]
+          }
+        },
+        "parameters": {
+          "type": "object",
+          "description": "By parameter name, as {{ .Parameters.<name> }} names it.",
+          "propertyNames": {"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+          "additionalProperties": {
+            "oneOf": [{"$ref": "#/$defs/reference"}, {"$ref": "#/$defs/stringParameter"}, {"$ref": "#/$defs/integerOrNumberParameter"}, {"$ref": "#/$defs/booleanParameter"}]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "value": {"type": ["string", "number", "boolean"]},
+    "reference": {
+      "type": "object",
+      "description": "A type of the project's or the configuration's types, by name; only a default and a description go beside it.",
+      "additionalProperties": false,
+      "required": ["$ref"],
+      "properties": {
+        "$ref": {"type": "string"},
+        "default": {"$ref": "#/$defs/value"},
+        "description": {"type": "string"}
+      }
+    },
+    "string": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"const": "string"},
+        "enum": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "pattern": {"type": "string", "description": "A regular expression in Go's syntax, matched anywhere in the value unless anchored."},
+        "minLength": {"type": "integer", "minimum": 0, "description": "In characters."},
+        "maxLength": {"type": "integer", "minimum": 0, "description": "In characters."},
+        "format": {"type": "string", "description": "Shown, not checked."},
+        "description": {"type": "string"},
+        "examples": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "integerOrNumber": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"enum": ["integer", "number"]},
+        "enum": {"type": "array", "minItems": 1, "items": {"type": "number"}},
+        "minimum": {"type": "number"},
+        "maximum": {"type": "number"},
+        "exclusiveMinimum": {"type": "number"},
+        "exclusiveMaximum": {"type": "number"},
+        "format": {"type": "string", "description": "Shown, not checked."},
+        "description": {"type": "string"},
+        "examples": {"type": "array", "items": {"type": "number"}}
+      }
+    },
+    "boolean": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"const": "boolean"},
+        "enum": {"type": "array", "minItems": 1, "items": {"type": "boolean"}},
+        "format": {"type": "string", "description": "Shown, not checked."},
+        "description": {"type": "string"},
+        "examples": {"type": "array", "items": {"type": "boolean"}}
+      }
+    },
+    "stringType": {"$ref": "#/$defs/string", "unevaluatedProperties": false},
+    "integerOrNumberType": {"$ref": "#/$defs/integerOrNumber", "unevaluatedProperties": false},
+    "booleanType": {"$ref": "#/$defs/boolean", "unevaluatedProperties": false},
+    "stringParameter": {"$ref": "#/$defs/string", "properties": {"default": {"type": "string"}}, "unevaluatedProperties": false},
+    "integerOrNumberParameter": {"$ref": "#/$defs/integerOrNumber", "properties": {"default": {"type": "number"}}, "unevaluatedProperties": false},
+    "booleanParameter": {"$ref": "#/$defs/boolean", "properties": {"default": {"type": "boolean"}}, "unevaluatedProperties": false}
+  }
+}

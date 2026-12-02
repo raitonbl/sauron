@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raitonbl.github.io/sauron/api/project/v1alpha1/values.schema.json",
+  "title": "Values",
+  "description": "A project's values file, values.yaml or values.json: non-secret values that prefill a new execution of the project. A value changed for one execution is never written back.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind"],
+  "properties": {
+    "apiVersion": {"const": "sauron.raitonbl.github.io/v1alpha1"},
+    "kind": {"const": "Values"},
+    "spec": {
+      "type": "object",
+      "description": "By parameter name, as {{ .Parameters.<name> }} names it.",
+      "propertyNames": {"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+      "additionalProperties": {"type": ["string", "number", "boolean"]}
+    }
+  }
+}
