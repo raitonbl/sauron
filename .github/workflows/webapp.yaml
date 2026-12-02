@@ -52,7 +52,7 @@ jobs:
           bun-version: ${{ steps.tools.outputs.bun }}
       - run: make test
 
-  # Builds the bundle into cli/internal/web/app/static, checks it against the bundle rules and uploads it for cli.yaml.
+  # Builds the bundle into cli/internal/console/web/app/static, checks it against the bundle rules and uploads it for cli.yaml.
   build:
     needs: test
     runs-on: [self-hosted, Linux, X64]
@@ -73,7 +73,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: webapp-bundle
-          path: cli/internal/web/app/static/
+          path: cli/internal/console/web/app/static/
           if-no-files-found: error
           retention-days: 1
       - run: echo "Bundle \`webapp-bundle\` sha256:${DIGEST}" >> "$GITHUB_STEP_SUMMARY"

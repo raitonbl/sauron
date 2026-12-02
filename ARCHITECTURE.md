@@ -18,14 +18,14 @@ How the parts of the repository fit together. How one module works inside is in 
      │ runs the built binary (black box)
   integration-test
 
-  webapp ──builds into──► cli/internal/web/app/static ──go:embed──► cli
+  webapp ──builds into──► cli/internal/console/web/app/static ──go:embed──► cli
 
   docs ──runs the built cli (sauron export vocabulary, commands, configuration)──► cli
 ```
 
 - `cli` builds against the sibling `plugin-sdk` through the `replace` in `cli/go.mod`.
 - A plugin is a separate binary built with `plugin-sdk`; Sauron starts it and talks to it over the protocol `plugin-sdk/protocol` defines.
-- `cli` embeds the web app's bundle. In CI, `ci.yaml` runs `webapp.yaml` before `cli.yaml`; it lints, tests, builds and scans the web app and uploads the bundle as `webapp-bundle`, and `cli.yaml`'s build downloads it into `cli/internal/web/app/static` and never rebuilds it. Locally `make webapp/build` writes it, and `make cli/build` runs that first. Without a bundle `sauron` serves a placeholder page.
+- `cli` embeds the web app's bundle. In CI, `ci.yaml` runs `webapp.yaml` before `cli.yaml`; it lints, tests, builds and scans the web app and uploads the bundle as `webapp-bundle`, and `cli.yaml`'s build downloads it into `cli/internal/console/web/app/static` and never rebuilds it. Locally `make webapp/build` writes it, and `make cli/build` runs that first. Without a bundle `sauron` serves a placeholder page.
 - `integration-test` imports neither: it runs the `sauron` binary `make cli/build` produces.
 
 ## Modules and dependency direction
@@ -43,9 +43,9 @@ cmd ──► usecase ──► service (contracts) ◄── service/discovery,
 ```
 
 - `internal/cmd` is the only composition root: `cmd/fx.go` builds every command's graph with one function, `newFxOption`, from every package's one `NewFxOption`, which takes options only where its graph has variants, passing the options a variant needs; a package never adds another package's option. fx builds only what a command asks for, so that graph holds what any command may need, and its own options carry only what cannot coexist or must be built: the plugins' mode, the process's step groups and the server's pieces. Outside its `fx.go` a package only declares what it takes, and each lifecycle hook is appended by a provider in `fx.go` ([ADR-0032](DECISIONS.md)).
-- `internal/usecase` is the one contract the adapters call, `UseCase[R, O]`; `cmd` and `internal/web/rest` are its two adapters.
-- `internal/service` holds the contracts, the events and their fold. Three children implement them and meet only through those contracts: `discovery` (feature files), `runner` (one plan) and `scheduler` (many executions). The scheduler runs each execution through `service.Runner`, so the two stay apart ([ADR-0027](DECISIONS.md)).
-- `internal/integration` extends godog's vocabulary: it holds the sentences and their expressions, the binding of a step to its call, the built-in sentences with the engine and repository clients and the tools behind them, and the plugin loading that adds sentences. Parsing and running Gherkin stay in the service layer, and the runner reaches the integration only through `service.ScenarioInitializer`.
+- `internal/app/usecase` holds the one contract the adapters call, `UseCase[R, O]`, and `internal/execution/usecase`, `internal/project/usecase` and `internal/console/usecase` the use cases; `cmd` and `internal/console/web/rest` are its two adapters.
+- `internal/execution/service` holds the contracts, the events and their fold. Three children implement them and meet only through those contracts: `discovery` (feature files), `runner` (one plan) and `scheduler` (many executions). The scheduler runs each execution through `service.Runner`, so the two stay apart ([ADR-0027](DECISIONS.md)).
+- `internal/execution/integration` extends godog's vocabulary: it holds the sentences and their expressions, the binding of a step to its call, the built-in sentences with the engine and repository clients and the tools behind them, and the plugin loading that adds sentences. Parsing and running Gherkin stay in the service layer, and the runner reaches the integration only through `service.ScenarioInitializer`.
 - `pkg/event` is the bus both levels of events below travel on; `internal/app` is the base graph every command shares (configuration, mask, telemetry, the HTTP client, the pool tree).
 
 The packages, files and types: [cli/README.md, Architecture](cli/README.md#architecture).
@@ -83,12 +83,12 @@ The site's sequences: [Running a collection](https://raitonbl.github.io/sauron/c
 | Area | What it owns | Detail |
 | --- | --- | --- |
 | `cli/cmd`, `internal/app` | The entry point, the signals, the base graph, the mask, telemetry, the pool tree | [cli/README.md#entry-point-and-wiring](cli/README.md#entry-point-and-wiring) |
-| `internal/cmd`, `internal/usecase`, `internal/web` | The commands and their graphs, the use cases, the HTTP server and its API | [cli/README.md#commands-and-use-cases](cli/README.md#commands-and-use-cases) |
-| `internal/service` | The contracts, the events and their fold; discovery, the runner, the scheduler, the report | [cli/README.md#service-layer-internalservice](cli/README.md#service-layer-internalservice) |
+| `internal/cmd`, `internal/app/usecase`, `internal/execution/usecase`, `internal/project/usecase`, `internal/console/usecase`, `internal/console/web` | The commands and their graphs, the use cases, the HTTP server and its API | [cli/README.md#commands-and-use-cases](cli/README.md#commands-and-use-cases) |
+| `internal/execution/service` | The contracts, the events and their fold; discovery, the runner, the scheduler, the report | [cli/README.md#service-layer-internalexecutionservice](cli/README.md#service-layer-internalexecutionservice) |
 | `pkg/event` | The ordered in-memory bus | [cli/README.md#events-pkgevent](cli/README.md#events-pkgevent) |
-| `internal/integration/service` | The contracts of the outside systems and their building blocks | [cli/README.md#contracts-internalintegrationservice](cli/README.md#contracts-internalintegrationservice) |
-| `internal/integration` | The catalog of sentences, the built-ins, the engines' providers | [cli/README.md#integration-internalintegration](cli/README.md#integration-internalintegration) |
-| `internal/integration/plugin` | Launching, configuring and calling the plugins | [cli/README.md#plugins-internalintegrationplugin](cli/README.md#plugins-internalintegrationplugin) |
+| `internal/execution/integration/service` | The contracts of the outside systems and their building blocks | [cli/README.md#contracts-internalexecutionintegrationservice](cli/README.md#contracts-internalexecutionintegrationservice) |
+| `internal/execution/integration` | The catalog of sentences, the built-ins, the engines' providers | [cli/README.md#integration-internalexecutionintegration](cli/README.md#integration-internalexecutionintegration) |
+| `internal/execution/integration/plugin` | Launching, configuring and calling the plugins | [cli/README.md#plugins-internalexecutionintegrationplugin](cli/README.md#plugins-internalexecutionintegrationplugin) |
 | `plugin-sdk` | The SDK's packages and the protocol's contracts | [plugin-sdk/README.md#packages](plugin-sdk/README.md#packages) |
 | `webapp` | The pages `sauron` serves and the bundle | [webapp/README.md#architecture](webapp/README.md#architecture) |
 | `integration-test` | Black-box tests of the binary | [integration-test/README.md#what-it-checks-and-how](integration-test/README.md#what-it-checks-and-how) |

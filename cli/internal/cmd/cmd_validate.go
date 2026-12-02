@@ -9,9 +9,10 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
-	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
-	"github.com/raitonbl/sauron/cli/internal/usecase"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/runtime"
+	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
 )
 
 var (
@@ -31,7 +32,7 @@ func newValidateCmd(build config.BuildInfo) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return validate(c.Context(), c.OutOrStdout(), build, cfg, usecase.ValidateRequest{Path: args[0]})
+			return validate(c.Context(), c.OutOrStdout(), build, cfg, executionusecase.ValidateRequest{Path: args[0]})
 		},
 	}
 	flags.bindSource(c.Flags(), build)
@@ -39,13 +40,13 @@ func newValidateCmd(build config.BuildInfo) *cobra.Command {
 	return c
 }
 
-func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.ValidateRequest, opts ...fx.Option) error {
-	return asFailure(execute(ctx, build, cfg, func(ctx context.Context, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]) error {
+func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req executionusecase.ValidateRequest, opts ...fx.Option) error {
+	return asFailure(execute(ctx, build, cfg, func(ctx context.Context, uc appusecase.UseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]) error {
 		return validateWith(ctx, out, uc, req)
 	}, fx.Options(newFxOption(), fx.Options(opts...))))
 }
 
-func validateWith(ctx context.Context, out io.Writer, uc usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult], req usecase.ValidateRequest) error {
+func validateWith(ctx context.Context, out io.Writer, uc appusecase.UseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult], req executionusecase.ValidateRequest) error {
 	result, err := uc.Execute(ctx, req)
 	if err != nil {
 		return err

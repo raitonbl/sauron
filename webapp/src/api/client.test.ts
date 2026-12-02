@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { type ApiClient, createApiClient, type FetchFn, isApiError } from "./client";
 import { DecodeError } from "./decode";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
 interface Call {
   url: string;

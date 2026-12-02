@@ -14,7 +14,7 @@ import {
 import type { CollectionParameter, Execution, ExecutionCreate, Info } from "../api/types";
 import { NewExecutionPage } from "./new-execution";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 

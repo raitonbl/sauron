@@ -17,8 +17,8 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/cmd"
-	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
-	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/service"
 )
 
 func TestEscalatingSignals(t *testing.T) {

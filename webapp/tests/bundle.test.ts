@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type BundleFile, scanBundle } from "../scripts/bundle-check";
 
-const DIST = join(import.meta.dir, "../../cli/internal/web/app/static");
+const DIST = join(import.meta.dir, "../../cli/internal/console/web/app/static");
 const TEXT = /\.(html|js|css)$/;
 
 function readBundle(): BundleFile[] {

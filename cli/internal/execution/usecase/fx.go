@@ -1,0 +1,29 @@
+package usecase
+
+import (
+	"go.uber.org/fx"
+
+	"github.com/raitonbl/sauron/cli/internal/execution/model"
+)
+
+func NewFxOption() fx.Option {
+	return fx.Provide(
+		newValidateUseCase,
+		newSubscribeEventsUseCase,
+		newGetVocabularyUseCase,
+		newCreateExecutionUseCase,
+		newCancelExecutionUseCase,
+		newDeleteExecutionUseCase,
+		newListExecutionsUseCase,
+		newGetExecutionUseCase,
+		newListFeaturesUseCase,
+		newListScenariosUseCase,
+		newGetScenarioUseCase,
+		newReadScenarioLogUseCase,
+		newReadScenarioTraceUseCase,
+		newListPluginsUseCase,
+		newListProjectParametersUseCase,
+		func() model.APIEventEncoder { return encodeExecutionChange },
+		newRunUseCase,
+	)
+}

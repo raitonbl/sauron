@@ -13,11 +13,13 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
-	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
-	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
-	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/internal/usecase"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/plugin"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
+	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
 )
 
 const defaultRefresh = 60 * time.Second
@@ -52,8 +54,8 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 				return err
 			}
 			// Before the graph is built: the scenarios read the parameters from the configuration.
-			cfg.Parameters = usecase.CollectionParameterDefaults(args[0], cfg)
-			req := usecase.RunRequest{Path: args[0], Name: name}
+			cfg.Parameters = executionusecase.CollectionParameterDefaults(args[0], cfg)
+			req := executionusecase.RunRequest{Path: args[0], Name: name}
 			if len(args) == 2 {
 				req.ReportDirectory = args[1]
 			}
@@ -70,15 +72,15 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 
 type runDeps struct {
 	fx.In
-	Validate usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]
-	Run      usecase.UseCase[usecase.RunRequest, usecase.RunResult]
+	Validate appusecase.UseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]
+	Run      appusecase.UseCase[executionusecase.RunRequest, executionusecase.RunResult]
 	Mask     *config.SecretMask
 	Cfg      config.Configuration
 }
 
 // Running is published only while the run use case executes: before and after it, a first signal
 // cancels the command.
-func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, refresh time.Duration, d *drain, opts ...fx.Option) error {
+func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req executionusecase.RunRequest, refresh time.Duration, d *drain, opts ...fx.Option) error {
 	return asFailure(execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
 		return runWith(ctx, out, errOut, deps, req, refresh, d)
 	}, fx.Options(newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(d.stepGroups())), fx.Options(opts...)), app.WithTracing()))
@@ -86,8 +88,8 @@ func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg
 
 // Progress lines go to errOut; the closing line goes to out, once the run has started. Without a report directory,
 // it makes a temporary one, announces it on errOut, and removes it when the run never started.
-func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req usecase.RunRequest, refresh time.Duration, d *drain) error {
-	validation, err := deps.Validate.Execute(ctx, usecase.ValidateRequest{Path: req.Path})
+func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req executionusecase.RunRequest, refresh time.Duration, d *drain) error {
+	validation, err := deps.Validate.Execute(ctx, executionusecase.ValidateRequest{Path: req.Path})
 	if err != nil {
 		return err
 	}
@@ -107,7 +109,7 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	printer := newRunPrinter(errOut, refresh, deps.Mask)
 	defer printer.Close()
 	req.Observers = []service.Observer{printer.Consume}
-	var result usecase.RunResult
+	var result executionusecase.RunResult
 	err = d.withActivity(Running, func(stop <-chan struct{}) error {
 		req.Drain = stop
 		var runErr error
@@ -130,7 +132,7 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	switch {
 	case err != nil || printErr != nil:
 		return errors.Join(err, printErr)
-	case result.FinalState != service.ExecutionStateComplete:
+	case result.FinalState != model.ExecutionStateComplete:
 		return errScenariosFailed
 	}
 	return nil

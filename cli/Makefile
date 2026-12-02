@@ -21,7 +21,7 @@ require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.
 
 # The web app's bundle (webapp/), embedded into the binary: build and dist fail without it.
 WEBAPP    := webapp
-BUNDLE    := internal/web/app/static/index.html
+BUNDLE    := internal/console/web/app/static/index.html
 GO_BUILD  := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 BUNDLE_OK := @test -f $(BUNDLE) || { echo 'the web app bundle is missing: run make webapp/build'; exit 1; }
 

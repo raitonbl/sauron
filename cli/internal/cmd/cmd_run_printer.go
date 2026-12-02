@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
@@ -22,7 +22,7 @@ type runPrinter struct {
 	mu                                      sync.Mutex
 	timer                                   *time.Timer
 	refresh                                 time.Duration
-	state                                   service.RunState
+	state                                   model.RunState
 	mask                                    *config.SecretMask
 	runStartedAt, runFinishedAt, lastLineAt time.Time
 	silenced, closed                        bool
@@ -33,13 +33,13 @@ func newRunPrinter(w io.Writer, refresh time.Duration, mask *config.SecretMask) 
 }
 
 // Blocks until events closes: run it as a task of its own.
-func (p *runPrinter) Consume(events <-chan event.Envelope[service.Event]) {
+func (p *runPrinter) Consume(events <-chan event.Envelope[model.Event]) {
 	for env := range events {
 		p.notify(env.Event)
 	}
 }
 
-func (p *runPrinter) notify(e service.Event) {
+func (p *runPrinter) notify(e model.Event) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
@@ -47,15 +47,15 @@ func (p *runPrinter) notify(e service.Event) {
 	}
 	change := p.state.Apply(e)
 	switch e := e.(type) {
-	case service.RunStartedEvent:
+	case model.RunStartedEvent:
 		if !change.RunChanged {
 			return
 		}
 		p.runStartedAt = time.Now()
-		p.writeLine(fmt.Sprintf("sauron: %s  %s in %s", service.StateRunning,
+		p.writeLine(fmt.Sprintf("sauron: %s  %s in %s", model.StateRunning,
 			p.plural(p.state.Count.Total(), "scenario"), p.plural(len(e.Features), "feature")))
 		p.timer = time.AfterFunc(p.refresh, p.printHeartbeat)
-	case service.ScenarioFinishedEvent:
+	case model.ScenarioFinishedEvent:
 		if !change.ScenarioStatesChanged {
 			return
 		}
@@ -66,15 +66,15 @@ func (p *runPrinter) notify(e service.Event) {
 		}
 		p.writeLine(fmt.Sprintf("%-9s  %s  %s  %d/%d  %s", r.Outcome, name, r.Scenario.Location(),
 			p.finishedCount(), p.state.Count.Total(), p.formatElapsed(r.Duration)))
-	case service.RunDrainingEvent:
+	case model.RunDrainingEvent:
 		if change.RunChanged {
 			p.writeLine(p.progress(drainingLabel))
 		}
-	case service.RunCancellingEvent:
+	case model.RunCancellingEvent:
 		if change.RunChanged {
-			p.writeLine(p.progress(string(service.ExecutionStateCancelling)))
+			p.writeLine(p.progress(string(model.ExecutionStateCancelling)))
 		}
-	case service.RunFinishedEvent:
+	case model.RunFinishedEvent:
 		if change.RunChanged {
 			p.runFinishedAt = time.Now()
 			p.silence()
@@ -123,7 +123,7 @@ func (p *runPrinter) printHeartbeat() {
 		return
 	}
 	word := string(p.state.State)
-	if p.state.State != service.ExecutionStateCancelling && p.state.Draining() {
+	if p.state.State != model.ExecutionStateCancelling && p.state.Draining() {
 		word = drainingLabel
 	}
 	p.writeLine(p.progress(word))

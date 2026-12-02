@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/raitonbl/sauron/cli/internal/usecase"
-	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
+	usecasemock "github.com/raitonbl/sauron/cli/internal/app/usecase/mock"
+	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
 )
 
 func TestNewValidateCmd(t *testing.T) {
@@ -158,10 +158,10 @@ func TestNewValidateCmdEngine(t *testing.T) {
 }
 
 func TestValidateWith(t *testing.T) {
-	valid := &usecase.ValidateResult{State: "OK", Feature: []usecase.ValidateFeature{{Path: "smoke/a.feature", NumberOfScenarios: 2}}}
+	valid := &executionusecase.ValidateResult{State: "OK", Feature: []executionusecase.ValidateFeature{{Path: "smoke/a.feature", NumberOfScenarios: 2}}}
 	tests := []struct {
 		name     string
-		result   *usecase.ValidateResult
+		result   *executionusecase.ValidateResult
 		err      error
 		writeErr error
 		want     string
@@ -175,16 +175,16 @@ func TestValidateWith(t *testing.T) {
 		},
 		{
 			name: "an invalid feature file makes the command invalid",
-			result: &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
-				{Path: "smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "SYNTAX", Line: 3, Reason: "parser errors"}}},
+			result: &executionusecase.ValidateResult{State: "INVALID", Feature: []executionusecase.ValidateFeature{
+				{Path: "smoke/a.feature", Problem: []executionusecase.ValidateProblem{{Type: "SYNTAX", Line: 3, Reason: "parser errors"}}},
 			}},
 			want:    "INVALID\nsmoke/a.feature:3 SYNTAX parser errors\n",
 			wantErr: errInvalidFeatures,
 		},
 		{
 			name: "each problem is one line",
-			result: &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
-				{Path: "smoke/a.feature", NumberOfScenarios: 1, Problem: []usecase.ValidateProblem{
+			result: &executionusecase.ValidateResult{State: "INVALID", Feature: []executionusecase.ValidateFeature{
+				{Path: "smoke/a.feature", NumberOfScenarios: 1, Problem: []executionusecase.ValidateProblem{
 					{Type: "GROUP", Line: 4, Reason: "first"},
 					{Type: "UNDEFINED-STEP", Line: 5, Reason: `no sentence matches "x"`},
 				}},
@@ -198,8 +198,8 @@ func TestValidateWith(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			req := usecase.ValidateRequest{Path: "collections/smoke"}
-			uc := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
+			req := executionusecase.ValidateRequest{Path: "collections/smoke"}
+			uc := &usecasemock.MockBasedUseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]{}
 			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
 			out, written := newWriter(t, tt.writeErr)
 

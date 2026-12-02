@@ -12,18 +12,19 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/raitonbl/sauron/cli/internal/usecase"
-	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
+	usecasemock "github.com/raitonbl/sauron/cli/internal/app/usecase/mock"
+	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
 )
 
-var sampleVocabulary = &usecase.GetVocabularyResult{
+var sampleVocabulary = &executionusecase.GetVocabularyResult{
 	APIVersion: "sauron.raitonbl.github.io/v1alpha1",
 	Kind:       "Vocabulary",
-	Metadata:   usecase.VocabularyMetadata{CLI: usecase.VocabularyCLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
-	Spec: usecase.VocabularySpec{
-		Types:         []usecase.VocabularyType{{Name: "string", Description: "Quoted text", Schema: map[string]any{"type": "string"}, Examples: []string{"main"}, Builtin: true}},
-		DynamicValues: []usecase.VocabularyDynamicValue{{Path: ".Git.Branch", Description: "the branch"}},
-		Sentences:     []usecase.VocabularySentence{{Keyword: "Given", Text: "a <branch>", Source: "core", Parameters: []usecase.VocabularyParameter{}}},
+	Metadata:   executionusecase.VocabularyMetadata{CLI: executionusecase.VocabularyCLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
+	Spec: executionusecase.VocabularySpec{
+		Types:         []executionusecase.VocabularyType{{Name: "string", Description: "Quoted text", Schema: map[string]any{"type": "string"}, Examples: []string{"main"}, Builtin: true}},
+		DynamicValues: []executionusecase.VocabularyDynamicValue{{Path: ".Git.Branch", Description: "the branch"}},
+		Sentences:     []executionusecase.VocabularySentence{{Keyword: "Given", Text: "a <branch>", Source: "core", Parameters: []executionusecase.VocabularyParameter{}}},
 	},
 }
 
@@ -34,13 +35,13 @@ func encodedSample(t *testing.T, format string) string {
 	return b.String()
 }
 
-func newVocabularyUseCase(err error) *usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult] {
-	uc := &usecasemock.MockBasedUseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]{}
+func newVocabularyUseCase(err error) *usecasemock.MockBasedUseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult] {
+	uc := &usecasemock.MockBasedUseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult]{}
 	doc := sampleVocabulary
 	if err != nil {
 		doc = nil
 	}
-	uc.On("Execute", mock.Anything, usecase.GetVocabularyRequest{}).Return(doc, err).Maybe()
+	uc.On("Execute", mock.Anything, executionusecase.GetVocabularyRequest{}).Return(doc, err).Maybe()
 	return uc
 }
 
@@ -97,10 +98,10 @@ func TestNewShowVocabularyCmd(t *testing.T) {
 			},
 		},
 		// The configuration does not exist: the format is refused before it is read.
-		{name: "an unknown format is refused before anything starts", args: []string{"--config", missing, "--format", "html"}, wantErr: usecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`},
+		{name: "an unknown format is refused before anything starts", args: []string{"--config", missing, "--format", "html"}, wantErr: appusecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`},
 		{name: "--addr is no flag", args: []string{"--config", cfg, "--addr", "127.0.0.1:0"}, wantMsg: "unknown flag: --addr"},
 		{name: "a path argument is refused", args: []string{"--config", cfg, "x"}, wantMsg: `unknown command "x" for "vocabulary"`},
-		{name: "no engine", args: []string{"--format", "json"}, wantErr: usecase.ErrVocabularyNoEngine, wantMsg: "the vocabulary depends on the engine; set --engine"},
+		{name: "no engine", args: []string{"--format", "json"}, wantErr: executionusecase.ErrVocabularyNoEngine, wantMsg: "the vocabulary depends on the engine; set --engine"},
 		{name: "--parameter is unknown", args: []string{"--parameter", "a=b"}, wantMsg: "unknown flag: --parameter"},
 	}
 	for _, tt := range tests {
@@ -176,11 +177,11 @@ func TestShowVocabularyWith(t *testing.T) {
 		wantErr  error
 		wantMsg  string
 	}{
-		{name: "json is the encoded document", format: usecase.DocumentFormatJSON, wantOut: true},
-		{name: "yaml is the encoded document", format: usecase.DocumentFormatYAML, wantOut: true},
-		{name: "a use case error is returned unchanged", format: usecase.DocumentFormatJSON, ucErr: errBoom, wantErr: errBoom, wantMsg: errBoom.Error()},
-		{name: "the output cannot be written", format: usecase.DocumentFormatJSON, writeErr: errWrite, wantErr: errWrite, wantMsg: "print vocabulary: broken pipe"},
-		{name: "an unknown format", format: "html", wantErr: usecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`},
+		{name: "json is the encoded document", format: appusecase.DocumentFormatJSON, wantOut: true},
+		{name: "yaml is the encoded document", format: appusecase.DocumentFormatYAML, wantOut: true},
+		{name: "a use case error is returned unchanged", format: appusecase.DocumentFormatJSON, ucErr: errBoom, wantErr: errBoom, wantMsg: errBoom.Error()},
+		{name: "the output cannot be written", format: appusecase.DocumentFormatJSON, writeErr: errWrite, wantErr: errWrite, wantMsg: "print vocabulary: broken pipe"},
+		{name: "an unknown format", format: "html", wantErr: appusecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

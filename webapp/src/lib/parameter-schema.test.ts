@@ -8,7 +8,7 @@ import { parameterText, parameterValueError, schemaValueError } from "./paramete
 // The CLI's own table: a message or rule that drifts from the server's fails here.
 const TABLE = join(
   import.meta.dir,
-  "../../../cli/internal/integration/runtime/testdata/parameter-values.yaml",
+  "../../../cli/internal/execution/integration/runtime/testdata/parameter-values.yaml",
 );
 
 const table = arr(obj({ name: str, schema: raw, value: str, error: str }))(

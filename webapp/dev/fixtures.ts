@@ -3,7 +3,7 @@ import { EVENT_TYPES } from "../src/api/types";
 
 export const GOLDEN_DIR: string = join(
   import.meta.dir,
-  "../../cli/internal/web/rest/testdata/golden",
+  "../../cli/internal/console/web/rest/testdata/golden",
 );
 export const FIXTURE_EVENT_ID = "01JE0000000000000000000000";
 

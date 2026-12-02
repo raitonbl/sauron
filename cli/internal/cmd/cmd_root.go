@@ -14,9 +14,9 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
-	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/internal/web"
+	"github.com/raitonbl/sauron/cli/internal/console/web"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	"github.com/raitonbl/sauron/cli/pkg/browser"
 )
 

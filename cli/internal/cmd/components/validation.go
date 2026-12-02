@@ -5,13 +5,13 @@ import (
 	"io"
 	"strings"
 
-	"github.com/raitonbl/sauron/cli/internal/usecase"
+	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
 )
 
 var oneLine = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
 
 // After the state word, one line per problem: "<path>[:<line>] <TYPE> <reason>".
-func WriteValidation(w io.Writer, r *usecase.ValidateResult) error {
+func WriteValidation(w io.Writer, r *executionusecase.ValidateResult) error {
 	var b strings.Builder
 	b.WriteString(r.State + "\n")
 	for _, f := range r.Feature {

@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/usecase"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 )
 
 const (
@@ -72,7 +72,7 @@ func TestNewExportConfigurationCmdRefuses(t *testing.T) {
 		wantMsg   string
 		wantUsage bool
 	}{
-		{name: "an unknown format", args: []string{"--format", "html", filepath.Join(dir, "k.html")}, wantErr: usecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`, wantUsage: true},
+		{name: "an unknown format", args: []string{"--format", "html", filepath.Join(dir, "k.html")}, wantErr: appusecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`, wantUsage: true},
 		{name: "two arguments", args: []string{"a", "b"}, wantMsg: "accepts at most 1 arg(s), received 2", wantUsage: true},
 		{name: "a configuration file", args: []string{"--config", "sauron.yaml"}, wantMsg: "unknown flag: --config", wantUsage: true},
 		{name: "a missing folder", args: []string{missing}, wantErr: fs.ErrNotExist, wantMsg: "write " + missing + ": open " + missing + ": no such file or directory"},

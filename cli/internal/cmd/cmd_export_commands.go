@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/usecase"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 )
 
 func newExportCommandsCmd(build config.BuildInfo) *cobra.Command {
@@ -20,7 +20,7 @@ func newExportCommandsCmd(build config.BuildInfo) *cobra.Command {
 standard output when no path is given. A missing folder is not created.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			if err := usecase.CheckDocumentFormat(format); err != nil {
+			if err := appusecase.CheckDocumentFormat(format); err != nil {
 				return err
 			}
 			return exportCommands(c.OutOrStdout(), c.Root(), build, format, exportPath(args))
@@ -32,7 +32,7 @@ standard output when no path is given. A missing folder is not created.`,
 
 func exportCommands(out io.Writer, root *cobra.Command, build config.BuildInfo, format, path string) error {
 	var b bytes.Buffer
-	if err := usecase.EncodeDocument(&b, newCommandsDocument(root, build), format); err != nil {
+	if err := appusecase.EncodeDocument(&b, newCommandsDocument(root, build), format); err != nil {
 		return asFailure(err)
 	}
 	return asFailure(writeExport(out, "commands", b.Bytes(), path))

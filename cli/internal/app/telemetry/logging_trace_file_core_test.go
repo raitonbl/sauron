@@ -15,8 +15,9 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/plugin-sdk/extension"
+
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
 const (

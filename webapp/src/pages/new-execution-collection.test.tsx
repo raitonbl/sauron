@@ -8,7 +8,7 @@ import { decodeCollection } from "../api/decoders";
 import { initialWizard, wizardReducer } from "../state/wizard";
 import { NewExecutionCollection } from "./new-execution-collection";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 

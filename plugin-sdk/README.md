@@ -2,7 +2,7 @@
 
 `github.com/raitonbl/sauron/plugin-sdk` is what a plugin author imports to write an extension, and what Sauron and a plugin agree on. What Sauron is and the other modules are in the root [README](../README.md), and the glossary is on the documentation site, under [Glossary](https://raitonbl.github.io/sauron/reference/glossary/); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
 
-An external extension is configured the way Terraform configures a provider. The plugin's side is this module; Sauron's side is `cli/internal/integration/plugin` ([cli/README.md](../cli/README.md#plugins-internalintegrationplugin)), and how a user declares a plugin is in its [configuration](https://raitonbl.github.io/sauron/reference/configuration/#configuration) (`plugins`).
+An external extension is configured the way Terraform configures a provider. The plugin's side is this module; Sauron's side is `cli/internal/execution/integration/plugin` ([cli/README.md](../cli/README.md#plugins-internalintegrationplugin)), and how a user declares a plugin is in its [configuration](https://raitonbl.github.io/sauron/reference/configuration/#configuration) (`plugins`).
 
 How to build a plugin, from a minimal one to describing, quoting and custom placeholders, is on the documentation site, under [Build a plugin](https://raitonbl.github.io/sauron/tutorials/build-a-plugin/); the settings schema, the protocol and versioning and releases are under [The plugin contract](https://raitonbl.github.io/sauron/reference/plugin-contract/).
 

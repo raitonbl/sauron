@@ -6,7 +6,7 @@ import { decodeApiErrorBody, decodeValidation } from "../api/decoders";
 import type { Validation } from "../api/types";
 import { NewExecutionFiles } from "./new-execution-files";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 

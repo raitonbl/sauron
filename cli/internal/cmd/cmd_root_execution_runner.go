@@ -12,9 +12,9 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/plugin"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	"github.com/raitonbl/sauron/cli/pkg/procgroup"
-	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
-	"github.com/raitonbl/sauron/cli/internal/service"
 )
 
 // Runs each execution in an application graph of its own, which shares only the server's pool

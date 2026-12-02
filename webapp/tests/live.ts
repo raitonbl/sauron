@@ -9,7 +9,7 @@ import {
 } from "../src/api/decoders";
 import type { Execution, Feature, ScenarioSummary } from "../src/api/types";
 
-const GOLDEN = join(import.meta.dir, "../../cli/internal/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../cli/internal/console/web/rest/testdata/golden");
 
 export const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 

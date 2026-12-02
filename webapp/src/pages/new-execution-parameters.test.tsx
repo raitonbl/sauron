@@ -7,7 +7,7 @@ import type { CollectionParameter, Info } from "../api/types";
 import { initialWizard, type WizardAction, type WizardState } from "../state/wizard";
 import { NewExecutionParameters } from "./new-execution-parameters";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 

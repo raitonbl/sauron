@@ -27,7 +27,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/model"
 )
 
 const testConfigHeader = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Configuration\n"
@@ -201,40 +201,40 @@ var epoch = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 func epochPlus(d time.Duration) time.Time { return epoch.Add(d) }
 
 // Each step is "<keyword> <text>".
-func tableScenario(path string, line int64, name, group string, steps ...string) service.Scenario {
+func tableScenario(path string, line int64, name, group string, steps ...string) model.Scenario {
 	pickle := &messages.Pickle{Id: fmt.Sprintf("%s:%d", path, line), Name: name, Location: &messages.Location{Line: line}}
-	planned := service.Scenario{Group: group, StepKeywords: make([]string, 0, len(steps))}
+	planned := model.Scenario{Group: group, StepKeywords: make([]string, 0, len(steps))}
 	for i, step := range steps {
 		keyword, text, _ := strings.Cut(step, " ")
 		planned.StepKeywords = append(planned.StepKeywords, keyword)
 		pickle.Steps = append(pickle.Steps, &messages.PickleStep{Id: fmt.Sprintf("%s.%d", pickle.Id, i), Text: text})
 	}
-	planned.Pickle = service.SourcedPickle{Source: service.FeatureSource{Path: path}, Pickle: pickle}
+	planned.Pickle = model.SourcedPickle{Source: model.FeatureSource{Path: path}, Pickle: pickle}
 	return planned
 }
 
-func runStartedEvent(planned ...service.Scenario) service.RunStartedEvent {
-	return service.RunStartedEvent{RunID: "run-1", At: epoch, Scenarios: planned}
+func runStartedEvent(planned ...model.Scenario) model.RunStartedEvent {
+	return model.RunStartedEvent{RunID: "run-1", At: epoch, Scenarios: planned}
 }
 
-func scenarioStartedEvent(p service.Scenario, at time.Duration) service.ScenarioStartedEvent {
-	return service.ScenarioStartedEvent{Scenario: p.Pickle, TraceID: "trace-1", At: epochPlus(at)}
+func scenarioStartedEvent(p model.Scenario, at time.Duration) model.ScenarioStartedEvent {
+	return model.ScenarioStartedEvent{Scenario: p.Pickle, TraceID: "trace-1", At: epochPlus(at)}
 }
 
-func stepStartedEvent(p service.Scenario, index int, at time.Duration) service.StepStartedEvent {
-	return service.StepStartedEvent{Scenario: p.Pickle, Index: index, At: epochPlus(at)}
+func stepStartedEvent(p model.Scenario, index int, at time.Duration) model.StepStartedEvent {
+	return model.StepStartedEvent{Scenario: p.Pickle, Index: index, At: epochPlus(at)}
 }
 
-func stepFinishedEvent(p service.Scenario, index int, status service.StepStatus, err error, at time.Duration) service.StepFinishedEvent {
-	return service.StepFinishedEvent{Scenario: p.Pickle, Index: index, Status: status, Err: err, At: epochPlus(at)}
+func stepFinishedEvent(p model.Scenario, index int, status model.StepStatus, err error, at time.Duration) model.StepFinishedEvent {
+	return model.StepFinishedEvent{Scenario: p.Pickle, Index: index, Status: status, Err: err, At: epochPlus(at)}
 }
 
-func scenarioFinishedEvent(result service.ScenarioResult, at time.Duration) service.ScenarioFinishedEvent {
-	return service.ScenarioFinishedEvent{Result: result, At: epochPlus(at)}
+func scenarioFinishedEvent(result model.ScenarioResult, at time.Duration) model.ScenarioFinishedEvent {
+	return model.ScenarioFinishedEvent{Result: result, At: epochPlus(at)}
 }
 
-func runDrainingEvent(at time.Duration) service.RunDrainingEvent {
-	return service.RunDrainingEvent{At: epochPlus(at)}
+func runDrainingEvent(at time.Duration) model.RunDrainingEvent {
+	return model.RunDrainingEvent{At: epochPlus(at)}
 }
 
 var repository = config.Repository{Kind: config.KindGitHub, Token: "t"}

@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/usecase"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 )
 
 func newExportConfigurationCmd(build config.BuildInfo) *cobra.Command {
@@ -20,7 +20,7 @@ the standard output when no path is given. A missing folder is not created. It r
 and a secret key never has a default.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			if err := usecase.CheckDocumentFormat(format); err != nil {
+			if err := appusecase.CheckDocumentFormat(format); err != nil {
 				return err
 			}
 			return exportConfiguration(c.OutOrStdout(), build, format, exportPath(args))
@@ -40,7 +40,7 @@ func exportConfiguration(out io.Writer, build config.BuildInfo, format, path str
 		Spec:       configurationKeysSpec{Keys: config.Keys(build.EnvPrefix())},
 	}
 	var b bytes.Buffer
-	if err := usecase.EncodeDocument(&b, doc, format); err != nil {
+	if err := appusecase.EncodeDocument(&b, doc, format); err != nil {
 		return asFailure(err)
 	}
 	return asFailure(writeExport(out, "configuration", b.Bytes(), path))

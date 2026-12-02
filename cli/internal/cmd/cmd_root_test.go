@@ -29,7 +29,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap/zapcore"
 
-	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
+	servicemock "github.com/raitonbl/sauron/cli/internal/execution/service/mock"
 )
 
 func TestNew(t *testing.T) {
@@ -701,7 +701,7 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	})
 	client := newClient(t, true)
 	get(t, client, srv.url)
-	id := createExecution(t, client, srv.base, `{"name":"Release check","collection":"smoke"}`)
+	id := createExecution(t, client, srv.base, `{"name":"Release check","project":"smoke"}`)
 	<-reading
 	close(stop)
 	require.Eventually(t, func() bool {

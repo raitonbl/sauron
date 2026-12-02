@@ -22,9 +22,10 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/pkg/procgroup"
-	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 )
 
 func unknownRepositoryKindConfiguration(level string) config.Configuration {
@@ -58,7 +59,7 @@ func runnerOf(pools serverPools, stderr zapcore.WriteSyncer, cfg config.Configur
 
 func plan(t *testing.T) service.RunPlan {
 	dir := t.TempDir()
-	return service.RunPlan{ID: "01JDZ8AAAAAAAAAAAAAAAAAAAA", Path: filepath.Join(dir, "collection"), ReportDirectory: filepath.Join(dir, "report"), Events: event.New[service.Event]()}
+	return service.RunPlan{ID: "01JDZ8AAAAAAAAAAAAAAAAAAAA", Path: filepath.Join(dir, "collection"), ReportDirectory: filepath.Join(dir, "report"), Events: event.New[model.Event]()}
 }
 
 func TestNewExecutionRunnerSharesTheGroups(t *testing.T) {
@@ -164,7 +165,7 @@ func TestExecutionRunnerRunsUnderThePlan(t *testing.T) {
 		{
 			name: "the plan's concurrency, not the server's",
 			plan: func(collection, _ string) service.RunPlan {
-				return service.RunPlan{Path: collection, MaximumConcurrency: 3, Events: event.New[service.Event]()}
+				return service.RunPlan{Path: collection, MaximumConcurrency: 3, Events: event.New[model.Event]()}
 			},
 			assert: func(t *testing.T, _ string, err error) {
 				assert.ErrorContains(t, err, "concurrency 3: at most 2")
@@ -173,7 +174,7 @@ func TestExecutionRunnerRunsUnderThePlan(t *testing.T) {
 		{
 			name: "the plan's parameters replace the server's",
 			plan: func(collection, reportDir string) service.RunPlan {
-				return service.RunPlan{Path: collection, ReportDirectory: reportDir, Parameters: map[string]string{"env": "prod"}, MaximumConcurrency: 1, Events: event.New[service.Event]()}
+				return service.RunPlan{Path: collection, ReportDirectory: reportDir, Parameters: map[string]string{"env": "prod"}, MaximumConcurrency: 1, Events: event.New[model.Event]()}
 			},
 			assert: func(t *testing.T, reportDir string, _ error) {
 				overview, err := os.ReadFile(filepath.Join(reportDir, "overview.yaml"))
@@ -230,7 +231,7 @@ func sseFrames(t *testing.T, body io.Reader) []string {
 			EventType string `json:"eventType"`
 			Event     struct {
 				Execution struct {
-					State service.ExecutionState `json:"state"`
+					State model.ExecutionState `json:"state"`
 				} `json:"execution"`
 			} `json:"event"`
 		}
@@ -294,7 +295,7 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			streaming := &http.Client{Jar: client.Jar}
 			overview := bufio.NewReader(openStream(ctx, t, streaming, srv.base+"/api/v1/event", ""))
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.base+"/api/v1/execution",
-				strings.NewReader(`{"name":"Release check","collection":"smoke"}`))
+				strings.NewReader(`{"name":"Release check","project":"smoke"}`))
 			require.NoError(t, err)
 			req.Header.Set("Content-Type", "application/json")
 
@@ -359,7 +360,7 @@ func TestServerNoSecretReachesTheAPIWhenNoReportFolderIsMade(t *testing.T) {
 	srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, nil, nil) })
 	client := newClient(t, true)
 	get(t, client, srv.url)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.base+"/api/v1/execution", strings.NewReader(`{"name":"Release check","collection":"smoke"}`))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.base+"/api/v1/execution", strings.NewReader(`{"name":"Release check","project":"smoke"}`))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
 
@@ -388,7 +389,7 @@ func TestExecutionRunnerTraces(t *testing.T) {
 	runner := runnerOf(newServerPools(t), zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})), cfg)
 
 	// Act
-	err := runner.Run(t.Context(), service.RunPlan{Path: filepath.Join(dir, "smoke"), ReportDirectory: reportDir, MaximumConcurrency: 1, Events: event.New[service.Event]()})
+	err := runner.Run(t.Context(), service.RunPlan{Path: filepath.Join(dir, "smoke"), ReportDirectory: reportDir, MaximumConcurrency: 1, Events: event.New[model.Event]()})
 
 	// Assert
 	require.NoError(t, err)

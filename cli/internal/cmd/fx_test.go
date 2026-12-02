@@ -28,18 +28,20 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
-	"github.com/raitonbl/sauron/cli/internal/integration"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/plugin"
+	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
+	servicemock "github.com/raitonbl/sauron/cli/internal/execution/service/mock"
+	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
 	"github.com/raitonbl/sauron/cli/pkg/procgroup"
-	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
-	"github.com/raitonbl/sauron/cli/internal/service"
-	servicemock "github.com/raitonbl/sauron/cli/internal/service/mock"
-	"github.com/raitonbl/sauron/cli/internal/usecase"
 )
 
 type (
-	runUseCase        = usecase.UseCase[usecase.RunRequest, usecase.RunResult]
-	validateUseCase   = usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]
-	vocabularyUseCase = usecase.UseCase[usecase.GetVocabularyRequest, *usecase.GetVocabularyResult]
+	runUseCase        = appusecase.UseCase[executionusecase.RunRequest, executionusecase.RunResult]
+	validateUseCase   = appusecase.UseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]
+	vocabularyUseCase = appusecase.UseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult]
 )
 
 func TestGraphs(t *testing.T) {
@@ -72,7 +74,7 @@ func TestGraphs(t *testing.T) {
 			// Arrange
 			var got struct {
 				fx.In
-				Encode service.APIEventEncoder
+				Encode model.APIEventEncoder
 				Groups *procgroup.Registry `optional:"true"`
 			}
 			base := func(opts ...app.Option) fx.Option {
@@ -105,7 +107,7 @@ func TestCommandsTracing(t *testing.T) {
 		{
 			name: "run",
 			execute: func(ctx context.Context, probe fx.Option) error {
-				return run(ctx, io.Discard, io.Discard, build, cfg, usecase.RunRequest{}, time.Second, nil, probe)
+				return run(ctx, io.Discard, io.Discard, build, cfg, executionusecase.RunRequest{}, time.Second, nil, probe)
 			},
 			wantRouter: true,
 		},
@@ -118,7 +120,7 @@ func TestCommandsTracing(t *testing.T) {
 		{
 			name: "validate",
 			execute: func(ctx context.Context, probe fx.Option) error {
-				return validate(ctx, io.Discard, build, cfg, usecase.ValidateRequest{}, probe)
+				return validate(ctx, io.Discard, build, cfg, executionusecase.ValidateRequest{}, probe)
 			},
 		},
 		{
@@ -177,7 +179,7 @@ func TestCommandsPluginMode(t *testing.T) {
 			name:     "run configures the plugins",
 			settings: refused,
 			execute: func(ctx context.Context, cfg config.Configuration, dir string) error {
-				req := usecase.RunRequest{Path: filepath.Join(dir, "a.feature"), ReportDirectory: filepath.Join(dir, "report")}
+				req := executionusecase.RunRequest{Path: filepath.Join(dir, "a.feature"), ReportDirectory: filepath.Join(dir, "report")}
 				return run(ctx, io.Discard, io.Discard, build, cfg, req, time.Second, nil)
 			},
 			assertErr: func(t assert.TestingT, err error, msgAndArgs ...any) bool {
@@ -188,7 +190,7 @@ func TestCommandsPluginMode(t *testing.T) {
 			name:     "validate does not configure them",
 			settings: refused,
 			execute: func(ctx context.Context, cfg config.Configuration, dir string) error {
-				return validate(ctx, io.Discard, build, cfg, usecase.ValidateRequest{Path: filepath.Join(dir, "a.feature")})
+				return validate(ctx, io.Discard, build, cfg, executionusecase.ValidateRequest{Path: filepath.Join(dir, "a.feature")})
 			},
 			assertErr: assert.NoError,
 		},
@@ -373,10 +375,10 @@ func TestRunGraphGroupErrorMessage(t *testing.T) {
 				fx.Populate(&uc))
 
 			// Act
-			got, err := uc.Execute(t.Context(), usecase.RunRequest{Path: collection, ReportDirectory: filepath.Join(t.TempDir(), "report")})
+			got, err := uc.Execute(t.Context(), executionusecase.RunRequest{Path: collection, ReportDirectory: filepath.Join(t.TempDir(), "report")})
 
 			// Assert
-			assert.Equal(t, service.ExecutionStateErrored, got.FinalState)
+			assert.Equal(t, model.ExecutionStateErrored, got.FinalState)
 			assert.NotEmpty(t, got.ExecutionID)
 			assert.EqualError(t, err, fmt.Sprintf(tt.wantMsg, collection))
 		})
@@ -466,9 +468,9 @@ func TestValidateGraphDescribesThePlugins(t *testing.T) {
 
 	// Assert
 	require.NoError(t, stopErr)
-	assert.Equal(t, []service.Plugin{{
+	assert.Equal(t, []model.Plugin{{
 		Alias: "p", Name: deployerName, Description: deployerDescription, Version: deployerVersion, File: self,
-		Settings: []service.PluginSetting{
+		Settings: []model.PluginSetting{
 			{Key: "auth.token", Sensitive: true},
 			{Key: "auth.url", Value: "https://vault.local"},
 			{Key: "retries", Value: float64(3)},
@@ -493,9 +495,9 @@ func TestValidateGraphChecksCustomValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, map[string]string{"a.feature": "Feature: x\n  Scenario: y\n    Then " + tt.step + "\n"})
-			src := service.FeatureSource{Path: filepath.Join(dir, "a.feature")}
+			src := model.FeatureSource{Path: filepath.Join(dir, "a.feature")}
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "a.feature").Return([]service.FeatureSource{src}, nil).Once()
+			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "a.feature").Return([]model.FeatureSource{src}, nil).Once()
 			cfg := config.Configuration{
 				Plugins: map[string]config.Plugin{"deployer": {File: self, Settings: map[string]any{refuseSetting: errConfigured.Error()}}},
 				Types:   map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
@@ -506,7 +508,7 @@ func TestValidateGraphChecksCustomValues(t *testing.T) {
 			t.Cleanup(fxApp.RequireStop)
 
 			// Act
-			got, err := uc.Execute(t.Context(), usecase.ValidateRequest{Path: "a.feature"})
+			got, err := uc.Execute(t.Context(), executionusecase.ValidateRequest{Path: "a.feature"})
 
 			// Assert
 			require.NoError(t, err)
@@ -515,7 +517,7 @@ func TestValidateGraphChecksCustomValues(t *testing.T) {
 				assert.Empty(t, got.Feature[0].Problem)
 				return
 			}
-			assert.Equal(t, []usecase.ValidateProblem{{Type: "INVALID-VALUE", Line: 3, Reason: tt.wantMsg}}, got.Feature[0].Problem)
+			assert.Equal(t, []executionusecase.ValidateProblem{{Type: "INVALID-VALUE", Line: 3, Reason: tt.wantMsg}}, got.Feature[0].Problem)
 		})
 	}
 }
@@ -534,39 +536,39 @@ func TestValidateGraphChecksCoreSentences(t *testing.T) {
 		name string
 		cfg  config.Configuration
 		step string
-		want usecase.ValidateProblem
+		want executionusecase.ValidateProblem
 	}{
 		{name: "a status it takes", step: "the workflow status should be SUCCEEDED"},
-		{name: "a status it refuses", step: "the workflow status should be DONE", want: usecase.ValidateProblem{Type: "INVALID-VALUE", Line: 3, Reason: `{status} "DONE": service: unknown status: "DONE"`}},
+		{name: "a status it refuses", step: "the workflow status should be DONE", want: executionusecase.ValidateProblem{Type: "INVALID-VALUE", Line: 3, Reason: `{status} "DONE": service: unknown status: "DONE"`}},
 		{name: "a Git-only step on the repository's own CI", step: "a workflow should be triggered"},
-		{name: "a Git-only step on another engine", cfg: argo, step: "a workflow should be triggered", want: usecase.ValidateProblem{Type: "UNSUPPORTED-STEP", Line: 3, Reason: integration.ErrNotGitEngine.Error()}},
+		{name: "a Git-only step on another engine", cfg: argo, step: "a workflow should be triggered", want: executionusecase.ValidateProblem{Type: "UNSUPPORTED-STEP", Line: 3, Reason: integration.ErrNotGitEngine.Error()}},
 		{name: "a start on the merge request with no repository named", step: "the workflow is started on the merge request"},
-		{name: "a start on the merge request on GitHub's own CI", cfg: github, step: "the workflow is started on the merge request", want: usecase.ValidateProblem{Type: "UNSUPPORTED-STEP", Line: 3, Reason: integration.ErrNoMergeRequestStart.Error()}},
-		{name: "a step no sentence matches", step: "anything at all", want: usecase.ValidateProblem{Type: "UNDEFINED-STEP", Line: 3, Reason: `no sentence matches "anything at all"`}},
+		{name: "a start on the merge request on GitHub's own CI", cfg: github, step: "the workflow is started on the merge request", want: executionusecase.ValidateProblem{Type: "UNSUPPORTED-STEP", Line: 3, Reason: integration.ErrNoMergeRequestStart.Error()}},
+		{name: "a step no sentence matches", step: "anything at all", want: executionusecase.ValidateProblem{Type: "UNDEFINED-STEP", Line: 3, Reason: `no sentence matches "anything at all"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, map[string]string{"a.feature": "Feature: x\n  Scenario: y\n    Then " + tt.step + "\n"})
-			src := service.FeatureSource{Path: filepath.Join(dir, "a.feature")}
+			src := model.FeatureSource{Path: filepath.Join(dir, "a.feature")}
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "a.feature").Return([]service.FeatureSource{src}, nil).Once()
+			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "a.feature").Return([]model.FeatureSource{src}, nil).Once()
 			var uc validateUseCase
 			fxApp := fxtest.New(t, appGraph(tt.cfg, fx.Options(newFxOption(), withDiscovery(discovery))), fx.Populate(&uc))
 			fxApp.RequireStart()
 			t.Cleanup(fxApp.RequireStop)
 
 			// Act
-			got, err := uc.Execute(t.Context(), usecase.ValidateRequest{Path: "a.feature"})
+			got, err := uc.Execute(t.Context(), executionusecase.ValidateRequest{Path: "a.feature"})
 
 			// Assert
 			require.NoError(t, err)
 			require.Len(t, got.Feature, 1)
-			if tt.want == (usecase.ValidateProblem{}) {
+			if tt.want == (executionusecase.ValidateProblem{}) {
 				assert.Empty(t, got.Feature[0].Problem)
 				return
 			}
-			assert.Equal(t, []usecase.ValidateProblem{tt.want}, got.Feature[0].Problem)
+			assert.Equal(t, []executionusecase.ValidateProblem{tt.want}, got.Feature[0].Problem)
 		})
 	}
 }
@@ -604,7 +606,7 @@ func TestVocabularyGraphStartsThePlugins(t *testing.T) {
 			t.Cleanup(fxApp.RequireStop)
 
 			// Act
-			got, err := uc.Execute(t.Context(), usecase.GetVocabularyRequest{})
+			got, err := uc.Execute(t.Context(), executionusecase.GetVocabularyRequest{})
 
 			// Assert
 			require.NoError(t, err)
@@ -707,8 +709,8 @@ func TestServerGraph(t *testing.T) {
 			cfg.Web.WorkDirectory = dir
 			var graph struct {
 				fx.In
-				Plugins    usecase.UseCase[usecase.ListPluginsRequest, *usecase.ListPluginsResult]
-				Create     usecase.UseCase[usecase.CreateExecutionRequest, *usecase.CreateExecutionResult]
+				Plugins    appusecase.UseCase[executionusecase.ListPluginsRequest, *executionusecase.ListPluginsResult]
+				Create     appusecase.UseCase[executionusecase.CreateExecutionRequest, *executionusecase.CreateExecutionResult]
 				Executions service.ExecutionService
 			}
 			stub := &servicemock.MockBasedRunner{}
@@ -727,14 +729,14 @@ func TestServerGraph(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(fxApp.RequireStop)
 			assert.NotNil(t, graph.Executions)
-			plugins, err := graph.Plugins.Execute(t.Context(), usecase.ListPluginsRequest{})
+			plugins, err := graph.Plugins.Execute(t.Context(), executionusecase.ListPluginsRequest{})
 			require.NoError(t, err)
 			require.Len(t, plugins.Items, 1)
 			assert.Equal(t, "p", plugins.Items[0].ID)
 
 			sub := graph.Executions.Subscribe("", nil)
 			t.Cleanup(sub.Close)
-			req := usecase.CreateExecutionRequest{Name: "Release check", Collection: "smoke"}
+			req := executionusecase.CreateExecutionRequest{Name: "Release check", Project: "smoke"}
 			created, err := graph.Create.Execute(t.Context(), req)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = os.RemoveAll(created.ReportDirectory) })
@@ -749,9 +751,9 @@ func TestServerGraph(t *testing.T) {
 			require.NoError(t, graph.Executions.Stop(t.Context()))
 			req.Name = "Another"
 			_, err = graph.Create.Execute(t.Context(), req)
-			var e *usecase.Error
+			var e *appusecase.Error
 			require.ErrorAs(t, err, &e)
-			assert.Equal(t, usecase.CodeShuttingDown, e.Code)
+			assert.Equal(t, appusecase.CodeShuttingDown, e.Code)
 		})
 	}
 }
@@ -772,10 +774,10 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 	cfg.Web.WorkDirectory = dir
 	var graph struct {
 		fx.In
-		Create    usecase.UseCase[usecase.CreateExecutionRequest, *usecase.CreateExecutionResult]
-		Subscribe usecase.UseCase[usecase.SubscribeEventsRequest, *usecase.SubscribeEventsResult]
-		Scenarios usecase.UseCase[usecase.ListScenariosRequest, *usecase.ListScenariosResult]
-		Scenario  usecase.UseCase[usecase.GetScenarioRequest, *usecase.GetScenarioResult]
+		Create    appusecase.UseCase[executionusecase.CreateExecutionRequest, *executionusecase.CreateExecutionResult]
+		Subscribe appusecase.UseCase[executionusecase.SubscribeEventsRequest, *executionusecase.SubscribeEventsResult]
+		Scenarios appusecase.UseCase[executionusecase.ListScenariosRequest, *executionusecase.ListScenariosResult]
+		Scenario  appusecase.UseCase[executionusecase.GetScenarioRequest, *executionusecase.GetScenarioResult]
 	}
 	fxApp := fxtest.New(t, appGraph(cfg, newFxOption(asServer(), withStepGroups(new(procgroup.Registry)))), fx.Populate(&graph))
 	fxApp.RequireStart()
@@ -784,15 +786,15 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 	defer cancel()
 
 	// Act
-	created, err := graph.Create.Execute(ctx, usecase.CreateExecutionRequest{Name: "Release check", Collection: "smoke"})
+	created, err := graph.Create.Execute(ctx, executionusecase.CreateExecutionRequest{Name: "Release check", Project: "smoke"})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(created.ReportDirectory) })
-	sub, err := graph.Subscribe.Execute(ctx, usecase.SubscribeEventsRequest{LastEventID: created.EventID, ExecutionID: created.ID})
+	sub, err := graph.Subscribe.Execute(ctx, executionusecase.SubscribeEventsRequest{LastEventID: created.EventID, ExecutionID: created.ID})
 	require.NoError(t, err)
 	t.Cleanup(sub.Close)
 	var (
 		stream strings.Builder
-		final  usecase.Execution
+		final  executionusecase.Execution
 	)
 	for !final.State.Finished() {
 		select {
@@ -802,7 +804,7 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 			if ev.Type == "ExecutionStateChangeEvent" {
 				var env struct {
 					Event struct {
-						Execution usecase.Execution `json:"execution"`
+						Execution executionusecase.Execution `json:"execution"`
 					} `json:"event"`
 				}
 				require.NoError(t, json.Unmarshal(ev.Data, &env))
@@ -812,14 +814,14 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 			require.FailNow(t, "the execution did not finish")
 		}
 	}
-	scenarios, err := graph.Scenarios.Execute(ctx, usecase.ListScenariosRequest{ExecutionID: created.ID})
+	scenarios, err := graph.Scenarios.Execute(ctx, executionusecase.ListScenariosRequest{ExecutionID: created.ID})
 	require.NoError(t, err)
 	require.Len(t, scenarios.Items, 1)
-	scenario, err := graph.Scenario.Execute(ctx, usecase.GetScenarioRequest{ExecutionID: created.ID, ScenarioID: scenarios.Items[0].ID})
+	scenario, err := graph.Scenario.Execute(ctx, executionusecase.GetScenarioRequest{ExecutionID: created.ID, ScenarioID: scenarios.Items[0].ID})
 	require.NoError(t, err)
 
 	// Assert
-	assert.Equal(t, service.ExecutionStateFailed, final.State)
+	assert.Equal(t, model.ExecutionStateFailed, final.State)
 	require.NotEmpty(t, scenario.Step)
 	stepErr := scenario.Step[0].Error
 	assert.Contains(t, stepErr, "***")
@@ -882,7 +884,7 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 	assert.True(t, returned.Load(), "the graph's stop returned before the cancelled run")
 	got, err := executions.Get(created.ID)
 	require.NoError(t, err)
-	assert.Equal(t, service.ExecutionStateStopped, got.State)
+	assert.Equal(t, model.ExecutionStateStopped, got.State)
 }
 
 func stopHookIndex(t *testing.T, logger *MockBasedLogger, part string) int {

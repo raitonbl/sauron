@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/service"
 	"github.com/raitonbl/sauron/cli/pkg/procgroup"
-	"github.com/raitonbl/sauron/cli/internal/integration/service"
 )
 
 func TestWithDrain(t *testing.T) {

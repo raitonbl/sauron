@@ -1,0 +1,300 @@
+package zip
+
+import (
+	"archive/zip"
+	"bytes"
+	"compress/flate"
+	"hash/crc32"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/builtin/archive"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/service/expect"
+)
+
+// A zero mode is a regular file.
+type member struct {
+	name string
+	body string
+	mode fs.FileMode
+}
+
+func zipOf(t *testing.T, members ...member) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for _, m := range members {
+		h := &zip.FileHeader{Name: m.name, Method: zip.Deflate}
+		if m.mode != 0 {
+			h.SetMode(m.mode)
+		}
+		fw, err := w.CreateHeader(h)
+		require.NoError(t, err)
+		_, err = fw.Write([]byte(m.body))
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	return buf.Bytes()
+}
+
+func zipDeclaringSize(t *testing.T, name string, body []byte, declared uint64) []byte {
+	t.Helper()
+	var compressed bytes.Buffer
+	fw, err := flate.NewWriter(&compressed, flate.BestCompression)
+	require.NoError(t, err)
+	_, err = fw.Write(body)
+	require.NoError(t, err)
+	require.NoError(t, fw.Close())
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	raw, err := w.CreateRaw(&zip.FileHeader{
+		Name: name, Method: zip.Deflate, CRC32: crc32.ChecksumIEEE(body),
+		CompressedSize64: uint64(compressed.Len()), UncompressedSize64: declared,
+	})
+	require.NoError(t, err)
+	_, err = raw.Write(compressed.Bytes())
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	return buf.Bytes()
+}
+
+func writeFile(t *testing.T, content []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "archive.zip")
+	require.NoError(t, os.WriteFile(path, content, 0o600))
+	return path
+}
+
+func standardZip(t *testing.T) []byte {
+	t.Helper()
+	return zipOf(t,
+		member{name: "bin/"},
+		member{name: "bin/app", body: "binary"},
+		member{name: "README.md", body: "hello"},
+	)
+}
+
+func TestFormatDetect(t *testing.T) {
+	tests := []struct {
+		name string
+		head []byte
+		want bool
+	}{
+		{name: "a first entry's local header", head: []byte("PK\x03\x04rest"), want: true},
+		{name: "the end of an archive with no entry", head: []byte("PK\x05\x06rest"), want: true},
+		{name: "a jar is a zip", head: []byte("PK\x03\x04META-INF/MANIFEST.MF"), want: true},
+		{name: "another file", head: []byte("hello, world")},
+		{name: "a head too short", head: []byte("PK")},
+		{name: "no head", head: nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			f := Format{}
+
+			// Act
+			got := f.Detect(t.Context(), tc.head)
+
+			// Assert
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, "zip", f.Name())
+		})
+	}
+}
+
+func zipBehindPrefix(t *testing.T) []byte {
+	t.Helper()
+	return append([]byte("#!/bin/sh\nexec java -jar \"$0\" \"$@\"\n"), standardZip(t)...)
+}
+
+func TestFormatDetectFile(t *testing.T) {
+	tests := []struct {
+		name    string
+		content func(t *testing.T) []byte
+		want    bool
+	}{
+		{name: "a zip", content: standardZip, want: true},
+		{name: "a zip behind a prefix", content: zipBehindPrefix, want: true},
+		{name: "an empty zip", content: func(t *testing.T) []byte { return zipOf(t) }, want: true},
+		{name: "an insecure name is the engine's to refuse", content: func(t *testing.T) []byte {
+			return zipOf(t, member{name: "../evil", body: "x"})
+		}, want: true},
+		{name: "another file", content: func(*testing.T) []byte { return []byte("hello, world") }},
+		{name: "an empty file", content: func(*testing.T) []byte { return nil }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			content := tc.content(t)
+
+			// Act
+			got := Format{}.DetectFile(t.Context(), bytes.NewReader(content), int64(len(content)))
+
+			// Assert
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+type walked struct {
+	entry   archive.Entry
+	content string
+}
+
+func walkAll(t *testing.T, content []byte) ([]walked, error) {
+	t.Helper()
+	r, err := Format{}.Open(t.Context(), bytes.NewReader(content), int64(len(content)), nil)
+	require.NoError(t, err)
+	var got []walked
+	err = r.Walk(func(e archive.Entry, content io.Reader) error {
+		b, err := io.ReadAll(content)
+		got = append(got, walked{entry: e, content: string(b)})
+		return err
+	})
+	require.NoError(t, r.Close())
+	return got, err
+}
+
+func TestFormatOpen(t *testing.T) {
+	tests := []struct {
+		name    string
+		content func(t *testing.T) []byte
+		want    []walked
+	}{
+		{name: "each entry once, in order, with its mode", content: standardZip, want: []walked{
+			{entry: archive.Entry{Name: "bin/", Mode: fs.ModeDir | 0o666}},
+			{entry: archive.Entry{Name: "bin/app", Mode: 0o666}, content: "binary"},
+			{entry: archive.Entry{Name: "README.md", Mode: 0o666}, content: "hello"},
+		}},
+		{name: "a symbolic link", content: func(t *testing.T) []byte {
+			return zipOf(t, member{name: "link", body: "/etc/passwd", mode: fs.ModeSymlink | 0o777})
+		}, want: []walked{{entry: archive.Entry{Name: "link", Mode: fs.ModeSymlink | 0o777}, content: "/etc/passwd"}}},
+		{name: "an unsafe name is walked as it is", content: func(t *testing.T) []byte {
+			return zipOf(t, member{name: "../evil", body: "x"})
+		}, want: []walked{{entry: archive.Entry{Name: "../evil", Mode: 0o666}, content: "x"}}},
+		{name: "a zip behind a prefix", content: zipBehindPrefix, want: []walked{
+			{entry: archive.Entry{Name: "bin/", Mode: fs.ModeDir | 0o666}},
+			{entry: archive.Entry{Name: "bin/app", Mode: 0o666}, content: "binary"},
+			{entry: archive.Entry{Name: "README.md", Mode: 0o666}, content: "hello"},
+		}},
+		{name: "an empty archive", content: func(t *testing.T) []byte { return zipOf(t) }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			content := tc.content(t)
+
+			// Act
+			got, err := walkAll(t, content)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestFormatOpenRefusesWhatIsNotAZip(t *testing.T) {
+	// Arrange
+	content := []byte("hello, world")
+
+	// Act
+	_, err := Format{}.Open(t.Context(), bytes.NewReader(content), int64(len(content)), nil)
+
+	// Assert
+	require.ErrorIs(t, err, zip.ErrFormat)
+}
+
+func TestFormatWalkRefusesALyingHeader(t *testing.T) {
+	tests := []struct {
+		name    string
+		content func(t *testing.T) []byte
+		wantErr error
+	}{
+		{name: "a bomb declaring fewer bytes than it holds", content: func(t *testing.T) []byte {
+			return zipDeclaringSize(t, "bomb", make([]byte, 1<<20), 10)
+		}, wantErr: zip.ErrFormat},
+		{name: "a declared size over the content", content: func(t *testing.T) []byte {
+			return zipDeclaringSize(t, "small", []byte("hello"), 1<<40)
+		}, wantErr: io.ErrUnexpectedEOF},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			content := tc.content(t)
+
+			// Act
+			_, err := walkAll(t, content)
+
+			// Assert
+			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestFormatWalkError(t *testing.T) {
+	// Arrange
+	content := standardZip(t)
+	r, err := Format{}.Open(t.Context(), bytes.NewReader(content), int64(len(content)), nil)
+	require.NoError(t, err)
+	calls := 0
+
+	// Act
+	err = r.Walk(func(archive.Entry, io.Reader) error {
+		calls++
+		return expect.ErrNotMet
+	})
+
+	// Assert
+	require.ErrorIs(t, err, expect.ErrNotMet)
+	assert.Equal(t, 1, calls)
+}
+
+func TestFormatWithArchiver(t *testing.T) {
+	tests := []struct {
+		name    string
+		limits  config.Archive
+		content func(t *testing.T) []byte
+		entry   string
+		want    string
+		wantErr error
+	}{
+		{name: "a file entry", content: standardZip, entry: "README.md", want: "hello"},
+		{name: "a zip behind a prefix", content: zipBehindPrefix, entry: "bin/app", want: "binary"},
+		{name: "a bomb declaring fewer bytes than it holds", limits: config.Archive{MaxExtractedSize: 1 << 10}, content: func(t *testing.T) []byte {
+			return zipDeclaringSize(t, "bomb", make([]byte, 1<<20), 10)
+		}, entry: "bomb", wantErr: zip.ErrFormat},
+		// Not refused as too large: the integrity check fails on the bytes read.
+		{name: "a declared size over the limit is not trusted", limits: config.Archive{MaxExtractedSize: 5}, content: func(t *testing.T) []byte {
+			return zipDeclaringSize(t, "small", []byte("hello"), 1<<40)
+		}, entry: "small", wantErr: io.ErrUnexpectedEOF},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			a, path := archive.New(tc.limits, Format{}), writeFile(t, tc.content(t))
+			var got []byte
+
+			// Act
+			err := a.Read(t.Context(), path, tc.entry, func(r io.Reader) (err error) {
+				got, err = io.ReadAll(r)
+				return err
+			})
+
+			// Assert
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+		})
+	}
+}
