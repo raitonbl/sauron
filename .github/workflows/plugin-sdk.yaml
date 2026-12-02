@@ -36,10 +36,8 @@ jobs:
           version: ${{ steps.tools.outputs.golangci-lint }}
           install-only: true
       - run: make lint
-      # go.mod and go.sum must already be tidy.
-      - run: |
-          go mod tidy
-          git diff --exit-code go.mod go.sum
+      # go.mod and go.sum must already be tidy; -diff prints what tidy would change, without git.
+      - run: go mod tidy -diff
 
   test:
     runs-on: [self-hosted, Linux, X64]
@@ -74,4 +72,8 @@ jobs:
           key: go-plugin-sdk-proto-${{ hashFiles('plugin-sdk/go.sum') }}
           restore-keys: go-plugin-sdk-proto-
       - run: make proto
-      - run: git diff --exit-code .
+      # The container runs as another user than the one owning the checkout, which git refuses
+      # as a repository unless it is marked safe.
+      - run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git diff --exit-code .

@@ -49,10 +49,8 @@ jobs:
           version: ${{ steps.tools.outputs.golangci-lint }}
           install-only: true
       - run: make lint
-      # go.mod and go.sum must already be tidy.
-      - run: |
-          go mod tidy
-          git diff --exit-code go.mod go.sum
+      # go.mod and go.sum must already be tidy; -diff prints what tidy would change, without git.
+      - run: go mod tidy -diff
 
   test:
     needs: lint

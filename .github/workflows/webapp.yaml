@@ -33,7 +33,9 @@ jobs:
           bun-version: ${{ steps.tools.outputs.bun }}
       - run: make lint
       # bun.lock must already match package.json.
-      - run: git diff --exit-code bun.lock
+      - run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git diff --exit-code bun.lock
 
   test:
     needs: lint
