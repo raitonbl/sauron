@@ -24,7 +24,7 @@ The executions of a project live beside it, in `<home>/executions/<project>/<exe
 
 ## What describes a project {#what-describes-a-project}
 
-A project describes itself in an index file and a values file. The index holds its name, description, tags, parameters and custom types; the values file holds the non-secret values that prefill a new execution. [The project's files](@/reference/configuration.md#project-files) gives both and says which a command needs.
+A project describes itself in an index file and a values file. The index holds its name, description, tags, parameters and custom types; the values file holds the non-secret values that prefill a new execution. Both can be changed on the [Parameters tab](@/concepts/web-app.md#projects); a Git project keeps those values with Sauron's mark of the clone, over its repository's values file. [The project's files](@/reference/configuration.md#project-files) gives both and says which a command needs.
 
 ## Adding a project {#adding-a-project}
 

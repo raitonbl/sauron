@@ -93,6 +93,8 @@ export type ApiClient = {
   fetchProject(name: string): Promise<FetchResult>;
   listProjectParameters(name: string, query?: SelectionQuery): Promise<Listed<ProjectParameter>>;
   listProjectTypes(name: string, commit?: string): Promise<Listed<ProjectType>>;
+  // Each value is set as given, or removed when null; all or none.
+  saveProjectValues(name: string, values: Readonly<Record<string, string | null>>): Promise<void>;
   readProjectFile(name: string, path: string, commit?: string): Promise<string>;
   browseRepository(uri: string, ref: string): Promise<RepositoryTree>;
   validate(body: ValidateRequest): Promise<Validation>;
@@ -242,6 +244,9 @@ export function createApiClient(fetchFn: FetchFn = fetch): ApiClient {
       ),
     listProjectTypes: (name, commit) =>
       list(withQuery(project(name, "type"), { commit }), decodeProjectType),
+    saveProjectValues: async (name, values) => {
+      await send(project(name, "value"), { method: "PATCH", ...jsonBody(values) });
+    },
     readProjectFile: async (name, path, commit) => {
       const response = await send(withQuery(project(name, "file"), { path, commit }));
       return response.text();

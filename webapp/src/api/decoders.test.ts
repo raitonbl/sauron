@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Glob } from "bun";
-import { arr, type Decoder, obj, opt, str } from "./decode";
+import { arr, type Decoder, obj, opt, rec, str } from "./decode";
 import {
   decodeApiErrorBody,
   decodeEntry,
@@ -81,6 +81,7 @@ const FIXTURES: [string, Decoder<unknown>][] = [
     }),
   ],
   ["project-update.json", obj<{ ref: string }>({ ref: str })],
+  ["project-value-request.json", rec<string | null>((v) => (v === null ? null : str(v)))],
   ["repository-tree-request.json", obj<{ uri: string; ref: string }>({ uri: str, ref: str })],
   ["execution-create.json", decodeExecutionCreate],
   ["execution.json", decodeExecution],

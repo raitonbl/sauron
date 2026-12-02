@@ -384,12 +384,96 @@ describe("TestProjectParameters", () => {
 
       // Assert
       const rows = [...document.querySelectorAll("tbody tr")].map((r) => r.textContent);
-      expect(rows.slice(0, 2)).toEqual([
-        "environmentWhere the release goes. Used in 3 scenarios.staging",
-        "replicasUsed in 12 scenarios.No shared value. Asked for at each execution.",
+      expect(rows[0]).toStartWith("environmentWhere the release goes. Used in 3 scenarios.");
+      expect(rows[1]).toStartWith("replicasUsed in 12 scenarios.");
+      const environment = screen.getByLabelText("environment") as HTMLSelectElement;
+      expect(environment.value).toBe("staging");
+      expect([...environment.options].map((o) => o.text)).toEqual([
+        "No shared value (default dev)",
+        "dev",
+        "staging",
+        "prod",
       ]);
+      expect((screen.getByLabelText("replicas") as HTMLInputElement).value).toBe("");
+      expect(
+        (screen.getByRole("button", { name: "Save shared values" }) as HTMLButtonElement).disabled,
+      ).toBe(true);
     },
   );
+
+  test.each<[string]>([
+    ["changed values are saved as one patch, a cleared one as null, then read again"],
+  ])("%s", async () => {
+    // Arrange
+    const withValue = [
+      { ...(parameters[0] as (typeof parameters)[number]), value: "staging" },
+      ...parameters.slice(1),
+    ];
+    const saveProjectValues = jest.fn(async () => {});
+    const listProjectParameters = jest.fn(async () => listed(withValue));
+    await open("parameters", clientWith({ saveProjectValues, listProjectParameters }));
+    await screen.findByRole("heading", { name: "Custom types" });
+
+    // Act
+    fireEvent.change(screen.getByLabelText("environment"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("replicas"), { target: { value: " 3 " } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save shared values" }));
+    });
+
+    // Assert
+    expect(saveProjectValues).toHaveBeenCalledWith("ci", { environment: null, replicas: "3" });
+    await waitFor(() => expect(listProjectParameters).toHaveBeenCalledTimes(2));
+  });
+
+  test.each<[string]>([["a refused value is told beside its parameter"]])("%s", async () => {
+    // Arrange
+    const refused = new ApiError(
+      400,
+      decodeApiErrorBody({
+        code: "INVALID_REQUEST",
+        reason: "the values cannot be saved",
+        detail: [{ field: "values.replicas", code: "INVALID_REQUEST", reason: "greater than 5" }],
+      }),
+    );
+    await open(
+      "parameters",
+      clientWith({ saveProjectValues: async () => Promise.reject(refused) }),
+    );
+    await screen.findByRole("heading", { name: "Custom types" });
+
+    // Act
+    fireEvent.change(screen.getByLabelText("replicas"), { target: { value: "9" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save shared values" }));
+    });
+
+    // Assert
+    expect((await screen.findByRole("alert")).textContent).toBe("greater than 5");
+    expect(screen.getByLabelText("replicas").getAttribute("aria-invalid")).toBe("true");
+  });
+
+  test.each<[string, "git" | "local", string]>([
+    [
+      "a Git project's values stay with the clone",
+      "git",
+      "kept with the clone, over the repository's values file",
+    ],
+    [
+      "a local project's values go to its values file",
+      "local",
+      "written to the project's values file",
+    ],
+  ])("%s", async (_name, kind, lead) => {
+    // Arrange
+    const project = kind === "git" ? git : { ...local, name: "ci" };
+
+    // Act
+    await open("parameters", clientWith({ getProject: async () => project }));
+
+    // Assert
+    expect(await screen.findByText(new RegExp(lead.replace(/[.'()]/g, "\\$&")))).toBeDefined();
+  });
 
   test.each<[string]>([["each custom type with its description, examples and schema"]])(
     "%s",

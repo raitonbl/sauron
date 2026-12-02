@@ -56,6 +56,7 @@ func useCaseOptions() fx.Option {
 		useCase(&usecasemock.MockBasedUseCase[projectusecase.BrowseRepositoryRequest, *projectusecase.BrowseRepositoryResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[executionusecase.ListProjectParametersRequest, *executionusecase.ListProjectParametersResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[executionusecase.ListProjectTypesRequest, *executionusecase.ListProjectTypesResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[executionusecase.SaveProjectValuesRequest, *executionusecase.SaveProjectValuesResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[projectusecase.ReadProjectFileRequest, *projectusecase.ReadProjectFileResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]{}),

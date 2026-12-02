@@ -118,6 +118,13 @@ status = "accepted"
 date = "2026-11-18"
 requirements = ["NFR-PRT-001", "NFR-SUP-001"]
 elements = ["ctr.cli", "ctr.webapp", "cmp.run.main", "cmp.run.cmd"]
+
+[[extra.records]]
+id = "ADR-0031"
+status = "accepted"
+date = "2026-12-02"
+requirements = ["REQ-F-020"]
+elements = ["ctr.webapp", "cmp.run.usecase"]
 +++
 
 This page holds the system decisions. Each section below is one decision record: its status and date, its context, the decision, the alternatives considered and its consequences. The decisions that shape how the Sauron CLI works inside are on [the Sauron CLI decisions](@/specification/decisions/sauron-cli.md).
@@ -751,3 +758,33 @@ The build is pinned, static and scanned, and one check gates it:
 - A run's `overview.yaml` holds the CLI's version and commit, so a report names the build that wrote it.
 - The integration tests run on the `linux_amd64` binary that was built and scanned.
 - The macOS binaries are not signed.
+
+## A project's shared values are set in the web app; a Git project's live with Sauron's mark, over its repository's file {#adr-0031}
+
+The web app sets and removes a project's shared parameter values: a local project's in its values file, a Git project's beside the clone's source, where a fetch never resets them and they win over the repository's values file.
+
+### Context
+
+A project's values file holds the non-secret values that prefill every new execution, and a value changed while creating an execution is for that execution only ({{ <ref id="ADR-0013" /> }}). Changing a shared value meant editing the file by hand. A local project is the user's own folder in Sauron's home ({{ <ref id="ADR-0011" /> }}), but a Git project's files belong to its repository: a fetch or a change of ref hard-resets the clone, and Sauron's mark of the clone already holds its source and the description and tag overrides ({{ <ref id="ADR-0012" /> }}). A value is checked against its parameter's type, which the project's own types may define ({{ <ref id="ADR-0014" /> }}).
+
+### Decision
+
+- **The web app sets and removes shared values,** for the parameters the project's scenarios use. Every value is checked against its parameter's type before anything is saved, and a save is all or none.
+- **A local project's values go to its values file,** edited in place so that its comments and order stay, and created when the project has none.
+- **A Git project's values go to Sauron's mark of the clone** and win over the repository's values file, which Sauron never writes. A fetch or a change of ref keeps them, and every reader of the project sees them: the web app's pages, a new execution and a command-line run in the home's clone.
+- **An execution keeps the values it started with.**
+
+[Web app](@/concepts/web-app.md#projects) and [The values file](@/reference/configuration.md#values-file) state the outcome.
+
+### Alternatives considered
+
+**Refusing to edit a Git project's values in the web app:** a shared value would change only by a commit to the repository, which is the friction the feature removes.
+
+**Writing the clone's values file:** the next fetch or change of ref resets it and discards the value, and the clone holds a change the repository never sees.
+
+### Consequences
+
+- A Git project has two sources of shared values, read in order: the ones set in the web app, then the repository's values file, then the index's defaults.
+- A value set in the web app is invisible to the repository and to another machine's clone of it.
+- A local project's values file may be created or rewritten by the web app; a JSON file is rewritten indented.
+- Nothing guards against two web apps on one home writing values at once, as for the rest of the home.

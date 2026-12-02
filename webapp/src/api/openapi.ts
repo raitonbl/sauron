@@ -181,6 +181,33 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/project/{name}/value": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Sets or removes the project's shared values, all or none.
+     * @description Each member names a parameter the parameter list gives for the whole project: a text sets its shared value,
+     *     checked against its schema, and null removes it. Every refused member is in `detail` as `values.<name>`, and
+     *     nothing is saved. A local project's values file is edited in place, keeping its comments, and created as
+     *     `values.yaml` when absent; a Git project's values are kept with Sauron's mark of the clone, over the
+     *     repository's values file. A running execution keeps the values it started with.
+     */
+    patch: operations["saveProjectValues"];
+    trace?: never;
+  };
   "/project/{name}/file": {
     parameters: {
       query?: never;
@@ -619,6 +646,10 @@ export interface components {
       /** @description Values it takes, written as text. */
       examples?: string[];
     };
+    /** @description By parameter name, its shared value as text, or null to remove it. */
+    SaveProjectValuesRequest: {
+      [key: string]: string | null;
+    };
     ProjectParameter: {
       name: string;
       /** @description The scenarios that use it, each outline row counted as a scenario. */
@@ -626,7 +657,7 @@ export interface components {
       schema: components["schemas"]["ParameterSchema"];
       /** @description The index's default, written as text. */
       default?: string;
-      /** @description The values file's value, masked, to prefill the create request's. */
+      /** @description The shared value, masked, to prefill the create request's; a Git project's set in the web app wins over its values file's. */
       value?: string;
       description?: string;
       /** @description Values it takes, written as text. */
@@ -1592,6 +1623,37 @@ export interface operations {
       403: components["responses"]["ForbiddenOrigin"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  saveProjectValues: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveProjectValuesRequest"];
+        "application/merge-patch+json": components["schemas"]["SaveProjectValuesRequest"];
+      };
+    };
+    responses: {
+      /** @description The values are saved. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      415: components["responses"]["UnsupportedMediaType"];
       500: components["responses"]["Internal"];
     };
   };

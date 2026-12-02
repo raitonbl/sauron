@@ -22,6 +22,7 @@ One line per decision, ascending by number; the record holds the detail, its sta
 | ADR-0014 | [A custom type applies where it is defined: the configuration everywhere, a project's to its parameters](https://raitonbl.github.io/sauron/specification/decisions/#adr-0014) | normal |
 | ADR-0015 | [The web API's contract is one hand-written OpenAPI document that the tests hold the samples to](https://raitonbl.github.io/sauron/specification/decisions/#adr-0015) | normal |
 | ADR-0016 | [A verifiable supply chain](https://raitonbl.github.io/sauron/specification/decisions/#adr-0016) | CRITICAL |
+| ADR-0031 | [A project's shared values are set in the web app; a Git project's live with Sauron's mark, over its repository's file](https://raitonbl.github.io/sauron/specification/decisions/#adr-0031) | normal |
 
 ## Sauron CLI
 

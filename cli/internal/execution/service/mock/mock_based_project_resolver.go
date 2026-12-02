@@ -23,3 +23,7 @@ func (m *MockBasedProjectResolver) Checkout(ctx context.Context, name, commit, d
 	src, _ := args.Get(0).(*service.ProjectSource)
 	return src, args.Error(1)
 }
+
+func (m *MockBasedProjectResolver) SaveValues(ctx context.Context, name string, changes []service.ValueChange) error {
+	return m.Called(ctx, name, changes).Error(0)
+}

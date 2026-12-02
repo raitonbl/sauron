@@ -19,6 +19,7 @@ const (
 	addProjectBodyFixture    = "project-add.json"
 	browseBodyFixture        = "repository-tree-request.json"
 	updateProjectBodyFixture = "project-update.json"
+	saveValuesBodyFixture    = "project-value-request.json"
 )
 
 const projectFileText = "Feature: Deploy\n\n  Scenario: The pipeline passes\n    Given a pipeline for \"{{ .Parameters.version }}\"\n"
@@ -266,6 +267,23 @@ func projectRouteCases(t *testing.T) []routeCase {
 			name: "a project's other member changed", method: http.MethodPatch, target: BasePath + "/project/features", body: `{"ref":"release","uri":"x"}`,
 			arrange:    func(*fixtureMocks) {},
 			wantStatus: http.StatusBadRequest, assertBody: invalidRequest(fieldError("uri", appusecase.CodeAttributeNotPatchable, "only ref can be changed")),
+		},
+		{
+			name: "a project's values saved", method: http.MethodPatch, target: BasePath + "/project/features/value", body: string(goldenFile(t, saveValuesBodyFixture)),
+			arrange: func(m *fixtureMocks) {
+				m.SaveValues.On("Execute", mock.Anything, executionusecase.SaveProjectValuesRequest{
+					Project: "features", Values: map[string]*string{"environment": new("staging"), "replicas": new("3"), "region": nil},
+				}).Return(&executionusecase.SaveProjectValuesResult{}, nil).Once()
+			},
+			wantStatus: http.StatusNoContent, assertBody: exactBody(nil),
+		},
+		{
+			name: "a project's value that is not a text", method: http.MethodPatch, target: BasePath + "/project/features/value", body: `{"replicas":3,"on":true,"env":"dev"}`,
+			arrange:    func(*fixtureMocks) {},
+			wantStatus: http.StatusBadRequest, assertBody: invalidRequest(
+				fieldError("values.on", appusecase.CodeInvalidRequest, "a text, or null to remove the value"),
+				fieldError("values.replicas", appusecase.CodeInvalidRequest, "a text, or null to remove the value"),
+			),
 		},
 		{
 			name: "a project patched without a ref", method: http.MethodPatch, target: BasePath + "/project/features", body: `{"ref":1}`,

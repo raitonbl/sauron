@@ -678,6 +678,29 @@ given = "`web.execution_cache.number_of_records` of 0"
 when = "the web app starts"
 then = "it fails with `config: invalid: web.execution_cache.number_of_records 0: must be at least 1`"
 
+[[extra.records]]
+id = "REQ-F-020"
+area = "projects"
+priority = "must"
+
+[[extra.records.criteria]]
+id = "REQ-F-020.1"
+given = "a local project whose values file holds a comment and `environment: dev`"
+when = "you set `environment` to `staging` on its Parameters tab"
+then = "the values file holds `environment: staging` and keeps the comment, and a new execution is prefilled with `staging`"
+
+[[extra.records.criteria]]
+id = "REQ-F-020.2"
+given = "a Git project whose repository's values file holds `environment: dev`"
+when = "you set `environment` to `staging` and then fetch the project"
+then = "the clone's values file is unchanged and a new execution is prefilled with `staging`"
+
+[[extra.records.criteria]]
+id = "REQ-F-020.3"
+given = "a parameter of type integer and another the project's scenarios do not use"
+when = "you save `abc` for the first and any value for the second"
+then = "the save is refused, naming both parameters, and nothing is saved"
+
 +++
 
 Each section below is one functional requirement: its title, the requirement in one sentence, why it is one, and its acceptance criteria, each with an anchor of its own. [Requirements](@/specification/requirements/_index.md) lists every requirement in one table, with its area, its priority and the features that deliver it.
@@ -870,4 +893,14 @@ Operating safely: every execution keeps a report directory in Sauron's home, and
 
 {% <devlab.details summary="Source"> %}
 The exact values are in [`web`](@/reference/configuration.md#web) and [Executions kept](@/concepts/web-app.md#executions-kept).
+{% </devlab.details> %}
+
+## Set a project's shared values in the web app {#req-f-020}
+
+The CLI shall let the user set and remove a project's shared parameter values in the web app, checked against each parameter's type, keeping a local project's in its values file and a Git project's outside its repository.
+
+Values shared by every execution change more often than the scenarios do, and editing a file by hand, or a file a fetch resets, is the friction the web app removes.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Projects](@/concepts/web-app.md#projects) and [The values file](@/reference/configuration.md#values-file).
 {% </devlab.details> %}

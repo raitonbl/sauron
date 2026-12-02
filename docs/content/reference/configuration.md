@@ -308,7 +308,7 @@ Each entry of `parameters` gives the type, the default and the description of a 
 
 ### The values file {#values-file}
 
-`values.yaml` or `values.json`, of `kind: Values`. Its JSON Schema is [values.schema.json](../../api/project/v1/values.schema.json). `spec` maps a parameter's name to a string, a number or a boolean: non-secret values shared by every execution of the project, which prefill a new execution. A value changed for one execution is never written back. A secret never goes in it: the web app shows the file's text with secret values masked.
+`values.yaml` or `values.json`, of `kind: Values`. Its JSON Schema is [values.schema.json](../../api/project/v1/values.schema.json). `spec` maps a parameter's name to a string, a number or a boolean: non-secret values shared by every execution of the project, which prefill a new execution. A value changed for one execution is never written back; the project's [Parameters tab](@/concepts/web-app.md#projects) sets and removes shared values. For a Git project, a value set there wins over the repository's values file and lives outside it. A secret never goes in it: the web app shows the file's text with secret values masked.
 
 ```yaml
 apiVersion: sauron.raitonbl.github.io/v1

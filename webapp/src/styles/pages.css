@@ -2519,6 +2519,7 @@ a.square::before {
 
 /* Projects: Home's cards, a project's page and its tabs */
 .project-card {
+  position: relative;
   flex: 1 1 max(380px, calc(50% - 8px));
   min-width: 0;
   display: flex;
@@ -2528,6 +2529,13 @@ a.square::before {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-l);
+}
+
+/* Above the card's full-card link overlay, so the tags and Open keep their own targets. */
+.project-card .tag-list,
+.project-card .execution-card-actions {
+  position: relative;
+  z-index: 1;
 }
 
 .project-card .execution-card-path {
@@ -2710,6 +2718,18 @@ a.square::before {
 .project-cell-name {
   font-size: 15px;
   font-weight: 700;
+}
+
+.project-parameters .input {
+  width: 100%;
+  max-width: 280px;
+}
+
+.project-values-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
 }
 
 .project-parameter-used {

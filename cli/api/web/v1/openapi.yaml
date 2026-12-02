@@ -324,6 +324,40 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/Internal"
+  /project/{name}/value:
+    parameters:
+      - $ref: "#/components/parameters/projectName"
+    patch:
+      operationId: saveProjectValues
+      summary: Sets or removes the project's shared values, all or none.
+      description: |
+        Each member names a parameter the parameter list gives for the whole project: a text sets its shared value,
+        checked against its schema, and null removes it. Every refused member is in `detail` as `values.<name>`, and
+        nothing is saved. A local project's values file is edited in place, keeping its comments, and created as
+        `values.yaml` when absent; a Git project's values are kept with Sauron's mark of the clone, over the
+        repository's values file. A running execution keeps the values it started with.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveProjectValuesRequest"
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/SaveProjectValuesRequest"
+      responses:
+        "204":
+          description: The values are saved.
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
   /project/{name}/file:
     parameters:
       - $ref: "#/components/parameters/projectName"
@@ -1194,6 +1228,14 @@ components:
           description: Values it takes, written as text.
           items:
             type: string
+    SaveProjectValuesRequest:
+      type: object
+      description: By parameter name, its shared value as text, or null to remove it.
+      minProperties: 1
+      propertyNames:
+        pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
+      additionalProperties:
+        type: [string, "null"]
     ProjectParameter:
       type: object
       additionalProperties: false
@@ -1212,7 +1254,7 @@ components:
           description: The index's default, written as text.
         value:
           type: string
-          description: The values file's value, masked, to prefill the create request's.
+          description: The shared value, masked, to prefill the create request's; a Git project's set in the web app wins over its values file's.
         description:
           type: string
         examples:

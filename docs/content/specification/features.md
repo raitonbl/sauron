@@ -39,8 +39,8 @@ elements = ["ctr.plugin", "cmp.host.registry", "cmp.host.launcher", "cmp.host.cl
 
 [[extra.records]]
 id = "FEAT-06"
-acceptance = ["REQ-F-017.2", "REQ-F-017.4", "REQ-F-018.1", "REQ-F-018.6", "REQ-F-019.1", "REQ-F-019.2", "NFR-SEC-006.3"]
-requirements = ["REQ-F-017", "REQ-F-018", "REQ-F-019", "NFR-SEC-006"]
+acceptance = ["REQ-F-017.2", "REQ-F-017.4", "REQ-F-018.1", "REQ-F-018.6", "REQ-F-019.1", "REQ-F-019.2", "REQ-F-020.2", "NFR-SEC-006.3"]
+requirements = ["REQ-F-017", "REQ-F-018", "REQ-F-019", "REQ-F-020", "NFR-SEC-006"]
 elements = ["ctr.cli", "cmp.run.cmd", "ctr.webapp", "ctr.report"]
 
 +++
@@ -445,6 +445,8 @@ Sauron prints the address and opens it in the default browser. A project is a lo
 ### Behaviour
 
 **Projects live in Sauron's home.** A local project is a folder with an index file in `<home>/projects/`; a Git project is cloned there when you add it, with its URI, a ref and the folder of the repository that holds it ({{ <ref id="REQ-F-017.2" /> }}). Removing a project deletes its executions and its folder, and is refused while one of its executions runs ({{ <ref id="REQ-F-017.4" /> }}). [Projects](@/concepts/projects.md) says how each is added and removed.
+
+**Shared values are set in the web app.** A project's Parameters tab sets or removes the value each parameter takes in every new execution, checked against its type. A local project's go to its values file; a Git project's are kept outside the clone's files, so a fetch keeps them ({{ <ref id="REQ-F-020.2" /> }}).
 
 **An execution runs the selected scenarios.** You start one from a project's page in three steps: its name and the scenarios to run, its parameters, and a confirmation. It runs as `sauron run` does and shows its features, scenarios, steps, logs and traces as they happen ({{ <ref id="REQ-F-018.1" /> }}). An execution of a Git project runs at the commit it was opened on, so a later fetch never changes it ({{ <ref id="REQ-F-018.5" /> }}). One that had not ended when Sauron stopped is `ERRORED` after the restart and is not resumed ({{ <ref id="REQ-F-018.6" /> }}).
 

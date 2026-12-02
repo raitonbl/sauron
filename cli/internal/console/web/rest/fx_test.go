@@ -50,6 +50,7 @@ func TestNewFxOption(t *testing.T) {
 		"GET /api/v1/vocabulary",
 		"PATCH /api/v1/execution/:id",
 		"PATCH /api/v1/project/:name",
+		"PATCH /api/v1/project/:name/value",
 		"POST /api/v1/execution",
 		"POST /api/v1/project",
 		"POST /api/v1/project/:name/fetch",

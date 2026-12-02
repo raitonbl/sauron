@@ -29,6 +29,7 @@ type projectController struct {
 	fetch      appusecase.UseCase[projectusecase.FetchProjectRequest, *projectusecase.FetchProjectResult]
 	parameters appusecase.UseCase[executionusecase.ListProjectParametersRequest, *executionusecase.ListProjectParametersResult]
 	types      appusecase.UseCase[executionusecase.ListProjectTypesRequest, *executionusecase.ListProjectTypesResult]
+	values     appusecase.UseCase[executionusecase.SaveProjectValuesRequest, *executionusecase.SaveProjectValuesResult]
 	file       appusecase.UseCase[projectusecase.ReadProjectFileRequest, *projectusecase.ReadProjectFileResult]
 }
 
@@ -42,11 +43,12 @@ func newProjectController(in struct {
 	Fetch      appusecase.UseCase[projectusecase.FetchProjectRequest, *projectusecase.FetchProjectResult]
 	Parameters appusecase.UseCase[executionusecase.ListProjectParametersRequest, *executionusecase.ListProjectParametersResult]
 	Types      appusecase.UseCase[executionusecase.ListProjectTypesRequest, *executionusecase.ListProjectTypesResult]
+	Values     appusecase.UseCase[executionusecase.SaveProjectValuesRequest, *executionusecase.SaveProjectValuesResult]
 	File       appusecase.UseCase[projectusecase.ReadProjectFileRequest, *projectusecase.ReadProjectFileResult]
 }) *projectController {
 	return &projectController{
 		list: in.List, add: in.Add, get: in.Get, update: in.Update, remove: in.Remove,
-		fetch: in.Fetch, parameters: in.Parameters, types: in.Types, file: in.File,
+		fetch: in.Fetch, parameters: in.Parameters, types: in.Types, values: in.Values, file: in.File,
 	}
 }
 
@@ -73,6 +75,7 @@ func (ctl *projectController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	g.GET("/project/:name/type", handle(ctl.types, bindQuery(v, func(c *gin.Context, q listProjectTypesRequest) executionusecase.ListProjectTypesRequest {
 		return executionusecase.ListProjectTypesRequest{Project: c.Param("name"), Commit: q.Commit, PageRequest: q.asPageRequest()}
 	}), respondList(identity[executionusecase.ProjectType])))
+	g.PATCH("/project/:name/value", handle(ctl.values, ctl.decodeValues, respondNoContent[*executionusecase.SaveProjectValuesResult]()))
 	g.GET("/project/:name/file", handle(ctl.file, bindQuery(v, func(c *gin.Context, q readProjectFileRequest) projectusecase.ReadProjectFileRequest {
 		return projectusecase.ReadProjectFileRequest{Project: c.Param("name"), Commit: q.Commit, Path: q.Path}
 	}), func(c *gin.Context, out *projectusecase.ReadProjectFileResult) error {
@@ -114,4 +117,26 @@ func (ctl *projectController) decodePatch(c *gin.Context) (projectusecase.Update
 		return projectusecase.UpdateProjectRequest{}, &appusecase.Error{Kind: appusecase.ErrorKindInvalid, Code: appusecase.CodeInvalidRequest, Reason: reason, Detail: detail}
 	}
 	return projectusecase.UpdateProjectRequest{Name: c.Param("name"), Ref: ref}, nil
+}
+
+// Each member is a parameter's value as text, or null to remove it; every other member is reported at once.
+func (ctl *projectController) decodeValues(c *gin.Context) (executionusecase.SaveProjectValuesRequest, error) {
+	var members map[string]jsontext.Value
+	if err := decodeJSON(c.Request, &members); err != nil {
+		return executionusecase.SaveProjectValuesRequest{}, err
+	}
+	values := make(map[string]*string, len(members))
+	var detail []appusecase.FieldError
+	for _, key := range slices.Sorted(maps.Keys(members)) {
+		var v *string
+		if json.Unmarshal(members[key], &v) != nil {
+			detail = append(detail, appusecase.InvalidField("values."+key, "a text, or null to remove the value"))
+			continue
+		}
+		values[key] = v
+	}
+	if len(detail) > 0 {
+		return executionusecase.SaveProjectValuesRequest{}, appusecase.InvalidRequest("the values cannot be saved", detail)
+	}
+	return executionusecase.SaveProjectValuesRequest{Project: c.Param("name"), Values: values}, nil
 }

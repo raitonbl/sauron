@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -33,6 +35,8 @@ type projectService struct {
 	// The clone's lock; a field so that a test need not lock a real clone.
 	lock func(ctx context.Context, dir string) (unlock func() error, err error)
 	now  func() time.Time
+	// Serializes SaveValues: a local project has no clone lock, and one server per home is assumed.
+	values sync.Mutex
 }
 
 func newProjectService(cfg config.Configuration, executions execservice.ExecutionService, client git.Client, logger *zap.Logger) *projectService {
@@ -453,7 +457,7 @@ func (s *projectService) lookup(name string) (entry, error) {
 }
 
 // e read through base, the project's folder, a clone or a worktree of it: its sub-path, index and values, with the
-// marker's description and tags over the index's.
+// marker's description and tags over the index's and its values over the values file's.
 func (s *projectService) describe(e entry, base *os.Root, release func() error) (*execservice.ProjectSource, error) {
 	sub := "."
 	if e.SubPath != "" {
@@ -470,6 +474,13 @@ func (s *projectService) describe(e entry, base *os.Root, release func() error) 
 	}
 	if len(e.marker.Tags) > 0 {
 		p.Tags = e.marker.Tags
+	}
+	if len(e.marker.Values) > 0 {
+		p.Values = maps.Clone(p.Values)
+		if p.Values == nil {
+			p.Values = map[string]string{}
+		}
+		maps.Copy(p.Values, e.marker.Values)
 	}
 	return execservice.NewProjectSource(p, content, release), nil
 }

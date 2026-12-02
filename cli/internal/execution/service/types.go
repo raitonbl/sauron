@@ -96,7 +96,7 @@ type ExecutionService interface {
 	RemoveProject(project string, then func() error) error
 }
 
-// Implemented by project's service. Checkout runs under the project's lock (ExecutionSpec.Open), so neither method
+// Implemented by project's service. Checkout runs under the project's lock (ExecutionSpec.Open), so no method
 // calls the ExecutionService: that would deadlock.
 type ProjectResolver interface {
 	// Opens name, a project of home, to read before an execution. A Git project's clone must be at commit
@@ -105,6 +105,16 @@ type ProjectResolver interface {
 	// Opens name to run. A Git project gets a worktree at commit in <dir>/worktree, which outlives Close and is
 	// deleted with dir; a local project's folder is read in place, with no copy, and dir is unused.
 	Checkout(ctx context.Context, name, commit, dir string) (*ProjectSource, error)
+	// Sets name's shared values, all or none: a Git project's in its marker, over its repository's values file; a
+	// local project's in its values file, edited in place and created as values.yaml when absent.
+	SaveValues(ctx context.Context, name string, changes []ValueChange) error
+}
+
+// One shared value: Value sets it, nil removes it. Type is its parameter's (config.TypeString, …), so that a file
+// holds it as a number or a boolean where the type says so.
+type ValueChange struct {
+	Name, Type string
+	Value      *string
 }
 
 type RunPlan struct {

@@ -19,6 +19,8 @@ type Marker struct {
 	Tags        []string `json:"tags,omitempty"`
 	// Written by Add; zero in a marker written before it was recorded.
 	AddedAt time.Time `json:"addedAt,omitzero"`
+	// The shared values set in the web app, as text, by parameter name: over the repository's values file.
+	Values map[string]string `json:"values,omitempty"`
 }
 
 // fs.ErrNotExist when the clone has no marker.
