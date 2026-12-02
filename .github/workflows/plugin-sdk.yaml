@@ -16,7 +16,7 @@ defaults:
 
 jobs:
   lint:
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 15
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
@@ -38,7 +38,7 @@ jobs:
       - run: go mod tidy -diff
 
   test:
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 15
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
@@ -54,7 +54,7 @@ jobs:
 
   # The generated gRPC code must be the committed one. buf runs through `go run`.
   proto:
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 20
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:

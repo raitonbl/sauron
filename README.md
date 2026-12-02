@@ -28,7 +28,7 @@ Run them from the repo root; the root `Makefile` delegates `make <component>/<ta
 
 ## CI
 
-`.github/workflows/ci.yaml` runs once per push, on any branch; a pull request shows the run of its head commit. It filters the changed paths and calls one workflow per module; what each workflow does is in its module's README. `webapp.yaml`, `cli.yaml` and `docs.yaml` are each called twice, once per stage: the check stage (lint, tests, scans) starts at once, and the build stage waits only for what it reads or must not outrun. Every job runs on the self-hosted runners labelled `self-hosted`, `Linux`, `X64`, in a container pinned by digest. A change to a Markdown file alone (`**/*.md`) runs only `docs.yaml`.
+`.github/workflows/ci.yaml` runs once per push, on any branch; a pull request shows the run of its head commit. It filters the changed paths and calls one workflow per module; what each workflow does is in its module's README. `webapp.yaml`, `cli.yaml` and `docs.yaml` are each called twice, once per stage: the check stage (lint, tests, scans) starts at once, and the build stage waits only for what it reads or must not outrun. Every job runs on any runner labelled `Linux`, `X64`, in a container pinned by digest. A change to a Markdown file alone (`**/*.md`) runs only `docs.yaml`.
 
 | A change to | Runs |
 |---|---|

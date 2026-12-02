@@ -30,7 +30,7 @@ permissions:
 jobs:
   check:
     if: inputs.stage != 'build'
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 15
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
@@ -51,7 +51,7 @@ jobs:
   # itself instead of `docker run`. Root, because the image's own user cannot install git and make.
   diagrams:
     if: inputs.stage != 'build'
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 10
     container:
       image: plantuml/plantuml:1.2026.10@sha256:2cf2f097652701319e29b9e6a809e68d4ddb06fbeeb696705c097da8fa6d0507
@@ -71,7 +71,7 @@ jobs:
     # !failure(), not the default success(): in the build stage the checks are skipped, and a
     # skipped need turns success() false.
     if: ${{ !cancelled() && !failure() && inputs.stage != 'check' }}
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 15
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
@@ -96,7 +96,7 @@ jobs:
     # Only a site that was built. !cancelled() keeps GitHub from adding success(), which the
     # checks skipped in the build stage turn false.
     if: ${{ !cancelled() && needs.build.result == 'success' && inputs.deploy && github.ref_name == 'main' }}
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 10
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     concurrency:

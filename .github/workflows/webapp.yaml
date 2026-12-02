@@ -24,7 +24,7 @@ defaults:
 jobs:
   lint:
     if: inputs.stage != 'build'
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 15
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
@@ -47,7 +47,7 @@ jobs:
 
   test:
     if: inputs.stage != 'build'
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 15
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
@@ -74,7 +74,7 @@ jobs:
     # !failure(), not the default success(): in the build stage the checks are skipped, and a
     # skipped need turns success() false.
     if: ${{ !cancelled() && !failure() && inputs.stage != 'check' }}
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 15
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
@@ -109,7 +109,7 @@ jobs:
   # a HIGH or CRITICAL vulnerability fails the job. The SBOM is kept either way.
   scan:
     if: inputs.stage != 'build'
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 15
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:

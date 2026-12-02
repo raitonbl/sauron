@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   guard:
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 10
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     permissions:
@@ -191,7 +191,7 @@ jobs:
   gate:
     if: always()
     needs: [guard, plugin-sdk, webapp-check, webapp-build, cli-check, cli-build, integration-test, docs-check, docs-build]
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
     timeout-minutes: 5
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
