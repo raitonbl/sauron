@@ -100,7 +100,7 @@ Each decision below shapes a step of the sequence above, named after its link.
 
 - {{ <ref id="ADR-0012" /> }}: **The events** announce each step before and after it.
 - {{ <ref id="ADR-0001" /> }}: **The values** go to a step function made from a sentence the core table or a plugin declares; a step no sentence matches errors its scenario.
-- {{ <ref id="ADR-0019" /> }}: **The values** are checked against their placeholders' types, and a custom type comes only from the configuration.
+- {{ <ref id="ADR-0019" /> }}: **The values** are checked against their placeholders' types, and a custom type of a sentence comes only from the configuration.
 - {{ <ref id="ADR-0008" /> }}: **The call** runs in the integration, which the execution service reaches only through the binding contract.
 - {{ <ref id="ADR-0006" /> }}: **The call** lands on the scenario's driver, which pairs the built-in Git host and engine compiled into the CLI.
 - {{ <ref id="ADR-0003" /> }}: **The call** waits and probes as the configuration says, within the scenario's timeout.

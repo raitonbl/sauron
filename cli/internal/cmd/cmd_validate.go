@@ -37,7 +37,6 @@ func newValidateCmd(build config.BuildInfo, o options) *cobra.Command {
 				return asFailure(maskBeforeGraph(cfg, err))
 			}
 			defer func() { err = errors.Join(err, maskBeforeGraph(cfg, src.Close())) }()
-			cfg.Types = src.MergedTypes(cfg.Types)
 			return validate(c.Context(), c.OutOrStdout(), build, cfg, executionusecase.ValidateRequest{Source: src, Scenario: runSource{kind: sourceLocal}.selection(args[0])})
 		},
 	}

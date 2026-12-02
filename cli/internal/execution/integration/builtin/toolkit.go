@@ -33,24 +33,6 @@ import (
 	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 )
 
-// The tools and the providers never see each other: they meet only here, the providers
-// through service.ArtifactSource.
-type Toolkit interface {
-	service.Downloader
-	service.Checksums
-	service.Archives
-	service.Artifacts
-	service.Packages
-	service.Files
-	service.Images
-	service.Commands
-	service.Containers
-	// Undoes what the scenario's steps started, such as its containers.
-	Cleanup(ctx context.Context) error
-}
-
-type ToolkitFactory func(ws *workspace.Workspace, files service.FileState, values service.ValueState, source service.ArtifactSource) Toolkit
-
 // One attempt per call, with retryable errors marked; DownloadAuthorized adds the registry's resolved credential.
 type downloader interface {
 	Download(ctx context.Context, url string, headers []service.Header, w io.Writer) error

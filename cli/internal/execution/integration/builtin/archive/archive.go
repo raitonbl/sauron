@@ -61,31 +61,10 @@ func (e Entry) safeName() (string, error) {
 	return path.Clean(e.Name), nil
 }
 
-type Reader interface {
-	// Calls fn once per entry, in the archive's order. content can be read only during fn's own
-	// call.
-	Walk(fn func(e Entry, content io.Reader) error) error
-	Close() error
-}
-
-type Format interface {
-	Name() string
-	Detect(ctx context.Context, head []byte) bool
-	// A format that inflates reads through LimitInflated(ctx, stream, budget), so an operation never inflates past
-	// its budget nor goes on once ctx is done. The engine bounds its own reads of the entries.
-	Open(ctx context.Context, r io.ReaderAt, size int64, budget *Budget) (Reader, error)
-}
-
 // A Format that can also recognise an archive its head does not show, such as a zip behind a
 // prefix. It is asked only once no format accepts the head.
 type tailDetector interface {
 	DetectFile(ctx context.Context, r io.ReaderAt, size int64) bool
-}
-
-// What it inflates of r draws on the budget, as in Open.
-type StreamFormat interface {
-	Format
-	OpenStream(ctx context.Context, r io.Reader, budget *Budget) (Reader, error)
 }
 
 // Remembers each archive's check, so it belongs to one scenario, whose steps run one at a time: it

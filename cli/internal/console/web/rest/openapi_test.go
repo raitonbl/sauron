@@ -246,6 +246,7 @@ func TestRESTGoldensFollowTheOpenAPIContract(t *testing.T) {
 		{golden: "repository-tree.json", method: http.MethodPost, target: "/repository/tree", status: http.StatusOK},
 		{golden: browseBodyFixture, method: http.MethodPost, target: "/repository/tree", request: true},
 		{golden: "project-parameter-list.json", method: http.MethodGet, target: "/project/features/parameter", status: http.StatusOK},
+		{golden: "project-type-list.json", method: http.MethodGet, target: "/project/features/type", status: http.StatusOK},
 		{golden: "project-file.txt", method: http.MethodGet, target: "/project/features/file?path=deploy.feature", status: http.StatusOK, contentType: contentTypeText},
 		{golden: "configuration.json", method: http.MethodGet, target: "/configuration", status: http.StatusOK},
 		{golden: createBodyFixture, method: http.MethodPost, target: "/execution", request: true},

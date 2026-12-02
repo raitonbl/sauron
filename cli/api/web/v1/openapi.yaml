@@ -252,13 +252,12 @@ paths:
       - $ref: "#/components/parameters/projectName"
     get:
       operationId: listProjectParameters
-      summary: The parameters the project's scenarios use, sorted by name, and the custom types its index defines.
+      summary: The parameters the project's scenarios use, sorted by name.
       description: |
         Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
         are expanded, with the number of scenarios that use it, typed as the project's index declares it. A name the
         index declares and no scenario uses is left out. A feature file, a dynamic value or an index that cannot be read
-        is skipped: validation reports it. `offset`, `limit` and the count headers apply to `parameter` only; `type`
-        always holds every custom type of the index.
+        is skipped: validation reports it.
       parameters:
         - $ref: "#/components/parameters/commit"
         - $ref: "#/components/parameters/scenario"
@@ -275,9 +274,46 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ProjectParameterList"
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProjectParameter"
         "400":
           $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /project/{name}/type:
+    parameters:
+      - $ref: "#/components/parameters/projectName"
+    get:
+      operationId: listProjectTypes
+      summary: The custom types the project's index defines, sorted by name.
+      description: |
+        Types that apply to the project's parameters only and win there over the configuration's type of the same
+        name. An index that cannot be read defines none: validation reports it.
+      parameters:
+        - $ref: "#/components/parameters/commit"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The types.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProjectType"
         "403":
           $ref: "#/components/responses/ForbiddenOrigin"
         "404":
@@ -1139,23 +1175,8 @@ components:
           type: array
           items:
             type: string
-    ProjectParameterList:
-      type: object
-      additionalProperties: false
-      required: [parameter, type]
-      properties:
-        parameter:
-          type: array
-          description: The page of parameters.
-          items:
-            $ref: "#/components/schemas/ProjectParameter"
-        type:
-          type: array
-          description: Every custom type the project's index defines, sorted by name; empty when it defines none.
-          items:
-            $ref: "#/components/schemas/ProjectType"
     ProjectType:
-      description: A custom type of the project's index, which wins over the configuration's type of that name.
+      description: A custom type of the project's index, which applies to the project's parameters only and wins there over the configuration's type of that name.
       type: object
       additionalProperties: false
       required: [name, schema]

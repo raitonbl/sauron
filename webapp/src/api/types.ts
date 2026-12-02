@@ -25,7 +25,6 @@ export type ValidationFeature = Schemas["ValidateFeature"];
 export type Validation = Schemas["ValidateResult"];
 export type ProjectParameter = Schemas["ProjectParameter"];
 export type ProjectType = Schemas["ProjectType"];
-export type ProjectParameterList = Schemas["ProjectParameterList"];
 export type ProjectKind = Schemas["ProjectFields"]["kind"];
 export type Project = Schemas["ProjectResource"];
 // Home's card: the project with its latest execution and how many of its executions run.

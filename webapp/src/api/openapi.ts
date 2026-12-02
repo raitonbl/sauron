@@ -142,14 +142,37 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The parameters the project's scenarios use, sorted by name, and the custom types its index defines.
+     * The parameters the project's scenarios use, sorted by name.
      * @description Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
      *     are expanded, with the number of scenarios that use it, typed as the project's index declares it. A name the
      *     index declares and no scenario uses is left out. A feature file, a dynamic value or an index that cannot be read
-     *     is skipped: validation reports it. `offset`, `limit` and the count headers apply to `parameter` only; `type`
-     *     always holds every custom type of the index.
+     *     is skipped: validation reports it.
      */
     get: operations["listProjectParameters"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/project/{name}/type": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The custom types the project's index defines, sorted by name.
+     * @description Types that apply to the project's parameters only and win there over the configuration's type of the same
+     *     name. An index that cannot be read defines none: validation reports it.
+     */
+    get: operations["listProjectTypes"];
     put?: never;
     post?: never;
     delete?: never;
@@ -588,13 +611,7 @@ export interface components {
       description?: string;
       tags?: string[];
     };
-    ProjectParameterList: {
-      /** @description The page of parameters. */
-      parameter: components["schemas"]["ProjectParameter"][];
-      /** @description Every custom type the project's index defines, sorted by name; empty when it defines none. */
-      type: components["schemas"]["ProjectType"][];
-    };
-    /** @description A custom type of the project's index, which wins over the configuration's type of that name. */
+    /** @description A custom type of the project's index, which applies to the project's parameters only and wins there over the configuration's type of that name. */
     ProjectType: {
       name: string;
       schema: components["schemas"]["ParameterSchema"];
@@ -1019,7 +1036,7 @@ export interface components {
     parameter: {
       /** @description The placeholder as written between its braces. */
       name: string;
-      /** @description Its type: a name in spec.types, or enum:<choices> for the enum type. Any other name is a type defined per project: a project's index defines it. */
+      /** @description Its type: a name in spec.types, or enum:<choices> for the enum type. */
       type: string;
     };
     column: {
@@ -1111,7 +1128,7 @@ export interface components {
         parameter: {
           /** @description The placeholder as written between its braces. */
           name: string;
-          /** @description Its type: a name in spec.types, or enum:<choices> for the enum type. Any other name is a type defined per project: a project's index defines it. */
+          /** @description Its type: a name in spec.types, or enum:<choices> for the enum type. */
           type: string;
         };
         block: {
@@ -1528,10 +1545,49 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProjectParameterList"];
+          "application/json": components["schemas"]["ProjectParameter"][];
         };
       };
       400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  listProjectTypes: {
+    parameters: {
+      query?: {
+        /**
+         * @description The commit New execution's fetch answered; a Git project's clone no longer at it is refused with
+         *     `COMMIT_CHANGED`. Absent reads the clone as it is; a local project ignores it.
+         */
+        commit?: components["parameters"]["commit"];
+        /** @description How many items to skip. */
+        offset?: components["parameters"]["offset"];
+        /** @description How many items to return at most; all of them when absent. */
+        limit?: components["parameters"]["limit"];
+      };
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The types. */
+      200: {
+        headers: {
+          "X-Total-Count": components["headers"]["X-Total-Count"];
+          "X-Result-Count": components["headers"]["X-Result-Count"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectType"][];
+        };
+      };
       403: components["responses"]["ForbiddenOrigin"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];

@@ -52,14 +52,15 @@ func ReadIndex(name string, data []byte, types map[string]Type) (Index, error) {
 	errs = append(errs, err)
 	index.Types, err = typesMember(spec)
 	errs = append(errs, err)
-	merged := maps.Clone(types)
+	// A project's types apply to its parameters only, over the configuration's.
+	parameterTypes := maps.Clone(types)
 	if len(index.Types) > 0 {
-		if merged == nil {
-			merged = map[string]Type{}
+		if parameterTypes == nil {
+			parameterTypes = map[string]Type{}
 		}
-		maps.Copy(merged, index.Types)
+		maps.Copy(parameterTypes, index.Types)
 	}
-	index.Parameters, err = parametersMember(spec, merged)
+	index.Parameters, err = parametersMember(spec, parameterTypes)
 	errs = append(errs, err)
 	if err := errors.Join(errs...); err != nil {
 		return Index{}, err

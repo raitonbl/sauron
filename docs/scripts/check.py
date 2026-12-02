@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The docs checker: rules R1 to R19 of the plan, over content/, data/glossary.toml, config.toml, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
+"""The docs checker: rules R1 to R20 of the plan, over content/, data/glossary.toml, config.toml, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
 
 Prints "R<n> <file>: <message>" per violation and exits 1 on any; --list-ids prints every defined ID.
 Python 3.11+, standard library only.
@@ -1482,9 +1482,23 @@ def r19(site: Site) -> Iterator[Finding]:
                 yield SITE_STYLES, f"{prop} of @mixin {name} is {value}, {APP_TOKENS} has {app[selector][prop]}"
 
 
+# --- R20: one record per ADR number --------------------------------------------------------------------
+
+ADR_FILE = re.compile(r"(\d{4})-.+\.md")
+
+
+def r20(site: Site) -> Iterator[Finding]:
+    """A record ID the site defines has no docs/adr/NNNN-*.md file: adr/ holds only records never published."""
+    unpublished = {m.group(1): f.name for f in sorted((site.root / "adr").glob("*.md")) if (m := ADR_FILE.fullmatch(f.name))}
+    for p, record in record_pairs(site.by_kind("adr")):
+        number = str(record.get("id", "")).removeprefix("ADR-")
+        if number in unpublished:
+            yield p.file, f"{record['id']} is also adr/{unpublished[number]}: a number has one record, so rewrite a published one in place"
+
+
 RULES: dict[str, Callable[..., Iterator[Finding]]] = {
     f"R{i}": rule
-    for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19), start=1)
+    for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19, r20), start=1)
 }
 COMPLETE_ONLY = ("R4",)  # features arrive after the requirements they list
 
@@ -1500,7 +1514,7 @@ def run(root: Path, only: list[str] | None = None, complete: bool = False) -> li
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R19.")
+    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R20.")
     parser.add_argument("--only", help="comma-separated rules to run, e.g. R5,R6")
     parser.add_argument("--list-ids", action="store_true", help="print every defined ID, one per line, and exit")
     parser.add_argument("--complete", action="store_true", help=f"also run {', '.join(COMPLETE_ONLY)}: every requirement is delivered by a feature, control or ADR")

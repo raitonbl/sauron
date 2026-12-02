@@ -64,16 +64,3 @@ func (p Project) ParameterValues(given map[string]string) map[string]string {
 	}
 	return out
 }
-
-// The configuration's types with the project's over them.
-func (p Project) MergedTypes(configured map[string]config.Type) map[string]config.Type {
-	if len(p.Types) == 0 {
-		return maps.Clone(configured)
-	}
-	out := maps.Clone(configured)
-	if out == nil {
-		out = map[string]config.Type{}
-	}
-	maps.Copy(out, p.Types)
-	return out
-}

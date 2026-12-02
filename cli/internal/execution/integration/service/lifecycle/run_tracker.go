@@ -19,28 +19,6 @@ var (
 	errNotYet            = watch.NotYet("no workflow found yet")
 )
 
-type RunCandidate[ID comparable] struct {
-	ID   ID
-	Name string
-	URL  string
-}
-
-// The errors of a RunRecorder carry the provider's prefix.
-type RunRecorder[ID comparable] interface {
-	// It fails when no run can be found at all, such as before the scenario named its
-	// project.
-	Require() error
-	// Notes a run the scenario caused, for cleanup.
-	Record(id ID)
-}
-
-// For a Git engine, whose runs Git events cause.
-type RunFinder[ID comparable, Query any] interface {
-	RunRecorder[ID]
-	QueryFor(ref step.GitRef) Query
-	Find(ctx context.Context, t Query) ([]RunCandidate[ID], error)
-}
-
 type NoQuery struct{}
 
 type RunTracker[ID comparable, Query any] struct {

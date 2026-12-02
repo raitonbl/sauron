@@ -571,11 +571,9 @@ func TestGrpcRegistryDefinitions(t *testing.T) {
 			},
 		},
 		{
-			name:     "a custom placeholder the configuration does not define is kept: a project may define it",
+			name:     "a custom placeholder no configuration defines refuses the plugin",
 			launched: []launchedPlugin{{alias: "deployer", sentences: []extension.Capability{deploy}}},
-			want: []integration.SentenceDefinition{
-				{Keyword: "Then", Text: `deploy to {environment}`, Description: "Deploys.", Example: `deploy to "prod"`, Source: "deployer"},
-			},
+			wantMsg:  `plugin "deployer": sentence "deploy to {environment}": runtime: "deploy to {environment}": {environment} is a type no configuration defines`,
 		},
 		{
 			name:     "a parameter type Sauron cannot capture",

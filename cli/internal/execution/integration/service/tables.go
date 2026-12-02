@@ -40,26 +40,6 @@ var (
 
 var sha256HexPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-type Variable struct {
-	Name, Value string
-}
-
-// An empty cell of a JobRow is the zero value and is not checked.
-type JobRow struct {
-	Name      string
-	RunsAfter []string
-	Stage     string
-	Start     StartMode
-	Status    Status
-}
-
-// A nil Size and an empty SHA256 are not checked.
-type EntryRow struct {
-	Glob   step.Glob
-	Size   *step.Size
-	SHA256 string
-}
-
 func readRows[T any](t step.Table, columns []step.Column, rowKind string, build func(step.Row) (T, error)) ([]T, error) {
 	rows, err := t.Read(columns...)
 	if err != nil {

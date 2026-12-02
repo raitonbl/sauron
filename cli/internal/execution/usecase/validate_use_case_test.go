@@ -65,7 +65,6 @@ func catalogOf(checks map[string]error) *integrationmock.MockBasedSentenceCatalo
 		catalog.On("Check", text).Return(err)
 	}
 	catalog.On("Check", mock.Anything).Return(nil).Maybe()
-	catalog.On("UndefinedTypes", mock.Anything).Return(nil).Maybe()
 	return catalog
 }
 
@@ -514,69 +513,6 @@ func TestValidateUseCaseReportsTheIndexAndTheValues(t *testing.T) {
 			assert.Equal(t, tt.want, got.Feature[1:])
 			valid := !slices.ContainsFunc(tt.want, func(f ValidateFeature) bool { return len(f.Problem) > 0 })
 			assert.Equal(t, valid, got.Valid())
-		})
-	}
-}
-
-// Every scenario deselected but a.feature's, which holds no problem: an undefined type still fails the project.
-func TestValidateUseCaseFailsAProjectWithAnUndefinedType(t *testing.T) {
-	types := map[string]config.Type{"stage": {Type: config.TypeString}}
-	tagged := []integration.UndefinedType{{Sentence: "a release {version}", Type: "version"}, {Sentence: "a deploy to {region}", Type: "region"}}
-	// In the catalog's order.
-	reasons := []ValidateProblem{
-		{Type: problemInvalidIndex, Reason: `sentence "a release {version}" names {version}, a type neither the project nor the configuration defines`},
-		{Type: problemInvalidIndex, Reason: `sentence "a deploy to {region}" names {region}, a type neither the project nor the configuration defines`},
-	}
-	tests := []struct {
-		name      string
-		project   model.Project
-		undefined []integration.UndefinedType
-		want      []ValidateFeature
-	}{
-		{name: "every type defined", project: model.Project{Name: "smoke", IndexFile: "index.yaml", Types: types}, want: []ValidateFeature{{Path: "smoke/index.yaml", Selected: true}}},
-		{
-			name: "on the project's index", project: model.Project{Name: "smoke", IndexFile: "index.json", Types: types}, undefined: tagged,
-			want: []ValidateFeature{{Path: "smoke/index.json", Selected: true, Problem: reasons}},
-		},
-		{
-			name: "on index.yaml when the project has no index", project: model.Project{Name: "smoke"}, undefined: tagged[:1],
-			want: []ValidateFeature{{Path: "smoke/index.yaml", Selected: true, Problem: reasons[:1]}},
-		},
-		{
-			name: "beside the index's own problems", undefined: tagged[:1],
-			project: model.Project{Name: "smoke", IndexFile: "index.yaml", Problems: map[string]error{"index.yaml": errors.New(`parameter "a": unknown keywords color`)}},
-			want: []ValidateFeature{{Path: "smoke/index.yaml", Selected: true, Problem: []ValidateProblem{
-				{Type: problemInvalidIndex, Reason: `parameter "a": unknown keywords color`}, reasons[0],
-			}}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			dir := t.TempDir()
-			writeFiles(t, dir, map[string]string{
-				"smoke/a.feature": "Feature: A\n  Scenario: S\n    Given a\n",
-				"smoke/b.feature": "Feature: B\n  Scenario: S\n    Given the moon is full\n",
-			})
-			root, err := os.OpenRoot(filepath.Join(dir, "smoke"))
-			require.NoError(t, err)
-			src := service.NewProjectSource(tt.project, root, nil)
-			t.Cleanup(func() { _ = src.Close() })
-			discovery, parser := featureServices(t)
-			catalog := &integrationmock.MockBasedSentenceCatalog{}
-			catalog.On("UndefinedTypes", tt.project.Types).Return(tt.undefined).Once()
-			catalog.On("Check", "the moon is full").Return(integration.ErrUndefinedStep)
-			catalog.On("Check", mock.Anything).Return(nil)
-
-			// Act
-			got, err := newTestValidateUseCase(parser, discovery, catalog, new(config.SecretMask), nil).Execute(t.Context(), ValidateRequest{Source: src, Scenario: []string{"a.feature"}})
-
-			// Assert
-			require.NoError(t, err)
-			catalog.AssertExpectations(t)
-			require.Len(t, got.Feature, 2+len(tt.want))
-			assert.Equal(t, tt.want, got.Feature[2:])
-			assert.Equal(t, len(tt.undefined) == 0, got.Valid())
 		})
 	}
 }

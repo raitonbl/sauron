@@ -62,8 +62,7 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 				return asFailure(maskBeforeGraph(cfg, err))
 			}
 			defer func() { err = errors.Join(err, maskBeforeGraph(cfg, src.Close())) }()
-			// Before the graph is built: the plugins declare their sentences with the types, the scenarios read the parameters.
-			cfg.Types = src.MergedTypes(cfg.Types)
+			// Before the graph is built: the scenarios read the parameters.
 			cfg.Parameters = src.ParameterValues(cfg.Parameters)
 			req := executionusecase.RunRequest{Path: args[0], Source: src, Scenario: source.selection(args[0]), Name: name}
 			if len(args) == 2 {

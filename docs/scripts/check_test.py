@@ -924,6 +924,14 @@ class TestRules(unittest.TestCase):
             self.tree.replace(tokens, "--surface: #17140f;", "--surface: #17140f;\n  --surface-9: #000;")
             self.assertEqual(self.run_rules(["R19"]), [])
 
+    def test_r20(self):
+        self.tree.write("adr/0001-x.md", "# ADR-0001\n")
+        self.assertFires("R20", SYSTEM_DECISIONS, "ADR-0001 is also adr/0001-x.md")
+        with self.subTest("a number only the unpublished home holds passes"):
+            self.setUp()
+            self.tree.write("adr/0099-x.md", "# ADR-0099\n")
+            self.assertEqual(self.run_rules(["R20"]), [])
+
     def test_r11(self):
         story = "content/concepts/overview.md"
         for word in ("TODO", "TBD", "Lorem ipsum"):
@@ -1630,14 +1638,14 @@ class TestCommand(unittest.TestCase):
 
     def test_only_rejects_an_unknown_rule(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
-            self.main("--only", "R20")
+            self.main("--only", "R21")
         self.assertEqual(raised.exception.code, 2)
 
     def test_only_accepts_the_last_rules(self):
-        self.assertEqual(self.main("--only", "R12,R13,R14,R15,R16,R17,R18,R19"), (0, ""))
+        self.assertEqual(self.main("--only", "R12,R13,R14,R15,R16,R17,R18,R19,R20"), (0, ""))
 
-    def test_there_are_nineteen_rules(self):
-        self.assertEqual(list(check.RULES), [f"R{i}" for i in range(1, 20)])
+    def test_there_are_twenty_rules(self):
+        self.assertEqual(list(check.RULES), [f"R{i}" for i in range(1, 21)])
 
     def test_only_r4_needs_complete(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:

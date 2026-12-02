@@ -10,7 +10,8 @@ import {
   decodePlugin,
   decodeProject,
   decodeProjectItem,
-  decodeProjectParameterList,
+  decodeProjectParameter,
+  decodeProjectType,
   decodeRepositoryTree,
   decodeScenario,
   decodeScenarioSummary,
@@ -90,7 +91,8 @@ export type ApiClient = {
   // A Git project's clone is fetched at its ref; the commit it answers is the one every later
   // request of a run names. A local project answers none.
   fetchProject(name: string): Promise<FetchResult>;
-  listProjectParameters(name: string, query?: SelectionQuery): Promise<ProjectParameters>;
+  listProjectParameters(name: string, query?: SelectionQuery): Promise<Listed<ProjectParameter>>;
+  listProjectTypes(name: string, commit?: string): Promise<Listed<ProjectType>>;
   readProjectFile(name: string, path: string, commit?: string): Promise<string>;
   browseRepository(uri: string, ref: string): Promise<RepositoryTree>;
   validate(body: ValidateRequest): Promise<Validation>;
@@ -111,9 +113,6 @@ export type ApiClient = {
   listLog(id: string, scenarioId: string, offset: number, limit: number): Promise<Listed<LogEntry>>;
   getTrace(id: string, scenarioId: string): Promise<Trace>;
 };
-
-// The page of parameters, and every custom type of the project's index (not paged).
-export type ProjectParameters = Listed<ProjectParameter> & { types: ProjectType[] };
 
 // What a run reads: the commit a Git project is pinned at, and the scenarios it was given.
 export interface SelectionQuery {
@@ -236,20 +235,13 @@ export function createApiClient(fetchFn: FetchFn = fetch): ApiClient {
       await send(project(name), { method: "DELETE" });
     },
     fetchProject: (name) => get(project(name, "fetch"), decodeFetchResult, { method: "POST" }),
-    listProjectParameters: async (name, query = {}) => {
-      const path = withQuery(project(name, "parameter"), {
-        commit: query.commit,
-        scenario: query.scenario,
-      });
-      const { value, response } = await read(path, decodeProjectParameterList);
-      return {
-        items: value.parameter,
-        types: value.type,
-        totalCount: count(response, "X-Total-Count", value.parameter.length),
-        resultCount: count(response, "X-Result-Count", value.parameter.length),
-        ...eventIdOf(response),
-      };
-    },
+    listProjectParameters: (name, query = {}) =>
+      list(
+        withQuery(project(name, "parameter"), { commit: query.commit, scenario: query.scenario }),
+        decodeProjectParameter,
+      ),
+    listProjectTypes: (name, commit) =>
+      list(withQuery(project(name, "type"), { commit }), decodeProjectType),
     readProjectFile: async (name, path, commit) => {
       const response = await send(withQuery(project(name, "file"), { path, commit }));
       return response.text();

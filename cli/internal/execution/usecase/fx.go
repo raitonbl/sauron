@@ -23,6 +23,7 @@ func NewFxOption() fx.Option {
 		newReadScenarioTraceUseCase,
 		newListPluginsUseCase,
 		newListProjectParametersUseCase,
+		newListProjectTypesUseCase,
 		func() service.APIEventEncoder { return encodeExecutionChange },
 		newRunUseCase,
 	)

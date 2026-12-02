@@ -33,38 +33,10 @@ func MergeRequestTitle(source, target string) string {
 	return "Sauron: " + source + " into " + target
 }
 
-// The errors of a WorktreeHost carry the provider's prefix.
-type WorktreeHost interface {
-	RequireProject() error
-	BranchExists(ctx context.Context, name string) (bool, error)
-	MergeRequest(ctx context.Context, id int64) (MergeRequest, error)
-	OpenMergeRequest(ctx context.Context, source, target string) (MergeRequest, error)
-	Read(ctx context.Context, path, ref string) (File, error)
-	// When start is not empty, branch is new: the host creates it from start with the
-	// commit.
-	Commit(ctx context.Context, branch, start, message string, changes []Change) (Commit, error)
-}
-
 // For a host whose commit must know whether each staged file exists and in which version,
 // such as GitLab's create and update actions guarded by the file's last commit.
 type worktreeStater interface {
 	Stat(ctx context.Context, path, ref string) (File, error)
-}
-
-type File struct {
-	Exists bool
-	// Empty for Stat.
-	Content string
-	// For a host that guards its commits, such as GitLab's last commit ID; empty otherwise.
-	Version string
-}
-
-type Change struct {
-	Path    string
-	Content string
-	// The file as it was when first staged: a later change to the file keeps them.
-	Exists  bool
-	Version string
 }
 
 type MergeRequest struct {
@@ -77,14 +49,6 @@ type MergeRequest struct {
 	// Read only after OpenMergeRequest; OpenedAt is by the host's clock.
 	HeadSHA  string
 	OpenedAt time.Time
-}
-
-type Commit struct {
-	SHA string
-	// The commit's page on the host.
-	URL string
-	// By the host's clock.
-	At time.Time
 }
 
 // It holds one scenario's state: every scenario gets a new value.

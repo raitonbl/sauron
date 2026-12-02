@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"errors"
 	"os"
 	"sync"
@@ -39,20 +38,3 @@ func (s *ProjectSource) Close() error {
 	})
 	return s.err
 }
-
-// Implemented by project's service. Checkout runs under the project's lock (ExecutionSpec.Open), so neither method
-// calls the ExecutionService: that would deadlock.
-type ProjectResolver interface {
-	// Opens name, a project of home, to read before an execution. A Git project's clone must be at commit
-	// (ErrCommitChanged otherwise); commit "" reads it at its current HEAD, which Commit then reports.
-	Open(ctx context.Context, name, commit string) (*ProjectSource, error)
-	// Opens name to run. A Git project gets a worktree at commit in <dir>/worktree, which outlives Close and is
-	// deleted with dir; a local project's folder is read in place, with no copy, and dir is unused.
-	Checkout(ctx context.Context, name, commit, dir string) (*ProjectSource, error)
-}
-
-var (
-	ErrProjectNotFound = errors.New("service: no such project")
-	ErrProjectRunning  = errors.New("service: an execution of the project runs")
-	ErrCommitChanged   = errors.New("service: the project was fetched again: its clone is no longer at that commit")
-)

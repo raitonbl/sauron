@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import type { ApiClient } from "../api/client";
-import type { Project, ProjectType } from "../api/types";
+import type { Project } from "../api/types";
 import { ErrorNotice } from "../components/error-notice";
 import { useResource } from "../hooks/use-resource";
 import { plural } from "../lib/format";
@@ -72,12 +72,16 @@ export function ProjectParameters({ client, project }: ProjectParametersProps): 
           </tbody>
         </table>
       )}
-      {parameters.status === "ready" && <CustomTypes types={parameters.value.types} />}
+      <CustomTypes client={client} project={project} />
     </section>
   );
 }
 
-function CustomTypes({ types }: { types: ProjectType[] }): JSX.Element {
+function CustomTypes({ client, project }: ProjectParametersProps): JSX.Element {
+  const resource = useResource(`types:${project.name}`, () =>
+    client.listProjectTypes(project.name),
+  );
+  const types = resource.status === "ready" ? resource.value.items : [];
   return (
     <section className="project-panel" aria-labelledby="types-title">
       <div className="project-panel-head">
@@ -88,9 +92,14 @@ function CustomTypes({ types }: { types: ProjectType[] }): JSX.Element {
           Defined in the index. A type here wins over the configuration's type of the same name.
         </p>
       </div>
-      {types.length === 0 ? (
+      <div role="status">
+        {resource.status === "loading" && <p className="muted">Loading the custom types…</p>}
+        {resource.status === "failed" && <ErrorNotice error={resource.error} alert={false} />}
+      </div>
+      {resource.status === "ready" && types.length === 0 && (
         <p className="muted">This project's index defines no custom type.</p>
-      ) : (
+      )}
+      {types.length > 0 && (
         <table className="project-parameters">
           <thead>
             <tr>

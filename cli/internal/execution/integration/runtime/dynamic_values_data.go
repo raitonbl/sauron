@@ -14,13 +14,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-type DynamicValueSource interface {
-	Snapshot() map[string]any
-	GitRef() (step.GitRef, bool)
-	Workflow() (step.Workflow, bool)
-	Files() map[string]string
-}
-
 type DynamicValueField struct {
 	// Such as .Git.Branch; a segment in angle brackets, such as <name>, stands for any key of its map.
 	Path        string

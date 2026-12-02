@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,9 +19,6 @@ type Declaration struct {
 	types           []ParameterType
 	literalMatchers []*regexp.Regexp
 	matcher         *regexp.Regexp
-	// Wraps ErrUndefinedType: the sentence names a type only a project may define. Check lets it pass, the catalog's
-	// UndefinedTypes refusing the project as a whole; a step that runs it all the same fails with it.
-	undefined error
 }
 
 func Declare(e expression.Expression, types ParameterTypes) (Declaration, error) {
@@ -34,11 +30,7 @@ func Declare(e expression.Expression, types ParameterTypes) (Declaration, error)
 	b.WriteString("^")
 	for i, p := range e.Parameters {
 		t, err := types.lookup(p)
-		if errors.Is(err, ErrUndefinedType) {
-			// Captures as a string does: whatever the type's base, its values are among them.
-			t = builtinByName["string"]
-			d.undefined = cmp.Or(d.undefined, fmt.Errorf("runtime: %q: %w", e.Text, err))
-		} else if err != nil {
+		if err != nil {
 			return Declaration{}, fmt.Errorf("runtime: %q: %w", e.Text, err)
 		}
 		if p.Quoted && !t.quotable {
@@ -93,9 +85,6 @@ func (d Declaration) value(i int, raw string, fill filler) (any, error) {
 }
 
 func (d Declaration) values(ctx context.Context, captures []string, block any, resolve Resolver) ([]any, error) {
-	if d.undefined != nil {
-		return nil, d.undefined
-	}
 	var fill filler
 	if resolve != nil {
 		fill = func(text string) (string, error) { return resolve(ctx, text) }

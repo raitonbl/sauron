@@ -63,8 +63,7 @@ type VocabularySentence struct {
 	Block      *VocabularyBlock      `json:"block,omitempty" yaml:"block,omitempty"`
 }
 
-// Name and Type are both the placeholder as written between its braces: a name in Types, or enum:<choices>. Any
-// other Type is a custom type no configuration defines, read as "type defined per project" (ADR-0019).
+// Name and Type are both the placeholder as written between its braces: a name in Types, or enum:<choices>.
 type VocabularyParameter struct {
 	Name string `json:"name" yaml:"name"`
 	Type string `json:"type" yaml:"type"`

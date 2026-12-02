@@ -153,26 +153,6 @@ func TestListProjectParametersUseCase(t *testing.T) {
 			}}, 1),
 		},
 		{
-			name:  "the index's custom types, by name, whether a parameter uses them or not",
-			files: oneEnv,
-			project: model.Project{Types: map[string]config.Type{
-				"stage":   {Type: config.TypeString, Enum: []any{"dev", "prod"}, Description: "A stage.", Examples: []any{"dev"}},
-				"version": {Type: config.TypeString, Pattern: "^[0-9.]+$"},
-			}},
-			want: parametersPage([]ProjectParameter{{Name: "env", NumberOfScenarios: 1, Schema: text}}, 1,
-				ProjectType{Name: "stage", Schema: ParameterSchema{Type: config.TypeString, Enum: []any{"dev", "prod"}}, Description: "A stage.", Examples: []string{"dev"}},
-				ProjectType{Name: "version", Schema: ParameterSchema{Type: config.TypeString, Pattern: "^[0-9.]+$"}},
-			),
-		},
-		{
-			name:    "the custom types' texts masked",
-			files:   oneEnv,
-			project: model.Project{Types: map[string]config.Type{"env": secretEnv["env"].Type}},
-			want: parametersPage([]ProjectParameter{{Name: "env", NumberOfScenarios: 1, Schema: text}}, 1,
-				ProjectType{Name: "env", Schema: ParameterSchema{Type: config.TypeString, Enum: []any{"dev", "***"}, Pattern: "^(dev|***)$"}, Description: "Not ***.", Examples: []string{"***"}},
-			),
-		},
-		{
 			name:  "a page",
 			files: map[string]string{"features/release.feature": parametersFeature},
 			page:  appusecase.PageRequest{Offset: 1, Limit: 1},
@@ -199,8 +179,8 @@ func TestListProjectParametersUseCase(t *testing.T) {
 	}
 }
 
-func parametersPage(items []ProjectParameter, total int, types ...ProjectType) *ListProjectParametersResult {
-	return &ListProjectParametersResult{Page: appusecase.Page[ProjectParameter]{Items: items, Total: total}, Types: types}
+func parametersPage(items []ProjectParameter, total int) *ListProjectParametersResult {
+	return &ListProjectParametersResult{Items: items, Total: total}
 }
 
 func TestListProjectParametersUseCaseOpensTheAPIsProject(t *testing.T) {

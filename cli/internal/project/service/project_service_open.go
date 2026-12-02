@@ -18,8 +18,8 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/project/service/git"
 )
 
-// The command line's: cmd calls them before its graph exists, so that the project's types reach the configuration
-// before the plugins declare their sentences.
+// The command line's: cmd calls them before its graph exists, so that the project's values reach the configuration
+// before the scenarios read them.
 
 // A folder (a local project; its index is optional on the command line), or a .feature file: its folder as a
 // project with Name "" and no index read.

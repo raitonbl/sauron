@@ -21,7 +21,6 @@ import {
   type ProjectItem,
   type ProjectKind,
   type ProjectParameter,
-  type ProjectParameterList,
   type ProjectType,
   type RepositoryFolder,
   type RepositoryTree,
@@ -167,12 +166,6 @@ export const decodeProjectType: Decoder<ProjectType> = obj<ProjectType>({
   schema: parameterSchema,
   description: opt(str),
   examples: opt(arr(str)),
-});
-
-// The parameters response: the page of parameters and every custom type of the index.
-export const decodeProjectParameterList: Decoder<ProjectParameterList> = obj<ProjectParameterList>({
-  parameter: arr(decodeProjectParameter),
-  type: arr(decodeProjectType),
 });
 
 export const decodeExecutionCreate: Decoder<ExecutionCreate> = obj<ExecutionCreate>({

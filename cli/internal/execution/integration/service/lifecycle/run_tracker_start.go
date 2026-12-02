@@ -14,10 +14,6 @@ var (
 	ErrCommitNotHead = errors.New("the commit is no longer the head of its branch")
 )
 
-type PendingBranch interface {
-	RequireBranchCreated() error
-}
-
 // The branch the repository recorded, else defaultBranch, unless tree has a new branch it
 // has not created yet. tree is nil for an engine that knows no repository.
 func (r *RunTracker[ID, Query]) StartBranch(tree PendingBranch, defaultBranch string) (string, error) {

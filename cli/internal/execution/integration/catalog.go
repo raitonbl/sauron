@@ -10,28 +10,12 @@ import (
 
 	"go.uber.org/fx"
 
-	"github.com/raitonbl/sauron/plugin-sdk/step/expression"
-
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/execution/integration/builtin"
 	"github.com/raitonbl/sauron/cli/internal/execution/integration/runtime"
 	"github.com/raitonbl/sauron/cli/internal/execution/integration/service"
 )
 
 const coreSourceName = "core"
-
-type SentenceCatalog interface {
-	// Sauron's sentences first, then each plugin's in plugin-name order, each in declaration order.
-	// Those the configured engine cannot carry out are kept, marked Unsupported.
-	Definitions() []SentenceDefinition
-	// ErrUndefinedStep when no sentence matches; a value holding a dynamic value is not checked.
-	Check(text string) error
-	// Each sentence naming a type neither types, a project's, nor the configuration define, once per sentence and
-	// type, in Definitions order. A project with any fails as a whole, even where no step uses the sentence.
-	UndefinedTypes(types map[string]config.Type) []UndefinedType
-	// A sentence s's engine cannot carry out is bound all the same, and fails with the reason.
-	Bind(sc StepRegistry, b *runtime.Binder, s ScenarioScope) error
-}
 
 type sentenceCatalog struct {
 	definitions []SentenceDefinition
@@ -107,23 +91,6 @@ func (c *sentenceCatalog) Check(text string) error {
 	return ErrUndefinedStep
 }
 
-func (c *sentenceCatalog) UndefinedTypes(types map[string]config.Type) []UndefinedType {
-	var out []UndefinedType
-	for _, d := range c.definitions {
-		seen := map[string]bool{}
-		for _, p := range d.Declaration.Parameters {
-			_, configured := c.cfg.Types[p.Name]
-			_, own := types[p.Name]
-			if p.Type != expression.Custom || configured || own || seen[p.Name] {
-				continue
-			}
-			seen[p.Name] = true
-			out = append(out, UndefinedType{Sentence: d.Text, Type: p.Name})
-		}
-	}
-	return out
-}
-
 func (c *sentenceCatalog) Bind(sc StepRegistry, b *runtime.Binder, s ScenarioScope) error {
 	_, git := s.Driver.(service.GitEngine)
 	_, mergeRequest := s.Driver.(service.MergeRequestStarter)
@@ -166,12 +133,6 @@ type SentenceDefinition struct {
 	needsMergeRequestStarter bool
 }
 
-type UndefinedType struct {
-	Sentence string
-	// The placeholder's name, without its braces.
-	Type string
-}
-
 type Column struct {
 	Name     string
 	Required bool
@@ -180,12 +141,6 @@ type Column struct {
 
 type sentenceSource interface {
 	Definitions(ctx context.Context, types runtime.ParameterTypes) ([]SentenceDefinition, error)
-}
-
-type ScenarioScope struct {
-	Driver builtin.Driver
-	Tools  builtin.Toolkit
-	State  *runtime.State
 }
 
 var (
@@ -215,8 +170,4 @@ func (c *sentenceCatalog) repositoryIsEngine(cfg config.Configuration) bool {
 // repository, and reports nothing for it.
 func (c *sentenceCatalog) startsOnMergeRequest(cfg config.Configuration) bool {
 	return c.repositoryIsEngine(cfg) && cfg.Repository.Kind != config.KindGitHub
-}
-
-type StepRegistry interface {
-	Step(expr, stepFunc any)
 }

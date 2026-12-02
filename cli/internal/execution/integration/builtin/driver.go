@@ -17,19 +17,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/execution/integration/service/lifecycle"
 )
 
-type DriverFactory func(service.CIState) Driver
-
-// The split stays in integration/service, for the providers; only integration sees them combined.
-type Driver interface {
-	service.Engine
-	service.Repository
-	service.ArtifactSource
-	// Undoes what the scenario created on the services, the last first. Branches and runs are
-	// always undone; the merge requests only when opts asks for them. An undo that fails does not
-	// stop the others; their errors are joined.
-	Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error
-}
-
 type cleanableRepository interface {
 	service.Repository
 	Cleanup(ctx context.Context, opts lifecycle.UndoOptions) error

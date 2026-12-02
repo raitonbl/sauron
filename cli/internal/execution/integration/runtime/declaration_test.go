@@ -1,8 +1,6 @@
 package runtime
 
 import (
-	"context"
-	"fmt"
 	"regexp"
 	"testing"
 	"time"
@@ -155,41 +153,25 @@ func TestDeclareRefuses(t *testing.T) {
 	}
 }
 
-// A type only a project may define: the sentence is declared and its values pass Check, since the project-level
-// check reports the type; a step that runs it all the same fails before its invoker.
+// Sentences see the configuration's types only: a project's apply to its parameters alone.
 func TestDeclareAnUndefinedType(t *testing.T) {
-	const wantMsg = ` is a type neither the project nor the configuration defines`
 	tests := []struct {
 		name        string
 		declaration string
-		text        string
+		wantMsg     string
 	}{
-		{name: "bare", declaration: "deploy to {environment}", text: "deploy to prod"},
-		{name: "quoted", declaration: `deploy to "{environment}"`, text: `deploy to "prod"`},
-		{name: "beside a built-in", declaration: "scale {service} to {int}", text: "scale api to 3"},
+		{name: "bare", declaration: "deploy to {environment}", wantMsg: `runtime: "deploy to {environment}": {environment} is a type no configuration defines`},
+		{name: "quoted", declaration: `deploy to "{environment}"`, wantMsg: `runtime: "deploy to \"{environment}\"": {environment} is a type no configuration defines`},
+		{name: "beside a built-in", declaration: "scale {service} to {int}", wantMsg: `runtime: "scale {service} to {int}": {service} is a type no configuration defines`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			e := expression.MustParse(tt.declaration)
-			want := fmt.Sprintf("runtime: %q: {%s}%s", tt.declaration, e.Parameters[0].Name, wantMsg)
-
 			// Act
-			d, err := Declare(e, builtinTypes(t))
+			_, err := Declare(expression.MustParse(tt.declaration), builtinTypes(t))
 
 			// Assert
-			require.NoError(t, err)
-			captures, ok := d.Match(tt.text)
-			require.True(t, ok, "%q does not match %q", tt.text, d.Regexp)
-			assert.NoError(t, d.Check(captures))
-			step, err := NewBinder(nil).StepFunc(d, InvokerFunc(func(context.Context, []any) error { return errBoom }))
-			require.NoError(t, err)
-			args := make([]any, len(captures))
-			for i, c := range captures {
-				args[i] = c
-			}
-			_, stepErr := callStep(t, step, args...)
-			assert.EqualError(t, stepErr, want, "the step fails before its invoker runs")
+			assert.ErrorIs(t, err, ErrUndefinedType)
+			assert.EqualError(t, err, tt.wantMsg)
 		})
 	}
 }

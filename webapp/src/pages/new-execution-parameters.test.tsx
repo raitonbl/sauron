@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { join } from "node:path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { decodeInfo, decodeProject, decodeProjectParameterList } from "../api/decoders";
+import { arr } from "../api/decode";
+import { decodeInfo, decodeProject, decodeProjectParameter } from "../api/decoders";
 import type { Info, ProjectParameter } from "../api/types";
 import { initialWizard, type WizardAction, type WizardState } from "../state/wizard";
 import { NewExecutionParameters } from "./new-execution-parameters";
@@ -12,7 +13,7 @@ const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).
 
 const info: Info = decodeInfo(await golden("info.json"));
 const project = decodeProject(await golden("project.json"));
-const scanned = decodeProjectParameterList(await golden("project-parameter-list.json")).parameter;
+const scanned = arr(decodeProjectParameter)(await golden("project-parameter-list.json"));
 
 function renderStep(
   parameters: readonly ProjectParameter[],

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { golden, listed, parametersOf } from "../../tests/live";
+import { golden, listed } from "../../tests/live";
 import { type ApiClient, ApiError } from "../api/client";
 import { arr } from "../api/decode";
 import {
@@ -9,7 +9,7 @@ import {
   decodeFetchResult,
   decodeInfo,
   decodeProject,
-  decodeProjectParameterList,
+  decodeProjectParameter,
   decodeValidation,
 } from "../api/decoders";
 import type { ExecutionCreate, Info, Validation } from "../api/types";
@@ -20,9 +20,7 @@ const project = decodeProject(await golden("project.json"));
 const executions = arr(decodeExecution)(await golden("execution-list.json"));
 const created = decodeExecution(await golden("execution.json"));
 const fetched = decodeFetchResult(await golden("project-fetch.json"));
-const parameters = decodeProjectParameterList(
-  await golden("project-parameter-list.json"),
-).parameter;
+const parameters = arr(decodeProjectParameter)(await golden("project-parameter-list.json"));
 // The golden OK result lists a deselected file's problems as notices; this one has none.
 const okValidation: Validation = {
   state: "OK",
@@ -78,7 +76,7 @@ function fakeClient(overrides: Partial<ApiClient> = {}, validation: Validation =
     },
     listProjectParameters: async (_name: string, query: unknown) => {
       calls.push(`parameters ${JSON.stringify(query)}`);
-      return parametersOf(parameters);
+      return listed(parameters);
     },
     readProjectFile: async () =>
       Bun.file(`${import.meta.dir}/../../tests/empty.txt`)

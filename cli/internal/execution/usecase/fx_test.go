@@ -28,6 +28,7 @@ func TestNewFxOption(t *testing.T) {
 		fx.In
 		Plugins    appusecase.UseCase[ListPluginsRequest, *ListPluginsResult]
 		Parameters appusecase.UseCase[ListProjectParametersRequest, *ListProjectParametersResult]
+		Types      appusecase.UseCase[ListProjectTypesRequest, *ListProjectTypesResult]
 		Create     appusecase.UseCase[CreateExecutionRequest, *CreateExecutionResult]
 		List       appusecase.UseCase[ListExecutionsRequest, *ListExecutionsResult]
 		Get        appusecase.UseCase[GetExecutionRequest, *GetExecutionResult]

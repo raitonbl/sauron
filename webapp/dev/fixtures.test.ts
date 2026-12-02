@@ -120,6 +120,13 @@ describe("TestFixtureResponse", () => {
       body: async (r) => expect(await r.json()).toEqual(await read("project-parameter-list.json")),
     },
     {
+      name: "project types: the fixture, counted",
+      request: () => new Request(`${API}/project/ci/type`),
+      status: 200,
+      headers: { "X-Total-Count": "2", "X-Result-Count": "2" },
+      body: async (r) => expect(await r.json()).toEqual(await read("project-type-list.json")),
+    },
+    {
       name: "project file: the text fixture",
       request: () => new Request(`${API}/project/ci/file?path=deploy.feature`),
       status: 200,

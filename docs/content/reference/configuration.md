@@ -167,7 +167,7 @@ spec:
   - lengths must not be negative, and bounds must be finite; bounds or lengths that leave no value (no integer, for `integer`) are an error (`exclusiveMinimum 3 and exclusiveMaximum 3 leave no value`);
   - `enum` must not be empty; each value must be of the type, not an empty string, and meet the type's other keywords; each of `examples` must be a value the type takes.
 - **Numbers** are compared exactly, but the bounds are 64-bit floats, so a bound beyond 2^53 is rounded.
-- A project's index may define types of its own, which win inside that project ([The index file](#index-file)).
+- A project's index may define types of its own, which apply only to its parameters ([The index file](#index-file)).
 - `--set types.<name>.<keyword>=<value>` works (`--set types.environment.enum=dev,prod`). Text given to `--set types.x.enum` stays text, so an integer type refuses it as not an integer.
 
 ## The project's files {#project-files}
@@ -180,7 +180,7 @@ A [project](@/concepts/web-app.md#projects) describes itself in two files direct
 
 - `name`, `description` and `tags`: what the web app shows for the project. A local project's name is its folder's name, and its description and tags are read live from the index.
 - `parameters`: the [parameters](@/concepts/configuration.md#parameters) the scenarios read (see [Parameters](#parameters-file)).
-- `types`: custom placeholder types of this project, with the keywords of [`types`](#types). A project's type wins over a configuration type of the same name, within that project only, and a name that is a built-in placeholder is refused. A plugin's sentence can name a type only a project defines; validating or running a project that lacks it fails, naming the sentence and the type.
+- `types`: custom placeholder types of this project, with the keywords of [`types`](#types). They apply only to this project's parameters: a project's type wins over a configuration type of the same name there, and a name that is a built-in placeholder is refused. No sentence sees them.
 
 ```yaml
 apiVersion: sauron.raitonbl.github.io/v1alpha1

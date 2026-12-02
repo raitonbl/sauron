@@ -55,9 +55,9 @@ elements = ["cmp.host.registry", "cmp.host.client", "cmp.sdk.protocol", "cmp.sdk
 
 [[extra.records]]
 id = "ADR-0011"
-status = "accepted"
-date = "2026-11-24"
-dated_by = "commit"
+status = "proposed"
+date = "2026-12-02"
+dated_by = "writing"
 supersedes = []
 requirements = ["REQ-F-008", "REQ-F-014"]
 elements = ["ctr.report", "cmp.run.cmd", "cmp.run.execution"]
@@ -82,9 +82,9 @@ elements = ["ctr.webapp", "cmp.run.cmd", "cmp.run.usecase"]
 
 [[extra.records]]
 id = "ADR-0019"
-status = "accepted"
-date = "2026-11-22"
-dated_by = "commit"
+status = "proposed"
+date = "2026-12-02"
+dated_by = "writing"
 supersedes = []
 requirements = ["REQ-F-007", "REQ-F-011"]
 elements = ["cmp.run.config", "cmp.int.runtime", "cmp.host.registry", "cmp.sdk.expression"]
@@ -293,34 +293,49 @@ The vocabulary commands check no settings so that they work without them.
 - A plugin's operations answer `FailedPrecondition` until `Configure` has succeeded, and a plugin sends no spans before it: its launch is not traced by the plugin.
 - A schema that breaks the SDK's rules fails the launch in every command, the vocabulary commands included, naming the plugin.
 
-## Results for scripts in a versioned report directory {#adr-0011}
+## Every run writes a versioned report directory, and the web app keeps it as the execution's report {#adr-0011}
 
-Every run writes a report directory of versioned files for programs to read, because the printed lines are for people and may change, while versioned files evolve without breaking scripts.
+Every run writes a report directory of versioned files for programs to read, since the printed lines are for people and may change, and the web app keeps that directory as its execution's report.
 
 ### Context
 
-`sauron run` ({{ <ref id="FEAT-01" /> }}) says how it goes on the error output, one plain line at a time, and, at the end, prints the totals on the output.
+`sauron run` ({{ <ref id="FEAT-01" /> }}) says how it goes on the error output, one plain line at a time, and, at the end, prints the totals on the output. Those lines are for people and may change.
 
 Scenarios in no group run in parallel, each with its own trace, and a signal can drain or cancel a run, or kill the process, before the run ends.
 
+The web app made each execution's report directory in the system's temporary folder. It lasted as long as the execution, and after a restart of the server it survived only as a folder nothing listed. Its live log and trace pages read the scenario files of the report directory while the run goes.
+
+The web app now keeps its executions under Sauron's home, beside their projects, and removes them by a retention rule.
+
 ### Decision
 
-The report directory is what a program reads, and every run writes one: to the `<report-dir>` given to `run`, or, without one, to a folder `run` makes and names. Its overviews declare an `apiVersion` and a `kind`. What the command prints is for people; scripts read the report's `overview.yaml`.
+**The report directory is what a program reads, and every run writes one:** to the `<report-dir>` given to `run`, or, without one, to a folder `run` makes and names. Its overviews declare an `apiVersion` and a `kind`. What a command prints is for people; scripts read the run's `overview.yaml`.
 
-[Report directory](@/reference/report-directory.md) states the outcome, and the Commands reference under [`sauron run`](@/reference/commands.md#sauron-run).
+**It is written live.** The files are rewritten as the run goes, so a run that stops leaves what it reached. The run's `status` is `running` until the run ends, then `finished`.
+
+**In the web app, the report directory is the report.** No other artifact is generated from it, on request or otherwise. The web app keeps it with its execution, in the execution's folder in Sauron's home, so it outlives a restart of the server. The Report button shows it only once the execution ends; its dialog gives the project's URI and the report's path, and there is no generating state. It is deleted with its execution, whether retention removes the execution or the project is removed.
+
+**The command line is unchanged.** It writes the report at execution time, where it is told, and never into home.
+
+[Report directory](@/reference/report-directory.md), the Commands reference under [`sauron run`](@/reference/commands.md#sauron-run) and [Web app](@/concepts/web-app.md) state the outcome.
 
 ### Alternatives considered
 
 **Scripts parse the printed output:** the lines are written for people and may change, whereas versioned files (`apiVersion` and `kind`) can evolve without breaking scripts.
 
+**A rendered HTML report generated on first request:** a second artifact, a renderer and a generating state for what the files already hold.
+
+**Deferring only the overviews:** the live log and trace pages read the scenario files during the run, so only two files could wait, splitting one artifact in two.
+
 ### Consequences
 
 - A script reads one file. The run's `overview.yaml` holds the status, the verdict and every scenario with its outcome.
 - What `run` prints is for people and never has colour ({{ <ref id="REQ-F-008.6" /> }}): one line per finished scenario on the error output, then the totals and `Report: <report-dir>`.
-- The files are rewritten as the run goes, so a run that stops leaves what it reached. The run's `status` is `running` until the run ends, then `finished`.
 - Each scenario's evidence is in a folder of its own: its overview, its steps as written, its logs and its traces.
 - Every run needs a folder it can write to. `run` refuses an empty `<report-dir>` and a folder that is not empty.
 - The report can fail a run. A file that cannot be written makes the verdict `failed`, and changes no scenario's outcome.
+- A web execution's report lasts exactly as long as its record.
+- A report of a finished execution is ready the moment the button appears; nothing waits on a renderer.
 
 ## Plugins are isolated from Sauron's secrets {#adr-0015}
 
@@ -393,39 +408,52 @@ For the `Commands` and `ConfigurationKeys` documents, no alternative was written
 - The vocabulary commands call no Git host or engine and need no credentials. They launch the plugins only to read their sentences, so they check no setting.
 - `export commands` and `export configuration` read no configuration, so their documents hold no credential: a secret key is marked secret and never has a default. A default that depends on the machine is written as its rule (`linux/<host arch>`), so the generated pages are the same on every machine.
 
-## Custom types belong to the configuration {#adr-0019}
+## A custom type applies where it is defined: the configuration everywhere, a project's to its parameters, a plugin's to its own expressions {#adr-0019}
 
-Custom placeholder types are defined only in the configuration, never by a plugin, so no two plugins define one name differently and types resolve before any plugin is configured.
+A custom type applies only where it is defined, so that a project can narrow a value for its own parameters without changing the sentences another project, or Sauron as a whole, understands.
 
 ### Context
 
-A plugin's sentence may take a value narrower than a built-in type allows: an environment that is one of `dev`, `staging` and `prod`, or a number of replicas from 1 to 5. A plugin runs in a process of its own ({{ <ref id="ADR-0004" /> }}) and cannot see Sauron's configuration.
+A plugin's sentence may take a value narrower than a built-in type allows: an environment that is one of `dev`, `staging` and `prod`, or a number of replicas from 1 to 5.
+
+A plugin runs in a process of its own ({{ <ref id="ADR-0004" /> }}) and cannot see Sauron's configuration. Sauron, the host, resolves the types when the plugins declare their sentences, so that `validate` works without credentials.
+
+Until now custom types came only from the configuration, under `types`. Every project then shared one set of types, though a project's parameters often need values of their own: the environments one team deploys to are not another's.
+
+A project's index holds its name, its parameters and its own `types`. Sauron's vocabulary is the same for every project and is listed with no project at hand: the vocabulary page and `sauron show vocabulary`. A type only one project defines must not change the sentences another project, or Sauron as a whole, understands.
 
 ### Decision
 
-Custom types come only from the configuration, under `types`, and Sauron, the host, resolves them when the sources declare their sentences. A plugin never defines one.
+**Three scopes.** A type applies only where it is defined, and the three places use the same keywords: a subset of JSON Schema for one simple type, as before.
 
-A type is a subset of JSON Schema for one simple type. `type` is `string`, `integer`, `number` or `boolean`; `format`, `enum`, `description` and `examples` apply to any type, `pattern`, `minLength` and `maxLength` to a string, and the four bounds to a number or an integer. Any other keyword is an error.
+**The configuration's types apply to Sauron as a whole.** A sentence of Sauron, of a built-in or of a plugin may name one, and the vocabulary lists them beside the built-in ones.
 
-{% <devlab.details summary="For engineers: how a declaration names a custom type"> %}
-Sauron and the plugins read sentences with the same lexer, {{ <ref id="cmp.sdk.expression" /> }}: an unknown lowercase identifier in a declaration, such as `{environment}`, parses as a custom placeholder whose Go type is not known.
-{% </devlab.details> %}
+**A project's types apply only to that project's parameters.** A parameter may take a project type, and a project type of the same name as a configuration type wins there, for that project's parameters and for no other project. Sentences never see a project's types.
 
-Configuration reference gives the keywords under [Configuration](@/reference/configuration.md#configuration) (`types`), and Plugin SDK what a plugin author writes under [Custom placeholders](@/reference/plugin-sdk.md#custom-placeholders).
+**A plugin's types will apply only to that plugin's own expressions.** This is not supported yet. Until it is, a plugin's sentence that names a type no configuration defines refuses the plugin when it loads, naming the plugin, the sentence and the type, so every command that launches the plugins fails.
+
+**Built-in names stay reserved.** Neither the configuration, a project nor a plugin may define a type named after a built-in placeholder.
+
+Configuration reference gives the keywords under [Configuration](@/reference/configuration.md#configuration) (`types`), Plugin SDK what a plugin author writes under [Custom placeholders](@/reference/plugin-sdk.md#custom-placeholders), and [Web app](@/concepts/web-app.md#projects) the projects.
 
 ### Alternatives considered
 
-**Plugins define their own types:** two plugins could define one name differently, and types must resolve before any plugin is configured, so that `validate` works without credentials.
+**Types only in the project index:** it removes the global types that every project shares, so a type all projects use would be copied into each index.
+
+**A project's types visible to every sentence:** the language would change with the project, so the vocabulary, which has no project, could not list the sentences a project accepts, and a plugin's sentence would fail at the first project that lacks the type instead of at load.
+
+**A clash between a project type and a configuration type is an error:** it forbids a project from narrowing a shared type, such as allowing only the environments that project deploys to.
+
+**A plugin defines its own types now:** two plugins could define one name differently, and a plugin cannot see the configuration. It stays a later step, limited to that plugin's expressions.
 
 ### Consequences
 
-- A plugin's sentence names the type as `{<name>}` (`the service is deployed to {environment}`). Its operation's parameter must take the value of `{string}`, `{int}`, `{float}` or `{bool}`, since only Sauron knows which, and it receives the base value: a string, an int64, a float64 or a bool.
-- A value is checked against its type once its dynamic values are filled, before the plugin is called, and a value the type refuses fails the step, naming the placeholder. `sauron validate` reports a refused literal value beforehand ({{ <ref id="REQ-F-011.5" /> }}).
-- A plugin's sentence that names a type the configuration does not define fails every command that launches the plugins, `validate` included, naming the plugin and the sentence.
+- A parameter's value is checked against its type, the project's when it defines one of that name, else the configuration's; the check comes with the parameter's other checks, before anything runs.
+- A step's value is checked against its type once its dynamic values are filled, before the plugin is called, and the type is always the configuration's or a built-in. `sauron validate` reports a refused literal value beforehand ({{ <ref id="REQ-F-011.5" /> }}).
+- A plugin whose sentence names a type no configuration defines cannot be used: it is refused at load. A type only a project defines is never a sentence's type, so no vocabulary view lists a sentence as waiting for a project.
+- A project's types are checked when its index is read, with the keyword rules the configuration's types follow ({{ <ref id="ADR-0021" /> }}): a pattern must compile, bounds must leave a value, and each enumerated and example value must be one the type takes. A built-in name is refused in both places.
+- The vocabulary lists the configuration's custom types beside the built-in ones, tagged "from the configuration", and no project's.
 - Sauron's own sentences use built-in placeholders only.
-- The vocabulary lists the configuration's custom types beside the built-in ones, each with its schema; the page tags them "from the configuration".
-- A type is declared in the file or with `--set types.<name>.<keyword>=<value>`. An environment variable cannot declare one: it overrides only keys the file or the defaults already have.
-- The keywords are checked when the configuration loads: a `pattern` must compile, bounds must leave a value, and each `enum` and `examples` value must be one the type takes.
 
 ## A versioned, strict configuration {#adr-0021}
 

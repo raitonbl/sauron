@@ -1,53 +1,28 @@
-{
-  "parameter": [
-    {
-      "name": "environment",
-      "numberOfScenarios": 3,
-      "schema": {
-        "type": "string",
-        "enum": [
-          "dev",
-          "staging",
-          "prod"
-        ]
-      },
-      "default": "dev",
-      "description": "Where the release goes.",
-      "examples": [
-        "staging"
+[
+  {
+    "name": "environment",
+    "numberOfScenarios": 3,
+    "schema": {
+      "type": "string",
+      "enum": [
+        "dev",
+        "staging",
+        "prod"
       ]
     },
-    {
-      "name": "replicas",
-      "numberOfScenarios": 12,
-      "schema": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 5
-      }
+    "default": "dev",
+    "description": "Where the release goes.",
+    "examples": [
+      "staging"
+    ]
+  },
+  {
+    "name": "replicas",
+    "numberOfScenarios": 12,
+    "schema": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
     }
-  ],
-  "type": [
-    {
-      "name": "version",
-      "schema": {
-        "type": "string",
-        "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
-      },
-      "description": "A release number.",
-      "examples": [
-        "0.1.0"
-      ]
-    },
-    {
-      "name": "zone",
-      "schema": {
-        "type": "string",
-        "enum": [
-          "eu",
-          "us"
-        ]
-      }
-    }
-  ]
-}
+  }
+]

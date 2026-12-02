@@ -109,7 +109,7 @@ type openLocalFunc func(path string, cfg config.Configuration) (*service.Project
 
 type openGitFunc func(ctx context.Context, cfg config.Configuration, uri, ref, subPath string) (*service.ProjectSource, error)
 
-// Opens what the run reads, before its graph exists: the project's types and values reach the configuration first.
+// Opens what the run reads, before its graph exists: the project's values reach the configuration first.
 // The caller closes it.
 func (s runSource) open(ctx context.Context, cfg config.Configuration, target string, local openLocalFunc, git openGitFunc) (*service.ProjectSource, error) {
 	if local == nil {

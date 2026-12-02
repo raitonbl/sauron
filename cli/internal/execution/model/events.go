@@ -4,11 +4,6 @@ import (
 	"time"
 )
 
-// Sealed: the events are the types of this file that implement it.
-type Event interface {
-	event()
-}
-
 // Path is absolute; Features and Scenarios are in the order written.
 type RunStartedEvent struct {
 	RunID     string

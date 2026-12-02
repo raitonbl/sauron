@@ -1,11 +1,5 @@
 import { join } from "node:path";
-import {
-  type ApiClient,
-  ApiError,
-  type Listed,
-  type ProjectParameters,
-  type Snapshot,
-} from "../src/api/client";
+import { type ApiClient, ApiError, type Listed, type Snapshot } from "../src/api/client";
 import { arr } from "../src/api/decode";
 import {
   decodeApiErrorBody,
@@ -14,13 +8,7 @@ import {
   decodeProject,
   decodeScenarioSummary,
 } from "../src/api/decoders";
-import type {
-  Execution,
-  Feature,
-  ProjectParameter,
-  ProjectType,
-  ScenarioSummary,
-} from "../src/api/types";
+import type { Execution, Feature, ScenarioSummary } from "../src/api/types";
 
 const GOLDEN = join(import.meta.dir, "../../cli/internal/console/web/rest/testdata/golden");
 
@@ -76,14 +64,6 @@ export async function apiError(status: number, code: string): Promise<ApiError> 
 
 export function listed<T>(items: T[]): Listed<T> {
   return { items, totalCount: items.length, resultCount: items.length, eventId: LOADED_AT };
-}
-
-// The parameters response: a page of parameters and the index's custom types.
-export function parametersOf(
-  items: ProjectParameter[],
-  types: ProjectType[] = [],
-): ProjectParameters {
-  return { ...listed(items), types };
 }
 
 export async function scenarioList(): Promise<ScenarioSummary[]> {

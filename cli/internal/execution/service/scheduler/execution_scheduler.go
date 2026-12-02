@@ -31,6 +31,18 @@ const (
 	sweepInterval    = time.Hour
 )
 
+type schedulerParams struct {
+	fx.In
+	Runner service.Runner
+	Encode service.APIEventEncoder
+	Cfg    config.Configuration
+	// Runs each execution's run; it never queues, so the scheduler has no bound of its own.
+	AppPondPool pond.Pool `name:"appPondPool"`
+	Logger      *zap.Logger
+	// The server's only.
+	Store *store.Store `optional:"true"`
+}
+
 // Lock order: project, scheduler, execution, the API event bus's turn.
 type scheduler struct {
 	mu         sync.RWMutex
@@ -49,18 +61,6 @@ type scheduler struct {
 	logger *zap.Logger
 	// Closed by the first Stop, which ends the hourly sweep.
 	sweepStopped chan struct{}
-}
-
-type schedulerParams struct {
-	fx.In
-	Runner service.Runner
-	Encode service.APIEventEncoder
-	Cfg    config.Configuration
-	// Runs each execution's run; it never queues, so the scheduler has no bound of its own.
-	AppPondPool pond.Pool `name:"appPondPool"`
-	Logger      *zap.Logger
-	// The server's only.
-	Store *store.Store `optional:"true"`
 }
 
 func newScheduler(in schedulerParams) *scheduler {

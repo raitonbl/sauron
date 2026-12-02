@@ -405,11 +405,12 @@ func TestValidateGraphStartsThePlugins(t *testing.T) {
 		settings    map[string]any
 		environment map[string]string
 		wantMsg     string
-		// The catalog names the sentence's type as one neither the project nor the configuration defines.
-		wantUndefined bool
 	}{
 		{name: "the configuration defines the plugin's custom type", types: environment},
-		{name: "a type only a project may define does not stop the graph: validating a project lacking it fails as a whole", wantUndefined: true},
+		{
+			name:    "a type no configuration defines refuses the plugin",
+			wantMsg: `plugin "deployer": sentence "deploy to \"{environment}\"": runtime: "deploy to \"{environment}\"": {environment} is a type no configuration defines`,
+		},
 		{
 			name:     "a required sensitive setting may be absent: validate has no credentials",
 			types:    environment,
@@ -440,8 +441,7 @@ func TestValidateGraphStartsThePlugins(t *testing.T) {
 				Types:             tt.types,
 			}
 			var uc validateUseCase
-			var catalog integration.SentenceCatalog
-			fxApp := fxtest.New(t, appGraph(cfg, fx.Options(newFxOption(), withDiscovery(&servicemock.MockBasedDiscoveryService{}))), fx.Populate(&uc, &catalog))
+			fxApp := fxtest.New(t, appGraph(cfg, fx.Options(newFxOption(), withDiscovery(&servicemock.MockBasedDiscoveryService{}))), fx.Populate(&uc))
 
 			// Act
 			err := fxApp.Start(t.Context())
@@ -452,9 +452,6 @@ func TestValidateGraphStartsThePlugins(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			if tt.wantUndefined {
-				assert.Equal(t, []integration.UndefinedType{{Sentence: `deploy to "{environment}"`, Type: "environment"}}, catalog.UndefinedTypes(nil))
-			}
 			assert.NoError(t, fxApp.Stop(t.Context()))
 		})
 	}

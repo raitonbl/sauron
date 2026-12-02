@@ -3,7 +3,6 @@ package usecase
 import (
 	"cmp"
 	"context"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -58,20 +57,7 @@ type ListProjectParametersRequest struct {
 	unmasked bool
 }
 
-// The parameters page, plus every custom type of the project's index: the Parameters tab's custom types.
-type ListProjectParametersResult struct {
-	appusecase.Page[ProjectParameter]
-	// By name; not paged, and nil when the index defines none.
-	Types []ProjectType
-}
-
-// A custom type of the project's index, which wins over the configuration's type of that name.
-type ProjectType struct {
-	Name        string          `json:"name"`
-	Schema      ParameterSchema `json:"schema"`
-	Description string          `json:"description,omitempty"`
-	Examples    []string        `json:"examples,omitempty"`
-}
+type ListProjectParametersResult = appusecase.Page[ProjectParameter]
 
 type listProjectParametersUseCase struct {
 	parser    service.FeatureParser
@@ -96,7 +82,7 @@ func newListProjectParametersUseCase(in listProjectParametersUseCaseParams) appu
 const listParametersRefused = "the parameters cannot be listed"
 
 // The parameters the selected scenarios refer to, by name, after their outlines are expanded, each as the index
-// declares it, with the values file's value, and every custom type of the index. A feature file or a template that
+// declares it, with the values file's value. A feature file or a template that
 // cannot be read is skipped: validation reports it.
 func (u *listProjectParametersUseCase) Execute(ctx context.Context, req ListProjectParametersRequest) (*ListProjectParametersResult, error) {
 	src := req.Source
@@ -125,23 +111,7 @@ func (u *listProjectParametersUseCase) Execute(ctx context.Context, req ListProj
 		all = append(all, p)
 	}
 	slices.SortFunc(all, func(a, b ProjectParameter) int { return cmp.Compare(a.Name, b.Name) })
-	var types []ProjectType
-	for _, name := range slices.Sorted(maps.Keys(src.Types)) {
-		pt := u.typeOf(name, src.Types[name])
-		if !req.unmasked {
-			pt.Schema, pt.Description, pt.Examples = u.maskedSchema(pt.Schema), u.mask.Mask(pt.Description), u.maskedTexts(pt.Examples)
-		}
-		types = append(types, pt)
-	}
-	return &ListProjectParametersResult{Page: *appusecase.NewPage(all, req.PageRequest, ""), Types: types}, nil
-}
-
-func (u *listProjectParametersUseCase) typeOf(name string, t config.Type) ProjectType {
-	pt := ProjectType{Name: name, Schema: schemaOf(t), Description: t.Description}
-	for _, e := range t.Examples {
-		pt.Examples = append(pt.Examples, config.ValueText(e))
-	}
-	return pt
+	return appusecase.NewPage(all, req.PageRequest, ""), nil
 }
 
 // By parameter name, how many selected scenarios use it.
@@ -175,7 +145,7 @@ func (u *listProjectParametersUseCase) parameterOf(name string, scenarios int, p
 	if !ok {
 		return p
 	}
-	t := u.typeOf(name, d.Type)
+	t := typeOf(name, d.Type)
 	p.Schema, p.Description, p.Examples = t.Schema, t.Description, t.Examples
 	if d.Default != nil {
 		p.Default = new(config.ValueText(d.Default))
@@ -192,26 +162,26 @@ func (u *listProjectParametersUseCase) masked(p ProjectParameter) ProjectParamet
 		p.Value = new(u.mask.Mask(*p.Value))
 	}
 	p.Description = u.mask.Mask(p.Description)
-	p.Schema = u.maskedSchema(p.Schema)
-	p.Examples = u.maskedTexts(p.Examples)
+	p.Schema = maskedSchema(u.mask, p.Schema)
+	p.Examples = maskedTexts(u.mask, p.Examples)
 	return p
 }
 
-func (u *listProjectParametersUseCase) maskedSchema(s ParameterSchema) ParameterSchema {
-	s.Pattern = u.mask.Mask(s.Pattern)
+func maskedSchema(mask *config.SecretMask, s ParameterSchema) ParameterSchema {
+	s.Pattern = mask.Mask(s.Pattern)
 	s.Enum = slices.Clone(s.Enum)
 	for i, e := range s.Enum {
 		if text, ok := e.(string); ok {
-			s.Enum[i] = u.mask.Mask(text)
+			s.Enum[i] = mask.Mask(text)
 		}
 	}
 	return s
 }
 
-func (u *listProjectParametersUseCase) maskedTexts(texts []string) []string {
+func maskedTexts(mask *config.SecretMask, texts []string) []string {
 	out := slices.Clone(texts)
 	for i, e := range out {
-		out[i] = u.mask.Mask(e)
+		out[i] = mask.Mask(e)
 	}
 	return out
 }

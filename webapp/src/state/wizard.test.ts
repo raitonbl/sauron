@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { ApiError } from "../api/client";
-import { decodeApiErrorBody, decodeProjectParameterList, decodeValidation } from "../api/decoders";
+import { arr } from "../api/decode";
+import { decodeApiErrorBody, decodeProjectParameter, decodeValidation } from "../api/decoders";
 import type { Validation } from "../api/types";
 import { selectEverything } from "./files";
 import {
@@ -36,7 +37,7 @@ const invalid: Validation = {
     { path: "tags.feature", numberOfScenarios: 6, selected: true },
   ],
 };
-const scanned = decodeProjectParameterList(await golden("project-parameter-list.json")).parameter;
+const scanned = arr(decodeProjectParameter)(await golden("project-parameter-list.json"));
 const invalidRequest = decodeApiErrorBody(await golden("error/INVALID_REQUEST.json"));
 const shuttingDown = decodeApiErrorBody(await golden("error/SHUTTING_DOWN.json"));
 

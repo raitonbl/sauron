@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { FakeSource, golden, listed, parametersOf, source } from "../../tests/live";
+import { FakeSource, golden, listed, source } from "../../tests/live";
 import { type ApiClient, ApiError } from "../api/client";
 import { arr } from "../api/decode";
 import {
@@ -9,7 +9,8 @@ import {
   decodeExecution,
   decodeFetchResult,
   decodeProject,
-  decodeProjectParameterList,
+  decodeProjectParameter,
+  decodeProjectType,
   decodeValidation,
 } from "../api/decoders";
 import type { ProjectTab } from "../lib/route";
@@ -28,9 +29,8 @@ const executions = arr(decodeExecution)(await golden("execution-list.json")).map
   project: "ci",
 }));
 const configuration = arr(decodeEntry)(await golden("configuration.json"));
-const { parameter: parameters, type: types } = decodeProjectParameterList(
-  await golden("project-parameter-list.json"),
-);
+const parameters = arr(decodeProjectParameter)(await golden("project-parameter-list.json"));
+const types = arr(decodeProjectType)(await golden("project-type-list.json"));
 const validation = decodeValidation(await golden("validation-ok.json"));
 const fetched = decodeFetchResult(await golden("project-fetch.json"));
 
@@ -39,7 +39,8 @@ function clientWith(overrides: Partial<ApiClient> = {}): ApiClient {
     getProject: async () => git,
     listExecutions: async () => listed(executions),
     listConfiguration: async () => listed(configuration),
-    listProjectParameters: async () => parametersOf(parameters, types),
+    listProjectParameters: async () => listed(parameters),
+    listProjectTypes: async () => listed(types),
     fetchProject: async () => fetched,
     validate: async () => validation,
     readProjectFile: async () => "Feature: x\n",
@@ -377,7 +378,7 @@ describe("TestProjectParameters", () => {
       // Act
       await open(
         "parameters",
-        clientWith({ listProjectParameters: async () => parametersOf(withValue, types) }),
+        clientWith({ listProjectParameters: async () => listed(withValue) }),
       );
       await screen.findByRole("heading", { name: "Custom types" });
 
@@ -410,10 +411,7 @@ describe("TestProjectParameters", () => {
   test.each<[string]>([["no custom type: told"]])("%s", async () => {
     // Arrange
     // Act
-    await open(
-      "parameters",
-      clientWith({ listProjectParameters: async () => parametersOf(parameters) }),
-    );
+    await open("parameters", clientWith({ listProjectTypes: async () => listed([]) }));
 
     // Assert
     expect(await screen.findByText("This project's index defines no custom type.")).toBeDefined();
@@ -422,7 +420,7 @@ describe("TestProjectParameters", () => {
   test.each<[string]>([["no parameter: told"]])("%s", async () => {
     // Arrange
     // Act
-    await open("parameters", clientWith({ listProjectParameters: async () => parametersOf([]) }));
+    await open("parameters", clientWith({ listProjectParameters: async () => listed([]) }));
 
     // Assert
     expect(await screen.findByText("No scenario of this project uses a parameter.")).toBeDefined();

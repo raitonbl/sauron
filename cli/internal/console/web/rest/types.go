@@ -56,6 +56,11 @@ type listProjectParametersRequest struct {
 	pageRequest
 }
 
+type listProjectTypesRequest struct {
+	Commit string `form:"commit"`
+	pageRequest
+}
+
 // The use case checks path, so that every refusal of it reads the same.
 type readProjectFileRequest struct {
 	Path   string `form:"path"`
@@ -97,11 +102,6 @@ type projectResponse struct {
 type projectItemResponse struct {
 	consoleusecase.ProjectItem
 	Href string `json:"href"`
-}
-
-type projectParameterListResponse struct {
-	Parameter []executionusecase.ProjectParameter `json:"parameter"`
-	Type      []executionusecase.ProjectType      `json:"type"`
 }
 
 type scenarioResponse struct {

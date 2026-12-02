@@ -1,9 +1,7 @@
-// Package service holds the projects of <home>/projects: local folders and the Git clones Sauron added.
 package service
 
 import (
 	"context"
-	"errors"
 
 	"github.com/raitonbl/sauron/cli/internal/project/model"
 )
@@ -36,13 +34,3 @@ type AddRequest struct {
 	URI, Ref, SubPath, Name, Description string
 	Tags                                 []string
 }
-
-var (
-	ErrNameTaken    = errors.New("project: name taken")
-	ErrNotGit       = errors.New("project: not a Git project")
-	ErrFileTooLarge = errors.New("project: the file is larger than 1 MiB")
-	// Add's or UpdateRef's sub-path is not a folder at the ref.
-	ErrSubPathNotFound = errors.New("project: the sub-path is not a folder at the ref")
-	// The file exists but cannot be opened inside the project, as a link that leads out of it.
-	ErrFileUnreadable = errors.New("project: the file cannot be opened inside the project")
-)

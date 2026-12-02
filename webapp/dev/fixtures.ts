@@ -41,7 +41,9 @@ export async function fixtureResponse(request: Request, read: Read): Promise<Res
     case "POST project/{}/fetch":
       return json(await read("project-fetch.json"));
     case "GET project/{}/parameter":
-      return parameters(await read("project-parameter-list.json"), query);
+      return list(await read("project-parameter-list.json"), query);
+    case "GET project/{}/type":
+      return list(await read("project-type-list.json"), query);
     case "GET project/{}/file":
       return projectFile(query.get("path") ?? "", read);
     case "POST repository/tree":
@@ -171,13 +173,6 @@ function list(items: unknown, query: URLSearchParams, filters: string[] = []): R
     "X-Result-Count": String(page.length),
     "X-Event-Id": FIXTURE_EVENT_ID,
   });
-}
-
-// The parameters page is paged; the custom types are not.
-async function parameters(body: unknown, query: URLSearchParams): Promise<Response> {
-  const { parameter, type } = asObject(body);
-  const page = list(parameter, query);
-  return json({ parameter: await page.json(), type }, 200, Object.fromEntries(page.headers));
 }
 
 function vocabulary(request: Request, document: unknown): Response {

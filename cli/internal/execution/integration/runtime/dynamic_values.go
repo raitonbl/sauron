@@ -39,8 +39,6 @@ func init() {
 // Shared by every scenario.
 var templateCache sync.Map
 
-type Resolver func(ctx context.Context, text string) (string, error)
-
 func NewResolver(s DynamicValueSource, rc RunContext) Resolver {
 	return func(_ context.Context, text string) (string, error) {
 		if !strings.Contains(text, "{{") {

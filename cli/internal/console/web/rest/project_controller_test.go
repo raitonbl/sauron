@@ -172,19 +172,50 @@ func projectRouteCases(t *testing.T) []routeCase {
 			arrange: func(m *fixtureMocks) {
 				m.ListParameters.On("Execute", mock.Anything, executionusecase.ListProjectParametersRequest{
 					Project: "features", Commit: "0123abc", Scenario: []string{"deploy.feature", "a.feature:Name"}, PageRequest: appusecase.PageRequest{Limit: 2},
-				}).Return(&executionusecase.ListProjectParametersResult{
-					Page: appusecase.Page[executionusecase.ProjectParameter]{Items: parameters, Total: 3}, Types: types,
-				}, nil).Once()
+				}).Return(&executionusecase.ListProjectParametersResult{Items: parameters, Total: 3}, nil).Once()
 			},
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "3", "X-Result-Count": "2"}, assertBody: goldenBody("project-parameter-list.json"),
 		},
 		{
-			name: "parameters of an index with no types", method: http.MethodGet, target: BasePath + "/project/features/parameter",
+			name: "no parameters", method: http.MethodGet, target: BasePath + "/project/features/parameter",
 			arrange: func(m *fixtureMocks) {
 				m.ListParameters.On("Execute", mock.Anything, executionusecase.ListProjectParametersRequest{Project: "features"}).
 					Return(&executionusecase.ListProjectParametersResult{}, nil).Once()
 			},
-			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "0", "X-Result-Count": "0"}, assertBody: jsonBody(`{"parameter":[],"type":[]}`),
+			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "0", "X-Result-Count": "0"}, assertBody: jsonBody(`[]`),
+		},
+		{
+			name: "types", method: http.MethodGet, target: BasePath + "/project/features/type?limit=2&commit=0123abc",
+			arrange: func(m *fixtureMocks) {
+				m.ListTypes.On("Execute", mock.Anything, executionusecase.ListProjectTypesRequest{
+					Project: "features", Commit: "0123abc", PageRequest: appusecase.PageRequest{Limit: 2},
+				}).Return(&executionusecase.ListProjectTypesResult{Items: types, Total: 3}, nil).Once()
+			},
+			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "3", "X-Result-Count": "2"}, assertBody: goldenBody("project-type-list.json"),
+		},
+		{
+			name: "no types", method: http.MethodGet, target: BasePath + "/project/features/type",
+			arrange: func(m *fixtureMocks) {
+				m.ListTypes.On("Execute", mock.Anything, executionusecase.ListProjectTypesRequest{Project: "features"}).
+					Return(&executionusecase.ListProjectTypesResult{}, nil).Once()
+			},
+			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "0", "X-Result-Count": "0"}, assertBody: jsonBody(`[]`),
+		},
+		{
+			name: "the types of an unknown project", method: http.MethodGet, target: BasePath + "/project/missing/type",
+			arrange: func(m *fixtureMocks) {
+				m.ListTypes.On("Execute", mock.Anything, executionusecase.ListProjectTypesRequest{Project: "missing"}).
+					Return(nil, sampleError(t, appusecase.CodeNotFound, appusecase.ErrorKindNotFound)).Once()
+			},
+			wantStatus: http.StatusNotFound, assertBody: errorBody(appusecase.CodeNotFound),
+		},
+		{
+			name: "the types at a commit the clone left", method: http.MethodGet, target: BasePath + "/project/ci/type?commit=0123abc",
+			arrange: func(m *fixtureMocks) {
+				m.ListTypes.On("Execute", mock.Anything, executionusecase.ListProjectTypesRequest{Project: "ci", Commit: "0123abc"}).
+					Return(nil, conflict(appusecase.CodeCommitChanged)).Once()
+			},
+			wantStatus: http.StatusConflict, assertBody: goldenBody("error/COMMIT_CHANGED.json"),
 		},
 		{
 			name: "the parameters of an unknown project", method: http.MethodGet, target: BasePath + "/project/missing/parameter",

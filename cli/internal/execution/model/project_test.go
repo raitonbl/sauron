@@ -84,34 +84,3 @@ func TestProjectParameterValuesKeepsTheGivenMap(t *testing.T) {
 	// Assert
 	assert.Equal(t, map[string]string{"env": ""}, given)
 }
-
-func TestProjectMergedTypes(t *testing.T) {
-	short := config.Type{Type: config.TypeString, MaxLength: new(3)}
-	long := config.Type{Type: config.TypeString, MaxLength: new(30)}
-	port := config.Type{Type: config.TypeInteger}
-	tests := []struct {
-		name       string
-		project    Project
-		configured map[string]config.Type
-		want       map[string]config.Type
-	}{
-		{name: "none", project: Project{}, configured: nil, want: nil},
-		{name: "the configuration's only", project: Project{}, configured: map[string]config.Type{"name": short}, want: map[string]config.Type{"name": short}},
-		{name: "the project's only", project: Project{Types: map[string]config.Type{"port": port}}, want: map[string]config.Type{"port": port}},
-		{
-			name:       "the project's type wins",
-			project:    Project{Types: map[string]config.Type{"name": long, "port": port}},
-			configured: map[string]config.Type{"name": short},
-			want:       map[string]config.Type{"name": long, "port": port},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Act
-			got := tt.project.MergedTypes(tt.configured)
-
-			// Assert
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}

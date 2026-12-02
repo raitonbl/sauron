@@ -56,12 +56,6 @@ func NewParameterTypes(custom map[string]config.Type, opts ...ParameterTypesOpti
 	for _, opt := range opts {
 		opt(byName)
 	}
-	return ParameterTypes{byName: byName}.With(custom)
-}
-
-// A copy of t with custom over its own custom types: a project's types over the configuration's (ADR-0019).
-func (t ParameterTypes) With(custom map[string]config.Type) (ParameterTypes, error) {
-	byName := maps.Clone(t.byName)
 	for _, name := range slices.Sorted(maps.Keys(custom)) {
 		if byName[name].Builtin {
 			return ParameterTypes{}, fmt.Errorf("runtime: type %q: {%s} is a built-in placeholder", name, name)
@@ -102,7 +96,7 @@ func (t ParameterTypes) lookup(p expression.Parameter) (ParameterType, error) {
 }
 
 // Its text follows the placeholder: "{environment} is a type ...".
-var ErrUndefinedType = errors.New(" is a type neither the project nor the configuration defines")
+var ErrUndefinedType = errors.New(" is a type no configuration defines")
 
 var builtinNameByConfigType = map[string]string{
 	config.TypeString: "string", config.TypeInteger: "int", config.TypeNumber: "float", config.TypeBoolean: "bool",

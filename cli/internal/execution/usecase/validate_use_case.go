@@ -99,10 +99,7 @@ func newValidateUseCase(in validateUseCaseParams) appusecase.UseCase[ValidateReq
 	return &validateUseCase{parser: in.Parser, discovery: in.Discovery, catalog: in.Catalog, mask: in.Mask, resolver: in.Resolver}
 }
 
-const (
-	validateRefused  = "the project cannot be validated"
-	defaultIndexFile = "index.yaml"
-)
+const validateRefused = "the project cannot be validated"
 
 // Fails when the project is refused or a selection entry is (field errors), when its folder cannot be read
 // (PATH_NOT_FOUND), or when its clone moved (COMMIT_CHANGED); an invalid file is reported in the result. The index
@@ -150,15 +147,8 @@ func (u *validateUseCase) validate(ctx context.Context, src *service.ProjectSour
 	if err := selection.Check(names); err != nil {
 		return nil, u.refusal(scenarioDetails(err))
 	}
-	// Whatever the selection: a sentence naming a type nobody defines fails the project as a whole.
-	undefined := u.undefinedTypeProblems(src.Project)
-	index := cmp.Or(src.IndexFile, defaultIndexFile)
-	for _, file := range u.projectFiles(src.Project, len(undefined) > 0) {
-		problems := u.projectFileProblems(src.Project, file)
-		if file == index {
-			problems = append(problems, undefined...)
-		}
-		f := ValidateFeature{Path: u.mask.Mask(pathOf(file)), Selected: true, Problem: u.reportableProblems(problems)}
+	for _, file := range u.projectFiles(src.Project) {
+		f := ValidateFeature{Path: u.mask.Mask(pathOf(file)), Selected: true, Problem: u.reportableProblems(u.projectFileProblems(src.Project, file))}
 		if len(f.Problem) > 0 {
 			result.State = validationInvalid
 		}
@@ -221,15 +211,10 @@ func (u *validateUseCase) scenariosOf(feature model.FeatureFile) []ValidateScena
 	return out
 }
 
-// The index (index.yaml when there is none and withIndex), the values file and every other file the project's reading
-// found a problem in, sorted.
-func (u *validateUseCase) projectFiles(p model.Project, withIndex bool) []string {
-	candidates := []string{p.IndexFile, p.ValuesFile}
-	if withIndex {
-		candidates = append(candidates, cmp.Or(p.IndexFile, defaultIndexFile))
-	}
+// The index, the values file and every other file the project's reading found a problem in, sorted.
+func (u *validateUseCase) projectFiles(p model.Project) []string {
 	var files []string
-	for _, file := range append(candidates, slices.Collect(maps.Keys(p.Problems))...) {
+	for _, file := range append([]string{p.IndexFile, p.ValuesFile}, slices.Collect(maps.Keys(p.Problems))...) {
 		if file != "" && !slices.Contains(files, file) {
 			files = append(files, file)
 		}
@@ -263,19 +248,6 @@ func (u *validateUseCase) projectFileProblems(p model.Project, file string) []Va
 		if err := runtime.CheckValue(param.Type, p.Values[name]); err != nil {
 			problems = append(problems, ValidateProblem{Type: problemInvalidValues, Reason: fmt.Sprintf("parameter %q: %v", name, err)})
 		}
-	}
-	return problems
-}
-
-// One problem of the index per plugin sentence naming a type neither the project's index nor the configuration
-// defines, in the catalog's order.
-func (u *validateUseCase) undefinedTypeProblems(p model.Project) []ValidateProblem {
-	var problems []ValidateProblem
-	for _, t := range u.catalog.UndefinedTypes(p.Types) {
-		problems = append(problems, ValidateProblem{
-			Type:   problemInvalidIndex,
-			Reason: fmt.Sprintf("sentence %q names {%s}, a type neither the project nor the configuration defines", t.Sentence, t.Type),
-		})
 	}
 	return problems
 }

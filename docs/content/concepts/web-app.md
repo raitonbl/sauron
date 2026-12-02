@@ -60,7 +60,7 @@ The web app runs **projects**, and keeps every one in Sauron's home: [`SAURON_HO
 - **An execution** shows its description, tags, features and scenarios live, lets you cancel it, and shows its project's name, where the project comes from (the folder, or the Git URI) and its commit. Its **Report** button appears once the execution ends and shows the project's URI and the report directory's path, an absolute path to copy.
 - **A feature** and **a scenario** show their steps and outcome, live.
 - **Logs** and **traces** show a scenario's log lines and its trace, and refresh while the scenario waits or runs.
-- **The vocabulary** lists the sentences, and **the vocabulary types** the placeholder types and dynamic values; a type only a project defines is shown as "type defined per project".
+- **The vocabulary** lists the sentences, and **the vocabulary types** the placeholder types and dynamic values; a project's own types are not listed, since they apply only to its parameters.
 - **The configuration** shows the configuration the app runs on, with a sensitive value drawn `****`, the home, and the number and duration of executions kept.
 - **The plugins** shows each declared plugin.
 

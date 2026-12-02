@@ -148,6 +148,20 @@ describe("TestClientRequests", () => {
       url: "/api/v1/project/billing/parameter",
     },
     {
+      name: "listProjectTypes names the commit",
+      call: (c) => c.listProjectTypes("billing", "4f2a"),
+      answer: ok("project-type-list.json"),
+      method: "GET",
+      url: "/api/v1/project/billing/type?commit=4f2a",
+    },
+    {
+      name: "listProjectTypes without a commit",
+      call: (c) => c.listProjectTypes("billing"),
+      answer: ok("project-type-list.json"),
+      method: "GET",
+      url: "/api/v1/project/billing/type",
+    },
+    {
       name: "readProjectFile",
       call: (c) => c.readProjectFile("billing", "a b.feature", "4f2a"),
       answer: ok("project-file.txt"),
@@ -380,48 +394,59 @@ describe("TestClientReadsTheHeaders", () => {
   });
 });
 
-describe("TestClientListProjectParameters", () => {
+describe("TestClientListProjectParametersAndTypes", () => {
   interface Row {
     name: string;
+    golden: string;
+    call: (
+      c: ApiClient,
+    ) => Promise<{ totalCount: number; resultCount: number; items: { name: string }[] }>;
     headers: Record<string, string>;
-    want: { totalCount: number; resultCount: number; parameters: string[]; types: string[] };
+    want: { totalCount: number; resultCount: number; names: string[] };
   }
 
   test.each<Row>([
     {
-      name: "the page is the parameters, with the headers' counts, and the types come beside it",
+      name: "parameters: the headers' counts",
+      golden: "project-parameter-list.json",
+      call: (c) => c.listProjectParameters("ci"),
       headers: { "X-Total-Count": "9", "X-Result-Count": "2" },
-      want: {
-        totalCount: 9,
-        resultCount: 2,
-        parameters: ["environment", "replicas"],
-        types: ["version", "zone"],
-      },
+      want: { totalCount: 9, resultCount: 2, names: ["environment", "replicas"] },
     },
     {
-      name: "no headers: the counts are the page's",
+      name: "parameters, no headers: the counts are the page's",
+      golden: "project-parameter-list.json",
+      call: (c) => c.listProjectParameters("ci"),
       headers: {},
-      want: {
-        totalCount: 2,
-        resultCount: 2,
-        parameters: ["environment", "replicas"],
-        types: ["version", "zone"],
-      },
+      want: { totalCount: 2, resultCount: 2, names: ["environment", "replicas"] },
     },
-  ])("$name", async ({ headers, want }) => {
+    {
+      name: "types: the headers' counts",
+      golden: "project-type-list.json",
+      call: (c) => c.listProjectTypes("ci"),
+      headers: { "X-Total-Count": "5", "X-Result-Count": "2" },
+      want: { totalCount: 5, resultCount: 2, names: ["version", "zone"] },
+    },
+    {
+      name: "types, no headers: the counts are the page's",
+      golden: "project-type-list.json",
+      call: (c) => c.listProjectTypes("ci"),
+      headers: {},
+      want: { totalCount: 2, resultCount: 2, names: ["version", "zone"] },
+    },
+  ])("$name", async ({ golden: file, call, headers, want }) => {
     // Arrange
-    const { fetchFn } = fakeFetch({ body: await golden("project-parameter-list.json"), headers });
+    const { fetchFn } = fakeFetch({ body: await golden(file), headers });
     const client = createApiClient(fetchFn);
 
     // Act
-    const got = await client.listProjectParameters("ci");
+    const got = await call(client);
 
     // Assert
     expect({
       totalCount: got.totalCount,
       resultCount: got.resultCount,
-      parameters: got.items.map((p) => p.name),
-      types: got.types.map((t) => t.name),
+      names: got.items.map((i) => i.name),
     }).toEqual(want);
   });
 });

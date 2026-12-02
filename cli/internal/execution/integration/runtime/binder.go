@@ -29,10 +29,6 @@ func NewBinder(resolve Resolver, opts ...Option) *Binder {
 	return b
 }
 
-type Invoker interface {
-	compile(d Declaration, b *Binder) (invocation, error)
-}
-
 type invocation func(ctx context.Context, values []any) (context.Context, error)
 
 type InvokerFunc func(ctx context.Context, values []any) error
