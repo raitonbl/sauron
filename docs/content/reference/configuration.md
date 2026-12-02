@@ -91,7 +91,7 @@ Named. Each engine is either:
 
 Sauron's home is the one directory that holds its projects, its executions and its plugins. It is not a key of the file: `SAURON_HOME` sets it, `~/.sauron` when unset, and a leading `~` is expanded.
 - The path must then be absolute, or the start fails with `SAURON_HOME "<value>": not an absolute path or one under ~/`.
-- `<home>/projects/` holds every [project](@/concepts/web-app.md#projects), `<home>/executions/` the web app's executions with their reports, and `<home>/plugin/` the plugins' files.
+- `<home>/projects/` holds every [project](@/concepts/projects.md), `<home>/executions/` the web app's executions with their reports, and `<home>/plugin/` the plugins' files.
 - The web app shows it, read-only, on its configuration page.
 
 ## web {#web}
@@ -172,7 +172,7 @@ spec:
 
 ## The project's files {#project-files}
 
-A [project](@/concepts/web-app.md#projects) describes itself in two files directly inside its folder: the index, which it needs, and the values file, which is optional. Neither is part of the configuration. Each is `.yaml` or `.json`, never both, and takes the header of the configuration file, with `apiVersion: sauron.raitonbl.github.io/v1alpha1`, its own `kind` and every setting under `spec`.
+A [project](@/concepts/projects.md) describes itself in two files directly inside its folder: the index, which it needs, and the values file, which is optional. Neither is part of the configuration. Each is `.yaml` or `.json`, never both, and takes the header of the configuration file, with `apiVersion: sauron.raitonbl.github.io/v1alpha1`, its own `kind` and every setting under `spec`.
 
 ### The index file {#index-file}
 
@@ -328,4 +328,4 @@ The programs and containers a scenario runs.
 
 - [What is masked](@/reference/telemetry.md#what-is-masked), for the credentials of the configuration in the logs and the traces
 - [Settings schema](@/reference/plugin-contract.md#settings-schema), for the settings a plugin declares
-- [Run a project](@/tasks/run-a-collection.md), for how a project and its groups use the run's concurrency
+- [Run a project](@/tasks/run-a-project.md), for how a project and its groups use the run's concurrency

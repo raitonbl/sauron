@@ -4,15 +4,15 @@ Status: Proposed · Date: 2026-12-02 · Importance: normal
 
 ## Context
 
-- The web app ran only the collections of one work directory, set by its own configuration key, while Sauron's home was set by another key. Two folder settings served one purpose.
-- A collection had no file that described it: its name was its folder, and it had no description, no tags and no shared values. Its typed parameters sat in a file of their own.
+- The web app ran only the projects of one work directory, set by its own configuration key, while Sauron's home was set by another key. Two folder settings served one purpose.
+- A project had no file that described it: its name was its folder, and it had no description, no tags and no shared values. Its typed parameters sat in a file of their own.
 - Git projects are coming, and they need a place on disk, as local ones do. Executions now keep their reports, so they need a place that outlives a restart.
-- A collection could not be removed from the web app, and nothing said what happens to the executions of a folder that disappears.
+- A project could not be removed from the web app, and nothing said what happens to the executions of a folder that disappears.
 - The validation before an execution read every feature file, so a broken file the user did not select blocked the run.
 
 ## Decision
 
-- **The collection becomes the project.** Every project, local or Git, is a folder directly inside the `projects` folder of Sauron's home.
+- **Every project lives in Sauron's home.** Every project, local or Git, is a folder directly inside the `projects` folder of Sauron's home.
 - **The home is set only by `SAURON_HOME`.** Unset, it is `~/.sauron`. The `home` and `web.workDirectory` configuration keys are removed, and the Configuration page shows the home read-only.
 - **A project is described by its index file,** `index.yaml` or `index.json`. It holds the name, the description, the tags, the typed parameters and the custom types. The parameters keep the schema they had.
 - **A values file is optional,** `values.yaml` or `values.json`. It holds non-secret shared values that prefill a new execution. An override made for one execution is never written back.
@@ -26,7 +26,7 @@ Status: Proposed · Date: 2026-12-02 · Importance: normal
 - **The validation before an execution checks the index and the values always,** and a feature file only when it is selected. A problem in a deselected file is a notice, not a blocker.
 - **One server per home is assumed.** Nothing guards against a second, apart from the lock on a Git clone (see ADR-0040).
 
-[Web app](https://raitonbl.github.io/sauron/concepts/web-app/#projects) and [Configuration](https://raitonbl.github.io/sauron/reference/configuration/) state the outcome.
+[Projects](https://raitonbl.github.io/sauron/concepts/projects/) and [Configuration](https://raitonbl.github.io/sauron/reference/configuration/) state the outcome.
 
 ## Alternatives considered
 
@@ -38,7 +38,7 @@ Status: Proposed · Date: 2026-12-02 · Importance: normal
 
 **Validating the whole project before any execution:** a broken file the user did not select would block an unrelated run.
 
-**Feature files at any depth:** it changes what a collection was, and nested folders make paths and the selection of scenarios harder.
+**Feature files at any depth:** it changes what a project is, and nested folders make paths and the selection of scenarios harder.
 
 **A file copy of the project per execution:** it copies the whole project on every run, where a Git project's commit already pins its files.
 
@@ -52,5 +52,5 @@ Status: Proposed · Date: 2026-12-02 · Importance: normal
 - Removing a local project from the web app deletes the user's files. Only the typed-name confirmation and the running-execution check stand in the way.
 - A past execution of a local project is not reproducible from Sauron alone: only its parameter values are kept.
 - Two servers on one home may race on removal, startup clean-up and execution names; this is an accepted limit, not a guarded case.
-- Published: [Web app](https://raitonbl.github.io/sauron/concepts/web-app/#projects), [Configuration](https://raitonbl.github.io/sauron/reference/configuration/), Projects (not yet written), [Report directory](https://raitonbl.github.io/sauron/reference/report-directory/).
+- Published: [Projects](https://raitonbl.github.io/sauron/concepts/projects/), [Web app](https://raitonbl.github.io/sauron/concepts/web-app/#projects), [Configuration](https://raitonbl.github.io/sauron/reference/configuration/), [Report directory](https://raitonbl.github.io/sauron/reference/report-directory/).
 - Related: ADR-0011, ADR-0019, ADR-0031.

@@ -132,7 +132,7 @@ func TestNewRunCmdRefusesTheSourceFlagsBeforeAnythingOpens(t *testing.T) {
 	c.SilenceUsage = true
 
 	// Act
-	r := executeWithErrOut(t, c, "--config", w.cfg, "--ref", "main", w.collection)
+	r := executeWithErrOut(t, c, "--config", w.cfg, "--ref", "main", w.project)
 
 	// Assert
 	require.ErrorContains(t, r.err, "--ref takes --type git")

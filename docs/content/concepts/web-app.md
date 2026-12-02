@@ -1,7 +1,7 @@
 +++
 title = "Web app"
 description = "The web app sauron serves with no command: where it listens, who may reach it, what it needs, how it stops, the pages it shows, and the contract of its API."
-weight = 60
+weight = 70
 
 [extra]
 kind = "concept"
@@ -27,19 +27,11 @@ Once the server listens, it opens that address in the default browser, unless `-
 
 ## Projects {#projects}
 
-The web app runs **projects**, and keeps every one in Sauron's home: [`SAURON_HOME`](@/reference/configuration.md#home), `~/.sauron` unless set. Its configuration page shows the home, read-only. A project is a folder directly inside `<home>/projects/`, and its name is the folder's name; the executions of the web app live in `<home>/executions/<project>/<execution-id>/`, each with its record, its [report directory](@/reference/report-directory.md) and, for a Git project, its checkout.
+The web app runs the [projects](@/concepts/projects.md) it keeps in Sauron's home. Its configuration page shows the home, read-only.
 
-- **A local project** is a folder of `<home>/projects/` that holds an [index file](@/reference/configuration.md#index-file) (`index.yaml` or `index.json`). The list finds it by itself, and nothing registers it; its description and tags are read from the index each time. A hidden folder (named `.…`) is not listed.
-- **A Git project** is a clone that you add from a Git repository: its URI, a ref (a branch, a tag or a commit, `main` by default) and the folder of the repository that holds the project, which you pick in a tree of the fetched repository. The name, description and tags are then filled in from the folder's index and may be changed; the name is fixed once added, and one already taken is refused. Sauron clones and fetches with the git installed on the machine, so the machine's credential helpers and SSH configuration apply and Sauron holds no credential. Any URI git accepts is passed to it as given, apart from one that starts with `-` or an `http` or `https` one with a user name or password in it ([Threat model](@/concepts/threat-model.md)).
-- **A folder with `.git` and no mark of Sauron's** is a local project: it is never fetched or reset.
-- **The ref** of a Git project is a property of the project, edited on its settings page; the URI and the folder cannot be. The project's executions are kept. An execution cannot use another ref.
 - **A project's feature files** are the `.feature` files directly in its folder (for a Git project, in its folder of the repository), counted unread; subfolders are not read. The list is sorted by name, each project with its number of feature files.
 - **A file's text** is read one file at a time, by its name: a feature file, the index or the values file, secret values masked. Any other path is refused, as is a file over 1 MiB. A request names a project and a file, never a path.
 - **Nothing can lead out of a project.** A name that holds `/` or `\`, or is `.` or `..`, is refused as `a project's name, not a path`, and a name that matches nothing as `no such project`. A symbolic link that leads outside the project cannot be read, at any depth, even one put in place after the request was checked: validation reports that file, and an execution fails before any scenario runs.
-- **A project is removed** from its page, after you type its name to confirm. It is refused while an execution of the project runs. Removing deletes the project's executions, then its folder; for a local project that deletes your files in `<home>/projects/`, and the confirmation says so.
-- **A folder that vanishes** takes its history with it: when the web app starts, the executions of a project with no folder and no running execution are deleted, and logged.
-- **One web app per home** is assumed, and nothing guards against a second.
-- **A project outside the home** cannot run from the web app: move it into `<home>/projects/`, or run it with `sauron run`, which takes any path or Git URI ([Commands](@/reference/commands.md)).
 
 ## Executions kept {#executions-kept}
 

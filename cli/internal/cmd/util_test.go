@@ -134,7 +134,7 @@ func writeConfig(t *testing.T, spec string) string {
 }
 
 type workspace struct {
-	collection string
+	project string
 	cfg        string
 }
 
@@ -145,9 +145,9 @@ func newWorkspace(t *testing.T) workspace {
 	t.Cleanup(repository.Close)
 	cfg := writeConfig(t, strings.Replace(specLocalRepository, "http://127.0.0.1:1", repository.URL, 1))
 	dir := filepath.Dir(cfg)
-	w := workspace{collection: filepath.Join(dir, "smoke"), cfg: cfg}
-	require.NoError(t, os.MkdirAll(w.collection, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
+	w := workspace{project: filepath.Join(dir, "smoke"), cfg: cfg}
+	require.NoError(t, os.MkdirAll(w.project, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(w.project, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
 	return w
 }
 

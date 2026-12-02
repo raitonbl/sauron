@@ -130,7 +130,7 @@ func TestSecurity(t *testing.T) {
 			wantStatus: http.StatusUnsupportedMediaType, wantCode: "UNSUPPORTED_MEDIA_TYPE", wantHeader: map[string]string{"Content-Type": jsonType},
 		},
 		{
-			name: "a form POST", method: http.MethodPost, target: "/api/v1/validation", host: testHost, body: "collection=features",
+			name: "a form POST", method: http.MethodPost, target: "/api/v1/validation", host: testHost, body: "project=features",
 			header:     http.Header{"Content-Type": {"application/x-www-form-urlencoded"}},
 			wantStatus: http.StatusUnsupportedMediaType, wantCode: "UNSUPPORTED_MEDIA_TYPE",
 		},

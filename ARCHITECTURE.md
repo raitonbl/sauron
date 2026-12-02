@@ -61,7 +61,7 @@ The packages, files and types: [cli/README.md, Architecture](cli/README.md#archi
 - **`sauron run`:** the run use case schedules one execution on the command's scheduler and waits for it; the scheduler runs the plan on the graph's runner, and the run's final state decides the exit status.
 - **The web server:** a create request goes through `rest` to the create use case, which checks it and schedules it; the scheduler runs it on a task of its own, through a runner that builds the execution its own graph; its events reach level 2, and the subscribe use case streams them to the browser as server-sent events.
 
-The site's sequences: [Running a collection](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-collection/).
+The site's sequences: [Running a project](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-project/).
 
 ## Lifecycle
 

@@ -19,5 +19,5 @@ Status: Accepted · Date: 2026-11-28 · Importance: CRITICAL
 ## Consequences
 
 - The scheduler and the runner never import each other, and only the composition root names their implementations; golangci-lint's import rules refuse anything else.
-- Published: [Running a collection](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-collection/) and the layering record [ADR-0008](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0008).
+- Published: [Running a project](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-project/) and the layering record [ADR-0008](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0008).
 - Related: ADR-0031 (the run returns no result).

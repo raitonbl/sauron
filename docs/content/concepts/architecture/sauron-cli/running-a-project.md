@@ -49,28 +49,28 @@ id = "cmp.run.usecase"
 name = "Use cases"
 type = "Component"
 role = "The use cases: one for each thing a command or a page of the web app asks for. Run hands its request to the plan runner; validate parses with the same parser and discovery and checks every step against the catalog; the vocabulary use case builds the vocabulary document; the others serve the web app (the executions, the configuration, the plugins, a scenario's logs and traces)."
-details = "Go. Package `internal/usecase`, flat, one `UseCase[R, O]` contract. The run's graph adds the integration and the plugins with their Configure stage (`plugin.WithConfigure()`); tracing is switched on where the run is executed, not in the graph. The validate use case launches the plugins and checks their settings without configuring them; the vocabulary use case launches them and reads their sentences only (`plugin.WithoutSettings()`). `validate` returns each file's error through the mask before the command prints it."
+details = "Go. Packages `internal/app/usecase`, `internal/execution/usecase`, `internal/project/usecase` and `internal/console/usecase`, each flat, with one `UseCase[R, O]` contract. The run's graph adds the integration and the plugins with their Configure stage (`plugin.WithConfigure()`); tracing is switched on where the run is executed, not in the graph. The validate use case launches the plugins and checks their settings without configuring them; the vocabulary use case launches them and reads their sentences only (`plugin.WithoutSettings()`). `validate` returns each file's error through the mask before the command prints it."
 
 [[extra.elements]]
 id = "cmp.run.service"
 name = "Service contracts"
 type = "Component"
 role = "The contracts of the service layer only: the runner, discovery and parser contracts, the contract that binds a scenario's steps, the plan, the discovered model and the events."
-details = "Go. Package `internal/service`. The contracts are `Runner`, `DiscoveryService` and `FeatureParser`; the binding contract is `ScenarioInitializer`. The plan carries the bus the run publishes its events on and the observers attached to it before the run starts."
+details = "Go. Package `internal/execution/service`. The contracts are `Runner`, `DiscoveryService` and `FeatureParser`; the binding contract is `ScenarioInitializer`. The plan carries the bus the run publishes its events on and the observers attached to it before the run starts."
 
 [[extra.elements]]
 id = "cmp.run.discovery"
 name = "Discovery and parser"
 type = "Component"
 role = "Resolves one path into its feature files, the file itself or the .feature files directly inside a project, and parses each, recording each scenario's group and each step's keyword as written."
-details = "Go, Gherkin. Package `internal/service/discovery`, which holds the `DiscoveryService` and the `FeatureParser`."
+details = "Go, Gherkin. Package `internal/execution/service/discovery`, which holds the `DiscoveryService` and the `FeatureParser`."
 
 [[extra.elements]]
 id = "cmp.run.execution"
 name = "Plan runner"
 type = "Component"
 role = "Runs one plan: plans the suites, starts every suite at once within the run's slots, runs each on the scenario runner, wraps every scenario in its decorators (slot, spans, events, timeout), publishes the events and writes the report directory."
-details = "Go. Package `internal/service/runner`. The `Runner` makes one run per call, never reused: a run owns its folder, slots, bus and report, and runs its suites on the process's pool for suites. Its parts are the run's admission (what a drain or a cancel stops), the suite runner, the decorators, the event publishers and the report writer (`report.Writer`, in the sub-package `internal/service/runner/report`). A run publishes on one bus, which delivers each event to the plan's observers (`run` attaches the printer of its lines) and the report writer, after the run's publish has masked the event's error."
+details = "Go. Package `internal/execution/service/runner`. The `Runner` makes one run per call, never reused: a run owns its folder, slots, bus and report, and runs its suites on the process's pool for suites. Its parts are the run's admission (what a drain or a cancel stops), the suite runner, the decorators, the event publishers and the report writer (`report.Writer`, in the sub-package `internal/execution/service/runner/report`). A run publishes on one bus, which delivers each event to the plan's observers (`run` attaches the printer of its lines) and the report writer, after the run's publish has masked the event's error."
 +++
 
 Running a project is what the [Sauron CLI](@/concepts/architecture/sauron-cli/_index.md) does for one `sauron run`: it starts when the operator runs the command on a feature file or a project, and ends when the command has printed the result and exits. A run is one `sauron run`; a workflow run is what an engine starts, and one run may follow many.

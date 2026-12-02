@@ -434,7 +434,7 @@ A project's index holds its name, its parameters and its own `types`. Sauron's v
 
 **Built-in names stay reserved.** Neither the configuration, a project nor a plugin may define a type named after a built-in placeholder.
 
-Configuration reference gives the keywords under [Configuration](@/reference/configuration.md#configuration) (`types`), Plugin SDK what a plugin author writes under [Custom placeholders](@/reference/plugin-sdk.md#custom-placeholders), and [Web app](@/concepts/web-app.md#projects) the projects.
+Configuration reference gives the keywords under [Configuration](@/reference/configuration.md#configuration) (`types`), Plugin SDK what a plugin author writes under [Custom placeholders](@/reference/plugin-sdk.md#custom-placeholders), and [Projects](@/concepts/projects.md) what a project is.
 
 ### Alternatives considered
 

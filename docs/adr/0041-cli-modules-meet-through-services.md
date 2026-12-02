@@ -4,7 +4,7 @@ Status: Proposed · Date: 2026-12-02 · Importance: CRITICAL
 
 ## Context
 
-- ADR-0008 layers the CLI as commands, use cases, a service layer and the integration. Each layer is one slice across the whole CLI, so running executions, reading collections and serving the web API share one use-case layer and one service layer.
+- ADR-0008 layers the CLI as commands, use cases, a service layer and the integration. Each layer is one slice across the whole CLI, so running executions, reading projects and serving the web API share one use-case layer and one service layer.
 - Projects arrive as a domain of their own: finding, adding, removing and reading local and Git projects. They do not fit one slice of the run logic, and they must work with executions in both directions: an execution reads a project's files, and a project cannot be removed while one of its executions runs.
 - ADR-0032 makes the command layer the only composition root, and ADR-0027 keeps the scheduler and the runner apart behind one run call. Both must still hold.
 - The web API has one contract, a checked OpenAPI document (ADR-0039), and the management console's pages join projects with their executions.
@@ -41,5 +41,5 @@ Status: Proposed · Date: 2026-12-02 · Importance: CRITICAL
 - Execution never imports project, and no module imports another's use cases or HTTP code: golangci-lint's depguard refuses it. Only the command layer composes the modules' Fx entry points (ADR-0032), and the scheduler and the runner stay apart inside execution (ADR-0027).
 - Removing a project and starting one of its executions are serialised per project, so a removal never deletes the files of a running execution; tests of the removal while an execution starts prove it.
 - What project provides to execution is a read-only tree, so execution cannot change a project's files.
-- Published: [Architecture of the CLI](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/) and [Running a collection](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-collection/).
+- Published: [Architecture of the CLI](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/) and [Running a project](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-project/).
 - Related: ADR-0008 (refined), ADR-0027, ADR-0032, ADR-0038, ADR-0039.

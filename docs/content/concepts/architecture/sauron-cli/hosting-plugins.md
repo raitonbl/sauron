@@ -13,41 +13,41 @@ diagram = "c3-plugin-host"
 id = "cmp.host.registry"
 name = "Plugin registry"
 type = "Component"
-details = "Go. Package `internal/integration/plugin`. `grpcRegistry` is a `sentenceSource` of the catalog (`integration.AsSentenceSource`): the catalog calls its `Definitions(ctx, types)`. Each plugin's sentence has the keyword `Then` and the plugin's name as its source, and a custom type no configuration defines refuses the plugin at load, naming the plugin, the sentence and the type. A bind sends the plugin the operation, the filled values, the State's snapshot, its files with their folder, and the Git ref and workflow run when recorded, then applies the response's changes before the step ends. The start has three stages, described under the sequence; every launch failure is reported and every plugin that started is stopped when any fails."
+details = "Go. Package `internal/execution/integration/plugin`. `grpcRegistry` is a `sentenceSource` of the catalog (`integration.AsSentenceSource`): the catalog calls its `Definitions(ctx, types)`. Each plugin's sentence has the keyword `Then` and the plugin's name as its source, and a custom type no configuration defines refuses the plugin at load, naming the plugin, the sentence and the type. A bind sends the plugin the operation, the filled values, the State's snapshot, its files with their folder, and the Git ref and workflow run when recorded, then applies the response's changes before the step ends. The start has three stages, described under the sequence; every launch failure is reported and every plugin that started is stopped when any fails."
 role = "The plugins' catalog source (grpcRegistry), built from the declared plugins. Launches every plugin when the application starts, checks their settings against their schemas unless the graph exempts them, configures them in a graph that asks for it, declares their sentences, runs a plugin's sentence, and closes every plugin when the application stops."
 
 [[extra.elements]]
 id = "cmp.host.launcher"
 name = "Launcher"
 type = "Component"
-details = "Go. Package `internal/integration/plugin`. It passes the plugin none of Sauron's environment, `OTEL_*` included: a `SAURON_PLUGIN_*` value reaches the plugin only as a setting, through `Configure`."
+details = "Go. Package `internal/execution/integration/plugin`. It passes the plugin none of Sauron's environment, `OTEL_*` included: a `SAURON_PLUGIN_*` value reaches the plugin only as a setting, through `Configure`."
 role = "Starts a plugin binary with none of Sauron's environment and shakes hands with protocol.Handshake. It does not configure."
 
 [[extra.elements]]
 id = "cmp.host.client"
 name = "Extension client"
 type = "Component"
-details = "Go, gRPC. Package `internal/integration/plugin`. It reads `Capabilities`, decodes the schema with `protocol.DecodeSchema` of the plugin SDK, sends `Configure` and invokes an operation through the protocol's codec."
+details = "Go, gRPC. Package `internal/execution/integration/plugin`. It reads `Capabilities`, decodes the schema with `protocol.DecodeSchema` of the plugin SDK, sends `Configure` and invokes an operation through the protocol's codec."
 role = "Sauron's side of one plugin: reads Capabilities, the sentences and the settings schema, decoding and checking the schema with protocol.DecodeSchema; sends the settings and the trace broker ID with Configure, invokes an operation with Execute through the protocol's codec, and closes the plugin."
 
 [[extra.elements]]
 id = "cmp.host.relay"
 name = "Trace relay"
 type = "Component"
-details = "Go, OTLP. Package `internal/integration/plugin`, serving the OTLP TraceService; it hands each span to the graph's `telemetry.Relay`. The plugin continues the trace from each call's `traceparent`. Plugins send no spans before `Configure`."
+details = "Go, OTLP. Package `internal/execution/integration/plugin`, serving the OTLP TraceService; it hands each span to the graph's `telemetry.Relay`. The plugin continues the trace from each call's `traceparent`. Plugins send no spans before `Configure`."
 role = "Serves the OTLP TraceService on a broker ID during Configure, and ends each span a plugin sends on Sauron's own span processors, as if it had ended in Sauron."
 
 [[extra.elements]]
 id = "cmp.host.logger"
 name = "Plugin logger"
 type = "Component"
-details = "Go. Package `internal/integration/plugin`."
+details = "Go. Package `internal/execution/integration/plugin`."
 role = "Writes each line of a plugin's stderr as one entry of Sauron's logger, named plugin.<name> or plugin.<name>.<binary>, at the line's level; a line with a trace.id is routed as any of Sauron's."
 +++
 
 Hosting plugins starts when a command's application starts and ends when it stops. It is the [Sauron CLI](@/concepts/architecture/sauron-cli/_index.md)'s side of the plugins: the registry that launches them, checks their settings and configures them, and the relay and logger that bring back their spans and log lines. A plugin has three stages at start. What a plugin traces and logs comes back through Sauron, masked and written like Sauron's own. The plugin's side of one call is [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md), and the plugin itself is described on [Sauron plugin](@/concepts/architecture/sauron-plugin/_index.md).
 
-{{ <ref id="cmp.int.catalog" /> }} and {{ <ref id="cmp.int.runtime" /> }} are in [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md), which calls a plugin's sentence; {{ <ref id="cmp.run.app" /> }}, {{ <ref id="cmp.run.config" /> }} and {{ <ref id="cmp.run.telemetry" /> }} are in [Running a project](@/concepts/architecture/sauron-cli/running-a-collection.md).
+{{ <ref id="cmp.int.catalog" /> }} and {{ <ref id="cmp.int.runtime" /> }} are in [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md), which calls a plugin's sentence; {{ <ref id="cmp.run.app" /> }}, {{ <ref id="cmp.run.config" /> }} and {{ <ref id="cmp.run.telemetry" /> }} are in [Running a project](@/concepts/architecture/sauron-cli/running-a-project.md).
 
 {{ <diagram src="c3-plugin-host" alt="Inside the Sauron CLI: the catalog reads the plugins' definitions from the plugin registry. The registry launches each plugin as a task of the process's plugin-start bound, with the launcher, reads the plugin variables from the configuration and adds each sensitive setting to its secret mask, and reads the sentences and the settings schema, configures and executes through the extension client; it declares each sentence against the runtime's types and applies a response's changes to the State. The launcher starts the plugin process and shakes hands, dials it with telemetry's gRPC client handler and hands the client telemetry's relay, and hands the plugin's stderr to the plugin logger, named for the plugin; the client calls the plugin over gRPC and serves the trace relay during Configure. The plugin process sends its spans to the relay and writes its log lines to stderr for the plugin logger; both hand them to telemetry, and the logger masks a line's numbers with the configuration's secret mask." /> }}
 

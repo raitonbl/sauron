@@ -26,8 +26,8 @@ func runnerScenarios(features []model.FeatureFile) []model.SourcedPickle {
 }
 
 func TestScenarioDirectories(t *testing.T) {
-	feature := func(collection, path string, names ...string) model.FeatureFile {
-		f := model.FeatureFile{Source: model.FeatureSource{Path: path, Project: collection}}
+	feature := func(project, path string, names ...string) model.FeatureFile {
+		f := model.FeatureFile{Source: model.FeatureSource{Path: path, Project: project}}
 		for i, name := range names {
 			f.Pickles = append(f.Pickles, &messages.Pickle{Id: path + name, Name: name, Location: &messages.Location{Line: int64(2 * (i + 1))}})
 		}
@@ -45,8 +45,8 @@ func TestScenarioDirectories(t *testing.T) {
 			want:     []string{"deploy/Deploy-waits"},
 		},
 		{
-			name:     "a collection's feature files",
-			features: []model.FeatureFile{feature("smoke", "collections/smoke/a.feature", "Deploy"), feature("smoke", "collections/smoke/b.feature", "Deploy")},
+			name:     "a project's feature files",
+			features: []model.FeatureFile{feature("smoke", "projects/smoke/a.feature", "Deploy"), feature("smoke", "projects/smoke/b.feature", "Deploy")},
 			want:     []string{"smoke/a/Deploy", "smoke/b/Deploy"},
 		},
 		{
@@ -61,7 +61,7 @@ func TestScenarioDirectories(t *testing.T) {
 		},
 		{
 			name:     "feature files that differ only by case are numbered by their scenarios",
-			features: []model.FeatureFile{feature("smoke", "collections/smoke/A.feature", "Deploy"), feature("smoke", "collections/smoke/a.feature", "Deploy")},
+			features: []model.FeatureFile{feature("smoke", "projects/smoke/A.feature", "Deploy"), feature("smoke", "projects/smoke/a.feature", "Deploy")},
 			want:     []string{"smoke/A/Deploy", "smoke/a/Deploy[2]"},
 		},
 		{

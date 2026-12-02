@@ -102,7 +102,7 @@ The output is for people; a script reads the report, and [Report directory](@/re
 ## What's next
 
 - {{ <ref id="FEAT-01" /> }}: the same steps, with a feature file of your own; {{ <ref id="FEAT-03" /> }}: the check before it.
-- [Run a project](@/tasks/run-a-collection.md): run several feature files in one command.
+- [Run a project](@/tasks/run-a-project.md): run several feature files in one command.
 - [Configuration](@/reference/configuration.md): change more than the repository and the engine.
 - [Report directory](@/reference/report-directory.md): the files of the report, and how a script reads them.
 - [The language](@/concepts/the-language.md): write more than one step, with the sentence groups, placeholders and dynamic values.

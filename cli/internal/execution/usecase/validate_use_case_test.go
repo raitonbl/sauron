@@ -71,7 +71,7 @@ func catalogOf(checks map[string]error) *integrationmock.MockBasedSentenceCatalo
 func TestValidateUseCaseExecute(t *testing.T) {
 	errRefused := errors.New(`{environment} "Prod": does not match ^[a-z]+$`)
 	errSecret := errors.New(`{token} "glpat-x": refused`)
-	errDiscoverSecret := errors.New("discovery: read collection /work/glpat-x: no such file")
+	errDiscoverSecret := errors.New("discovery: read project /work/glpat-x: no such file")
 	errGroup := fmt.Errorf("%w: scenario is in two groups: a.feature:6: @sauron_group_a and @sauron_group_b", service.ErrGroupTag)
 	approvals := model.FeatureSource{Path: "/work/smoke/approvals.feature", Project: "smoke"}
 	deploy := model.FeatureSource{Path: "/work/smoke/deploy.feature", Project: "smoke"}
@@ -99,7 +99,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		wantMsg  string
 	}{
 		{
-			name:    "a valid collection",
+			name:    "a valid project",
 			sources: []model.FeatureSource{approvals, deploy},
 			features: map[string]model.FeatureFile{
 				approvals.Path: fourScenarios(testStep{text: "the moon is full", line: 14}),
@@ -216,7 +216,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			discover: errDiscoverSecret,
 			mask:     config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: "glpat-x"}}),
 			wantErr:  errDiscoverSecret,
-			wantMsg:  "validate: discovery: read collection /work/***: no such file",
+			wantMsg:  "validate: discovery: read project /work/***: no such file",
 		},
 	}
 	for _, tt := range tests {

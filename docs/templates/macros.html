@@ -5,7 +5,7 @@
 {% component home(id) -%}
 {%- if id is starting_with(pat="ctx.") -%}concepts/architecture/system-context.md
 {%- elif id is starting_with(pat="ctr.") -%}concepts/architecture/containers.md
-{%- elif id is starting_with(pat="cmp.run.") -%}concepts/architecture/sauron-cli/running-a-collection.md
+{%- elif id is starting_with(pat="cmp.run.") -%}concepts/architecture/sauron-cli/running-a-project.md
 {%- elif id is starting_with(pat="cmp.int.") -%}concepts/architecture/sauron-cli/executing-a-step.md
 {%- elif id is starting_with(pat="cmp.host.") -%}concepts/architecture/sauron-cli/hosting-plugins.md
 {%- elif id is starting_with(pat="cmp.sdk.") -%}concepts/architecture/sauron-plugin/serving-a-plugin-call.md

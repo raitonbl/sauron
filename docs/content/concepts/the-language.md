@@ -61,5 +61,5 @@ What a template may read and call is under [The language](@/reference/language.m
 
 ## What's next
 
-- [Run a project](@/tasks/run-a-collection.md): run the feature files of a directory with these sentences.
+- [Run a project](@/tasks/run-a-project.md): run the feature files of a directory with these sentences.
 - [Language](@/reference/language.md): every sentence, placeholder type and dynamic value.

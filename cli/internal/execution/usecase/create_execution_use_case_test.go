@@ -270,7 +270,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			wantDetail:  []appusecase.FieldError{{Field: "description", Code: appusecase.CodeInvalidRequest, Reason: "more than 280 characters"}},
 		},
 		{
-			name: "parameters the collection uses, missing or empty",
+			name: "parameters the project uses, missing or empty",
 			req: func(t *testing.T) CreateExecutionRequest {
 				req := valid(t)
 				req.Parameters = map[string]string{"env": "", "unused": "x"}

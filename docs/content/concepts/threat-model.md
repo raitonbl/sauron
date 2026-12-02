@@ -1,7 +1,7 @@
 +++
 title = "Threat model"
 description = "Every threat to Sauron in one table: the trust boundary its flow crosses, its STRIDE category and how far the controls answer it."
-weight = 70
+weight = 80
 
 [extra]
 kind = "concept"

@@ -22,10 +22,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The fixtures: a collection is a folder holding many feature files, under testdata/collection/<name>;
+// The fixtures: a project is a folder holding many feature files, under testdata/project/<name>;
 // a singleton is one feature file on its own, under testdata/singleton.
 const (
-	collectionSmoke = "testdata/collection/smoke"
+	projectSmoke = "testdata/project/smoke"
 	singletonBroken = "testdata/singleton/broken.feature"
 	// Downloads {{ .Parameters.base }}/app.zip and checks it.
 	singletonDownload = "testdata/singleton/download.feature"
@@ -76,13 +76,13 @@ func TestValidate(t *testing.T) {
 		wantCode int
 	}{
 		{
-			name: "a collection: each of its feature files",
-			args: []string{"validate", "--config", unreachable, collectionSmoke},
+			name: "a project: each of its feature files",
+			args: []string{"validate", "--config", unreachable, projectSmoke},
 			want: []string{"OK\n"},
 		},
 		{
-			name: "one feature of a collection given directly",
-			args: []string{"validate", "--config", unreachable, collectionSmoke + "/release.feature"},
+			name: "one feature of a project given directly",
+			args: []string{"validate", "--config", unreachable, projectSmoke + "/release.feature"},
 			want: []string{"OK\n"},
 		},
 		{
@@ -100,7 +100,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:     "one path only",
-			args:     []string{"validate", collectionSmoke, singletonBroken},
+			args:     []string{"validate", projectSmoke, singletonBroken},
 			want:     []string{"accepts 1 arg(s), received 2"},
 			wantCode: 2,
 		},
@@ -125,7 +125,7 @@ func TestRunWritesReport(t *testing.T) {
 	}
 
 	// Act
-	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "unused_secret=p4ram-value", collectionSmoke, report)
+	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "unused_secret=p4ram-value", projectSmoke, report)
 
 	// Assert
 	// The repository is unreachable, so every scenario fails.
@@ -133,12 +133,12 @@ func TestRunWritesReport(t *testing.T) {
 	assert.Contains(t, out, "sauron: FAILED  0 passed, 2 failed")
 	assert.Contains(t, out, "Report: "+report)
 	assert.Regexp(t, `(?m)^Execution: [0-9A-Z]{26}$`, out)
-	assert.Regexp(t, finishedLine(collectionSmoke+"/merge_request.feature", 3, "FAILED"), out)
-	assert.Regexp(t, finishedLine(collectionSmoke+"/release.feature", 3, "FAILED"), out)
+	assert.Regexp(t, finishedLine(projectSmoke+"/merge_request.feature", 3, "FAILED"), out)
+	assert.Regexp(t, finishedLine(projectSmoke+"/release.feature", 3, "FAILED"), out)
 	run := readFile(t, filepath.Join(report, "overview.yaml"))
 	assert.Regexp(t, `(?m)^kind: ExecutionReport$`, run)
 	assert.Regexp(t, `(?m)^state: FAILED$`, run)
-	assert.Contains(t, run, "parameters: {project: group/app, unused_secret: p4ram-value, version: 1.0.0}", "a parameter is not a secret; the collection's defaults fill the others")
+	assert.Contains(t, run, "parameters: {project: group/app, unused_secret: p4ram-value, version: 1.0.0}", "a parameter is not a secret; the project's defaults fill the others")
 	for _, dir := range scenarios {
 		assert.Regexp(t, `(?m)^state: FAILED$`, readFile(t, filepath.Join(dir, "scenario.yaml")))
 		assert.FileExists(t, filepath.Join(dir, "bdd.txt"))
@@ -163,7 +163,7 @@ func TestRunSelectsScenarios(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			args := append([]string{"run", "--config", unreachable, collectionSmoke, t.TempDir()}, tt.args...)
+			args := append([]string{"run", "--config", unreachable, projectSmoke, t.TempDir()}, tt.args...)
 
 			// Act
 			out, err := sauron(t, args...)
@@ -176,13 +176,13 @@ func TestRunSelectsScenarios(t *testing.T) {
 }
 
 func TestRunRefusesAScenarioNothingMatches(t *testing.T) {
-	out, err := sauron(t, "run", "--config", unreachable, "--scenario", "release.feature:Nope", collectionSmoke, t.TempDir())
+	out, err := sauron(t, "run", "--config", unreachable, "--scenario", "release.feature:Nope", projectSmoke, t.TempDir())
 	require.Equal(t, 1, exitCode(err), out)
 	assert.Contains(t, out, `no scenario named "Nope" in release.feature`)
 }
 
 func TestRunRefusesGitFlagsOnALocalProject(t *testing.T) {
-	out, err := sauron(t, "run", "--config", unreachable, "--ref", "main", collectionSmoke, t.TempDir())
+	out, err := sauron(t, "run", "--config", unreachable, "--ref", "main", projectSmoke, t.TempDir())
 	require.Equal(t, 2, exitCode(err), out)
 	assert.Contains(t, out, "--ref takes --type git")
 }
@@ -191,7 +191,7 @@ func TestRunRefusesGitFlagsOnALocalProject(t *testing.T) {
 func bareRepository(t *testing.T, sub string) string {
 	t.Helper()
 	work, bare := t.TempDir(), filepath.Join(t.TempDir(), "smoke.git")
-	require.NoError(t, os.CopyFS(filepath.Join(work, sub), os.DirFS(collectionSmoke)))
+	require.NoError(t, os.CopyFS(filepath.Join(work, sub), os.DirFS(projectSmoke)))
 	for _, args := range [][]string{
 		{"init", "-q", "-b", "main"},
 		{"add", "."},
@@ -240,7 +240,7 @@ func TestRunALocalProjectWritesNothingInHome(t *testing.T) {
 	home := t.TempDir()
 
 	// Act
-	out, err := sauronIn(t, home, "run", "--config", unreachable, collectionSmoke, t.TempDir())
+	out, err := sauronIn(t, home, "run", "--config", unreachable, projectSmoke, t.TempDir())
 
 	// Assert
 	require.Equal(t, 1, exitCode(err), out)
@@ -253,7 +253,7 @@ func TestRunRefusesAParameterItsTypeRefuses(t *testing.T) {
 	report := filepath.Join(t.TempDir(), "report")
 
 	// Act
-	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "project=Group/App", collectionSmoke, report)
+	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "project=Group/App", projectSmoke, report)
 
 	// Assert
 	require.Equal(t, 1, exitCode(err), out)

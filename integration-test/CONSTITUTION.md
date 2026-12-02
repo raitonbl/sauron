@@ -17,7 +17,7 @@ The rules of the `integration-test` module, by the pillars of the root [CONSTITU
 ### Mandatory
 
 - **Black box only.** A test runs the built `sauron` binary and checks what a user sees: its output and exit status (review).
-- **A fixture is a collection or a single feature file,** each in the place the `testdata/` layout gives its kind (review).
+- **A fixture is a project or a single feature file,** each in the place the `testdata/` layout gives its kind (review).
 
 ### Verification
 

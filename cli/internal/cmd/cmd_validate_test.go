@@ -23,14 +23,14 @@ func TestNewValidateCmd(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "reports a valid collection", args: []string{"--config", w.cfg, "--set", "log.level=error", w.collection}, want: "OK\n"},
+		{name: "reports a valid project", args: []string{"--config", w.cfg, "--set", "log.level=error", w.project}, want: "OK\n"},
 		{name: "reports a step no sentence matches", args: []string{"--config", w.cfg, "--set", "log.level=error", w.undefinedStepFeature}, want: "INVALID\nundefined.feature:3 UNDEFINED-STEP no sentence matches \"the moon is full\"\n", wantErr: errInvalidFeatures},
 		{name: "needs a path", wantMsg: "accepts 1 arg(s), received 0"},
-		{name: "takes one path", args: []string{w.collection, w.collection}, wantMsg: "accepts 1 arg(s), received 2"},
-		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.collection}, wantMsg: "unknown flag: --parameter"},
-		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.collection}, wantMsg: "unknown flag: --repository-url"},
-		{name: "a commit message that names a parameter fails when the configuration loads", args: []string{"--config", w.cfg, "--set", "repository.commit_message={{ .Parameters.token }}", w.collection}, wantMsg: `config: invalid: repository.commit_message: runtime: dynamic value "{{ .Parameters.token }}": .Parameters.token: map has no entry for key "Parameters"`},
-		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.collection}, wantMsg: "config: read /absent.yaml"},
+		{name: "takes one path", args: []string{w.project, w.project}, wantMsg: "accepts 1 arg(s), received 2"},
+		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.project}, wantMsg: "unknown flag: --parameter"},
+		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.project}, wantMsg: "unknown flag: --repository-url"},
+		{name: "a commit message that names a parameter fails when the configuration loads", args: []string{"--config", w.cfg, "--set", "repository.commit_message={{ .Parameters.token }}", w.project}, wantMsg: `config: invalid: repository.commit_message: runtime: dynamic value "{{ .Parameters.token }}": .Parameters.token: map has no entry for key "Parameters"`},
+		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.project}, wantMsg: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,8 +63,8 @@ type validWorkspace struct {
 func newValidWorkspace(t *testing.T) validWorkspace {
 	t.Helper()
 	w := validWorkspace{workspace: newWorkspace(t)}
-	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    When the workflow is started on the branch\n"), 0o600))
-	w.undefinedStepFeature = filepath.Join(filepath.Dir(w.collection), "undefined.feature")
+	require.NoError(t, os.WriteFile(filepath.Join(w.project, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    When the workflow is started on the branch\n"), 0o600))
+	w.undefinedStepFeature = filepath.Join(filepath.Dir(w.project), "undefined.feature")
 	require.NoError(t, os.WriteFile(w.undefinedStepFeature, []byte("Feature: x\n  Scenario: y\n    Given the moon is full\n"), 0o600))
 	return w
 }
@@ -77,7 +77,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 		c := newValidateCmd(build, options{})
 
 		// Act
-		out, err := executeCommand(t, c, "--config", noToken, w.collection)
+		out, err := executeCommand(t, c, "--config", noToken, w.project)
 
 		// Assert
 		require.NoError(t, err)
@@ -89,7 +89,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 		c.SilenceUsage = true
 
 		// Act
-		r := executeWithErrOut(t, c, "--set", "no-equals", w.collection)
+		r := executeWithErrOut(t, c, "--set", "no-equals", w.project)
 
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, `config: override "no-equals" is not key=value`)
@@ -100,7 +100,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 		c.SilenceUsage = true
 
 		// Act
-		r := executeWithErrOut(t, c, "--config", writeConfig(t, specGitLab), w.collection)
+		r := executeWithErrOut(t, c, "--config", writeConfig(t, specGitLab), w.project)
 
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, "engine: none is configured: declare one under engines")

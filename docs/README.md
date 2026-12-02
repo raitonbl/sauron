@@ -115,7 +115,7 @@ The top bar shows seven links, Home and the six collections in that order (Home,
 | Collection | Its sidebar, in order | Links | Groups |
 |---|---|---|---|
 | Concepts | Overview, Units of test, The language, Configuration, Plugins, Web app, Threat model, then the group Architecture (System context, Containers, and the groups Sauron CLI and Sauron plugin with their pages) | 14 | 3 |
-| Tasks | Run a collection, Run scenarios in order, Find a scenario's outcome, Set a plugin's settings | 4 | 0 |
+| Tasks | Run a project, Run scenarios in order, Find a scenario's outcome, Set a plugin's settings | 4 | 0 |
 | Tutorials | First run, Build a plugin | 2 | 0 |
 | Reference | Glossary, Commands, Configuration, Language, Vocabulary document, Report directory, Telemetry, Plugin SDK, Plugin contract | 9 | 0 |
 | Specification | Features, then the groups Requirements (Functional requirements, Quality attributes, Constraints), Decisions (the system decisions, Sauron CLI) and Security (Threats, Controls, Known gaps, Reporting a vulnerability) | 10 | 3 |
@@ -141,7 +141,7 @@ A page of the site has the same keys, then `[extra]` and a body as any page of i
 
 ## Content
 
-The release-1 layout: 51 files, 13 of them `_index.md`. A file exists once its page is written.
+The release-1 layout: 52 files, 13 of them `_index.md`. A file exists once its page is written.
 
 ```
 content/
@@ -149,17 +149,17 @@ content/
 │                        must do, Run safely)
 ├── getting-started/     _index.md (a task page: build and check the binary, and per audience where to start)
 ├── concepts/            _index.md (cards); overview.md (the problem, what Sauron does, one run end to end),
-│                        units-of-test.md (one diagram: collections, feature files, groups), the-language.md,
-│                        configuration.md, plugins.md, web-app.md, threat-model.md (assumptions and scope, the
+│                        units-of-test.md (one diagram: projects, feature files, groups), the-language.md,
+│                        configuration.md, plugins.md, projects.md, web-app.md, threat-model.md (assumptions and scope, the
 │                        trust boundaries, every threat in one table);
 │                        architecture/ _index.md (cards), system-context.md (System context, C1), containers.md
 │                        (C2: the table of the operator and the foreign systems with the roles each provides, then
 │                        a section for each of the web app, the report directory and the container runtime);
 │                        architecture/sauron-cli/ _index.md (the container page), its workflows (C3):
-│                        running-a-collection.md, executing-a-step.md, hosting-plugins.md, drain-and-cancel.md;
+│                        running-a-project.md, executing-a-step.md, hosting-plugins.md, drain-and-cancel.md;
 │                        architecture/sauron-plugin/ _index.md (the container page), its workflow (C3):
 │                        serving-a-plugin-call.md
-├── tasks/               _index.md (cards); run-a-collection.md, run-scenarios-in-order.md,
+├── tasks/               _index.md (cards); run-a-project.md, run-scenarios-in-order.md,
 │                        find-a-scenarios-outcome.md, set-a-plugins-settings.md
 ├── tutorials/           _index.md (cards); first-run.md, build-a-plugin.md
 ├── reference/           _index.md (cards); glossary.md (its terms from data/glossary.toml), commands.md and
@@ -176,7 +176,7 @@ content/
                          reporting.md
 ```
 
-**A record is a section of a record page.** A requirement, a feature, an ADR, a threat and a control are records; a page of kind `requirement`, `feature`, `adr`, `threat` or `control` holds one or more of them, in ID order. A record's title is written once, as its heading, and its anchor is its ID in lower case: `## Run a feature file or a collection {#req-f-008}`, so `ADR-0011` is `specification/decisions/_index.md#adr-0011` and `FEAT-03` is `specification/features.md#feat-03`. An element and an acceptance criterion have no section of their own: the page that defines them is in the File column, and the anchor is their ID as written (`#REQ-F-008.2`, `#ctr.report`).
+**A record is a section of a record page.** A requirement, a feature, an ADR, a threat and a control are records; a page of kind `requirement`, `feature`, `adr`, `threat` or `control` holds one or more of them, in ID order. A record's title is written once, as its heading, and its anchor is its ID in lower case: `## Run a feature file or a project {#req-f-008}`, so `ADR-0011` is `specification/decisions/_index.md#adr-0011` and `FEAT-03` is `specification/features.md#feat-03`. An element and an acceptance criterion have no section of their own: the page that defines them is in the File column, and the anchor is their ID as written (`#REQ-F-008.2`, `#ctr.report`).
 
 | ID | Scheme | File |
 |---|---|---|
@@ -188,7 +188,7 @@ content/
 | ADR | `ADR-NNNN` | a record of `specification/decisions/_index.md` when it shapes the system, of its container's `specification/decisions/<container>.md` when it shapes how that container works inside (today the Sauron CLI's only); the rule is in [CONSTITUTION.md](CONSTITUTION.md#adr-or-not). An ID is on one page and never changes with the page |
 | Threat | `THR-NNN` | a record of `specification/security/threats.md` |
 | Control | `CTL-NNN` | a record of `specification/security/controls.md` |
-| Element | `ctx.<name>`, `ctr.<name>`, `cmp.<view>.<name>` with `<view>` one of `run` `int` `host` `sdk`; characters `[a-z0-9.]`, so a multi-word name is joined without a separator (`ctx.pluginauthor`, alias `ctx_pluginauthor`) | the view at its level: `ctx.` in `concepts/architecture/system-context.md`, `ctr.` in `concepts/architecture/containers.md`, `cmp.run.` `cmp.int.` `cmp.host.` in `concepts/architecture/sauron-cli/{running-a-collection,executing-a-step,hosting-plugins}.md`, `cmp.sdk.` in `concepts/architecture/sauron-plugin/serving-a-plugin-call.md` |
+| Element | `ctx.<name>`, `ctr.<name>`, `cmp.<view>.<name>` with `<view>` one of `run` `int` `host` `sdk`; characters `[a-z0-9.]`, so a multi-word name is joined without a separator (`ctx.pluginauthor`, alias `ctx_pluginauthor`) | the view at its level: `ctx.` in `concepts/architecture/system-context.md`, `ctr.` in `concepts/architecture/containers.md`, `cmp.run.` `cmp.int.` `cmp.host.` in `concepts/architecture/sauron-cli/{running-a-project,executing-a-step,hosting-plugins}.md`, `cmp.sdk.` in `concepts/architecture/sauron-plugin/serving-a-plugin-call.md` |
 
 ### User-facing facts
 
@@ -206,7 +206,7 @@ A user-facing fact lives on one page of the site and in no README (the root [CON
 | The sentences, placeholder types and dynamic values | [Language](https://raitonbl.github.io/sauron/reference/language/) | `content/reference/language.md`, generated from the vocabulary documents |
 | The vocabulary document | [Vocabulary document](https://raitonbl.github.io/sauron/reference/vocabulary-document/) | `content/reference/vocabulary-document.md` |
 | Configuration | [Configuration](https://raitonbl.github.io/sauron/reference/configuration/#configuration) | `content/reference/configuration.md`, its keys generated from the binary |
-| A collection's parameters file | [The parameters file](https://raitonbl.github.io/sauron/reference/configuration/#parameters-file) | `content/reference/configuration.md` |
+| A project's parameters file | [The parameters file](https://raitonbl.github.io/sauron/reference/configuration/#parameters-file) | `content/reference/configuration.md` |
 | The report directory | [Report directory](https://raitonbl.github.io/sauron/reference/report-directory/) | `content/reference/report-directory.md` |
 | Telemetry | [Telemetry](https://raitonbl.github.io/sauron/reference/telemetry/) | `content/reference/telemetry.md` |
 | What the SDK's packages offer a plugin author, describing a sentence, quoting | [Plugin SDK](https://raitonbl.github.io/sauron/reference/plugin-sdk/#packages) | `content/reference/plugin-sdk.md` |
@@ -267,9 +267,9 @@ then = "it exits zero"                     # one observable outcome; inline Mark
 
 How to read the page: one paragraph of 20 words or more, before the first record.
 
-## Run a feature file or a collection {#req-f-008}
+## Run a feature file or a project {#req-f-008}
 
-When `sauron run <path> <report-dir>` is given a feature file or a collection, the CLI shall … (the lead)
+When `sauron run <path> <report-dir>` is given a feature file or a project, the CLI shall … (the lead)
 
 The rest of the record's section.
 ````
@@ -302,7 +302,7 @@ Zola 0.23 has no shortcodes: a page calls Tera components. DevLab's come first, 
 | `{{ <commands part="index" /> }}`, `{{ <commands path="sauron run" /> }}` | A generated part of the Commands reference, from `data/reference/commands.yaml` (see [Commands and configuration](#commands-and-configuration)): `part="index"`, one table of every command with its short help; `path`, that command's synopsis, its help, its options, then the options its parents pass down. An unknown path, or neither argument, fails the build. Only `reference/commands.md` calls it |
 | `{{ <configuration /> }}` | The key table of the Configuration reference, from `data/reference/configuration.yaml`: each key with its type, its default and its environment variable; a secret key shows a "secret" badge and no default. Only `reference/configuration.md` calls it |
 | `{{ <glossary /> }}` | The table of the Glossary, from `data/glossary.toml`: one row per term, sorted by term and anchored at its `id`, the term linked to its `page` when it has one, and its `short` meaning as inline Markdown. Only `reference/glossary.md` calls it |
-| `{{ <term id="collection" text="collections" /> }}` | `text`, linked to the `page` that defines the term, else to its row of the Glossary (`#<id>`), with the term's `short` meaning as the link's plain-text title; no script. An unknown id fails the build. A page that uses a term it does not define calls it, or links the defining page; it cannot be called inside a `{% raw %}` block |
+| `{{ <term id="project" text="projects" /> }}` | `text`, linked to the `page` that defines the term, else to its row of the Glossary (`#<id>`), with the term's `short` meaning as the link's plain-text title; no script. An unknown id fails the build. A page that uses a term it does not define calls it, or links the defining page; it cannot be called inside a `{% raw %}` block |
 
 A `ref` renders inside the body of a `devlab.details` or `devlab.callout` block. A fenced code block needs no call: DevLab adds its language label and its copy button. The templates print every chip through `devlab.badge` (in `macros.html`). `check.py` (R11) refuses the three calls the site no longer has: `<deep`, `<takeaways` and `<callout`.
 
@@ -315,12 +315,12 @@ A page: copy the exemplar of its kind. A record: add its `[[extra.records]]` tab
 | requirement (a record) | the first record of `specification/requirements/functional.md`, `quality-attributes.md` or `constraints.md` there | Add an `NFR` to the page of its set (its `<q>`); write the statement as the lead and 1+ `[[extra.records.criteria]]`, numbered from 1; write no Acceptance section and no link list. Link a `REQ-F` from a feature and an `NFR` from a feature, control or ADR, never from itself |
 | feature (a record) | the first record of `specification/features.md` | List the requirements it satisfies and the elements that realise it, and in `acceptance` the criteria it is accepted by; write its lead, its user story, an example, its own Takeaways callout and `### Behaviour`, and, when it has `acceptance`, end its section with `### Acceptance {#<its ID in lower case>-acceptance}` (the rules are in [CONSTITUTION.md](CONSTITUTION.md#features)) |
 | view | `concepts/architecture/system-context.md` | Add the `.puml` view and render it (see Diagrams); define the elements at that level in `[[extra.elements]]`, or, when it only reuses elements defined elsewhere (`concepts/architecture/sauron-cli/_index.md`), write the Elements table in Markdown with the same four columns and each element by `ref`. A view that does both (Containers) writes the rows of the elements it shows and does not define in Markdown right after the prose, and the generated table of those it defines closes the page ([CONSTITUTION.md](CONSTITUTION.md#views)) |
-| workflow page | `concepts/architecture/sauron-cli/running-a-collection.md` | Put it in its container's section (`concepts/architecture/<container>/`, whose `_index.md` is the container page); kind `view`, `view = "c3"` and its C3 view as `diagram`, its sequence under `## The sequence`, its components in `[[extra.elements]]` under a `cmp.<view>.` prefix of their own, which needs the steps of a new element prefix below (the shape is in [CONSTITUTION.md](CONSTITUTION.md#views)); end its body with `## Decisions this workflow follows {#decisions}`, one list item per decision its sequence follows, by `ref`; add a line for it to the container page's `## Workflows` |
+| workflow page | `concepts/architecture/sauron-cli/running-a-project.md` | Put it in its container's section (`concepts/architecture/<container>/`, whose `_index.md` is the container page); kind `view`, `view = "c3"` and its C3 view as `diagram`, its sequence under `## The sequence`, its components in `[[extra.elements]]` under a `cmp.<view>.` prefix of their own, which needs the steps of a new element prefix below (the shape is in [CONSTITUTION.md](CONSTITUTION.md#views)); end its body with `## Decisions this workflow follows {#decisions}`, one list item per decision its sequence follows, by `ref`; add a line for it to the container page's `## Workflows` |
 | adr (a record) | the first record of `specification/decisions/_index.md` | Choose its page by [CONSTITUTION.md](CONSTITUTION.md#adr-or-not). Date it from the introducing commit (`git log --reverse --date=short --format='%ad' -S'<symbol>' -- <path> \| head -1`, `dated_by = "commit"`), otherwise the writing date (`dated_by = "writing"`); write it once the user has given its alternatives. Its Decision states the rule it sets in its own words and links pages of the site only, never a repository file ([CONSTITUTION.md](CONSTITUTION.md#adr-template)). A container's first such record also needs the page: `specification/decisions/<container>.md`, kind `adr`, and its path added to the three lists of ADR pages in `templates/macros.html` (in `home`, and in `linkers` for the kinds `adr` and `any`) |
 | threat (a record) | the first record of `specification/security/threats.md` | Name the boundary and the elements; with no control, `status = "accepted-gap"` and a line on `specification/security/known-gaps.md` |
 | control (a record) | the first record of `specification/security/controls.md` | List the threats it mitigates (1+) and the components that implement it in `elements` (1+) |
 | concept | `concepts/overview.md` | Kind `concept`; the sections of [CONSTITUTION.md](CONSTITUTION.md#writing), no Takeaways callout |
-| task | `tasks/run-a-collection.md` | Kind `task`; Before you begin, one `##` per step with a numbered list, then What's next |
+| task | `tasks/run-a-project.md` | Kind `task`; Before you begin, one `##` per step with a numbered list, then What's next |
 | tutorial | `tutorials/first-run.md` | Kind `tutorial`; Objectives, Before you begin, one `##` per lesson, then What's next |
 | reference | `reference/report-directory.md` | Kind `reference`; tables first, one `##` per item |
 
@@ -336,7 +336,7 @@ A new sub-section needs its `_index.md` in one of the two shapes of [The theme](
 | `c2-containers` | Sauron opened into its five containers, inside its boundary, with the operator and the three foreign systems the CLI reaches (the Git Repository Server, the CI Workflow Engine, Artifactory), each drawn whole | Architecture > Containers |
 | `c2-sauron-cli`, `c2-sauron-plugin` | one container Sauron owns and what it relates to | the container's page under Architecture (Sauron CLI, Sauron plugin) |
 | `c2-web-app`, `c2-report-directory`, `c2-container-runtime` | one container Sauron owns and what it relates to | the container's section of Architecture > Containers |
-| `c3-cli-run-pipeline`, `seq-run` | the components of a run and a run end to end | Sauron CLI > Running a collection |
+| `c3-cli-run-pipeline`, `seq-run` | the components of a run and a run end to end | Sauron CLI > Running a project |
 | `c3-cli-integration`, `seq-step` | the components of a step and one step | Sauron CLI > Executing a step |
 | `c3-plugin-host`, `seq-plugin-start` | the components that host plugins; launch, settings, configure and close | Sauron CLI > Hosting plugins |
 | `state-drain` | drain and cancel | Sauron CLI > Drain and cancel |

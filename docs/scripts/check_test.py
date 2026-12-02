@@ -220,7 +220,7 @@ VALID = {
     SYSTEM_DECISIONS: adr_page("ADR-0001", top=SECTION_TOP),
     f"{CLI_WORKFLOWS}/_index.md": record("view", 'view = "c2"\ndiagram = "c1-context"', top=SECTION_TOP),
     DESIGN_DECISIONS: adr_page("ADR-0002", elements='["cmp.run.pipeline"]'),
-    f"{CLI_WORKFLOWS}/running-a-collection.md": record(
+    f"{CLI_WORKFLOWS}/running-a-project.md": record(
         "view",
         'view = "c3"\ndiagram = "c1-context"\n[[extra.elements]]\nid = "cmp.run.pipeline"\nname = "Pipeline"\n'
         'type = "Component"\nrole = "Runs"\n',
@@ -430,8 +430,8 @@ class TestRules(unittest.TestCase):
                 self.tree.replace(VIEW, f'\npage = "{page_ref}"', "")
         with self.subTest("a page that defines elements needs them"):
             self.setUp()
-            self.tree.write(f"{CLI_WORKFLOWS}/running-a-collection.md", record("view", 'view = "c3"\ndiagram = "c1-context"'))
-            self.assertFires("R1", f"{CLI_WORKFLOWS}/running-a-collection.md", "defines its elements")
+            self.tree.write(f"{CLI_WORKFLOWS}/running-a-project.md", record("view", 'view = "c3"\ndiagram = "c1-context"'))
+            self.assertFires("R1", f"{CLI_WORKFLOWS}/running-a-project.md", "defines its elements")
         with self.subTest("a card section _index.md needs no [extra]"):
             self.setUp()
             self.assertEqual(self.run_rules(["R1"]), [])
@@ -534,7 +534,7 @@ class TestRules(unittest.TestCase):
             ("an adr defined on both pages", lambda t: t.write(SYSTEM_DECISIONS, adr_page("ADR-0001", "ADR-0002")), DESIGN_DECISIONS, "ADR-0002 is already defined"),
             ("element with a hyphen", swap(VIEW, "ctx.operator", "ctx.my-operator"), VIEW, "matches no ID scheme"),
             ("element on the wrong page", swap(VIEW, 'id = "ctx.operator"', 'id = "ctr.operator"'), VIEW, "ctr.operator must be defined in content/concepts/architecture/containers.md"),
-            ("a run component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.run.other"'), VIEW, f"cmp.run.other must be defined in content/{CLI_WORKFLOWS.removeprefix('content/')}/running-a-collection.md"),
+            ("a run component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.run.other"'), VIEW, f"cmp.run.other must be defined in content/{CLI_WORKFLOWS.removeprefix('content/')}/running-a-project.md"),
             ("a step component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.int.executor"'), VIEW, "cmp.int.executor must be defined in content/concepts/architecture/sauron-cli/executing-a-step.md"),
             ("a host component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.host.registry"'), VIEW, "cmp.host.registry must be defined in content/concepts/architecture/sauron-cli/hosting-plugins.md"),
             ("an SDK component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.sdk.extension"'), VIEW, "cmp.sdk.extension must be defined in content/concepts/architecture/sauron-plugin/serving-a-plugin-call.md"),
@@ -773,7 +773,7 @@ class TestRules(unittest.TestCase):
             self.tree.remove("diagrams/model.puml")
             self.tree.remove("diagrams/c1-context.puml")
             self.tree.replace(VIEW, ELEMENTS, "")
-            self.tree.remove(f"{CLI_WORKFLOWS}/running-a-collection.md")
+            self.tree.remove(f"{CLI_WORKFLOWS}/running-a-project.md")
             self.assertEqual(self.run_rules(["R6"]), [])
         with self.subTest("comments are ignored"):
             self.setUp()

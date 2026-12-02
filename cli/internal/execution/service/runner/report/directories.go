@@ -13,7 +13,7 @@ import (
 // The [n] suffix is not counted; a file system allows 255.
 const maxNameBytes = 100
 
-// [<collection>/]<feature file name>/<scenario name>, fixed in the order written before any scenario runs. A folder whose
+// [<project>/]<feature file name>/<scenario name>, fixed in the order written before any scenario runs. A folder whose
 // path is another's, letter case aside, gets [2], then [3]: a case-insensitive file system would merge them.
 type ScenarioDirectories struct {
 	root               string

@@ -343,7 +343,7 @@ func TestRunGraphGroupErrorMessage(t *testing.T) {
 	tests := []struct {
 		name  string
 		files map[string]string
-		// Formatted with the collection's path.
+		// Formatted with the project's path.
 		wantMsg string
 	}{
 		{
@@ -375,18 +375,18 @@ func TestRunGraphGroupErrorMessage(t *testing.T) {
 			for name, content := range tt.files {
 				files["smoke/"+name] = content
 			}
-			collection := filepath.Join(writeFiles(t, files), "smoke")
+			project := filepath.Join(writeFiles(t, files), "smoke")
 			var uc runUseCase
 			fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(new(procgroup.Registry))), app.WithTracing()),
 				fx.Populate(&uc))
 
 			// Act
-			got, err := uc.Execute(t.Context(), executionusecase.RunRequest{Path: collection, Source: sourceOf(t, collection), ReportDirectory: filepath.Join(t.TempDir(), "report")})
+			got, err := uc.Execute(t.Context(), executionusecase.RunRequest{Path: project, Source: sourceOf(t, project), ReportDirectory: filepath.Join(t.TempDir(), "report")})
 
 			// Assert
 			assert.Equal(t, model.ExecutionStateErrored, got.FinalState)
 			assert.NotEmpty(t, got.ExecutionID)
-			assert.EqualError(t, err, fmt.Sprintf(tt.wantMsg, collection))
+			assert.EqualError(t, err, fmt.Sprintf(tt.wantMsg, project))
 		})
 	}
 }

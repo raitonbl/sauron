@@ -36,7 +36,7 @@ func TestSourcedPickleLocation(t *testing.T) {
 		want     string
 	}{
 		{name: "no pickle", scenario: SourcedPickle{Source: FeatureSource{Path: "a.feature"}}, want: "a.feature:0"},
-		{name: "its path and line", scenario: SourcedPickle{Source: FeatureSource{Path: "collections/b/a.feature"}, Pickle: &messages.Pickle{Location: &messages.Location{Line: 7}}}, want: "collections/b/a.feature:7"},
+		{name: "its path and line", scenario: SourcedPickle{Source: FeatureSource{Path: "projects/b/a.feature"}, Pickle: &messages.Pickle{Location: &messages.Location{Line: 7}}}, want: "projects/b/a.feature:7"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,7 +78,7 @@ func TestFeatureSourceDisplayPath(t *testing.T) {
 		source FeatureSource
 		want   string
 	}{
-		{name: "in a collection", source: FeatureSource{Path: "/a/smoke/x.feature", Project: "smoke"}, want: "smoke/x.feature"},
+		{name: "in a project", source: FeatureSource{Path: "/a/smoke/x.feature", Project: "smoke"}, want: "smoke/x.feature"},
 		{name: "given directly", source: FeatureSource{Path: "/a/smoke/x.feature"}, want: "x.feature"},
 	}
 	for _, tt := range tests {

@@ -46,5 +46,5 @@ Status: Proposed · Date: 2026-12-02 · Importance: normal
 - A restart keeps the history: kept executions are listed again, and none stays running.
 - A pruned execution is gone with its report and its checkout; a report that must outlive the limits is copied out first.
 - Memory for a page of logs or traces is bounded by the page, not the file.
-- Published: [Running a collection](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-collection/) (the run returns only an error; the final state decides the exit status), [Web app](https://raitonbl.github.io/sauron/concepts/web-app/) (executions kept per project, pruning, interrupted executions, unique names) and [Configuration](https://raitonbl.github.io/sauron/reference/configuration/#web) (the two limits).
+- Published: [Running a project](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-project/) (the run returns only an error; the final state decides the exit status), [Web app](https://raitonbl.github.io/sauron/concepts/web-app/) (executions kept per project, pruning, interrupted executions, unique names) and [Configuration](https://raitonbl.github.io/sauron/reference/configuration/#web) (the two limits).
 - Related: ADR-0027, ADR-0011, ADR-0038.

@@ -101,12 +101,12 @@ func TestRunUseCaseExecute(t *testing.T) {
 				var spec service.ExecutionSpec
 				executions := &servicemock.MockBasedExecutionService{}
 				executions.On("Schedule", mock.Anything, mock.MatchedBy(func(s service.ExecutionSpec) bool {
-					return s.Name == "smoke" && s.Path == "collections/smoke" && s.ReportDirectory == "out" && s.Open != nil &&
+					return s.Name == "smoke" && s.Path == "projects/smoke" && s.ReportDirectory == "out" && s.Open != nil &&
 						maps.Equal(s.Parameters, cfg.Parameters) && s.MaximumConcurrency == 2 && len(s.Observers) == 1
 				})).Run(func(args mock.Arguments) { spec = args.Get(1).(service.ExecutionSpec) }).
 					Return(model.ExecutionSnapshot{ID: id}, tt.scheduleErr).Once()
 				tt.setup(executions)
-				req := RunRequest{Source: featureFileSource(), Path: "collections/smoke", ReportDirectory: "out", Drain: drain, Observers: []service.Observer{observer}}
+				req := RunRequest{Source: featureFileSource(), Path: "projects/smoke", ReportDirectory: "out", Drain: drain, Observers: []service.Observer{observer}}
 				acted := make(chan struct{})
 				go func() {
 					defer close(acted)
@@ -147,13 +147,13 @@ func TestRunUseCaseExecutionName(t *testing.T) {
 		req  RunRequest
 		want string
 	}{
-		{name: "the name given", req: RunRequest{Source: projectSource("smoke"), Path: "collections/smoke", Name: "nightly"}, want: "nightly"},
+		{name: "the name given", req: RunRequest{Source: projectSource("smoke"), Path: "projects/smoke", Name: "nightly"}, want: "nightly"},
 		{name: "the project's", req: RunRequest{Source: projectSource("release"), Path: "https://example.com/r.git"}, want: "release"},
 		{name: "a Git source's sub-path's last element", req: RunRequest{Source: gitSource("https://example.com/r.git", "suites/smoke"), Path: "https://example.com/r.git"}, want: "smoke"},
 		{name: "a Git source's URI's last element, without .git", req: RunRequest{Source: gitSource("https://example.com/org/r.git", ""), Path: "https://example.com/org/r.git"}, want: "r"},
 		{name: "a Git source's URI with a trailing slash", req: RunRequest{Source: gitSource("https://example.com/org/r/", ""), Path: "https://example.com/org/r/"}, want: "r"},
 		{name: "a Git source's scp-like URI", req: RunRequest{Source: gitSource("git@example.com:r.git", ""), Path: "git@example.com:r.git"}, want: "r"},
-		{name: "the last element of the path", req: RunRequest{Source: featureFileSource(), Path: "collections/smoke/deploy.feature"}, want: "deploy.feature"},
+		{name: "the last element of the path", req: RunRequest{Source: featureFileSource(), Path: "projects/smoke/deploy.feature"}, want: "deploy.feature"},
 		{name: "the current folder's for .", req: RunRequest{Source: featureFileSource(), Path: "."}, want: filepath.Base(wd)},
 		{name: "the parent folder's for ..", req: RunRequest{Source: featureFileSource(), Path: "smoke/../.."}, want: filepath.Base(filepath.Dir(wd))},
 	}
@@ -187,7 +187,7 @@ func TestRunUseCaseCancelsAndWaitsWhenTheForwardIsRefused(t *testing.T) {
 		uc := &runUseCase{executions: executions, submitToAppPondPool: func(func()) error { return pond.ErrPoolStopped }}
 
 		// Act
-		got, err := uc.Execute(t.Context(), RunRequest{Source: featureFileSource(), Path: "collections/smoke"})
+		got, err := uc.Execute(t.Context(), RunRequest{Source: featureFileSource(), Path: "projects/smoke"})
 
 		// Assert
 		executions.AssertExpectations(t)
@@ -248,7 +248,7 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 				fx.Provide(newRunUseCase), fx.Populate(&uc))
 			app.RequireStart()
 			defer app.RequireStop()
-			req := RunRequest{Source: featureFileSource(), Path: "collections/smoke", ReportDirectory: filepath.Join(t.TempDir(), "report"), Drain: drain, Observers: []service.Observer{observer}}
+			req := RunRequest{Source: featureFileSource(), Path: "projects/smoke", ReportDirectory: filepath.Join(t.TempDir(), "report"), Drain: drain, Observers: []service.Observer{observer}}
 			acted := make(chan struct{})
 			go func() {
 				defer close(acted)

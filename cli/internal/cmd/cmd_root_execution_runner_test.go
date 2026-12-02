@@ -67,9 +67,9 @@ func sourceOf(t *testing.T, path string) *service.ProjectSource {
 
 func plan(t *testing.T) service.RunPlan {
 	dir := t.TempDir()
-	collection := filepath.Join(dir, "collection")
-	require.NoError(t, os.Mkdir(collection, 0o755))
-	return service.RunPlan{ID: "01JDZ8AAAAAAAAAAAAAAAAAAAA", Path: collection, Source: sourceOf(t, collection), ReportDirectory: filepath.Join(dir, "report"), Events: event.New[model.Event]()}
+	project := filepath.Join(dir, "project")
+	require.NoError(t, os.Mkdir(project, 0o755))
+	return service.RunPlan{ID: "01JDZ8AAAAAAAAAAAAAAAAAAAA", Path: project, Source: sourceOf(t, project), ReportDirectory: filepath.Join(dir, "report"), Events: event.New[model.Event]()}
 }
 
 func TestNewExecutionRunnerSharesTheGroups(t *testing.T) {
@@ -169,13 +169,13 @@ func TestExecutionRunnerWrapsTheRunError(t *testing.T) {
 func TestExecutionRunnerRunsUnderThePlan(t *testing.T) {
 	tests := []struct {
 		name   string
-		plan   func(collection, reportDir string) service.RunPlan
+		plan   func(project, reportDir string) service.RunPlan
 		assert func(t *testing.T, reportDir string, err error)
 	}{
 		{
 			name: "the plan's concurrency, not the server's",
-			plan: func(collection, _ string) service.RunPlan {
-				return service.RunPlan{Path: collection, Source: sourceOf(t, collection), MaximumConcurrency: 3, Events: event.New[model.Event]()}
+			plan: func(project, _ string) service.RunPlan {
+				return service.RunPlan{Path: project, Source: sourceOf(t, project), MaximumConcurrency: 3, Events: event.New[model.Event]()}
 			},
 			assert: func(t *testing.T, _ string, err error) {
 				assert.ErrorContains(t, err, "concurrency 3: at most 2")
@@ -183,8 +183,8 @@ func TestExecutionRunnerRunsUnderThePlan(t *testing.T) {
 		},
 		{
 			name: "the plan's parameters replace the server's",
-			plan: func(collection, reportDir string) service.RunPlan {
-				return service.RunPlan{Path: collection, Source: sourceOf(t, collection), ReportDirectory: reportDir, Parameters: map[string]string{"env": "prod"}, MaximumConcurrency: 1, Events: event.New[model.Event]()}
+			plan: func(project, reportDir string) service.RunPlan {
+				return service.RunPlan{Path: project, Source: sourceOf(t, project), ReportDirectory: reportDir, Parameters: map[string]string{"env": "prod"}, MaximumConcurrency: 1, Events: event.New[model.Event]()}
 			},
 			assert: func(t *testing.T, reportDir string, _ error) {
 				overview, err := os.ReadFile(filepath.Join(reportDir, "overview.yaml"))
@@ -291,11 +291,11 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			// The execution's report folder is made there and left, as the execution is never deleted.
 			t.Setenv("TMPDIR", t.TempDir())
 			dir := t.TempDir()
-			collection := filepath.Join(dir, "projects", "smoke")
-			require.NoError(t, os.MkdirAll(collection, 0o755))
-			require.NoError(t, os.WriteFile(filepath.Join(collection, "index.yaml"), []byte(projectIndex), 0o600))
+			project := filepath.Join(dir, "projects", "smoke")
+			require.NoError(t, os.MkdirAll(project, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(project, "index.yaml"), []byte(projectIndex), 0o600))
 			t.Setenv("SAURON_HOME", dir)
-			require.NoError(t, os.WriteFile(filepath.Join(collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(project, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
 			spec := strings.NewReplacer("token: unused", "token: "+token, "http://127.0.0.1:1", tt.arrange(t, dir)).Replace(specLocalRepository)
 			cfg, err := serverConfig(build, configFlags{file: writeConfig(t, spec)})
 			require.NoError(t, err)

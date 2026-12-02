@@ -42,14 +42,14 @@ func TestNewRunCmd(t *testing.T) {
 	}{
 		{
 			name:       "a failing scenario writes its line, the closing output and the report",
-			args:       []string{"--config", w.cfg, "--set", "log.level=error", w.collection, report},
+			args:       []string{"--config", w.cfg, "--set", "log.level=error", w.project, report},
 			wantErrOut: []string{`(?m)^sauron: RUNNING  1 scenario in 1 feature$`, `(?m)^FAILED +Deploy waits  .*deploy\.feature:2  1/1  \S+$`},
 			wantOut:    []string{"sauron: FAILED  0 passed, 1 failed  "},
 			wantSuffix: "\nReport: " + report + "\n",
 			wantFiles:  []string{"overview.yaml", "smoke/deploy/Deploy-waits/scenario.yaml", "smoke/deploy/Deploy-waits/bdd.txt"},
 			wantErr:    errScenariosFailed,
 		},
-		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.collection, report}, wantMsg: "config: read /absent.yaml"},
+		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.project, report}, wantMsg: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -98,7 +98,7 @@ func TestNewRunCmdArguments(t *testing.T) {
 	}{
 		{
 			name:       "writes the report to the second argument, created, and names it last",
-			args:       []string{"--config", w.cfg, w.collection, report},
+			args:       []string{"--config", w.cfg, w.project, report},
 			want:       []string{"sauron: FAILED  0 passed, 1 failed  "},
 			wantSuffix: "\nReport: " + report + "\n",
 			wantFiles:  []string{"overview.yaml", "smoke/deploy/Deploy-waits/scenario.yaml", "smoke/deploy/Deploy-waits/bdd.txt"},
@@ -106,7 +106,7 @@ func TestNewRunCmdArguments(t *testing.T) {
 		},
 		{
 			name:    "a report directory that is not empty is refused before anything runs",
-			args:    []string{"--config", w.cfg, w.collection, full},
+			args:    []string{"--config", w.cfg, w.project, full},
 			wantErr: fs.ErrDirNotEmpty,
 			wantMsg: "run: report directory " + full + ": not empty",
 			wantAs: func(t *testing.T, err error) {
@@ -114,9 +114,9 @@ func TestNewRunCmdArguments(t *testing.T) {
 				assert.ErrorAs(t, err, &conflict)
 			},
 		},
-		{name: "an empty report directory is refused before anything runs", args: []string{"--config", w.cfg, w.collection, ""}, wantErr: errNoReportDir, wantMsg: "<report-dir> is empty"},
+		{name: "an empty report directory is refused before anything runs", args: []string{"--config", w.cfg, w.project, ""}, wantErr: errNoReportDir, wantMsg: "<report-dir> is empty"},
 		{name: "needs a path", wantMsg: "accepts between 1 and 2 arg(s), received 0"},
-		{name: "takes two arguments at most", args: []string{w.collection, unused, unused}, wantMsg: "accepts between 1 and 2 arg(s), received 3"},
+		{name: "takes two arguments at most", args: []string{w.project, unused, unused}, wantMsg: "accepts between 1 and 2 arg(s), received 3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -179,7 +179,7 @@ func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	// Act
-	_, err := executeCommand(t, newRunCmd(build, options{}), "--config", w.cfg, w.collection, filepath.Join(t.TempDir(), "report"))
+	_, err := executeCommand(t, newRunCmd(build, options{}), "--config", w.cfg, w.project, filepath.Join(t.TempDir(), "report"))
 
 	// Assert
 	assert.ErrorIs(t, err, errScenariosFailed)
@@ -194,9 +194,9 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 		args    []string
 		wantMsg string
 	}{
-		{name: "no repository token", args: []string{"--config", noToken, w.collection, unused}, wantMsg: "config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable"},
-		{name: "a bad override", args: []string{"--set", "no-equals", w.collection, unused}, wantMsg: `config: override "no-equals" is not key=value`},
-		{name: "a malformed configuration", args: []string{"--repository-kind", "bitbucket", w.collection, unused}, wantMsg: `config: invalid: repository: kind "bitbucket" is not gitlab or github`},
+		{name: "no repository token", args: []string{"--config", noToken, w.project, unused}, wantMsg: "config: invalid: repository: a token is required: set repository.token, --repository-token or the SAURON_REPOSITORY_TOKEN environment variable"},
+		{name: "a bad override", args: []string{"--set", "no-equals", w.project, unused}, wantMsg: `config: override "no-equals" is not key=value`},
+		{name: "a malformed configuration", args: []string{"--repository-kind", "bitbucket", w.project, unused}, wantMsg: `config: invalid: repository: kind "bitbucket" is not gitlab or github`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -222,7 +222,7 @@ func TestNewRunCmdNeedsAnEngine(t *testing.T) {
 	c.SilenceUsage = true
 
 	// Act
-	r := executeWithErrOut(t, c, "--config", cfg, w.collection, report)
+	r := executeWithErrOut(t, c, "--config", cfg, w.project, report)
 
 	// Assert
 	assertOneLineError(t, r.errOut, r.err, "engine: none is configured")
@@ -232,14 +232,14 @@ func TestNewRunCmdNeedsAnEngine(t *testing.T) {
 func TestNewRunCmdRefusesAProjectsParametersBeforeAnyScenario(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
-	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"{{ .Parameters.project }}-{{ .Parameters.stage }}\"\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "index.yaml"), []byte("apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Project\nspec:\n  parameters:\n    stage: {type: string, enum: [dev, prod]}\n    project: {type: string, default: group/x}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(w.project, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"{{ .Parameters.project }}-{{ .Parameters.stage }}\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(w.project, "index.yaml"), []byte("apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Project\nspec:\n  parameters:\n    stage: {type: string, enum: [dev, prod]}\n    project: {type: string, default: group/x}\n"), 0o600))
 	report := filepath.Join(t.TempDir(), "report")
 	c := newRunCmd(build, options{})
 	c.SilenceUsage = true
 
 	// Act
-	r := executeWithErrOut(t, c, "--config", w.cfg, "--parameter", "stage=qa", w.collection, report)
+	r := executeWithErrOut(t, c, "--config", w.cfg, "--parameter", "stage=qa", w.project, report)
 
 	// Assert
 	assertOneLineError(t, r.errOut, r.err, "the run cannot start: parameters.stage: not one of dev, prod")
@@ -251,13 +251,13 @@ func TestNewRunCmdRefusesAProjectsParametersBeforeAnyScenario(t *testing.T) {
 func TestNewRunCmdRefusesAnInvalidProject(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
-	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a sentence nobody wrote\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(w.project, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a sentence nobody wrote\n"), 0o600))
 	report := filepath.Join(t.TempDir(), "report")
 	c := newRunCmd(build, options{})
 	c.SilenceUsage = true
 
 	// Act
-	r := executeWithErrOut(t, c, "--config", w.cfg, w.collection, report)
+	r := executeWithErrOut(t, c, "--config", w.cfg, w.project, report)
 
 	// Assert
 	require.ErrorIs(t, r.err, errInvalidFeatures)
@@ -292,7 +292,7 @@ func TestNewRunCmdOutputChannels(t *testing.T) {
 			c.SilenceUsage = true
 
 			// Act
-			r := executeWithErrOut(t, c, "--config", w.cfg, w.collection, report)
+			r := executeWithErrOut(t, c, "--config", w.cfg, w.project, report)
 
 			// Assert
 			require.ErrorIs(t, r.err, errScenariosFailed)
@@ -332,7 +332,7 @@ func TestNewRunCmdConcurrency(t *testing.T) {
 			args := append([]string{"--config", w.cfg}, tt.flags...)
 
 			// Act
-			r := executeWithErrOut(t, c, append(args, w.collection, report)...)
+			r := executeWithErrOut(t, c, append(args, w.project, report)...)
 
 			// Assert
 			if tt.wantErr != nil {
@@ -422,7 +422,7 @@ func TestRunWith(t *testing.T) {
 			wantErr:    errWrite, wantMsg: "print result",
 		},
 		{
-			name:       "an INVALID collection prints the validation and runs nothing",
+			name:       "an INVALID project prints the validation and runs nothing",
 			validation: invalid, noRun: true,
 			wantErrOut: "INVALID\nbooks/smoke/a.feature:4 UNDEFINED-STEP no sentence matches\n",
 			wantErr:    errInvalidFeatures,
@@ -513,7 +513,7 @@ func TestRunWithMakesATemporaryReportDirectory(t *testing.T) {
 			wantErr:    errBoom,
 		},
 		{
-			name:       "an INVALID collection makes no folder",
+			name:       "an INVALID project makes no folder",
 			validation: invalid, noRun: true,
 			wantOut:    `^$`,
 			wantErrOut: `^INVALID\n`,

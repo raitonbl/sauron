@@ -12,7 +12,7 @@ A group is for the scenarios that must run one after another.
 
 ## Before you begin
 
-A project you can run, as in [Run a project](@/tasks/run-a-collection.md).
+A project you can run, as in [Run a project](@/tasks/run-a-project.md).
 
 ## Put scenarios in a group
 

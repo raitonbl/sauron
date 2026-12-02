@@ -84,7 +84,7 @@ ELEMENT_ID = re.compile(rf"^(?:ctx|ctr|cmp\.(?:run|int|host|sdk))\.{NAME}$")
 ELEMENT_FILES = {
     "ctx": "concepts/architecture/system-context.md",
     "ctr": "concepts/architecture/containers.md",
-    "cmp.run": "concepts/architecture/sauron-cli/running-a-collection.md",
+    "cmp.run": "concepts/architecture/sauron-cli/running-a-project.md",
     "cmp.int": "concepts/architecture/sauron-cli/executing-a-step.md",
     "cmp.host": "concepts/architecture/sauron-cli/hosting-plugins.md",
     "cmp.sdk": "concepts/architecture/sauron-plugin/serving-a-plugin-call.md",

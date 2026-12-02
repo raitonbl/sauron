@@ -13,60 +13,60 @@ diagram = "c3-cli-integration"
 id = "cmp.int.vocabulary"
 name = "Core sentences"
 type = "Component"
-details = "Go. Package `internal/integration`. The core table is the one source of the built-in sentences: `coreSource` feeds it to the catalog."
+details = "Go. Package `internal/execution/integration`. The core table is the one source of the built-in sentences: `coreSource` feeds it to the catalog."
 role = "Every built-in sentence, declared once in the core table with its expression, keyword, description, example, table columns, whether it is Git-only, whether it starts a workflow on a merge request, and the method it calls on the scenario's driver or toolkit; the decoders of its tables."
 
 [[extra.elements]]
 id = "cmp.int.catalog"
 name = "Catalog"
 type = "Component"
-details = "Go. Package `internal/integration`. `SentenceCatalog.Bind` binds every definition of a scenario with its `ScenarioScope{Driver, Tools, State}`; `SentenceCatalog.Check` and `SentenceCatalog.Definitions` serve validate and vocabulary. Its sources are `coreSource` and the plugins' registry, core first, then plugins by name."
+details = "Go. Package `internal/execution/integration`. `SentenceCatalog.Bind` binds every definition of a scenario with its `ScenarioScope{Driver, Tools, State}`; `SentenceCatalog.Check` and `SentenceCatalog.Definitions` serve validate and vocabulary. Its sources are `coreSource` and the plugins' registry, core first, then plugins by name."
 role = "The one catalog of sentences, core and plugins', read by run, validate and vocabulary. Compiles each definition against the run's types, rejects a text declared twice, marks what the engine cannot carry out, checks a step's literal values and binds every definition for a scenario."
 
 [[extra.elements]]
 id = "cmp.int.initializer"
 name = "Scenario initializer"
 type = "Component"
-details = "Go. Package `internal/integration`. It gives each scenario a sealed State, its folder inside its feature file's folder, a binder and one driver, then binds every sentence. Its cleanup calls `Driver.Cleanup`, then `Toolkit.Cleanup`, then removes the folder."
+details = "Go. Package `internal/execution/integration`. It gives each scenario a sealed State, its folder inside its feature file's folder, a binder and one driver, then binds every sentence. Its cleanup calls `Driver.Cleanup`, then `Toolkit.Cleanup`, then removes the folder."
 role = "Implements the binding contract of the service layer. Gives each scenario its State, its folder, a binder, a driver and a toolkit, binds every sentence, reports the engine facts as steps change them, and registers the driver's and the toolkit's cleanup."
 
 [[extra.elements]]
 id = "cmp.int.runtime"
 name = "Runtime"
 type = "Component"
-details = "Go. Package `internal/integration/runtime`. `runtime.ParameterTypes` is the registry of placeholder types, `runtime.Declare` compiles a sentence's declaration against it, and the binder's `Invoker` calls a `runtime.Method` of the driver or the toolkit."
+details = "Go. Package `internal/execution/integration/runtime`. `runtime.ParameterTypes` is the registry of placeholder types, `runtime.Declare` compiles a sentence's declaration against it, and the binder's `Invoker` calls a `runtime.Method` of the driver or the toolkit."
 role = "How a step runs, with nothing service-specific: the registry of placeholder types, a sentence's compiled declaration, the binder that fills, converts and invokes, the dynamic values' resolver and the scenario's State."
 
 [[extra.elements]]
 id = "cmp.int.contracts"
 name = "Contracts"
 type = "Component"
-details = "Go. Package `internal/integration/service`. Its contracts are `Repository`, `Engine`, `GitEngine` and `MergeRequestStarter`."
+details = "Go. Package `internal/execution/integration/service`. Its contracts are `Repository`, `Engine`, `GitEngine` and `MergeRequestStarter`."
 role = "What a provider and a tool implement: Repository, Engine, GitEngine and MergeRequestStarter, the roles of the State each sees, the status model, the table schemas and the toolkit's contracts. A contract method sets no timeout of its own."
 
 [[extra.elements]]
 id = "cmp.int.lifecycle"
 name = "Service building blocks"
 type = "Component"
-details = "Go. Packages `internal/integration/service/lifecycle` and `internal/integration/service/expect`. `lifecycle.Worktree`, `lifecycle.RunTracker` and `lifecycle.UndoStack` are the worktree, the workflow runs and the undo stack; `expect.Expectations` holds the workflow and job expectations."
+details = "Go. Packages `internal/execution/integration/service/lifecycle` and `internal/execution/integration/service/expect`. `lifecycle.Worktree`, `lifecycle.RunTracker` and `lifecycle.UndoStack` are the worktree, the workflow runs and the undo stack; `expect.Expectations` holds the workflow and job expectations."
 role = "The rules every built-in provider shares: the worktree behind the repository sentences, locating the workflow run a step refers to, a scenario's undo stack, and every workflow and job expectation."
 
 [[extra.elements]]
 id = "cmp.int.providers"
 name = "Built-in providers"
 type = "Component"
-details = "Go. Packages `internal/integration/builtin`, `builtin/gitlab`, `builtin/github` and `builtin/argo`. One `builtin.Driver` per scenario comes from the `builtin.DriverFactory`, which has one switch per kind: it builds the Git host's client from the repository kind and the engine from the engine kind, an unknown kind is an error and no kind falls back to another. The GitLab and GitHub providers' CI embeds their `Repository` and uses the same client, so the repository and the engine that is its own CI share one host; the standalone engine is Argo Workflows, reached through its REST API."
+details = "Go. Packages `internal/execution/integration/builtin`, `builtin/gitlab`, `builtin/github` and `builtin/argo`. One `builtin.Driver` per scenario comes from the `builtin.DriverFactory`, which has one switch per kind: it builds the Git host's client from the repository kind and the engine from the engine kind, an unknown kind is an error and no kind falls back to another. The GitLab and GitHub providers' CI embeds their `Repository` and uses the same client, so the repository and the engine that is its own CI share one host; the standalone engine is Argo Workflows, reached through its REST API."
 role = "The driver factory and each scenario's Driver: the Git host's provider for both repository and engine when the engine is its own CI, or its Repository paired with Argo Workflows. Compiled in and run in process."
 
 [[extra.elements]]
 id = "cmp.int.toolkit"
 name = "Toolkit"
 type = "Component"
-details = "Go. Package `internal/integration/builtin` and its tool packages, with `internal/integration/service/workspace`. The `Toolkit` is built per scenario and takes CI artifacts through `service.ArtifactSource`, which the driver embeds. Providers and tools never import each other: the tools are flat packages under `builtin`, and the `Toolkit` joins them through consumer-side interfaces."
+details = "Go. Package `internal/execution/integration/builtin` and its tool packages, with `internal/execution/integration/service/workspace`. The `Toolkit` is built per scenario and takes CI artifacts through `service.ArtifactSource`, which the driver embeds. Providers and tools never import each other: the tools are flat packages under `builtin`, and the `Toolkit` joins them through consumer-side interfaces."
 role = "The built-in tool steps, built per scenario on its workspace, State and driver: downloads, checksums, archives, CI artifacts, files, packages, images, local programs and containers."
 +++
 
-Executing a step is what the [Sauron CLI](@/concepts/architecture/sauron-cli/_index.md) does for each step of a scenario while [Running a project](@/concepts/architecture/sauron-cli/running-a-collection.md): it starts when the execution service announces the step and ends when the step's end is announced, with its error or none. A step of a plugin's sentence is answered by the plugin, as in [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md), and a cancel fails the step that runs, as in [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md).
+Executing a step is what the [Sauron CLI](@/concepts/architecture/sauron-cli/_index.md) does for each step of a scenario while [Running a project](@/concepts/architecture/sauron-cli/running-a-project.md): it starts when the execution service announces the step and ends when the step's end is announced, with its error or none. A step of a plugin's sentence is answered by the plugin, as in [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md), and a cancel fails the step that runs, as in [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md).
 
 Its component view opens the CLI at its integration: the language of its scenarios and what carries it out, from the core sentences and the catalog to the runtime that runs a step, the contracts, the providers and the toolkit. A sentence is declared once, in the core table or by a plugin, and the catalog is the one place every command reads them from. The runtime runs any step the same way, and what is service-specific sits behind the contracts. A scenario gets its own State, folder, driver and toolkit, and its cleanup runs whatever its outcome.
 

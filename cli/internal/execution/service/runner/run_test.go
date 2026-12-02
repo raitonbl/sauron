@@ -190,7 +190,7 @@ func TestRunSuitesCarryTheGroup(t *testing.T) {
 	)
 
 	// Act
-	runEvents(t, t.Context(), features, newTestPlan(t, "collections/smoke", ""), func(args mock.Arguments) {
+	runEvents(t, t.Context(), features, newTestPlan(t, "projects/smoke", ""), func(args mock.Arguments) {
 		mu.Lock()
 		defer mu.Unlock()
 		suites = append(suites, args.Get(1).(suite))
@@ -348,7 +348,7 @@ func TestRunStartedCarriesThePlan(t *testing.T) {
 		wantName string
 	}{
 		{
-			name: "the plan's id and name", plan: service.RunPlan{ID: release, Name: "Release check", Path: "collections/smoke", Events: event.New[model.Event]()},
+			name: "the plan's id and name", plan: service.RunPlan{ID: release, Name: "Release check", Path: "projects/smoke", Events: event.New[model.Event]()},
 			wantID: release, wantName: "Release check",
 		},
 	}
@@ -570,10 +570,10 @@ func TestRunsShareTheRoot(t *testing.T) {
 		var runs sync.WaitGroup
 
 		// Act
-		for i, collection := range []string{"first", "second"} {
+		for i, project := range []string{"first", "second"} {
 			// a bus is one run's: each run closes its own.
 			var plan service.RunPlan
-			plan, recorded[i] = newRecordingPlan(t, filepath.Join(dir, collection), "")
+			plan, recorded[i] = newRecordingPlan(t, filepath.Join(dir, project), "")
 			attachTo(plan.Events, record)
 			runs.Go(func() {
 				errs[i] = svc.Run(t.Context(), plan)
