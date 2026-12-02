@@ -21,14 +21,6 @@ jobs:
       docs: ${{ steps.changes.outputs.docs }}
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git gh
-      # debug #
-      - run: |
-          apt-get update && apt-get install -y --no-install-recommends ca-certificates git gh curl iproute2 iputils-ping
-          ip link show eth0
-          curl -sv --max-time 20 -o /dev/null https://github.com || true
-          ping -c2 -M do -s 1472 github.com || true
-          ping -c2 -M do -s 1372 github.com || true
-      # debug #
       - id: version
         env:
           BRANCH: ${{ github.ref_name }}
