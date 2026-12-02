@@ -2798,79 +2798,227 @@ a.square::before {
   border-radius: 10px;
 }
 
-/* The scope of a new execution: a tree of files and scenarios with checkboxes. */
+/* The scope of a new execution: one row per scenario, grouped by file, each read in place. */
+.scope-panel {
+  height: 700px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  overflow: hidden;
+}
+
 .scope-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 8px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
+  gap: 10px 14px;
+  padding: 14px 18px;
 }
 
-.scope-root {
+.scope-tools .input {
+  background: var(--bg);
+}
+
+.scope-tags,
+.scope-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.scope-tag {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
   min-height: 44px;
-  margin: 8px 8px 0;
-  padding: 0 14px;
+  padding: 0 16px;
+  border: 1px solid var(--button-border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
   font-size: 14px;
+  cursor: pointer;
+}
+
+.scope-tag[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--accent-bg);
   font-weight: 700;
+}
+
+.scope-actions .button {
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.scope-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.scope-list > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .scope-file {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-height: 48px;
+  padding: 0 12px 0 4px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
 }
 
 .scope-file input[type="checkbox"],
-.scope-root input[type="checkbox"],
 .scope-scenario input[type="checkbox"] {
   flex-shrink: 0;
   width: 18px;
   height: 18px;
-  margin: 0 8px;
+  margin: 0 13px;
   accent-color: var(--primary);
 }
 
-.scope-file .wizard-file {
+.scope-file-toggle {
   flex: 1 1 auto;
-  width: auto;
   min-width: 0;
-  padding-left: 8px;
-}
-
-.scope-expand {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 44px;
-  height: 44px;
+  gap: 4px 12px;
+  min-height: 44px;
+  padding: 0 6px 0 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
-  color: var(--muted);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
   cursor: pointer;
 }
 
-.scope-expand:hover {
-  background: var(--surface-2);
+.scope-file-toggle:disabled {
+  cursor: default;
 }
 
-.scope-scenarios {
-  margin: 0 0 4px;
-  padding: 0 0 0 52px;
-  list-style: none;
+.scope-chevron {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.scope-file-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.scope-scenario-row {
+  border-top: 1px solid var(--border);
+}
+
+.scope-scenario-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 34px;
 }
 
 .scope-scenario {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  min-height: 36px;
+  gap: 6px 18px;
+  min-height: 52px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.scope-scenario input[type="checkbox"] {
+  margin: 0;
+}
+
+.scope-scenario-name {
+  flex: 1 1 420px;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.scope-scenario-problems {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--failed);
+}
+
+.scope-scenario-tag {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.scope-read {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--button-border);
+  border-radius: var(--radius-m);
+  background: var(--button-bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.scope-read[aria-expanded="true"] {
+  border-color: var(--primary);
+  background: var(--accent-bg);
+}
+
+.scope-reader {
+  margin: 0 12px 12px 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+}
+
+.scope-reader-head {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.scope-reader-text {
+  padding: 10px 0;
+}
+
+.scope-reader-status,
+.scope-empty {
+  margin: 0;
+  padding: 12px 34px;
   font-size: 14px;
+}
+
+.scope-panel .wizard-files-total {
+  margin: 0;
+  padding: 12px 18px;
 }
 
 .wizard-problems-notice .wizard-problems-title svg {

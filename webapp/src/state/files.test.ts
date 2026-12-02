@@ -11,6 +11,7 @@ import {
   problemLinesOf,
   reconcile,
   type Selection,
+  scenarioBlocks,
   scenarioChecked,
   scopeProblems,
   scopeSummary,
@@ -296,4 +297,47 @@ describe("TestScopeProblems", () => {
       );
     },
   );
+});
+
+describe("TestScenarioBlocks", () => {
+  test.each<[string, string, ValidationFeature["scenario"], ReturnType<typeof scenarioBlocks>]>([
+    [
+      "tags and comments above a scenario are its lines; trailing blank lines are not",
+      "@a\nFeature: F\n\n  # why\n  @b @c #note\n  Scenario: One\n    Given x\n\n\n  Scenario: Two\n    Given y\n",
+      [
+        { name: "One", line: 6 },
+        { name: "Two", line: 10 },
+      ],
+      [
+        { name: "One", tags: ["@a", "@b", "@c"], from: 4, to: 7 },
+        { name: "Two", tags: ["@a"], from: 10, to: 11 },
+      ],
+    ],
+    [
+      "a Rule ends the scenario before it",
+      "Feature: F\n  Scenario: One\n    Given x\n  Rule: R\n    Scenario: Two\n      Given y",
+      [
+        { name: "One", line: 2 },
+        { name: "Two", line: 5 },
+      ],
+      [
+        { name: "One", tags: [], from: 2, to: 3 },
+        { name: "Two", tags: [], from: 5, to: 6 },
+      ],
+    ],
+  ])("%s", (_, text, scenario, want) => {
+    // Arrange
+    const f: ValidationFeature = {
+      path: "a.feature",
+      numberOfScenarios: 2,
+      selected: true,
+      scenario,
+    };
+
+    // Act
+    const got = scenarioBlocks(text, f);
+
+    // Assert
+    expect(got).toEqual(want);
+  });
 });

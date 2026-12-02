@@ -228,3 +228,81 @@ export function filesSummary(v: Validation): string {
   }
   return `${plural(problems.length, "problem", "problems")} in ${paths(problems).join(", ")}. Fix ${paths(problems).length === 1 ? "the file" : "the files"}, then fetch again.`;
 }
+
+// A scenario as its file's text gives it: its tags, the feature's included, and its lines, from
+// its first tag to the line before the next scenario's.
+export interface ScenarioBlock {
+  name: string;
+  tags: readonly string[];
+  from: number;
+  to: number;
+}
+
+const tagsOf = (line: string): string[] =>
+  line
+    .replace(/\s#.*$/, "")
+    .split(/\s+/)
+    .filter((t) => t.startsWith("@"));
+
+// The first line of the tags and comments right above line `at` (1-based).
+function headOf(lines: readonly string[], at: number): number {
+  let from = at;
+  while (from > 1 && /^\s*[@#]/.test(lines[from - 2] ?? "")) {
+    from--;
+  }
+  return from;
+}
+
+const BOUNDARY = /^\s*(Feature|Rule|Background):/;
+
+// shortcut: a Rule's tags are not inherited; read the Rule lines if a project tags its rules.
+export function scenarioBlocks(text: string, f: ValidationFeature): readonly ScenarioBlock[] {
+  const lines = text.replace(/\n$/, "").split("\n");
+  const feature = lines.findIndex((l) => /^\s*Feature:/.test(l)) + 1;
+  const featureTags =
+    feature > 0 ? lines.slice(headOf(lines, feature) - 1, feature - 1).flatMap(tagsOf) : [];
+  const scenarios = f.scenario ?? [];
+  return scenarios.map((s, i) => {
+    const from = headOf(lines, s.line);
+    const next = scenarios[i + 1];
+    let to = next === undefined ? lines.length : headOf(lines, next.line) - 1;
+    const boundary = lines.slice(s.line, to).findIndex((l) => BOUNDARY.test(l));
+    if (boundary >= 0) {
+      to = s.line + boundary;
+    }
+    while (to > s.line && (lines[to - 1] ?? "").trim() === "") {
+      to--;
+    }
+    const own = lines.slice(from - 1, s.line - 1).flatMap(tagsOf);
+    return { name: s.name, tags: [...new Set([...featureTags, ...own])], from, to };
+  });
+}
+
+export interface ScopeRow {
+  file: ValidationFeature;
+  // The scenarios shown, by name; every one when the file matched as a whole.
+  scenarios: readonly string[];
+}
+
+// The feature files and scenarios a search and the tags pressed leave: a scenario shows when its
+// name or its file's path holds the search and, when tags are pressed, it carries one of them.
+export function scopeRows(
+  v: Validation,
+  query: string,
+  tags: readonly string[],
+  blocks: (path: string) => readonly ScenarioBlock[] | undefined,
+): readonly ScopeRow[] {
+  const needle = query.trim().toLowerCase();
+  return featuresOf(v).flatMap((file) => {
+    const byPath = file.path.toLowerCase().includes(needle);
+    const known = blocks(file.path);
+    const scenarios = namesOf(file).filter((name) => {
+      const tagged =
+        tags.length === 0 ||
+        (known?.find((b) => b.name === name)?.tags.some((t) => tags.includes(t)) ?? false);
+      return tagged && (byPath || name.toLowerCase().includes(needle));
+    });
+    const whole = namesOf(file).length === 0 && byPath && tags.length === 0;
+    return scenarios.length > 0 || whole ? [{ file, scenarios }] : [];
+  });
+}

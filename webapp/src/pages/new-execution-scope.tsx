@@ -1,27 +1,28 @@
-import { type JSX, useState } from "react";
+import { type JSX, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
-import type { Project } from "../api/types";
+import type { Project, ValidationFeature } from "../api/types";
 import { FilterInput } from "../components/filter-input";
 import { Icon } from "../components/icon";
+import { useResource } from "../hooks/use-resource";
 import { plural, timeOfDay } from "../lib/format";
 import {
   featuresOf,
   fileCheck,
   fileText,
-  filterFiles,
-  firstFile,
-  isFeature,
   type ProblemLine,
   problemLinesOf,
+  type ScenarioBlock,
+  scenarioBlocks,
   scenarioChecked,
   scopeProblems,
+  scopeRows,
   scopeSummary,
   selectionText,
 } from "../state/files";
 import { errorsUnder, MAX_DESCRIPTION, type WizardAction, type WizardState } from "../state/wizard";
 import { NewExecutionField } from "./new-execution-field";
 import { ProblemList } from "./problem-list";
-import { ProjectFileViewer } from "./project-file-viewer";
+import { FileLines, ProjectFileViewer } from "./project-file-viewer";
 
 interface NewExecutionScopeProps {
   client: ApiClient;
@@ -91,7 +92,8 @@ export function NewExecutionScope({
           Scope
         </h2>
         <p className="field-hint">
-          Tick the feature files and the scenarios to run. Select a file to read it.
+          One row per scenario, grouped by file. Search or filter by tag, tick what should run, and
+          open a scenario to read it.
         </p>
         {validation === undefined ? (
           <>
@@ -151,18 +153,53 @@ function ScopeBody({
   errors,
 }: ScopeBodyProps): JSX.Element {
   const [query, setQuery] = useState("");
+  const [tags, setTags] = useState<readonly string[]>([]);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const [chosen, setChosen] = useState<string>();
-  const [target, setTarget] = useState<{ path: string; line: number }>();
-  const all = validation.feature ?? [];
-  const shown = all.some((f) => f.path === chosen) ? chosen : firstFile(validation);
+  // The scenario read, and the problem line to focus in it.
+  const [reading, setReading] = useState<{
+    path: string;
+    name: string;
+    target?: object & { line: number };
+  }>();
+  // A problem no scenario holds, shown in its whole file.
+  const [chosen, setChosen] = useState<{ path: string; line: number | undefined }>();
+  const features = featuresOf(validation);
+  // The files' text gives each scenario its tags and its lines.
+  const texts = useResource(
+    [project.name, state.commit ?? "", revision, ...features.map((f) => f.path)].join("\n"),
+    () => readAll(client, project.name, state.commit, features),
+  );
+  const blocks = useMemo(() => {
+    const out = new Map<string, readonly ScenarioBlock[]>();
+    for (const f of featuresOf(validation)) {
+      const text = texts.status === "ready" ? texts.value.get(f.path) : undefined;
+      if (text !== undefined) {
+        out.set(f.path, scenarioBlocks(text, f));
+      }
+    }
+    return out;
+  }, [texts, validation]);
+  const allTags = [...new Set([...blocks.values()].flat().flatMap((b) => b.tags))].sort();
   const { blocking, notices } = scopeProblems(validation, selection);
   const ok = blocking.length === 0;
-  const files = filterFiles(validation, query).filter((f) => isFeature(f.path));
-  const everything = featuresOf(validation).every((f) => fileCheck(selection, f) === "all");
+  const rows = scopeRows(validation, query, tags, (path) => blocks.get(path));
+  const filtering = query.trim() !== "" || tags.length > 0;
   const pick = (p: ProblemLine): void => {
-    setChosen(p.path);
-    setTarget(p.line === undefined ? undefined : { path: p.path, line: p.line });
+    const block =
+      p.line === undefined
+        ? undefined
+        : blocks
+            .get(p.path)
+            ?.find((b) => p.line !== undefined && b.from <= p.line && p.line <= b.to);
+    if (block === undefined || p.line === undefined) {
+      setChosen({ path: p.path, line: p.line });
+      return;
+    }
+    setChosen(undefined);
+    setQuery("");
+    setTags([]);
+    setOpened((was) => new Set([...was, p.path]));
+    setReading({ path: p.path, name: block.name, target: { line: p.line } });
   };
   const toggleOpen = (path: string): void =>
     setOpened((was) => {
@@ -172,6 +209,27 @@ function ScopeBody({
       }
       return next;
     });
+  const toggleTag = (tag: string): void =>
+    setTags((was) => (was.includes(tag) ? was.filter((t) => t !== tag) : [...was, tag]));
+  const selectShown = (): void => {
+    if (!filtering) {
+      dispatch({ type: "select-all", on: true });
+      return;
+    }
+    for (const { file, scenarios } of rows) {
+      if (scenarios.length === (file.scenario ?? []).length) {
+        if (fileCheck(selection, file) !== "all") {
+          dispatch({ type: "select-file", path: file.path });
+        }
+        continue;
+      }
+      for (const name of scenarios) {
+        if (!scenarioChecked(selection, file, name)) {
+          dispatch({ type: "select-scenario", path: file.path, name });
+        }
+      }
+    }
+  };
   return (
     <>
       <div className="wizard-status" role="status">
@@ -212,142 +270,182 @@ function ScopeBody({
           </button>
         )}
       </div>
-      <div className="wizard-files-layout">
-        <section className="wizard-files" aria-label="Scope of the execution">
-          <div className="scope-tools">
-            <FilterInput
-              label="Filter files"
-              value={query}
-              onChange={setQuery}
-              placeholder="release"
-              grow
-            />
-            <button
-              type="button"
-              className="button"
-              onClick={() => dispatch({ type: "select-all", on: true })}
-            >
-              All
+      <section className="scope-panel" aria-label="Scope of the execution">
+        <div className="scope-tools">
+          <FilterInput
+            label="Search"
+            value={query}
+            onChange={setQuery}
+            placeholder="scenario or file"
+            grow
+          />
+          {allTags.length > 0 && (
+            <fieldset className="scope-tags">
+              <legend className="visually-hidden">Tags</legend>
+              {allTags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className="scope-tag"
+                  aria-pressed={tags.includes(tag)}
+                  onClick={() => toggleTag(tag)}
+                >
+                  {tag}
+                </button>
+              ))}
+            </fieldset>
+          )}
+          <div className="scope-actions">
+            <button type="button" className="button" onClick={selectShown}>
+              Select shown
             </button>
             <button
               type="button"
               className="button"
               onClick={() => dispatch({ type: "select-all", on: false })}
             >
-              None
+              Clear
             </button>
           </div>
-          <label className="scope-root wizard-mono">
-            <input
-              type="checkbox"
-              aria-label="Every file"
-              checked={everything}
-              onChange={() => dispatch({ type: "select-all", on: !everything })}
-            />
-            <Icon name="folder" size={16} />
-            {project.name}
-          </label>
-          <ul
-            className="wizard-file-list"
-            aria-describedby={errors.length > 0 ? "scope-error" : undefined}
-          >
-            {files.map((f) => {
+        </div>
+        <div
+          className="scope-list"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard.
+          tabIndex={0}
+        >
+          <ul aria-describedby={errors.length > 0 ? "scope-error" : undefined}>
+            {rows.map(({ file: f, scenarios }) => {
               const check = fileCheck(selection, f);
               const chosenScenarios = selection[f.path];
               const count =
                 chosenScenarios === true ? f.numberOfScenarios : (chosenScenarios?.length ?? 0);
               const failing = (f.problem?.length ?? 0) > 0;
-              const open = opened.has(f.path);
-              const names = f.scenario ?? [];
-              return (
-                <li key={f.path}>
-                  <div className="scope-file">
-                    <input
-                      type="checkbox"
-                      aria-label={`Every scenario of ${f.path}`}
-                      checked={check === "all"}
-                      ref={(el) => {
-                        if (el !== null) {
-                          el.indeterminate = check === "some";
-                        }
-                      }}
-                      onChange={() => dispatch({ type: "select-file", path: f.path })}
-                    />
-                    {names.length > 0 && (
-                      <button
-                        type="button"
-                        className="scope-expand"
-                        aria-expanded={open}
-                        aria-label={`Scenarios of ${f.path}`}
-                        onClick={() => toggleOpen(f.path)}
-                      >
+              const expandable = (f.scenario ?? []).length > 0;
+              const open = expandable && (filtering || opened.has(f.path));
+              const fileBlocks = blocks.get(f.path);
+              const lines = problemLinesOf(validation, f.path);
+              return [
+                <li key={f.path} className="scope-file">
+                  <input
+                    type="checkbox"
+                    aria-label={`Every scenario of ${f.path}`}
+                    checked={check === "all"}
+                    ref={(el) => {
+                      if (el !== null) {
+                        el.indeterminate = check === "some";
+                      }
+                    }}
+                    onChange={() => dispatch({ type: "select-file", path: f.path })}
+                  />
+                  <button
+                    type="button"
+                    className="scope-file-toggle"
+                    aria-expanded={expandable ? open : undefined}
+                    disabled={!expandable}
+                    onClick={() => toggleOpen(f.path)}
+                  >
+                    {expandable && (
+                      <span className="scope-chevron">
                         <Icon name={open ? "chevron-up" : "chevron"} size={16} />
-                      </button>
+                      </span>
                     )}
-                    <button
-                      type="button"
-                      className="wizard-file"
-                      aria-current={f.path === shown ? "true" : undefined}
-                      onClick={() => setChosen(f.path)}
+                    <span className="scope-file-path">{f.path}</span>
+                    <span
+                      className={
+                        failing ? "wizard-file-count wizard-file-failing" : "wizard-file-count"
+                      }
                     >
-                      <span className="wizard-file-path">
-                        <Icon name="file" size={16} />
-                        {f.path}
-                      </span>
-                      <span
-                        className={
-                          failing ? "wizard-file-count wizard-file-failing" : "wizard-file-count"
-                        }
-                      >
-                        {failing ? fileText(f) : `${count} of ${f.numberOfScenarios}`}
-                      </span>
-                    </button>
-                  </div>
-                  {open && (
-                    <ul className="scope-scenarios">
-                      {names.map((s) => (
-                        <li key={s.name}>
-                          <label className="scope-scenario">
-                            <input
-                              type="checkbox"
-                              checked={scenarioChecked(selection, f, s.name)}
-                              onChange={() =>
-                                dispatch({ type: "select-scenario", path: f.path, name: s.name })
+                      {failing ? fileText(f) : `${count} of ${f.numberOfScenarios}`}
+                    </span>
+                  </button>
+                </li>,
+                ...(open
+                  ? scenarios.map((name) => {
+                      const block = fileBlocks?.find((b) => b.name === name);
+                      const problems =
+                        block === undefined
+                          ? 0
+                          : lines.filter((l) => block.from <= l && l <= block.to).length;
+                      const isRead = reading?.path === f.path && reading.name === name;
+                      return (
+                        <li key={`${f.path}\n${name}`} className="scope-scenario-row">
+                          <div className="scope-scenario-head">
+                            <label className="scope-scenario">
+                              <input
+                                type="checkbox"
+                                checked={scenarioChecked(selection, f, name)}
+                                onChange={() =>
+                                  dispatch({ type: "select-scenario", path: f.path, name })
+                                }
+                              />
+                              <span className="scope-scenario-name">{name}</span>
+                              {problems > 0 && (
+                                <span className="scope-scenario-problems">
+                                  {plural(problems, "problem", "problems")}
+                                </span>
+                              )}
+                              {block?.tags.map((tag) => (
+                                <span key={tag} className="scope-scenario-tag">
+                                  {tag}
+                                </span>
+                              ))}
+                            </label>
+                            <button
+                              type="button"
+                              className="scope-read"
+                              aria-expanded={isRead}
+                              aria-label={`Read the scenario: ${name}`}
+                              onClick={() =>
+                                setReading(isRead ? undefined : { path: f.path, name })
                               }
+                            >
+                              <Icon name="file" size={18} />
+                            </button>
+                          </div>
+                          {isRead && (
+                            <ScenarioReader
+                              path={f.path}
+                              text={texts.status === "ready" ? texts.value.get(f.path) : undefined}
+                              loading={texts.status === "loading"}
+                              block={block}
+                              problems={lines}
+                              target={reading.target}
                             />
-                            {s.name}
-                          </label>
+                          )}
                         </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              );
+                      );
+                    })
+                  : []),
+              ];
             })}
           </ul>
-          {files.length === 0 && <p className="muted">No file matches the filter.</p>}
-          <p className="wizard-files-total">{selectionText(selection, validation)}</p>
-          {errors.length > 0 && (
-            <ul id="scope-error" className="field-errors">
-              {errors.map((e) => (
-                <li key={e}>{e}</li>
-              ))}
-            </ul>
-          )}
-        </section>
-        {shown !== undefined && (
-          <ProjectFileViewer
-            key={`${shown}@${state.commit ?? ""}`}
-            client={client}
-            project={project.name}
-            commit={state.commit}
-            path={shown}
-            revision={revision}
-            problems={problemLinesOf(validation, shown)}
-            target={target}
-          />
+          {rows.length === 0 && <p className="muted scope-empty">No scenario matches.</p>}
+        </div>
+        <p className="wizard-files-total" aria-live="polite">
+          {selectionText(selection, validation)}
+        </p>
+        {errors.length > 0 && (
+          <ul id="scope-error" className="field-errors">
+            {errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
         )}
-      </div>
+      </section>
+      {chosen !== undefined && (
+        <ProjectFileViewer
+          key={`${chosen.path}@${state.commit ?? ""}`}
+          client={client}
+          project={project.name}
+          commit={state.commit}
+          path={chosen.path}
+          revision={revision}
+          problems={problemLinesOf(validation, chosen.path)}
+          {...(chosen.line === undefined
+            ? {}
+            : { target: { path: chosen.path, line: chosen.line } })}
+        />
+      )}
       <ProblemList title="Problems" problems={blocking} onPick={pick} />
       <ProblemList
         title={`${plural(new Set(notices.map((n) => n.path)).size, "deselected file", "deselected files")} with problems, which do not stop this run`}
@@ -356,5 +454,71 @@ function ScopeBody({
         notice
       />
     </>
+  );
+}
+
+// Each feature file's text, by path; a file that does not read is left out.
+async function readAll(
+  client: ApiClient,
+  project: string,
+  commit: string | undefined,
+  features: readonly ValidationFeature[],
+): Promise<ReadonlyMap<string, string>> {
+  const read = await Promise.all(
+    features.map((f) =>
+      client.readProjectFile(project, f.path, commit).then(
+        (text): [string, string] | undefined => [f.path, text],
+        () => undefined,
+      ),
+    ),
+  );
+  return new Map(read.filter((r) => r !== undefined));
+}
+
+interface ScenarioReaderProps {
+  path: string;
+  text: string | undefined;
+  loading: boolean;
+  block: ScenarioBlock | undefined;
+  problems: readonly number[];
+  // A new object focuses its line.
+  target: (object & { line: number }) | undefined;
+}
+
+function ScenarioReader({
+  path,
+  text,
+  loading,
+  block,
+  problems,
+  target,
+}: ScenarioReaderProps): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  const ready = text !== undefined && block !== undefined;
+  useEffect(() => {
+    if (ready && target !== undefined) {
+      ref.current?.querySelector<HTMLElement>(`#line-${target.line}`)?.focus();
+    }
+  }, [ready, target]);
+  if (!ready) {
+    return (
+      <p role="status" className="muted scope-reader-status">
+        {loading ? "Loading the scenario…" : "The file could not be read. Check again."}
+      </p>
+    );
+  }
+  const lines = text
+    .replace(/\n$/, "")
+    .split("\n")
+    .slice(block.from - 1, block.to);
+  return (
+    <div ref={ref} className="scope-reader">
+      <p className="scope-reader-head wizard-mono">
+        {path}, lines {block.from} to {block.to}
+      </p>
+      <div className="file-viewer-text scope-reader-text">
+        <FileLines lines={lines} first={block.from} gherkin problems={problems} />
+      </div>
+    </div>
   );
 }

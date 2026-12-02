@@ -82,38 +82,54 @@ export function ProjectFileViewer({
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard.
           tabIndex={0}
         >
-          {lines.map((line, index) => {
-            const problem = problems.includes(index + 1);
-            return (
-              <div
-                // A line's place is its identity.
-                // biome-ignore lint/suspicious/noArrayIndexKey: see above.
-                key={index}
-                id={problem ? `line-${index + 1}` : undefined}
-                className={problem ? "file-line file-line-problem" : "file-line"}
-                tabIndex={problem ? -1 : undefined}
-              >
-                <span className="file-line-number" aria-hidden="true">
-                  {index + 1}
-                </span>
-                <code className="file-line-text">
-                  {(gherkin ? gherkinLine(line) : [{ kind: "text", text: line }]).map((token, i) =>
-                    token.kind === "text" ? (
-                      token.text
-                    ) : (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: tokens never move within a line.
-                      <span key={i} className={`gherkin-${token.kind}`}>
-                        {token.text}
-                      </span>
-                    ),
-                  )}
-                </code>
-                {problem && <span className="visually-hidden"> (has a problem)</span>}
-              </div>
-            );
-          })}
+          <FileLines lines={lines} first={1} gherkin={gherkin} problems={problems} />
         </section>
       )}
     </section>
+  );
+}
+
+interface FileLinesProps {
+  lines: readonly string[];
+  // The number of the first line given.
+  first: number;
+  gherkin: boolean;
+  problems: readonly number[];
+}
+
+// Numbered lines; a line with a problem is marked and can take focus, by its id line-N.
+export function FileLines({ lines, first, gherkin, problems }: FileLinesProps): JSX.Element {
+  return (
+    <>
+      {lines.map((line, index) => {
+        const number = first + index;
+        const problem = problems.includes(number);
+        return (
+          <div
+            key={number}
+            id={problem ? `line-${number}` : undefined}
+            className={problem ? "file-line file-line-problem" : "file-line"}
+            tabIndex={problem ? -1 : undefined}
+          >
+            <span className="file-line-number" aria-hidden="true">
+              {number}
+            </span>
+            <code className="file-line-text">
+              {(gherkin ? gherkinLine(line) : [{ kind: "text", text: line }]).map((token, i) =>
+                token.kind === "text" ? (
+                  token.text
+                ) : (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: tokens never move within a line.
+                  <span key={i} className={`gherkin-${token.kind}`}>
+                    {token.text}
+                  </span>
+                ),
+              )}
+            </code>
+            {problem && <span className="visually-hidden"> (has a problem)</span>}
+          </div>
+        );
+      })}
+    </>
   );
 }

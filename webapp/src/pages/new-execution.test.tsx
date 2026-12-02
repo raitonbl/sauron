@@ -112,7 +112,7 @@ async function renderPage(client: ApiClient): Promise<void> {
   await act(async () => {
     render(<NewExecutionPage client={client} info={info} name="ci" />);
   });
-  await screen.findByLabelText("Every file");
+  await screen.findByLabelText("Search");
 }
 
 beforeEach(() => {
@@ -183,7 +183,7 @@ describe("TestNewExecutionPage", () => {
       { ...scoped, state: "OK", feature: [scoped.feature?.[0] as never] },
     );
     await renderPage(fake.client);
-    fireEvent.click(screen.getByLabelText("Scenarios of release.feature"));
+    fireEvent.click(screen.getByRole("button", { name: /^release.feature/ }));
     fireEvent.click(screen.getByLabelText("Bump"));
 
     // Act
@@ -201,7 +201,7 @@ describe("TestNewExecutionPage", () => {
     await renderPage(fake.client);
 
     // Act
-    fireEvent.click(screen.getByRole("button", { name: "None" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     await click("Next");
 
     // Assert
@@ -397,7 +397,7 @@ describe("TestNewExecutionPage", () => {
     await click("Try again");
 
     // Assert
-    expect(await screen.findByLabelText("Every file")).toBeDefined();
+    expect(await screen.findByLabelText("Search")).toBeDefined();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
