@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -101,7 +102,7 @@ func (c *client) revParse(ctx context.Context, dir, rev string) (string, error) 
 func (c *client) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(childEnv(), "GIT_TERMINAL_PROMPT=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -119,6 +120,20 @@ func (c *client) run(ctx context.Context, dir string, args ...string) ([]byte, e
 		msg = strings.ToValidUTF8(msg[:maxStderr], "")
 	}
 	return nil, fmt.Errorf("%w: %s", ErrGit, msg)
+}
+
+// The host's environment without the variables that point git at another repository, so an exported
+// GIT_DIR cannot redirect fetch, reset or worktree commands; credential and SSH variables stay.
+func childEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(repositoryEnv, name)
+	})
+}
+
+var repositoryEnv = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX",
 }
 
 func checkCommit(commit string) error {

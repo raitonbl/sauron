@@ -229,7 +229,7 @@ func TestNewRunCmdNeedsAnEngine(t *testing.T) {
 	assert.NoDirExists(t, report)
 }
 
-func TestNewRunCmdRefusesACollectionsParametersBeforeAnyScenario(t *testing.T) {
+func TestNewRunCmdRefusesAProjectsParametersBeforeAnyScenario(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
 	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"{{ .Parameters.project }}-{{ .Parameters.stage }}\"\n"), 0o600))
@@ -248,7 +248,7 @@ func TestNewRunCmdRefusesACollectionsParametersBeforeAnyScenario(t *testing.T) {
 	assert.NoDirExists(t, report)
 }
 
-func TestNewRunCmdRefusesAnInvalidCollection(t *testing.T) {
+func TestNewRunCmdRefusesAnInvalidProject(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
 	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a sentence nobody wrote\n"), 0o600))

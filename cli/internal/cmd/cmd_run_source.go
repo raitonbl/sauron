@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -73,7 +72,7 @@ func checkURI(uri string) error {
 	if strings.HasPrefix(uri, "-") {
 		return fmt.Errorf("<uri> %q: must not start with -", uri)
 	}
-	if u, err := url.Parse(uri); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.User != nil {
+	if hasUserinfo(uri) {
 		return errors.New("<uri>: credentials go in git's credential helper, not in the URI")
 	}
 	return nil
@@ -122,4 +121,16 @@ func (s runSource) open(ctx context.Context, cfg config.Configuration, target st
 		return git(ctx, cfg, target, s.ref, s.subPath)
 	}
 	return local(target, cfg)
+}
+
+// Looks at the authority without url.Parse: git hands a URI that fails to parse to curl, which still sends the credentials.
+func hasUserinfo(uri string) bool {
+	scheme, rest, ok := strings.Cut(uri, "://")
+	if !ok || !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https") {
+		return false
+	}
+	authority, _, _ := strings.Cut(rest, "/")
+	authority, _, _ = strings.Cut(authority, "?")
+	authority, _, _ = strings.Cut(authority, "#")
+	return strings.Contains(authority, "@")
 }

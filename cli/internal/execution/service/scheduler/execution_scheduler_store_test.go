@@ -176,6 +176,22 @@ func TestSchedulerRemoveWithAStore(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, folderLeft)
 	})
+
+	t.Run("RemoveProject accepts a nil then", func(t *testing.T) {
+		// Arrange
+		dir := t.TempDir()
+		s, _ := newTestStoreScheduler(t, refusingRunner(nil), testCache, dir)
+		got, err := s.Schedule(t.Context(), projectSpec(t, testProject, "Release check", nil))
+		require.NoError(t, err)
+		_, _ = s.Wait(t.Context(), got.ID)
+
+		// Act
+		err = s.RemoveProject(testProject, nil)
+
+		// Assert
+		require.NoError(t, err)
+		assert.NoDirExists(t, filepath.Join(dir, testProject))
+	})
 }
 
 // The folder is deleted before the execution is forgotten, so a failed delete can be retried.

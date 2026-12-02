@@ -62,7 +62,7 @@ func validates(validate *validateMock, result *ValidateResult, err error) {
 func TestCreateExecutionUseCase(t *testing.T) {
 	limit := config.MachineConcurrencyLimit()
 	aboveLimit := appusecase.FieldError{Field: "maximumConcurrency", Code: appusecase.CodeConcurrencyAboveLimit, Reason: "more than this machine's limit of " + strconv.Itoa(limit)}
-	invalidCollection := &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{
+	invalidProject := &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{
 		{Path: "a.feature", Problem: []ValidateProblem{{Type: problemUndefinedStep, Reason: "x"}}, Selected: true},
 		{Path: "b.feature", Selected: true},
 	}}
@@ -401,14 +401,14 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				return req
 			},
 			setup: func(_ *testing.T, _ *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
-				validates(validate, invalidCollection, nil)
+				validates(validate, invalidProject, nil)
 				executions.On("Conflicts", mock.Anything, req.Name).Return([]error{service.ErrNameTaken}, nil).Once()
 			},
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage:    "the execution cannot be created: maximumConcurrency: more than this machine's limit of " + strconv.Itoa(limit) + "; project: 1 file has problems; name: used by a live execution",
 			wantDetail:     []appusecase.FieldError{aboveLimit, {Field: "project", Code: appusecase.CodeInvalidProject, Reason: "1 file has problems"}, nameTaken},
-			wantValidation: invalidCollection,
+			wantValidation: invalidProject,
 		},
 		{
 			name:        "shutting down, a valid request",

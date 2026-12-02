@@ -344,6 +344,26 @@ func TestClientShow(t *testing.T) {
 	}
 }
 
+func TestClientIgnoresRepositoryEnvironment(t *testing.T) {
+	// Arrange
+	r := newRemote(t)
+	dir := r.clone(t, "main")
+	decoy := filepath.Join(t.TempDir(), "decoy")
+	gitIn(t, "", "init", "-q", "-b", "main", decoy)
+	writeFile(t, filepath.Join(decoy, "x"), "x\n")
+	gitIn(t, decoy, "add", ".")
+	gitIn(t, decoy, "commit", "-q", "-m", "decoy")
+	t.Setenv("GIT_DIR", filepath.Join(decoy, ".git"))
+	t.Setenv("GIT_WORK_TREE", decoy)
+
+	// Act
+	head, err := New().Head(t.Context(), dir)
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, r.second, head)
+}
+
 // Runs git for a fixture, with an identity and no signing whatever the host's configuration says.
 func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()

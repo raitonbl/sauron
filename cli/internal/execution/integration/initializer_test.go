@@ -713,7 +713,7 @@ func TestRenderCommitMessage(t *testing.T) {
 	}{
 		{
 			name:     "every field the template may name",
-			template: "{{ .Execution.Name }} {{ .Execution.ID }} {{ .Collection }}/{{ .Feature.Name }}/{{ .Scenario.Name | lower }}",
+			template: "{{ .Execution.Name }} {{ .Execution.ID }} {{ .Project }}/{{ .Feature.Name }}/{{ .Scenario.Name | lower }}",
 			want:     "nightly 01JDZ8AAAAAAAAAAAAAAAAAAAA smoke/Release/deploy",
 		},
 		{

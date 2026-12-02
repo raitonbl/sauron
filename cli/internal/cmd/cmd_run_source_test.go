@@ -36,6 +36,7 @@ func TestRunSourceCheck(t *testing.T) {
 		{name: "an absolute sub-path", source: runSource{kind: "git", subPath: "/x"}, target: "u", wantMsg: `--path "/x": a relative path inside the repository`},
 		{name: "a URI read as an option", source: runSource{kind: "git"}, target: "-oProxyCommand=x", wantMsg: `<uri> "-oProxyCommand=x": must not start with -`},
 		{name: "a URI with credentials never echoes them", source: runSource{kind: "git"}, target: "https://me:s3cret@example.com/r.git", wantMsg: "<uri>: credentials go in git's credential helper, not in the URI"},
+		{name: "credentials in a URI that url.Parse rejects", source: runSource{kind: "git"}, target: "HTTPS://me:s3cret@example.com/r.git/%zz/..", wantMsg: "<uri>: credentials go in git's credential helper, not in the URI"},
 		{name: "a whole file", source: runSource{kind: "local", scenarios: []string{"a.feature"}}, target: "smoke"},
 		{name: "scenarios of a name", source: runSource{kind: "local", scenarios: []string{"a.feature:Deploy waits", "b.feature:X"}}, target: "smoke"},
 		{name: "an entry that is no feature", source: runSource{kind: "local", scenarios: []string{"a.txt"}}, target: "smoke", wantMsg: `--scenario "a.txt"`},

@@ -80,7 +80,7 @@ func renderCommitMessage(template string, state *runtime.State) godog.BeforeScen
 		id := model.ScenarioIdentityOf(ctx)
 		message, err := runtime.CommitMessage(template, runtime.CommitMessageData{
 			ExecutionName: id.ExecutionName, ExecutionID: id.ExecutionID,
-			Collection: id.Project, Feature: id.Feature, Scenario: id.Scenario,
+			Project: id.Project, Feature: id.Feature, Scenario: id.Scenario,
 		})
 		if err != nil {
 			return ctx, fmt.Errorf("integration: commit message: %w", err)

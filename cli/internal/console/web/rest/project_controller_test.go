@@ -202,6 +202,11 @@ func projectRouteCases(t *testing.T) []routeCase {
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "0", "X-Result-Count": "0"}, assertBody: jsonBody(`[]`),
 		},
 		{
+			name: "types with a limit that is not a number", method: http.MethodGet, target: BasePath + "/project/features/type?limit=abc",
+			arrange:    func(*fixtureMocks) {},
+			wantStatus: http.StatusBadRequest, assertBody: invalidRequest(fieldError("limit", appusecase.CodeInvalidRequest, "must be a whole number")),
+		},
+		{
 			name: "the types of an unknown project", method: http.MethodGet, target: BasePath + "/project/missing/type",
 			arrange: func(m *fixtureMocks) {
 				m.ListTypes.On("Execute", mock.Anything, executionusecase.ListProjectTypesRequest{Project: "missing"}).

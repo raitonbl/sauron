@@ -314,6 +314,8 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ProjectType"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "403":
           $ref: "#/components/responses/ForbiddenOrigin"
         "404":

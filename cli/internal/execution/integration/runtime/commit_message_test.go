@@ -16,7 +16,7 @@ func TestCommitMessageRenders(t *testing.T) {
 		wantMsg  string
 	}{
 		{name: "the default", template: "test(sauron): change made by sauron-cli execution {{ .Execution.Name }} ({{ .Execution.ID }})"},
-		{name: "every field", template: "{{ .Collection }} {{ .Feature.Name }} {{ .Scenario.Name | upper | trunc 10 }}"},
+		{name: "every field", template: "{{ .Project }} {{ .Feature.Name }} {{ .Scenario.Name | upper | trunc 10 }}"},
 		{name: "empty", template: " ", wantMsg: "repository.commit_message: is empty"},
 		{
 			name: "a parameter, which the history would keep", template: "{{ .Parameters.token }}",
@@ -27,12 +27,12 @@ func TestCommitMessageRenders(t *testing.T) {
 			wantMsg: `repository.commit_message: runtime: dynamic value "{{ .Execution.Branch }}": .Execution.Branch: map has no entry for key "Branch"`,
 		},
 		{
-			name: "logic", template: "{{ if .Collection }}x{{ end }}",
-			wantMsg: `repository.commit_message: runtime: dynamic value "{{ if .Collection }}x{{ end }}": if is not allowed: a dynamic value has no logic`,
+			name: "logic", template: "{{ if .Project }}x{{ end }}",
+			wantMsg: `repository.commit_message: runtime: dynamic value "{{ if .Project }}x{{ end }}": if is not allowed: a dynamic value has no logic`,
 		},
 		{
-			name: "a template that does not parse", template: "{{ .Collection",
-			wantMsg: `repository.commit_message: runtime: dynamic value "{{ .Collection": template: dynamic value:1: unclosed action`,
+			name: "a template that does not parse", template: "{{ .Project",
+			wantMsg: `repository.commit_message: runtime: dynamic value "{{ .Project": template: dynamic value:1: unclosed action`,
 		},
 	}
 	for _, tt := range tests {
@@ -65,9 +65,9 @@ func TestCommitMessage(t *testing.T) {
 		},
 		{
 			name:     "a control character in any field is a space",
-			template: "{{ .Execution.Name }}|{{ .Execution.ID }}|{{ .Collection }}|{{ .Feature.Name }}|{{ .Scenario.Name }}",
+			template: "{{ .Execution.Name }}|{{ .Execution.ID }}|{{ .Project }}|{{ .Feature.Name }}|{{ .Scenario.Name }}",
 			data: CommitMessageData{
-				ExecutionName: "a\n\nSigned-off-by: x", ExecutionID: "b\r", Collection: "c\td", Feature: "e\x00", Scenario: "f\u0085g",
+				ExecutionName: "a\n\nSigned-off-by: x", ExecutionID: "b\r", Project: "c\td", Feature: "e\x00", Scenario: "f\u0085g",
 			},
 			want: "a  Signed-off-by: x|b |c d|e |f g",
 		},

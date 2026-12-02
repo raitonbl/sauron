@@ -10,10 +10,10 @@ import (
 )
 
 // What the template of the commits' message may name: .Execution.Name, .Execution.ID, .Feature.Name, .Scenario.Name
-// and .Collection. Nothing a scenario is given: a commit's message stays in the repository's history.
+// and .Project. Nothing a scenario is given: a commit's message stays in the repository's history.
 type CommitMessageData struct {
 	ExecutionName, ExecutionID string
-	Collection, Feature        string
+	Project, Feature           string
 	Scenario                   string
 }
 
@@ -26,10 +26,10 @@ func CommitMessage(text string, d CommitMessageData) (string, error) {
 	}
 	var b strings.Builder
 	if err := t.Execute(&b, map[string]any{
-		"Execution":  map[string]any{"Name": withoutControls(d.ExecutionName), "ID": withoutControls(d.ExecutionID)},
-		"Feature":    map[string]any{"Name": withoutControls(d.Feature)},
-		"Scenario":   map[string]any{"Name": withoutControls(d.Scenario)},
-		"Collection": withoutControls(d.Collection),
+		"Execution": map[string]any{"Name": withoutControls(d.ExecutionName), "ID": withoutControls(d.ExecutionID)},
+		"Feature":   map[string]any{"Name": withoutControls(d.Feature)},
+		"Scenario":  map[string]any{"Name": withoutControls(d.Scenario)},
+		"Project":   withoutControls(d.Project),
 	}); err != nil {
 		return "", fmt.Errorf("%w %q: %w", errTemplate, text, withoutTemplatePosition(err))
 	}

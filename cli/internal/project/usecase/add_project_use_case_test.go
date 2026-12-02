@@ -90,6 +90,12 @@ func TestAddProjectUseCase(t *testing.T) {
 			wantDetail: []appusecase.FieldError{invalid("uri", "credentials go in git's credential helper, not in the URI")},
 		},
 		{
+			name:     "credentials in an https URI that url.Parse rejects",
+			req:      AddProjectRequest{URI: "HTTPS://user:ghp_TOKEN@github.com/o/r.git/%zz/..", Name: "ci"},
+			wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest,
+			wantDetail: []appusecase.FieldError{invalid("uri", "credentials go in git's credential helper, not in the URI")},
+		},
+		{
 			name:     "lengths",
 			req:      AddProjectRequest{URI: "https://x/" + strings.Repeat("u", 2039), Ref: strings.Repeat("r", 256), Name: strings.Repeat("n", 65)},
 			wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest,

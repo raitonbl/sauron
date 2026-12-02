@@ -3,7 +3,6 @@ package usecase
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -54,7 +53,7 @@ func uriProblems(uri string) []appusecase.FieldError {
 	}
 	details := argumentProblems("uri", uri, maxURILength)
 	// No token may reach the marker, the API or a report.
-	if u, err := url.Parse(uri); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.User != nil {
+	if hasUserinfo(uri) {
 		details = append(details, invalidField("uri", "credentials go in git's credential helper, not in the URI"))
 	}
 	return details
@@ -132,4 +131,16 @@ func gitErrorOf(mask *config.SecretMask, err error) error {
 	refused := appusecase.Invalid(appusecase.CodeGitFailed, "git failed", err)
 	refused.Message = mask.Mask(refused.Message)
 	return refused
+}
+
+// Looks at the authority without url.Parse: git hands a URI that fails to parse to curl, which still sends the credentials.
+func hasUserinfo(uri string) bool {
+	scheme, rest, ok := strings.Cut(uri, "://")
+	if !ok || !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https") {
+		return false
+	}
+	authority, _, _ := strings.Cut(rest, "/")
+	authority, _, _ = strings.Cut(authority, "?")
+	authority, _, _ = strings.Cut(authority, "#")
+	return strings.Contains(authority, "@")
 }

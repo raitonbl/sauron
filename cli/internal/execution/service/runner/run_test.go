@@ -520,23 +520,33 @@ func TestRunCloseEndsSlots(t *testing.T) {
 	assert.NoError(t, root.Context().Err())
 }
 
-func blockingSteps(release <-chan struct{}) service.ScenarioInitializer {
-	return func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+// Counts the scenarios between their Before and After hooks, the span a slot covers, not the events the buses deliver.
+func blockingSteps(release <-chan struct{}) (initializer service.ScenarioInitializer, running func() (now, peak int)) {
+	var (
+		mu        sync.Mutex
+		now, peak int
+	)
+	initializer = func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+		sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			now++
+			peak = max(peak, now)
+			return ctx, nil
+		})
 		sc.Step(`^blocks$`, func() { <-release })
+		sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			now--
+			return ctx, nil
+		})
 	}
-}
-
-func runningIn(events []model.Event) (running, peak int) {
-	for _, e := range events {
-		switch e.(type) {
-		case model.ScenarioStartedEvent:
-			running++
-			peak = max(peak, running)
-		case model.ScenarioFinishedEvent:
-			running--
-		}
+	return initializer, func() (int, int) {
+		mu.Lock()
+		defer mu.Unlock()
+		return now, peak
 	}
-	return running, peak
 }
 
 func TestRunsShareTheRoot(t *testing.T) {
@@ -546,12 +556,13 @@ func TestRunsShareTheRoot(t *testing.T) {
 		dir := writeFiles(t, map[string]string{"first/a.feature": two, "second/b.feature": two})
 		root := pond.NewPool(1)
 		release := make(chan struct{})
+		blocking, running := blockingSteps(release)
 		record, events := recordEvents()
 		cfg := config.Configuration{Concurrency: 1}
 		discovery, parser := realDiscovery()
 		appPondPool := newAppPondPool()
 		svc := &planRunner{
-			parser: parser, discovery: discovery, runner: newGodogSuiteRunner(zap.NewNop(), noopTracer, blockingSteps(release)),
+			parser: parser, discovery: discovery, runner: newGodogSuiteRunner(zap.NewNop(), noopTracer, blocking),
 			plugins: noPlugins(), cfg: cfg, mask: config.NewSecretMask(cfg), traceFiles: acceptingFiles(), scenarioPondPool: root, suitePondPool: appPondPool.NewSubpool(0), submitToAppPondPool: appPondPool.Go,
 		}
 		recorded := make([]func() ([]model.Scenario, []model.ScenarioResult), 2)
@@ -575,10 +586,10 @@ func TestRunsShareTheRoot(t *testing.T) {
 				started++
 			}
 		}
-		running, _ := runningIn(events())
+		first, _ := running()
 		for range 4 {
 			synctest.Wait()
-			now, _ := runningIn(events())
+			now, _ := running()
 			assert.LessOrEqual(t, now, 1, "one scenario at a time across the runs")
 			release <- struct{}{}
 		}
@@ -587,9 +598,9 @@ func TestRunsShareTheRoot(t *testing.T) {
 
 		// Assert
 		assert.Equal(t, 2, started, "both runs started")
-		assert.Equal(t, 1, running, "one scenario started")
-		_, peak := runningIn(events())
-		assert.Equal(t, 1, peak, "each ScenarioStartedEvent after the first follows a ScenarioFinishedEvent")
+		assert.Equal(t, 1, first, "one scenario started")
+		_, peak := running()
+		assert.Equal(t, 1, peak, "a scenario starts only once the one before it ended")
 		for i := range recorded {
 			require.NoError(t, errs[i])
 			_, results := recorded[i]()

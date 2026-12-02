@@ -212,6 +212,10 @@ func (s *projectService) Remove(ctx context.Context, name string) (err error) {
 	}
 	_ = dir.Close()
 	return s.executions.RemoveProject(name, func() error {
+		// A request that waited on the project's lock finds it removed by the one before.
+		if _, err := projects.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+			return execservice.ErrProjectNotFound
+		}
 		remove := func() error {
 			if err := projects.RemoveAll(name); err != nil {
 				return fmt.Errorf("project: remove %s: %w", name, err)
@@ -396,10 +400,17 @@ func (s *projectService) sourceAt(p execmodel.Project, marker git.Marker, dir st
 // Runs f holding dir's clone lock.
 func (s *projectService) underLock(ctx context.Context, dir string, f func() error) (err error) {
 	unlock, err := s.lock(ctx, dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return execservice.ErrProjectNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("project: lock %s: %w", filepath.Base(dir), err)
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
+	// The lock may be the unlinked file of a clone that Remove deleted while this waited.
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return execservice.ErrProjectNotFound
+	}
 	return f()
 }
 
@@ -520,6 +531,10 @@ func (s *projectService) summary(projects *os.Root, name string) (model.Summary,
 // marker nor an index. The caller closes dir.
 func identify(projects *os.Root, name string) (dir *os.Root, marker git.Marker, isGit bool, err error) {
 	if !isDirectName(name) || isHidden(name) {
+		return nil, marker, false, execservice.ErrProjectNotFound
+	}
+	// The exact entry: a case-insensitive filesystem opens "ALPHA" as alpha, which the scheduler and the store key apart.
+	if entries, _ := fs.ReadDir(projects.FS(), "."); !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == name }) {
 		return nil, marker, false, execservice.ErrProjectNotFound
 	}
 	if dir, err = projects.OpenRoot(name); err != nil {

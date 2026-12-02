@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -323,4 +325,67 @@ func TestProjectServiceRemoveGitProjectKeepsItWhenTheLockFails(t *testing.T) {
 	// Assert
 	assert.ErrorIs(t, err, errLock)
 	assert.DirExists(t, filepath.Join(home, "projects", "gamma"))
+}
+
+func TestProjectServiceNameIsMatchedExactly(t *testing.T) {
+	// Arrange: on a case-insensitive filesystem "ALPHA" would open the folder alpha, which the scheduler keys apart.
+	home := arrangeProjects(t)
+	s := newTestService(t, home, &runsThen{})
+
+	// Act
+	_, errGet := s.Get(t.Context(), "ALPHA")
+	errRemove := s.Remove(t.Context(), "ALPHA")
+
+	// Assert
+	assert.ErrorIs(t, errGet, execservice.ErrProjectNotFound)
+	assert.ErrorIs(t, errRemove, execservice.ErrProjectNotFound)
+	assert.DirExists(t, filepath.Join(home, "projects", "alpha"))
+}
+
+// The first of two requests removes the folder while the second waits on the project's lock.
+type removedFirst struct {
+	runsThen
+	folder string
+}
+
+func (r *removedFirst) RemoveProject(project string, then func() error) error {
+	_ = os.RemoveAll(r.folder)
+	return r.runsThen.RemoveProject(project, then)
+}
+
+func TestProjectServiceRemoveOfAProjectThatIsAlreadyGone(t *testing.T) {
+	for _, project := range []string{"alpha", "gamma"} {
+		t.Run(project, func(t *testing.T) {
+			// Arrange
+			home := arrangeProjects(t)
+			executions := &removedFirst{folder: filepath.Join(home, "projects", project)}
+			executions.On("RemoveProject", project).Return()
+			s := newTestService(t, home, executions)
+			s.lock = func(context.Context, string) (func() error, error) {
+				return nil, fmt.Errorf("git: lock: %w", fs.ErrNotExist)
+			}
+
+			// Act
+			err := s.Remove(t.Context(), project)
+
+			// Assert
+			assert.ErrorIs(t, err, execservice.ErrProjectNotFound)
+		})
+	}
+}
+
+func TestProjectServiceUnderLockOfAFolderRemovedWhileWaiting(t *testing.T) {
+	// Arrange: a Fetch polling the old lock inode gets it after Remove deleted the clone.
+	home := arrangeProjects(t)
+	s := newTestService(t, home, &runsThen{})
+	gamma := filepath.Join(home, "projects", "gamma")
+	s.lock = func(context.Context, string) (func() error, error) {
+		return func() error { return nil }, os.RemoveAll(gamma)
+	}
+
+	// Act
+	_, err := s.Fetch(t.Context(), "gamma")
+
+	// Assert
+	assert.ErrorIs(t, err, execservice.ErrProjectNotFound)
 }

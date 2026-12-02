@@ -1588,6 +1588,7 @@ export interface operations {
           "application/json": components["schemas"]["ProjectType"][];
         };
       };
+      400: components["responses"]["Invalid"];
       403: components["responses"]["ForbiddenOrigin"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];

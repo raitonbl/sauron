@@ -498,7 +498,7 @@ func (s *scheduler) Stop(ctx context.Context) error {
 	return nil
 }
 
-// then runs under the project's lock only, so it may take its time; no Schedule of the project registers meanwhile.
+// then may be nil; it runs under the project's lock only, so it may take its time; no Schedule of the project registers meanwhile.
 func (s *scheduler) RemoveProject(project string, then func() error) error {
 	defer s.lockProject(project)()
 	if err := s.removeExecutionsOf(project); err != nil {
@@ -508,6 +508,9 @@ func (s *scheduler) RemoveProject(project string, then func() error) error {
 		if err := s.store.DeleteProject(project); err != nil {
 			return fmt.Errorf("scheduler: %w", err)
 		}
+	}
+	if then == nil {
+		return nil
 	}
 	return then()
 }
