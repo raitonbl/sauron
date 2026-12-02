@@ -39,6 +39,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The container runs as another user than the one owning the checkout, which git refuses
+      # as a repository unless it is marked safe; go build needs it for VCS stamping.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: ./.github/actions/go-cache
         with:
           name: integration-test-test
