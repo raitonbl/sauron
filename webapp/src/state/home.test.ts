@@ -3,11 +3,20 @@ import { join } from "node:path";
 import { arr } from "../api/decode";
 import { decodeEventEnvelope, decodeExecution } from "../api/decoders";
 import { EVENT_TYPES, type EventEnvelope, type EventType, type Execution } from "../api/types";
-import { applyHomeEvent, type HomeState, homeState, withTag } from "./home";
+import {
+  applyHome,
+  applyHomeEvent,
+  type HomeState,
+  homeState,
+  projectCard,
+  runningNow,
+} from "./home";
 
 const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
+// The executions of the project the event fixtures belong to, newest first, and all of them.
 let list: Execution[] = [];
+let all: Execution[] = [];
 const events = new Map<EventType, EventEnvelope>();
 
 type Of<T extends EventType> = Extract<EventEnvelope, { eventType: T }>;
@@ -33,7 +42,8 @@ function at<T>(items: readonly T[], index: number): T {
 }
 
 beforeAll(async () => {
-  list = arr(decodeExecution)(await Bun.file(join(GOLDEN, "execution-list.json")).json());
+  all = arr(decodeExecution)(await Bun.file(join(GOLDEN, "execution-list.json")).json());
+  list = all.filter((e) => e.project === "features");
   for (const type of EVENT_TYPES) {
     events.set(
       type,
@@ -45,7 +55,7 @@ beforeAll(async () => {
 const ids = (state: HomeState): string[] => state.map((e) => e.id);
 
 describe("TestHomeState", () => {
-  test("newest creationDate first, whatever order arrives", () => {
+  test.each<[string]>([["newest creationDate first, whatever order arrives"]])("%s", () => {
     // Arrange
     const shuffled = [...list].reverse();
 
@@ -57,22 +67,100 @@ describe("TestHomeState", () => {
   });
 });
 
-describe("TestWithTag", () => {
-  test.each<[string, string | undefined, number]>([
-    ["no tag: every execution", undefined, 7],
-    ["a tag one execution has: that one", "smoke", 1],
-    ["a tag none has: none", "nightly", 0],
-  ])("%s", async (_, tag, expected) => {
+describe("TestRunningNow", () => {
+  test.each<[string]>([["only the executions not finished"]])("%s", () => {
     // Arrange
-    const tagged = decodeExecution(await Bun.file(join(GOLDEN, "execution.json")).json());
-    const state = homeState([...list, { ...tagged, id: "01TAGGED" }]);
+    const state = homeState(list);
 
     // Act
-    const got = withTag(state, tag);
+    const got = runningNow(state);
 
     // Assert
-    expect(got).toHaveLength(expected);
-    expect(got.every((e) => tag === undefined || e.tags.includes(tag))).toBe(true);
+    expect(got.length).toBeGreaterThan(0);
+    expect(
+      got.every((e) => e.state === "STARTING" || e.state === "RUNNING" || e.state === "CANCELLING"),
+    ).toBe(true);
+    expect(got.length).toBeLessThan(state.length);
+  });
+});
+
+describe("TestProjectCard", () => {
+  test.each<[string]>([
+    ["the newest execution of the project, how many run and how many are kept"],
+  ])("%s", () => {
+    // Arrange
+    const state = homeState(list);
+
+    // Act
+    const got = projectCard("features", state);
+
+    // Assert
+    expect(got.latest?.id).toBe(at(state, 0).id);
+    expect(got.kept).toBe(state.length);
+    expect(got.running).toBe(runningNow(state).length);
+  });
+
+  test.each<[string]>([["another project's card counts only its own executions"]])("%s", () => {
+    // Arrange
+    const state = homeState(all);
+
+    // Act
+    const got = projectCard("ci", state);
+
+    // Assert
+    expect(got).toEqual({ latest: at(all, 0), running: 1, kept: 1 });
+  });
+
+  test.each<[string]>([["a project with no execution"]])("%s", () => {
+    // Arrange
+    const state = homeState(list);
+
+    // Act
+    const got = projectCard("nobody", state);
+
+    // Assert
+    expect(got).toEqual({ running: 0, kept: 0 });
+  });
+});
+
+describe("TestApplyHome", () => {
+  test.each<[string]>([["an event changes the executions and keeps the projects"]])("%s", () => {
+    // Arrange
+    const view = { projects: [], executions: homeState(list.slice(1)) };
+
+    // Act
+    const got = applyHome(view, eventOf("ExecutionCreateEvent"));
+
+    // Assert
+    expect(got.projects).toBe(view.projects);
+    expect(got.executions[0]).toEqual(eventOf("ExecutionCreateEvent").event.execution);
+  });
+
+  test.each<[string]>([["an event that changes nothing returns the same view"]])("%s", () => {
+    // Arrange
+    const view = { projects: [], executions: homeState(list) };
+
+    // Act
+    const got = applyHome(view, eventOf("StreamResetEvent"));
+
+    // Assert
+    expect(got).toBe(view);
+  });
+});
+
+describe("TestApplyHomeEventForAProject", () => {
+  test.each([
+    { name: "its own create is added", project: "features", added: true },
+    { name: "another project's create is not", project: "billing", added: false },
+  ])("$name", ({ project, added }) => {
+    // Arrange
+    const state = homeState(list.slice(1));
+
+    // Act
+    const got = applyHomeEvent(state, eventOf("ExecutionCreateEvent"), project);
+
+    // Assert
+    expect(got === state).toBe(!added);
   });
 });
 

@@ -4,7 +4,6 @@ package service
 import (
 	"context"
 	"errors"
-	"os"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 
@@ -31,10 +30,10 @@ type FeatureParser interface {
 	Parse(ctx context.Context, src model.FeatureSource) (model.FeatureFile, error)
 }
 
-// With root set, path lies inside the root's directory and every read, the sources' included, goes through root,
-// so a symlink at any depth that leaves it is never followed.
 type DiscoveryService interface {
-	Discover(ctx context.Context, root *os.Root, path string) ([]model.FeatureSource, error)
+	// The *.feature files directly in src.Root, sorted, each with Project = src.Name, Root = src.Root and Path =
+	// src.Path joined with the file's name. Every read goes through src.Root, so a symbolic link out is never followed.
+	Discover(ctx context.Context, src *ProjectSource) ([]model.FeatureSource, error)
 }
 
 // uri is a scenario's Uri. Whoever runs the suite makes the folder on first use, from any of the suite's goroutines,

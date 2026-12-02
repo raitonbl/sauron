@@ -12,7 +12,10 @@ type RemoveProjectRequest struct{ Name string }
 type RemoveProjectResult struct{}
 
 func newRemoveProjectUseCase(projects service.ProjectService) appusecase.UseCase[RemoveProjectRequest, *RemoveProjectResult] {
-	return appusecase.NewUseCase(func(context.Context, RemoveProjectRequest) (*RemoveProjectResult, error) {
-		return nil, errNotImplemented
+	return appusecase.NewUseCase(func(ctx context.Context, req RemoveProjectRequest) (*RemoveProjectResult, error) {
+		if err := projects.Remove(ctx, req.Name); err != nil {
+			return nil, projectErrorOf(req.Name, err)
+		}
+		return &RemoveProjectResult{}, nil
 	})
 }

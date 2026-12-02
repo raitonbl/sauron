@@ -35,6 +35,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/execution/service/mock"
 	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
+	projectservice "github.com/raitonbl/sauron/cli/internal/project/service"
 	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 )
 
@@ -190,7 +191,12 @@ func TestCommandsPluginMode(t *testing.T) {
 			name:     "validate does not configure them",
 			settings: refused,
 			execute: func(ctx context.Context, cfg config.Configuration, dir string) error {
-				return validate(ctx, io.Discard, build, cfg, executionusecase.ValidateRequest{Path: filepath.Join(dir, "a.feature")})
+				src, err := projectservice.OpenLocal(filepath.Join(dir, "a.feature"), cfg)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = src.Close() }()
+				return validate(ctx, io.Discard, build, cfg, executionusecase.ValidateRequest{Source: src})
 			},
 			assertErr: assert.NoError,
 		},
@@ -375,7 +381,7 @@ func TestRunGraphGroupErrorMessage(t *testing.T) {
 				fx.Populate(&uc))
 
 			// Act
-			got, err := uc.Execute(t.Context(), executionusecase.RunRequest{Path: collection, ReportDirectory: filepath.Join(t.TempDir(), "report")})
+			got, err := uc.Execute(t.Context(), executionusecase.RunRequest{Path: collection, Source: sourceOf(t, collection), ReportDirectory: filepath.Join(t.TempDir(), "report")})
 
 			// Assert
 			assert.Equal(t, model.ExecutionStateErrored, got.FinalState)
@@ -399,9 +405,11 @@ func TestValidateGraphStartsThePlugins(t *testing.T) {
 		settings    map[string]any
 		environment map[string]string
 		wantMsg     string
+		// The catalog names the sentence's type as one neither the project nor the configuration defines.
+		wantUndefined bool
 	}{
 		{name: "the configuration defines the plugin's custom type", types: environment},
-		{name: "the configuration does not define it", wantMsg: `plugin "deployer": sentence "deploy to \"{environment}\"": runtime: "deploy to \"{environment}\"": {environment} is not a type the configuration defines`},
+		{name: "a type only a project may define does not stop the graph: validating a project lacking it fails as a whole", wantUndefined: true},
 		{
 			name:     "a required sensitive setting may be absent: validate has no credentials",
 			types:    environment,
@@ -432,7 +440,8 @@ func TestValidateGraphStartsThePlugins(t *testing.T) {
 				Types:             tt.types,
 			}
 			var uc validateUseCase
-			fxApp := fxtest.New(t, appGraph(cfg, fx.Options(newFxOption(), withDiscovery(&servicemock.MockBasedDiscoveryService{}))), fx.Populate(&uc))
+			var catalog integration.SentenceCatalog
+			fxApp := fxtest.New(t, appGraph(cfg, fx.Options(newFxOption(), withDiscovery(&servicemock.MockBasedDiscoveryService{}))), fx.Populate(&uc, &catalog))
 
 			// Act
 			err := fxApp.Start(t.Context())
@@ -443,6 +452,9 @@ func TestValidateGraphStartsThePlugins(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+			if tt.wantUndefined {
+				assert.Equal(t, []integration.UndefinedType{{Sentence: `deploy to "{environment}"`, Type: "environment"}}, catalog.UndefinedTypes(nil))
+			}
 			assert.NoError(t, fxApp.Stop(t.Context()))
 		})
 	}
@@ -496,8 +508,9 @@ func TestValidateGraphChecksCustomValues(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, map[string]string{"a.feature": "Feature: x\n  Scenario: y\n    Then " + tt.step + "\n"})
 			src := model.FeatureSource{Path: filepath.Join(dir, "a.feature")}
+			source := &service.ProjectSource{}
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "a.feature").Return([]model.FeatureSource{src}, nil).Once()
+			discovery.On("Discover", mock.Anything, source).Return([]model.FeatureSource{src}, nil).Once()
 			cfg := config.Configuration{
 				Plugins: map[string]config.Plugin{"deployer": {File: self, Settings: map[string]any{refuseSetting: errConfigured.Error()}}},
 				Types:   map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
@@ -508,7 +521,7 @@ func TestValidateGraphChecksCustomValues(t *testing.T) {
 			t.Cleanup(fxApp.RequireStop)
 
 			// Act
-			got, err := uc.Execute(t.Context(), executionusecase.ValidateRequest{Path: "a.feature"})
+			got, err := uc.Execute(t.Context(), executionusecase.ValidateRequest{Source: source})
 
 			// Assert
 			require.NoError(t, err)
@@ -551,15 +564,16 @@ func TestValidateGraphChecksCoreSentences(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, map[string]string{"a.feature": "Feature: x\n  Scenario: y\n    Then " + tt.step + "\n"})
 			src := model.FeatureSource{Path: filepath.Join(dir, "a.feature")}
+			source := &service.ProjectSource{}
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "a.feature").Return([]model.FeatureSource{src}, nil).Once()
+			discovery.On("Discover", mock.Anything, source).Return([]model.FeatureSource{src}, nil).Once()
 			var uc validateUseCase
 			fxApp := fxtest.New(t, appGraph(tt.cfg, fx.Options(newFxOption(), withDiscovery(discovery))), fx.Populate(&uc))
 			fxApp.RequireStart()
 			t.Cleanup(fxApp.RequireStop)
 
 			// Act
-			got, err := uc.Execute(t.Context(), executionusecase.ValidateRequest{Path: "a.feature"})
+			got, err := uc.Execute(t.Context(), executionusecase.ValidateRequest{Source: source})
 
 			// Assert
 			require.NoError(t, err)
@@ -705,8 +719,8 @@ func TestServerGraph(t *testing.T) {
 				Plugins:   map[string]config.Plugin{"p": {File: self, Settings: tt.settings}},
 				Types:     map[string]config.Type{"environment": {Type: config.TypeString, Pattern: "^[a-z]+$"}},
 			}
-			dir := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: y\n    Then deploy to \"prod\"\n"})
-			cfg.Web.WorkDirectory = dir
+			dir := writeFiles(t, map[string]string{"projects/smoke/a.feature": "Feature: x\n  Scenario: y\n    Then deploy to \"prod\"\n", "projects/smoke/index.yaml": projectIndex})
+			cfg.Home = dir
 			var graph struct {
 				fx.In
 				Plugins    appusecase.UseCase[executionusecase.ListPluginsRequest, *executionusecase.ListPluginsResult]
@@ -769,9 +783,10 @@ func TestServerGraphNoSecretReachesTheAPI(t *testing.T) {
 		Plugins:           map[string]config.Plugin{"p": {File: self, Settings: map[string]any{"auth": map[string]any{"url": "https://vault.local/s3cr3t-repository"}}}},
 		PluginEnvironment: map[string]string{"SAURON_PLUGIN_P_AUTH_TOKEN": "s3cret-token"},
 		Types:             map[string]config.Type{"environment": {Type: config.TypeString}},
+		Web:               config.Web{ExecutionCache: config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: time.Hour}},
 	}
-	dir := writeFiles(t, map[string]string{"smoke/a.feature": "Feature: x\n  Scenario: y\n    Then deploy to \"leak\"\n"})
-	cfg.Web.WorkDirectory = dir
+	dir := writeFiles(t, map[string]string{"projects/smoke/a.feature": "Feature: x\n  Scenario: y\n    Then deploy to \"leak\"\n", "projects/smoke/index.yaml": projectIndex})
+	cfg.Home = dir
 	var graph struct {
 		fx.In
 		Create    appusecase.UseCase[executionusecase.CreateExecutionRequest, *executionusecase.CreateExecutionResult]
@@ -850,7 +865,7 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 		return m
 	}
 	var executions service.ExecutionService
-	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, fx.Options(
+	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository, Web: config.Web{ExecutionCache: config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: time.Hour}}}, fx.Options(
 		newFxOption(asServer(), withStepGroups(new(procgroup.Registry))),
 		fx.Decorate(func(in struct {
 			fx.In
@@ -863,7 +878,7 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 	fxApp.RequireStart()
 	root := t.TempDir()
 	created, err := executions.Schedule(t.Context(), service.ExecutionSpec{
-		Name: "Release check", Path: filepath.Join(root, "features"), ReportDirectory: filepath.Join(root, "report"), MaximumConcurrency: 1,
+		Name: "Release check", Project: "smoke", Path: filepath.Join(root, "features"), ReportDirectory: filepath.Join(root, "report"), MaximumConcurrency: 1,
 	})
 	require.NoError(t, err)
 	stopCtx, cancelStop := context.WithCancel(t.Context())

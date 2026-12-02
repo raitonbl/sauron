@@ -1,6 +1,6 @@
 +++
-title = "Run a collection"
-description = "How a collection runs its feature files: one command for every feature file of a directory, and how many of its scenarios overlap."
+title = "Run a project"
+description = "How a project runs its feature files: one command for every feature file of a directory, and how many of its scenarios overlap."
 weight = 10
 
 [extra]
@@ -14,11 +14,11 @@ Run every feature file of a directory with one command, let scenarios overlap up
 
 A configuration that names your repository, your engine and your plugins ([Configuration](@/reference/configuration.md)), as in [First run](@/tutorials/first-run.md). `sauron show vocabulary` lists the sentences you may use with it, and needs no token ([Language](@/reference/language.md)). To run feature files together, a directory that holds them.
 
-## Run a collection {#collections-and-groups}
+## Run a project {#projects-and-groups}
 
-`run` and `validate` take the {{ <term id="collection" text="collection" /> }} as their path:
+`run` and `validate` take the {{ <term id="project" text="project" /> }} as their path:
 
-1. Check the collection:
+1. Check the project:
 
    ```sh
    sauron validate --config sauron.yaml smoke
@@ -28,13 +28,13 @@ A configuration that names your repository, your engine and your plugins ([Confi
    OK
    ```
 
-How the run judges each feature file, and where its report puts each scenario, is in [Units of test](@/concepts/units-of-test.md#units-of-test). {{ <ref id="FEAT-02" /> }} runs this collection.
+How the run judges each feature file, and where its report puts each scenario, is in [Units of test](@/concepts/units-of-test.md#units-of-test). {{ <ref id="FEAT-02" /> }} runs this project.
 
 ## Choose how many scenarios overlap
 
 The scenarios in no group may overlap, up to the run's number of slots, N, which you set with `run --concurrency <n>`: [`sauron run`](@/reference/commands.md#sauron-run) gives its default and its range.
 
-1. Run the collection with its number of slots:
+1. Run the project with its number of slots:
 
    ```sh
    sauron run --config sauron.yaml --concurrency 2 smoke report
@@ -50,5 +50,5 @@ Steps from your configuration's vocabulary, their values checked before they act
 
 - [Commands](@/reference/commands.md): the commands, their flags and the signals; the run's concurrency is a flag of `run`.
 - [Configuration](@/reference/configuration.md): the settings.
-- [Report directory](@/reference/report-directory.md): what each folder and file of a collection's report holds.
+- [Report directory](@/reference/report-directory.md): what each folder and file of a project's report holds.
 - [Run scenarios in order](@/tasks/run-scenarios-in-order.md): the scenarios that must not overlap.

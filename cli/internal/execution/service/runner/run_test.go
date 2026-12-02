@@ -190,7 +190,7 @@ func TestRunSuitesCarryTheGroup(t *testing.T) {
 	)
 
 	// Act
-	runEvents(t, t.Context(), features, newTestPlan("collections/smoke", ""), func(args mock.Arguments) {
+	runEvents(t, t.Context(), features, newTestPlan(t, "collections/smoke", ""), func(args mock.Arguments) {
 		mu.Lock()
 		defer mu.Unlock()
 		suites = append(suites, args.Get(1).(suite))
@@ -562,7 +562,7 @@ func TestRunsShareTheRoot(t *testing.T) {
 		for i, collection := range []string{"first", "second"} {
 			// a bus is one run's: each run closes its own.
 			var plan service.RunPlan
-			plan, recorded[i] = newRecordingPlan(filepath.Join(dir, collection), "")
+			plan, recorded[i] = newRecordingPlan(t, filepath.Join(dir, collection), "")
 			attachTo(plan.Events, record)
 			runs.Go(func() {
 				errs[i] = svc.Run(t.Context(), plan)
@@ -640,7 +640,7 @@ func TestRunSuitesOverlap(t *testing.T) {
 					})
 				}
 
-				plan, recorded := newRecordingPlan(filepath.Join(dir, "smoke"), "")
+				plan, recorded := newRecordingPlan(t, filepath.Join(dir, "smoke"), "")
 
 				// Act
 				err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer), concurrency).Run(t.Context(), plan)
@@ -688,7 +688,7 @@ func TestRunEndsBeforeItStarts(t *testing.T) {
 				tt.end(cancel, drain)
 				var bound atomic.Int32
 				initializer := func(service.FeatureWorkDirFunc, service.ActivityReporter, *godog.ScenarioContext) { bound.Add(1) }
-				plan, recorded := newRecordingPlan(filepath.Join(dir, "smoke"), "")
+				plan, recorded := newRecordingPlan(t, filepath.Join(dir, "smoke"), "")
 				plan.Drain = drain
 				events := recordOn(plan.Events)
 
@@ -728,7 +728,7 @@ func TestRunReturnsAfterItsSubscribers(t *testing.T) {
 
 		// Act
 		err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, passingSteps), 2).
-			Run(t.Context(), service.RunPlan{Path: filepath.Join(dir, "smoke"), Events: bus})
+			Run(t.Context(), withSource(t, service.RunPlan{Path: filepath.Join(dir, "smoke"), Events: bus}))
 
 		// Assert
 		require.NoError(t, err)
@@ -770,8 +770,6 @@ func TestRunRefusedLeavesNoSubscriber(t *testing.T) {
 			wantErr: fs.ErrExist, wantMsg: "runner: report: "},
 		{name: "concurrency above the root", files: notEmpty, concurrency: testScenarioPoolSize + 1, bus: noBus, submit: accepting,
 			wantErr: config.ErrInvalid, wantMsg: "concurrency 17"},
-		{name: "a path that does not exist", files: map[string]string{"other/a.feature": minimal}, concurrency: 2, bus: noBus, submit: accepting,
-			wantErr: fs.ErrNotExist, wantMsg: "runner: "},
 		{name: "the plan's bus is left open for its owner", files: notEmpty, concurrency: 2, bus: openBus, submit: accepting,
 			wantErr: fs.ErrExist, wantMsg: "runner: report: "},
 		{
@@ -789,7 +787,7 @@ func TestRunRefusedLeavesNoSubscriber(t *testing.T) {
 				dir := writeFiles(t, tt.files)
 				mockedSuiteRunner := &MockBasedSuiteRunner{}
 				bus, assertBus := tt.bus()
-				plan := service.RunPlan{Path: filepath.Join(dir, "smoke"), ReportDirectory: filepath.Join(dir, "out"), Events: bus}
+				plan := withSource(t, service.RunPlan{Path: filepath.Join(dir, "smoke"), ReportDirectory: filepath.Join(dir, "out"), Events: bus})
 				r, ok := newRunner(mockedSuiteRunner, tt.concurrency).(*planRunner)
 				require.True(t, ok)
 				submit, running := trackingSubmit(tt.submit(newAppPondPool()))

@@ -1,6 +1,9 @@
 export type Route =
   | { page: "home"; tag?: string }
-  | { page: "new" }
+  | { page: "add-project" }
+  | { page: "project"; name: string; tab: ProjectTab }
+  // The new execution of a project.
+  | { page: "run"; name: string }
   | { page: "vocabulary" }
   | { page: "vocabulary-types" }
   | { page: "configuration" }
@@ -10,11 +13,20 @@ export type Route =
   | { page: "scenario" | "logs" | "traces"; executionId: string; scenarioId: string }
   | { page: "not-found" };
 
+export type ProjectTab = "executions" | "files" | "parameters" | "settings";
+
+export const PROJECT_TABS: readonly ProjectTab[] = [
+  "executions",
+  "files",
+  "parameters",
+  "settings",
+];
+
 const NOT_FOUND: Route = { page: "not-found" };
 
 const STATIC: Readonly<Record<string, Route>> = {
   "": { page: "home" },
-  new: { page: "new" },
+  "add-project": { page: "add-project" },
   vocabulary: { page: "vocabulary" },
   "vocabulary/types": { page: "vocabulary-types" },
   configuration: { page: "configuration" },
@@ -58,6 +70,21 @@ function executionRoute(rest: readonly string[]): Route {
   return NOT_FOUND;
 }
 
+function projectRoute(rest: readonly string[]): Route {
+  const [name, tab, ...extra] = rest;
+  if (name === undefined || extra.length > 0) {
+    return NOT_FOUND;
+  }
+  if (tab === undefined) {
+    return { page: "project", name, tab: "executions" };
+  }
+  if (tab === "run") {
+    return { page: "run", name };
+  }
+  const known = PROJECT_TABS.find((t) => t === tab && t !== "executions");
+  return known === undefined ? NOT_FOUND : { page: "project", name, tab: known };
+}
+
 // location is a path with its query, as "/?tag=release"; only Home reads a query.
 export function parseRoute(location: string): Route {
   const [pathname = "", search = ""] = location.split("?", 2);
@@ -68,6 +95,9 @@ export function parseRoute(location: string): Route {
   const [first, ...rest] = parts;
   if (first === "execution") {
     return executionRoute(rest);
+  }
+  if (first === "project") {
+    return projectRoute(rest);
   }
   const route = STATIC[parts.join("/")] ?? NOT_FOUND;
   const tag = new URLSearchParams(search).get("tag");
@@ -82,8 +112,14 @@ export function pathOf(route: Route): string {
       return route.tag === undefined ? "/" : `/?${new URLSearchParams({ tag: route.tag })}`;
     case "not-found":
       return "/";
-    case "new":
-      return "/new";
+    case "add-project":
+      return "/add-project";
+    case "project":
+      return route.tab === "executions"
+        ? at("project", route.name)
+        : at("project", route.name, route.tab);
+    case "run":
+      return at("project", route.name, "run");
     case "vocabulary":
       return "/vocabulary";
     case "vocabulary-types":

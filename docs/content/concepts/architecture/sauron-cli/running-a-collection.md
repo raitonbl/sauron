@@ -1,6 +1,6 @@
 +++
-title = "Running a collection"
-description = "How sauron run takes a feature file or a collection from the command to its verdict: the entry point, the commands, the configuration, the application graph, the use cases and the plan runner."
+title = "Running a project"
+description = "How sauron run takes a feature file or a project from the command to its verdict: the entry point, the commands, the configuration, the application graph, the use cases and the plan runner."
 weight = 10
 
 [extra]
@@ -62,7 +62,7 @@ details = "Go. Package `internal/service`. The contracts are `Runner`, `Discover
 id = "cmp.run.discovery"
 name = "Discovery and parser"
 type = "Component"
-role = "Resolves one path into its feature files, the file itself or the .feature files directly inside a collection, and parses each, recording each scenario's group and each step's keyword as written."
+role = "Resolves one path into its feature files, the file itself or the .feature files directly inside a project, and parses each, recording each scenario's group and each step's keyword as written."
 details = "Go, Gherkin. Package `internal/service/discovery`, which holds the `DiscoveryService` and the `FeatureParser`."
 
 [[extra.elements]]
@@ -73,7 +73,7 @@ role = "Runs one plan: plans the suites, starts every suite at once within the r
 details = "Go. Package `internal/service/runner`. The `Runner` makes one run per call, never reused: a run owns its folder, slots, bus and report, and runs its suites on the process's pool for suites. Its parts are the run's admission (what a drain or a cancel stops), the suite runner, the decorators, the event publishers and the report writer (`report.Writer`, in the sub-package `internal/service/runner/report`). A run publishes on one bus, which delivers each event to the plan's observers (`run` attaches the printer of its lines) and the report writer, after the run's publish has masked the event's error."
 +++
 
-Running a collection is what the [Sauron CLI](@/concepts/architecture/sauron-cli/_index.md) does for one `sauron run`: it starts when the operator runs the command on a feature file or a collection, and ends when the command has printed the result and exits. A run is one `sauron run`; a workflow run is what an engine starts, and one run may follow many.
+Running a project is what the [Sauron CLI](@/concepts/architecture/sauron-cli/_index.md) does for one `sauron run`: it starts when the operator runs the command on a feature file or a project, and ends when the command has printed the result and exits. A run is one `sauron run`; a workflow run is what an engine starts, and one run may follow many.
 
 Its component view opens the CLI at its run pipeline: the path from a command to its result. Each box is a component named by its Go package, and the table at the end of the page defines each one once. A command loads its configuration first, then runs its use case in an application graph that starts and stops around it. The use cases see contracts only: discovery, execution and the scenario initializer meet through the service contracts. The plan runner owns a run: suites, slots, events and the report.
 

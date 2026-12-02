@@ -248,6 +248,9 @@ func appGraph(cfg config.Configuration, graph fx.Option, opts ...app.Option) fx.
 	)
 }
 
+// The index every project of home holds.
+const projectIndex = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Project\nspec:\n  description: smoke\n"
+
 func writeFiles(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()

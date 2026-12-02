@@ -16,15 +16,15 @@ short = "One test in a feature file."
 page = "@/concepts/units-of-test.md#units-of-test"
 
 [[terms]]
-id = "collection"
-term = "Collection"
-short = "A directory of tests: the feature files directly inside it."
+id = "project"
+term = "Project"
+short = "A folder of tests: the feature files directly inside it, described by an index file. The web app keeps each in Sauron's home, local or cloned from Git."
 page = "@/concepts/units-of-test.md#units-of-test"
 
 [[terms]]
 id = "run"
 term = "Run"
-short = "One `sauron run` of a feature file or a collection, and the report it writes. Not a *Workflow (run)*, which is the engine's."
+short = "One `sauron run` of a feature file or a project, and the report it writes. Not a *Workflow (run)*, which is the engine's."
 page = "@/reference/commands.md#sauron-run"
 
 [[terms]]

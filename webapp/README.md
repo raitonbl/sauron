@@ -12,7 +12,7 @@ The browser UI that `sauron` serves. It is a React app built by Bun into `cli/in
 | `tests/` | `setup.ts` registers happy-dom for component tests; `bundle.test.ts` runs `scanBundle` over the real `dist/` |
 | `dev/` | the dev server: a proxy to a running `sauron`, or a fixture API |
 | `src/` | `index.html` (entry page), `main.tsx` (mount), `app.tsx` (route → page), `fonts.ts` (registers the fonts), `assets/` (the logo) |
-| `src/api/` | the API's types, decoders, `fetch` client and event stream |
+| `src/api/` | the API's types, decoders, `fetch` client, `openProject` (fetch, then validate at the commit) and event stream |
 | `src/state/`, `src/lib/` | pure functions: reducers, formatters, routing, grouping |
 | `src/hooks/` | the only code that touches `history`, `localStorage`, timers, the stream and the client |
 | `src/components/`, `src/pages/` | function components that render what hooks hand them |
@@ -32,8 +32,11 @@ Three layers, each testable without the one above:
 
 | Path | Page |
 |---|---|
-| `/` | home; `/?tag=<tag>` lists only the executions with that tag |
-| `/new` | new execution |
+| `/` | home; `/?tag=<tag>` lists only the projects with that tag |
+| `/add-project` | add a Git project |
+| `/project/<name>` | a project, on its Executions tab |
+| `/project/<name>/files`, `/parameters`, `/settings` | the project's other tabs |
+| `/project/<name>/run` | new execution of the project |
 | `/vocabulary` | vocabulary |
 | `/vocabulary/types` | vocabulary types |
 | `/configuration` | configuration |
@@ -44,7 +47,7 @@ Three layers, each testable without the one above:
 | `/execution/<id>/scenario/<sid>/logs` | logs |
 | `/execution/<id>/scenario/<sid>/traces` | traces |
 
-`src/lib/route.ts` turns a path, with its query, into a route and back; ids are URL-encoded. Any other path is the not-found page. Links navigate with `history.pushState`, so the server only answers `index.html` for a deep link.
+`src/lib/route.ts` turns a path, with its query, into a route and back; ids and project names are URL-encoded. Any other path is the not-found page. Links navigate with `history.pushState`, so the server only answers `index.html` for a deep link.
 
 ### Pages
 
@@ -53,9 +56,12 @@ Every page reads `/api/v1`. "Live" means the page holds its state through `watch
 | Page | File | Endpoints |
 |---|---|---|
 | loading | `src/pages/loading.tsx` (drawn by `src/app.tsx`) | `GET /info` |
-| home | `src/pages/home.tsx` (one card: `execution-card.tsx`) | live: `GET /event`, `GET /execution`; `DELETE /execution/{id}` |
+| home | `src/pages/home.tsx` (cards: `project-card.tsx`, `execution-card.tsx`) | live: `GET /event`, `GET /project`, `GET /execution`; `PATCH /execution/{id}` (stop) |
 | stop dialog | `src/pages/stop-dialog.tsx` | `PATCH /execution/{id}` (`CANCELLING`) |
-| new execution | `src/pages/new-execution.tsx` (steps: `new-execution-collection.tsx`, `new-execution-files.tsx`, `new-execution-parameters.tsx`, `new-execution-confirm.tsx`) | `GET /execution`, `GET /collection`, `POST /validation`, `GET /collection/{name}/file?path=<p>`, `GET /collection/{name}/parameter`, `POST /execution` |
+| report dialog | `src/pages/report-dialog.tsx` | `GET /project/{name}` |
+| add project | `src/pages/add-project.tsx` | `POST /repository/tree`, `POST /project` |
+| project | `src/pages/project.tsx`, one file per tab: `project-executions.tsx`, `project-files.tsx` (with `project-file-viewer.tsx`, `problem-list.tsx`), `project-parameters.tsx`, `project-settings.tsx` | live: `GET /event`, `GET /execution?project=<name>`; `GET /project/{name}`; `GET /configuration` (the retention sentence); `POST /project/{name}/fetch`, `POST /validation`, `GET /project/{name}/file?path=<p>&commit=<c>`; `GET /project/{name}/parameter`; `PATCH`, `DELETE /project/{name}`; `DELETE /execution/{id}` |
+| new execution | `src/pages/new-execution.tsx` (steps: `new-execution-scope.tsx`, `new-execution-parameters.tsx`, `new-execution-confirm.tsx`) | `GET /project/{name}`, `GET /execution?project=<name>`, `POST /project/{name}/fetch`, `POST /validation`, `GET /project/{name}/parameter?commit=<c>&scenario=<s>`, `GET /project/{name}/file`, `POST /execution` |
 | execution live | `src/pages/execution-live.tsx` | live: `GET /event?executionId=<id>`, `GET /execution/{id}`, `GET /execution/{id}/feature`, `GET /execution/{id}/scenario`; `PATCH /execution/{id}` |
 | feature | `src/pages/feature.tsx` | as execution live |
 | scenario | `src/pages/scenario.tsx` | as execution live, plus `GET /execution/{id}/scenario/{sid}` |
@@ -63,13 +69,15 @@ Every page reads `/api/v1`. "Live" means the page holds its state through `watch
 | traces | `src/pages/traces.tsx` | as scenario, plus `GET /execution/{id}/scenario/{sid}/trace` every 5 s under the same condition |
 | vocabulary | `src/pages/vocabulary.tsx` (header and tabs: `vocabulary-frame.tsx`) | `GET /vocabulary` (JSON; the downloads ask `Accept: application/json` or `application/yaml`) |
 | vocabulary types | `src/pages/vocabulary-types.tsx` | as vocabulary |
-| configuration | `src/pages/configuration.tsx` | `GET /configuration`; the concurrency row comes from `GET /info` |
+| configuration | `src/pages/configuration.tsx` | `GET /configuration`; the concurrency row and the home come from `GET /info` |
 | plugins | `src/pages/plugins.tsx` (one card: `plugin-card.tsx`) | `GET /plugin` |
 | not found | `src/pages/not-found.tsx` | none |
 
-The new execution page keeps its choices in `src/state/wizard.ts`, a reducer over four steps: Collection (name, tags, description, the collection), Files (the validation, which lists the parameters file beside the feature files, and a file's text, a feature file's with Gherkin highlighting from `src/lib/gherkin.ts`), Parameters (one value for each parameter the collection uses, its input, default, hint and placeholder taken from its schema, checked on leaving the input and on Next by `src/lib/parameter-schema.ts` in the server's words, and the maximum concurrency) and Confirm. The name follows the collection's until it is edited, with " 2", " 3"… when Home lists that name already. A typed tag is added on Enter, a comma, leaving the input or Next, by the same rules. A refused field goes back to its step, and focus goes to the first field in error, or to the step's heading when the step changes; a refused parameter the scan did not list makes the page scan again, and one still missing is told as the step's error. A problem in Files opens its file at its marked line. A create answered after the user left is dropped. While the page holds a choice, `useLeaveGuard` (`src/hooks/use-route.ts`) holds a reload or a closed tab with the browser's question and an in-app link with a dialog. Each tag on Home's cards and the live header links to Home filtered by it (`withTag`, `src/state/home.ts`).
+Home lists the projects, each card read off the live executions (its latest, how many run, how many are kept), and a Running now section of the executions that run, from every project. A project's page holds one stream for its executions, which its Executions and Settings tabs read. The Parameters tab also lists the custom types of the project's index, and Settings shows when a Git project was added; Settings also refuses a removal while one runs, and a removal asks for the project's name typed. The Report dialog opens only for a finished execution and shows the project as its Git source at the commit the execution ran (or its folder) and the report directory.
 
-`src/lib/configuration.ts` groups the configuration into sections by key prefix (repository, engine, scenarios, commands, package registries) and puts any key it does not know under "Other", so no entry is hidden. A sensitive entry or plugin setting is drawn `****` by `MaskedValue`.
+The new execution page keeps its choices in `src/state/wizard.ts`, a reducer over three steps: Scope (name and description; the project fetched at its ref, the commit shown and pinned; its files checked at that commit, and a tree of feature files and scenarios to tick, with a file's text, a feature file's with Gherkin highlighting from `src/lib/gherkin.ts`), Parameters (one value for each parameter the selected scenarios use, its input, default, hint and placeholder taken from its schema, prefilled from the values file, checked on leaving the input and on Next by `src/lib/parameter-schema.ts` in the server's words, and the maximum concurrency) and Confirm. `src/state/files.ts` holds what the validation says: the choice of files (`Selection`, which becomes the request's `scenario` entries), the problems of a selected file, which stop the run, and those of a deselected one, which are a notice. The name follows the project's until it is edited, with " 2", " 3"… when the project keeps that name already. Fetch again fetches and validates once more and keeps the choice where it still holds; Check again validates at the same commit. A refused field goes back to its step, and focus goes to the first field in error, or to the step's heading when the step changes; a refused parameter the scan did not list makes the page scan again, and one still missing is told as the step's error; a commit that changed sends the page back to Scope, to fetch again. A problem opens its file at its marked line. A create answered after the user left is dropped. While the page holds a choice, `useLeaveGuard` (`src/hooks/use-route.ts`) holds a reload or a closed tab with the browser's question and an in-app link with a dialog.
+
+`src/lib/configuration.ts` groups the configuration into sections by key prefix (repository, engine, scenarios, commands, package registries, storage) and puts any key it does not know under "Other", so no entry is hidden. The Storage section holds the home (from `GET /info`, read-only) and the retention (`web.execution_cache.*`). A sensitive entry or plugin setting is drawn `****` by `MaskedValue`.
 
 ### Look
 
@@ -122,10 +130,10 @@ make webapp/fixtures
 - Every GET answers its fixture with `X-Event-Id: 01JE0000000000000000000000`, which is below every event fixture's id. Lists honour `offset`, `limit`, `state` (executions and scenarios) and `featureId` (scenarios), and answer `X-Total-Count` (the items that match) and `X-Result-Count` (the items in the page).
 - `GET …/scenario/{sid}` answers `scenario-failed.json` when `sid` is that fixture's id, and `scenario.json` for any other id.
 - `GET /vocabulary` with `Accept: application/yaml` answers the same document as YAML.
-- `GET /collection/{name}/file` answers `collection-file.txt` as text, 400 `INVALID_REQUEST` when the path neither ends in `.feature` nor is `parameters.yaml` or `parameters.json`, and 413 `FILE_TOO_LARGE` when it contains `large`.
-- `POST /validation` answers `validation-invalid.json` when the path contains `invalid`, 400 `PATH_NOT_FOUND` when it contains `missing`, and `validation-ok.json` for any other path.
-- `POST /execution` answers 400 `INVALID_REQUEST` (three details) when the name is `taken`, and 201 `execution.json` with a `Location` otherwise.
-- `PATCH /execution/{id}` answers `execution.json` with the state `CANCELLING`. `DELETE` answers 204.
+- `GET /project` answers `project-list.json`, `GET /project/{name}` and `PATCH` answer `project.json`, `DELETE` answers 204, `POST /project` answers 201 `project.json` with a `Location` (409 `PROJECT_NAME_TAKEN` when the name is `taken`), `POST /project/{name}/fetch` answers `project-fetch.json` and `GET /project/{name}/parameter` answers `project-parameter-list.json`.
+- `GET /project/{name}/file` answers `project-file.txt` as text, 400 `INVALID_REQUEST` when the path is neither a feature file nor an index or values file, and 413 `FILE_TOO_LARGE` when it contains `large`.
+- `POST /repository/tree` answers `repository-tree.json`, and 400 `GIT_FAILED` when the URI contains `missing`.
+- `POST /validation` answers `validation-invalid.json` when the project contains `invalid`, 400 `PATH_NOT_FOUND` when it contains `missing`, and `validation-ok.json` for any other.
 - An id `unknown` anywhere in the path answers 404 `NOT_FOUND`.
 - `GET /event` sends one event fixture every second, in id order: scenario events only with `executionId`, `ExecutionAttributeValueChangeEvent` only without it, and never `StreamResetEvent`. A `: keep-alive` comment follows every 15 seconds.
 

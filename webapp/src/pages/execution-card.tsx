@@ -4,22 +4,25 @@ import { CountsBar } from "../components/counts-bar";
 import { Icon } from "../components/icon";
 import { Link } from "../components/link";
 import { StateBadge } from "../components/state-badge";
-import { TagList } from "../components/tag-list";
-import { displayName, executionActions, executionCountsText } from "../lib/execution";
+import { displayName, executionActions, executionCountsText, scopeText } from "../lib/execution";
 import { clock, countsLabel, elapsed } from "../lib/format";
 import { isFinished } from "../state/execution";
 
 interface ExecutionCardProps {
   execution: Execution;
   now: number;
+  // Home's Running now lists executions of every project: the card names and links its own.
+  showProject?: boolean;
   onStop: () => void;
-  onRemove: () => void;
-  onReport: () => void;
+  // Absent where the card lists only executions that run.
+  onRemove?: () => void;
+  onReport?: () => void;
 }
 
 export function ExecutionCard({
   execution,
   now,
+  showProject = false,
   onStop,
   onRemove,
   onReport,
@@ -42,11 +45,22 @@ export function ExecutionCard({
       {execution.description !== undefined && (
         <p className="execution-description">{execution.description}</p>
       )}
-      <TagList tags={execution.tags} />
       <p className="execution-card-path">
         <Icon name="folder" size={16} />
-        <span>{execution.path}</span>
+        {showProject ? (
+          <Link to={{ page: "project", name: execution.project, tab: "executions" }}>
+            {execution.project}
+          </Link>
+        ) : (
+          <span>{execution.path}</span>
+        )}
+        {execution.commit !== undefined && (
+          <code className="execution-commit" title={execution.commit}>
+            {execution.commit.slice(0, 7)}
+          </code>
+        )}
       </p>
+      <p className="execution-card-scope">{scopeText(execution)}</p>
       <CountsBar count={execution.scenarioCount} label={countsLabel(execution.scenarioCount)} />
       <p className="execution-card-counts">
         <span>{executionCountsText(execution)}</span>
@@ -64,7 +78,7 @@ export function ExecutionCard({
           <Icon name="arrow" />
           Open
         </Link>
-        {isFinished(execution.state) && (
+        {isFinished(execution.state) && onReport !== undefined && (
           <button type="button" className="button" onClick={onReport}>
             <Icon name="logs" />
             Report
@@ -76,7 +90,7 @@ export function ExecutionCard({
             Stop
           </button>
         )}
-        {actions.includes("remove") && (
+        {actions.includes("remove") && onRemove !== undefined && (
           <button type="button" className="button" onClick={onRemove}>
             <Icon name="trash" />
             Remove

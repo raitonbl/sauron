@@ -85,7 +85,9 @@ Outward: each request's credential, if any, that its server or the host's files 
 
 A container is content of this boundary wherever it runs. A container engine on another host moves where that content executes; nothing crosses there that this boundary and the first do not already carry.
 
-Threats: {{ <ref id="THR-005" /> }}, {{ <ref id="THR-006" /> }}, {{ <ref id="THR-007" /> }}, {{ <ref id="THR-008" /> }}.
+A Git project's repository is content of this boundary too: the host's git clones and fetches it from the URI it is given, with the machine's own credentials, and Sauron does not restrict which URI.
+
+Threats: {{ <ref id="THR-005" /> }}, {{ <ref id="THR-006" /> }}, {{ <ref id="THR-007" /> }}, {{ <ref id="THR-008" /> }}, {{ <ref id="THR-011" /> }}.
 
 ### TB-5: the outputs {#tb-5}
 

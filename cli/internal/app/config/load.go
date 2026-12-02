@@ -29,7 +29,6 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	for key, value := range defaults {
 		v.SetDefault(key, value)
 	}
-	v.SetDefault("home", homeDefault(envPrefix))
 	if o.file != "" {
 		if err := mergeFile(v, o.file); err != nil {
 			return Configuration{}, err
@@ -62,14 +61,11 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 var envKeyReplacer = strings.NewReplacer(".", "_", "-", "_")
 
 func complete(cfg Configuration, envPrefix string, o options) (Configuration, error) {
-	home, err := expandHome(cfg.Home)
+	home, err := homeOf(envPrefix)
 	if err != nil {
 		return Configuration{}, err
 	}
 	cfg.Home = home
-	if cfg.Web.WorkDirectory, err = workDirectory(cfg.Web.WorkDirectory, home); err != nil {
-		return Configuration{}, err
-	}
 	cfg.EnvPrefix = envPrefix
 	if err := cfg.validate(envPrefix); err != nil {
 		return Configuration{}, err
@@ -223,16 +219,22 @@ func pluginEnvironment(envPrefix string, environ []string) map[string]string {
 	return out
 }
 
-// The default follows home, made absolute so a relative home is no error of a key nobody set.
-func workDirectory(given, home string) (string, error) {
+// <envPrefix>_HOME, else ~/.<prefix>; ~ is expanded and a relative path refused, as the root of every project and
+// execution must not move with the folder the command starts from.
+func homeOf(envPrefix string) (string, error) {
+	variable := envPrefix + "_HOME"
+	given := os.Getenv(variable)
 	if given == "" {
-		dir, err := filepath.Abs(filepath.Join(home, "collections"))
-		if err != nil {
-			return "", fmt.Errorf("config: web.work_directory: %w", err)
-		}
-		return dir, nil
+		given = homeDefault(envPrefix)
 	}
-	return expandHome(given)
+	home, err := expandHome(given)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("%w: %s %q: not an absolute path or one under ~/", ErrInvalid, variable, given)
+	}
+	return home, nil
 }
 
 func expandHome(path string) (string, error) {

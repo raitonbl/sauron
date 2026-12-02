@@ -29,12 +29,23 @@ export async function fixtureResponse(request: Request, read: Read): Promise<Res
       return list(await read("configuration.json"), query);
     case "GET plugin":
       return list(await read("plugin.json"), query);
-    case "GET collection":
-      return list(await read("collection-list.json"), query);
-    case "GET collection/{}/parameter":
-      return list(await read("collection-parameter-list.json"), query);
-    case "GET collection/{}/file":
-      return collectionFile(query.get("path") ?? "", read);
+    case "GET project":
+      return list(await read("project-list.json"), query);
+    case "POST project":
+      return addProject(request, read);
+    case "GET project/{}":
+    case "PATCH project/{}":
+      return json(await read("project.json"));
+    case "DELETE project/{}":
+      return new Response(null, { status: 204 });
+    case "POST project/{}/fetch":
+      return json(await read("project-fetch.json"));
+    case "GET project/{}/parameter":
+      return parameters(await read("project-parameter-list.json"), query);
+    case "GET project/{}/file":
+      return projectFile(query.get("path") ?? "", read);
+    case "POST repository/tree":
+      return repositoryTree(request, read);
     case "GET vocabulary":
       return vocabulary(request, await read("vocabulary.json"));
     case "POST validation":
@@ -115,12 +126,12 @@ function delivered(eventType: string, executionId: string | undefined): boolean 
   return true;
 }
 
-// In execution/{id}/scenario/{sid}/… and collection/{name}/…, the segments after "execution",
-// "collection" and "scenario" are ids.
+// In execution/{id}/scenario/{sid}/… and project/{name}/…, the segments after "execution",
+// "project" and "scenario" are ids.
 function isIdAt(segments: string[], i: number): boolean {
   const before = segments[i - 1];
   return (
-    ((before === "execution" || before === "collection") && i === 1) ||
+    ((before === "execution" || before === "project") && i === 1) ||
     (before === "scenario" && i === 3)
   );
 }
@@ -162,6 +173,13 @@ function list(items: unknown, query: URLSearchParams, filters: string[] = []): R
   });
 }
 
+// The parameters page is paged; the custom types are not.
+async function parameters(body: unknown, query: URLSearchParams): Promise<Response> {
+  const { parameter, type } = asObject(body);
+  const page = list(parameter, query);
+  return json({ parameter: await page.json(), type }, 200, Object.fromEntries(page.headers));
+}
+
 function vocabulary(request: Request, document: unknown): Response {
   if (request.headers.get("Accept")?.includes("application/yaml")) {
     return new Response(Bun.YAML.stringify(document, null, 2), {
@@ -182,9 +200,9 @@ async function body(request: Request): Promise<Record<string, unknown> | undefin
 async function validation(request: Request, read: Read): Promise<Response> {
   const sent = await body(request);
   if (sent === undefined) return error(read, 400, "INVALID_BODY");
-  const collection = String(sent.collection ?? "");
-  if (collection.includes("invalid")) return json(await read("validation-invalid.json"));
-  if (collection.includes("missing")) return error(read, 400, "PATH_NOT_FOUND");
+  const project = String(sent.project ?? "");
+  if (project.includes("invalid")) return json(await read("validation-invalid.json"));
+  if (project.includes("missing")) return error(read, 400, "PATH_NOT_FOUND");
   return json(await read("validation-ok.json"));
 }
 
@@ -201,12 +219,28 @@ async function scenario(sid: string, read: Read): Promise<Response> {
   return state(sid === failed.id ? failed : await read("scenario.json"));
 }
 
-async function collectionFile(path: string, read: Read): Promise<Response> {
-  if (!path.endsWith(".feature") && path !== "parameters.yaml" && path !== "parameters.json") {
+async function addProject(request: Request, read: Read): Promise<Response> {
+  const sent = await body(request);
+  if (sent === undefined) return error(read, 400, "INVALID_BODY");
+  if (sent.name === "taken") return error(read, 409, "PROJECT_NAME_TAKEN");
+  const project = asObject(await read("project.json"));
+  return json(project, 201, { Location: String(project.href) });
+}
+
+async function repositoryTree(request: Request, read: Read): Promise<Response> {
+  const sent = await body(request);
+  if (sent === undefined) return error(read, 400, "INVALID_BODY");
+  if (String(sent.uri ?? "").includes("missing")) return error(read, 400, "GIT_FAILED");
+  return json(await read("repository-tree.json"));
+}
+
+// Only a feature file, the index and the values file are read.
+async function projectFile(path: string, read: Read): Promise<Response> {
+  if (!path.endsWith(".feature") && !/^(index|values)\.(yaml|json)$/.test(path)) {
     return error(read, 400, "INVALID_REQUEST");
   }
   if (path.includes("large")) return error(read, 413, "FILE_TOO_LARGE");
-  return new Response(await Bun.file(join(GOLDEN_DIR, "collection-file.txt")).text(), {
+  return new Response(await Bun.file(join(GOLDEN_DIR, "project-file.txt")).text(), {
     headers: { "Content-Type": "text/plain; charset=utf-8" },
   });
 }

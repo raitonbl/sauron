@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
@@ -67,13 +68,29 @@ func (ctl *projectController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	}, respondJSON[*projectusecase.FetchProjectResult](http.StatusOK, nil)))
 	g.GET("/project/:name/parameter", handle(ctl.parameters, bindQuery(v, func(c *gin.Context, q listProjectParametersRequest) executionusecase.ListProjectParametersRequest {
 		return executionusecase.ListProjectParametersRequest{Project: c.Param("name"), Commit: q.Commit, Scenario: q.Scenario, PageRequest: q.asPageRequest()}
-	}), respondList(identity[executionusecase.ProjectParameter])))
+	}), respondProjectParameters))
 	g.GET("/project/:name/file", handle(ctl.file, bindQuery(v, func(c *gin.Context, q readProjectFileRequest) projectusecase.ReadProjectFileRequest {
 		return projectusecase.ReadProjectFileRequest{Project: c.Param("name"), Commit: q.Commit, Path: q.Path}
 	}), func(c *gin.Context, out *projectusecase.ReadProjectFileResult) error {
 		c.Data(http.StatusOK, contentTypeText, []byte(out.Text))
 		return nil
 	}))
+}
+
+// respondList's headers and event id, over an object that also holds the index's custom types.
+func respondProjectParameters(c *gin.Context, out *executionusecase.ListProjectParametersResult) error {
+	body, err := encode(projectParameterListResponse{
+		Parameter: append(make([]executionusecase.ProjectParameter, 0, len(out.Items)), out.Items...),
+		Type:      append(make([]executionusecase.ProjectType, 0, len(out.Types)), out.Types...),
+	})
+	if err != nil {
+		return err
+	}
+	c.Header("X-Total-Count", strconv.Itoa(out.Total))
+	c.Header("X-Result-Count", strconv.Itoa(len(out.Items)))
+	setEventID(c, out.EventID)
+	c.Data(http.StatusOK, contentTypeJSON, body)
+	return nil
 }
 
 func (ctl *projectController) href(name string) string {

@@ -26,9 +26,7 @@ type ExecutionSpec struct {
 	// run reads. The execution closes the source when its run ends. Its error refuses the Schedule.
 	Open func(ctx context.Context, dir string) (*ProjectSource, error)
 	// "" has Schedule make a new temporary folder, which Remove deletes with the execution.
-	ReportDirectory string
-	// As RunPlan's. shortcut: removed once Open replaces it.
-	WorkDirectory      string
+	ReportDirectory    string
 	Parameters         map[string]string
 	MaximumConcurrency int
 	Tags               []string
@@ -63,7 +61,7 @@ type ExecutionService interface {
 
 var (
 	ErrExecutionNotFound        = errors.New("service: no such execution")
-	ErrNameTaken                = errors.New("service: name used by a live execution")
+	ErrNameTaken                = errors.New("service: name used by a kept execution of the project")
 	ErrExecutionNotFinished     = errors.New("service: the execution has not finished")
 	ErrExecutionAlreadyFinished = errors.New("service: the execution has finished")
 	ErrShuttingDown             = errors.New("service: shutting down")

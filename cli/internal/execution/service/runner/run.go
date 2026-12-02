@@ -57,9 +57,9 @@ func newRun(suites suitePlan, plan service.RunPlan, plugins []model.Plugin, runn
 		return nil, fmt.Errorf("%w: concurrency %d: at most %d", config.ErrInvalid, size, scenarioPondPool.MaxConcurrency())
 	}
 	features, planned := featuresAndScenariosOf(suites.Features)
-	path, err := filepath.Abs(plan.Path)
+	path, err := pathOf(plan)
 	if err != nil {
-		return nil, fmt.Errorf("runner: plan path: %w", err)
+		return nil, err
 	}
 	id := plan.ID
 	publish := newMaskedPublish(mask, plan.Events)
@@ -185,6 +185,18 @@ func (r *run) close() error {
 		errs = append(errs, fmt.Errorf("runner: remove run dir: %w", err))
 	}
 	return errors.Join(errs...)
+}
+
+// A Git project's URI as it is, else the absolute path.
+func pathOf(plan service.RunPlan) (string, error) {
+	if plan.Source != nil && plan.Source.URI != "" {
+		return plan.Path, nil
+	}
+	path, err := filepath.Abs(plan.Path)
+	if err != nil {
+		return "", fmt.Errorf("runner: plan path: %w", err)
+	}
+	return path, nil
 }
 
 func featuresAndScenariosOf(features []model.FeatureFile) ([]model.Feature, []model.Scenario) {

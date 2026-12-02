@@ -20,15 +20,13 @@ const maxErrorBytes = 8 << 10
 type execution struct {
 	mu sync.RWMutex
 	// Count and EventID are filled by currentSnapshot.
-	snapshot model.ExecutionSnapshot
-	// The report folder Schedule made, which Remove deletes; "" for one the caller gave.
-	madeReportDirectory string
-	runState            model.RunState
-	runStarted          bool
-	cancelRequested     bool
-	cancel              context.CancelFunc
-	drain               chan struct{}
-	drainOnce           sync.Once
+	snapshot        model.ExecutionSnapshot
+	runState        model.RunState
+	runStarted      bool
+	cancelRequested bool
+	cancel          context.CancelFunc
+	drain           chan struct{}
+	drainOnce       sync.Once
 	// Closed after the final state and its change were published.
 	done chan struct{}
 	err  error

@@ -1,5 +1,36 @@
 [
   {
+    "id": "01M8GQ8E00DA5M3R0Q8XJ7HV9F",
+    "name": "Release candidate",
+    "path": "https://git.example/acme/ci.git",
+    "project": "ci",
+    "commit": "0123abcdef0123abcdef0123abcdef0123abcdef",
+    "scenario": [],
+    "parameters": {
+      "version": "0.1.0"
+    },
+    "maximumConcurrency": 4,
+    "tags": [
+      "release",
+      "smoke"
+    ],
+    "description": "The release candidate, before the tag",
+    "reportDirectory": "/home/dev/.sauron/executions/ci/01M8GQ8E00DA5M3R0Q8XJ7HV9F/report",
+    "state": "RUNNING",
+    "creationDate": "2026-11-28T09:05:00Z",
+    "startDate": "2026-11-28T09:05:03Z",
+    "scenarioCount": {
+      "PENDING": 8,
+      "RUNNING": 3,
+      "PASSED": 11,
+      "FAILED": 2,
+      "ERRORED": 1,
+      "SKIPPED": 1,
+      "CANCELLED": 1
+    },
+    "href": "/api/v1/execution/01M8GQ8E00DA5M3R0Q8XJ7HV9F"
+  },
+  {
     "id": "01M8GP3TQRW088ZJQAN1ZWNZ86",
     "name": "Release check",
     "path": "/home/dev/cli/features",

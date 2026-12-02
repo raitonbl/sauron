@@ -179,9 +179,9 @@ func TestOpenAPIDeclaresEveryQueryParameter(t *testing.T) {
 		"POST /execution":       string(goldenFile(t, createBodyFixture)),
 		"POST /validation":      string(goldenFile(t, validationBodyFixture)),
 		"PATCH /execution/{id}": string(goldenFile(t, patchBodyFixture)),
-		"POST /project":         `{"uri":"https://git.example/acme/ci.git","name":"ci"}`,
-		"PATCH /project/{name}": `{"ref":"main"}`,
-		"POST /repository/tree": `{"uri":"https://git.example/acme/ci.git"}`,
+		"POST /project":         string(goldenFile(t, addProjectBodyFixture)),
+		"PATCH /project/{name}": string(goldenFile(t, updateProjectBodyFixture)),
+		"POST /repository/tree": string(goldenFile(t, browseBodyFixture)),
 	}
 	names := queryParameterNames(t)
 	for _, name := range names {
@@ -237,6 +237,14 @@ func TestRESTGoldensFollowTheOpenAPIContract(t *testing.T) {
 		// application/json when empty.
 		contentType string
 	}{
+		{golden: "project-list.json", method: http.MethodGet, target: "/project", status: http.StatusOK},
+		{golden: "project.json", method: http.MethodGet, target: "/project/ci", status: http.StatusOK},
+		{golden: "project.json", method: http.MethodPost, target: "/project", status: http.StatusCreated},
+		{golden: addProjectBodyFixture, method: http.MethodPost, target: "/project", request: true},
+		{golden: updateProjectBodyFixture, method: http.MethodPatch, target: "/project/ci", request: true},
+		{golden: "project-fetch.json", method: http.MethodPost, target: "/project/ci/fetch", status: http.StatusOK},
+		{golden: "repository-tree.json", method: http.MethodPost, target: "/repository/tree", status: http.StatusOK},
+		{golden: browseBodyFixture, method: http.MethodPost, target: "/repository/tree", request: true},
 		{golden: "project-parameter-list.json", method: http.MethodGet, target: "/project/features/parameter", status: http.StatusOK},
 		{golden: "project-file.txt", method: http.MethodGet, target: "/project/features/file?path=deploy.feature", status: http.StatusOK, contentType: contentTypeText},
 		{golden: "configuration.json", method: http.MethodGet, target: "/configuration", status: http.StatusOK},

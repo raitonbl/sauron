@@ -9,10 +9,7 @@ type RunPlan struct {
 	ID   string
 	Name string
 	Path string
-	// When set, Path is read only through this directory, opened for the whole run; "" reads Path as it is.
-	// shortcut: removed once Source replaces it.
-	WorkDirectory string
-	// What the run reads; the runner never closes it.
+	// What the run reads; the runner never closes it. nil reads Path as it is: a feature file or a folder of them.
 	Source *ProjectSource
 	// The scenarios to run, nil for every one.
 	Selection model.Selection

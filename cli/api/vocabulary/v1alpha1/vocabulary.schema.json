@@ -80,7 +80,7 @@
       "required": ["name", "type"],
       "properties": {
         "name": {"type": "string", "minLength": 1, "description": "The placeholder as written between its braces."},
-        "type": {"type": "string", "minLength": 1, "description": "Its type: a name in spec.types, or enum:<choices> for the enum type."}
+        "type": {"type": "string", "minLength": 1, "description": "Its type: a name in spec.types, or enum:<choices> for the enum type. Any other name is a type defined per project: a project's index defines it."}
       }
     },
     "block": {

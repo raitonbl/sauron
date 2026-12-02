@@ -76,7 +76,7 @@ func sourceOf(t *testing.T, definitions []SentenceDefinition, err error) *MockBa
 
 func loaded(t *testing.T, cfg config.Configuration, sources ...sentenceSource) *sentenceCatalog {
 	t.Helper()
-	c := &sentenceCatalog{}
+	c := &sentenceCatalog{cfg: cfg}
 	require.NoError(t, c.load(t.Context(), cfg, typesOf(t, cfg), sources))
 	return c
 }

@@ -58,7 +58,7 @@ func TestGetConfigurationUseCase(t *testing.T) {
 				Commands:             config.Commands{Environment: []string{"HOME"}, MaxOutput: 1024},
 			},
 			HTTP: config.HTTP{Servers: map[string]config.Server{"api": {URL: "https://api.example"}}},
-			Web:  config.Web{WorkDirectory: "/srv/collections", ExecutionCache: config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: 72 * time.Hour}},
+			Web:  config.Web{ExecutionCache: config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: 72 * time.Hour}},
 		}
 	}
 	tests := []struct {
@@ -100,7 +100,7 @@ func TestGetConfigurationUseCase(t *testing.T) {
 			assert.Equal(t, false, values["execution.post_execution_cleanup.enabled"])
 			assert.Equal(t, []string{"HOME"}, values["execution.commands.environment"])
 			assert.Equal(t, int64(1024), values["execution.commands.max_output"])
-			assert.Equal(t, "/srv/collections", values["web.work_directory"])
+			assert.NotContains(t, values, "web.work_directory")
 			assert.Equal(t, int64(10), values["web.execution_cache.number_of_records"])
 			assert.Equal(t, "72h0m0s", values["web.execution_cache.maximum_duration"])
 			assert.Equal(t, len(all.Items), all.Total)
@@ -186,7 +186,7 @@ func TestGetConfigurationUseCaseMatchesTheRESTSample(t *testing.T) {
 			Npm:       config.NpmRegistry{Registry: config.Registry{Server: "npmjs", PullWait: 2 * time.Minute, Retry: config.Retry{MaxAttempts: 3, Backoff: time.Second}}, Client: "npm"},
 			Container: config.ContainerRegistry{Provider: config.ProviderDocker, PullWait: 2 * time.Minute, Retry: config.Retry{MaxAttempts: 3, Backoff: time.Second}},
 		},
-		Web: config.Web{WorkDirectory: "/home/me/.sauron/collections"},
+		Web: config.Web{ExecutionCache: config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: 72 * time.Hour}},
 	}
 	uc := newGetConfigurationUseCase(cfg, config.NewSecretMask(cfg))
 

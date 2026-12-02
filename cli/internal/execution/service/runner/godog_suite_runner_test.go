@@ -478,46 +478,74 @@ func TestSuiteRunnerRunTraces(t *testing.T) {
 	}
 }
 
-func TestWithoutStepless(t *testing.T) {
+func TestKeepingOnly(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   string
+		kept    []int64
 		want    string
 		pickles []string
 	}{
 		{
-			name:    "scenarios with steps are returned as given",
+			name:    "the kept scenarios are returned as given",
 			input:   "Feature: f\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n",
+			kept:    []int64{2, 4},
 			want:    "Feature: f\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n",
 			pickles: []string{"one:2", "two:4"},
 		},
 		{
+			name:    "a scenario not kept goes",
+			input:   "Feature: f\n  Scenario: one\n    Given a\n  @x\n  Scenario: two\n    Given b\n",
+			kept:    []int64{2},
+			want:    "Feature: f\n  Scenario: one\n    Given a\n\n\n\n",
+			pickles: []string{"one:2"},
+		},
+		{
+			name:    "an outline keeps only its kept rows",
+			input:   "Feature: f\n  Scenario Outline: deploy <x>\n    Given <x>\n    Examples:\n      | x |\n      | 1 |\n      | 2 |\n      | 3 |\n",
+			kept:    []int64{6, 8},
+			want:    "Feature: f\n  Scenario Outline: deploy <x>\n    Given <x>\n    Examples:\n      | x |\n      | 1 |\n#\n      | 3 |\n",
+			pickles: []string{"deploy 1:2", "deploy 3:2"},
+		},
+		{
+			name:    "an outline with no kept row goes whole",
+			input:   "Feature: f\n  Scenario: one\n    Given a\n  Scenario Outline: deploy <x>\n    Given <x>\n    Examples:\n      | x |\n      | 1 |\n",
+			kept:    []int64{2},
+			want:    "Feature: f\n  Scenario: one\n    Given a\n\n\n\n\n\n",
+			pickles: []string{"one:2"},
+		},
+		{
 			name:    "a stepless scenario goes with its tags and description",
 			input:   "Feature: f\n\n  @a\n  Scenario: empty\n    a description\n  Scenario: full\n    Given a\n",
+			kept:    []int64{6},
 			want:    "Feature: f\n\n\n\n\n  Scenario: full\n    Given a\n",
 			pickles: []string{"full:6"},
 		},
 		{
 			name:    "a stepless scenario last in the file",
 			input:   "Feature: f\n  Scenario: one\n    Given a\n  Scenario: empty\n  # a comment\n",
+			kept:    []int64{2},
 			want:    "Feature: f\n  Scenario: one\n    Given a\n\n\n",
 			pickles: []string{"one:2"},
 		},
 		{
 			name:    "the next rule keeps its tag and its scenarios",
 			input:   "Feature: f\n  Rule: r1\n    Scenario: one\n      Given a\n    Scenario: empty\n  @b\n  Rule: r2\n    Scenario: two\n      Given b\n",
+			kept:    []int64{3, 8},
 			want:    "Feature: f\n  Rule: r1\n    Scenario: one\n      Given a\n\n  @b\n  Rule: r2\n    Scenario: two\n      Given b\n",
 			pickles: []string{"one:3", "two:8"},
 		},
 		{
 			name:    "a stepless outline goes with its examples",
 			input:   "Feature: f\n  Scenario Outline: empty <x>\n    Examples:\n      | x |\n      | 1 |\n  Scenario: full\n    Given a\n",
+			kept:    []int64{6},
 			want:    "Feature: f\n\n\n\n\n  Scenario: full\n    Given a\n",
 			pickles: []string{"full:6"},
 		},
 		{
 			name:    "a background's steps are not the scenario's",
 			input:   "Feature: f\n  Background:\n    Given a\n  Scenario: empty\n  Scenario: full\n    Given b\n",
+			kept:    []int64{5},
 			want:    "Feature: f\n  Background:\n    Given a\n\n  Scenario: full\n    Given b\n",
 			pickles: []string{"full:5"},
 		},
@@ -526,9 +554,13 @@ func TestWithoutStepless(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			newID := (&messages.Incrementing{}).NewId
+			kept := map[int64]bool{}
+			for _, line := range tt.kept {
+				kept[line] = true
+			}
 
 			// Act
-			got, err := withoutStepless([]byte(tt.input))
+			got, err := keepingOnly([]byte(tt.input), kept)
 
 			// Assert
 			require.NoError(t, err)

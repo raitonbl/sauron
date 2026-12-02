@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { arr, obj, raw, str } from "../api/decode";
-import { decodeCollectionParameter } from "../api/decoders";
-import type { CollectionParameter } from "../api/types";
+import { decodeProjectParameter } from "../api/decoders";
+import type { ProjectParameter } from "../api/types";
 import { parameterText, parameterValueError, schemaValueError } from "./parameter-schema";
 
 // The CLI's own table: a message or rule that drifts from the server's fails here.
@@ -13,9 +13,9 @@ const TABLE = join(
 
 const table = arr(obj({ name: str, schema: raw, value: str, error: str }))(
   Bun.YAML.parse(await Bun.file(TABLE).text()),
-).map((r): [string, CollectionParameter, string, string] => [
+).map((r): [string, ProjectParameter, string, string] => [
   r.name,
-  decodeCollectionParameter({ name: "p", numberOfScenarios: 1, schema: r.schema }),
+  decodeProjectParameter({ name: "p", numberOfScenarios: 1, schema: r.schema }),
   r.value,
   r.error,
 ]);
@@ -36,7 +36,7 @@ describe("TestSchemaValueError", () => {
 });
 
 describe("TestParameterValueError", () => {
-  test.each<[string, CollectionParameter, string, string | undefined]>([
+  test.each<[string, ProjectParameter, string, string | undefined]>([
     [
       "blank with no default: needs a value",
       { name: "p", numberOfScenarios: 1, schema: { type: "string" } },

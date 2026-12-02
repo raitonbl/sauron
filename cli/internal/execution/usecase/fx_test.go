@@ -46,6 +46,7 @@ func TestNewFxOption(t *testing.T) {
 	}
 	app := fxtest.New(t, baseGraph(config.Configuration{Repository: githubRepository}),
 		integration.NewFxOption(), plugin.NewFxOption(), discovery.NewFxOption(), scheduler.NewFxOption(), fx.Provide(func() service.Runner { return &servicemock.MockBasedRunner{} }),
+		fx.Provide(func() service.ProjectResolver { return &servicemock.MockBasedProjectResolver{} }),
 		NewFxOption(), fx.Populate(&graph))
 	app.RequireStart()
 	t.Cleanup(app.RequireStop)

@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"context"
+	"fmt"
 	"regexp"
 	"testing"
 	"time"
@@ -127,14 +129,9 @@ func TestDeclareRefuses(t *testing.T) {
 			wantMsg:    `runtime: "job {table}": {table} has no capture`,
 		},
 		{
-			name:       "a custom placeholder the configuration does not define",
-			expression: expression.MustParse("deploy to {environment}"),
-			wantMsg:    `runtime: "deploy to {environment}": {environment} is not a type the configuration defines`,
-		},
-		{
 			name:       "a custom placeholder named as a built-in type",
 			expression: expression.Expression{Text: "deploy {string}", Words: []string{"deploy ", ""}, Parameters: []expression.Parameter{{Name: "string", Type: expression.Custom}}},
-			wantMsg:    `{string} is not a type the configuration defines`,
+			wantMsg:    `runtime: "deploy {string}": {string} is a built-in placeholder`,
 		},
 		{
 			name:       "a quoted built-in type that is not text",
@@ -154,6 +151,45 @@ func TestDeclareRefuses(t *testing.T) {
 
 			// Assert
 			assert.ErrorContains(t, err, tt.wantMsg)
+		})
+	}
+}
+
+// A type only a project may define: the sentence is declared and its values pass Check, since the project-level
+// check reports the type; a step that runs it all the same fails before its invoker.
+func TestDeclareAnUndefinedType(t *testing.T) {
+	const wantMsg = ` is a type neither the project nor the configuration defines`
+	tests := []struct {
+		name        string
+		declaration string
+		text        string
+	}{
+		{name: "bare", declaration: "deploy to {environment}", text: "deploy to prod"},
+		{name: "quoted", declaration: `deploy to "{environment}"`, text: `deploy to "prod"`},
+		{name: "beside a built-in", declaration: "scale {service} to {int}", text: "scale api to 3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			e := expression.MustParse(tt.declaration)
+			want := fmt.Sprintf("runtime: %q: {%s}%s", tt.declaration, e.Parameters[0].Name, wantMsg)
+
+			// Act
+			d, err := Declare(e, builtinTypes(t))
+
+			// Assert
+			require.NoError(t, err)
+			captures, ok := d.Match(tt.text)
+			require.True(t, ok, "%q does not match %q", tt.text, d.Regexp)
+			assert.NoError(t, d.Check(captures))
+			step, err := NewBinder(nil).StepFunc(d, InvokerFunc(func(context.Context, []any) error { return errBoom }))
+			require.NoError(t, err)
+			args := make([]any, len(captures))
+			for i, c := range captures {
+				args[i] = c
+			}
+			_, stepErr := callStep(t, step, args...)
+			assert.EqualError(t, stepErr, want, "the step fails before its invoker runs")
 		})
 	}
 }

@@ -51,7 +51,7 @@ A run's own values, which scenarios read as `{{ .Parameters.<name> }}`.
 
 - Given with the repeatable `--parameter name=value`, or `SAURON_PARAMETER_<NAME>` (the name arrives in lower case); the flag wins.
 - A name is letters, digits and underscores. They are never in the configuration file: a `parameters` key, under `spec` or from `--set`, is rejected.
-- A collection's [parameters file](@/reference/configuration.md#parameters-file) gives each one a type, a default and a description; without one, a parameter is a string with no default. A run of the collection applies the defaults and checks every value before any scenario starts.
+- A project's [index](@/reference/configuration.md#parameters-file) gives each one a type, a default and a description, and its [values file](@/reference/configuration.md#values-file) gives non-secret values; without an index, a parameter is a string with no default. A run of the project takes the value given, else the values file's, else the default, and checks every value before any scenario starts.
 
 ## What's next
 

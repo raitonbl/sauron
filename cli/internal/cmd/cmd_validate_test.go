@@ -35,7 +35,7 @@ func TestNewValidateCmd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newValidateCmd(build)
+			c := newValidateCmd(build, options{})
 
 			// Act
 			out, err := executeCommand(t, c, tt.args...)
@@ -74,7 +74,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	noToken := newTokenlessConfig(t)
 	t.Run("no repository token", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build)
+		c := newValidateCmd(build, options{})
 
 		// Act
 		out, err := executeCommand(t, c, "--config", noToken, w.collection)
@@ -85,7 +85,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	})
 	t.Run("a bad override", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build)
+		c := newValidateCmd(build, options{})
 		c.SilenceUsage = true
 
 		// Act
@@ -96,7 +96,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	})
 	t.Run("no engine is configured", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build)
+		c := newValidateCmd(build, options{})
 		c.SilenceUsage = true
 
 		// Act
@@ -109,7 +109,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 
 func TestValidateFlags(t *testing.T) {
 	// Arrange
-	c := newValidateCmd(build)
+	c := newValidateCmd(build, options{})
 	var got []string
 
 	// Act
@@ -138,7 +138,7 @@ func TestNewValidateCmdEngine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newValidateCmd(build)
+			c := newValidateCmd(build, options{})
 
 			// Act
 			out, err := executeCommand(t, c, append(tt.args, feature)...)
@@ -198,7 +198,7 @@ func TestValidateWith(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			req := executionusecase.ValidateRequest{Path: "collections/smoke"}
+			req := executionusecase.ValidateRequest{}
 			uc := &usecasemock.MockBasedUseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]{}
 			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
 			out, written := newWriter(t, tt.writeErr)

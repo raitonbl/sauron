@@ -42,6 +42,8 @@ cmd ──► usecase ──► service (contracts) ◄── service/discovery,
    web/rest  └──► integration ─┘ (implements service.ScenarioInitializer; reaches engines, built-ins, plugins)
 ```
 
+Under `internal/execution/`, except `web/rest`, which is `internal/console/web/rest`.
+
 - `internal/cmd` is the only composition root: `cmd/fx.go` builds every command's graph with one function, `newFxOption`, from every package's one `NewFxOption`, which takes options only where its graph has variants, passing the options a variant needs; a package never adds another package's option. fx builds only what a command asks for, so that graph holds what any command may need, and its own options carry only what cannot coexist or must be built: the plugins' mode, the process's step groups and the server's pieces. Outside its `fx.go` a package only declares what it takes, and each lifecycle hook is appended by a provider in `fx.go` ([ADR-0032](DECISIONS.md)).
 - `internal/app/usecase` holds the one contract the adapters call, `UseCase[R, O]`, and `internal/execution/usecase`, `internal/project/usecase` and `internal/console/usecase` the use cases; `cmd` and `internal/console/web/rest` are its two adapters.
 - `internal/execution/model` holds the data types the services and use cases share: the events, their fold, the plan's features and scenarios, the project, the execution's snapshot; `internal/project/model` holds the project summary and the folder tree. A model never imports a service or a use case.

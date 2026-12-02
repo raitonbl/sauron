@@ -39,11 +39,11 @@ build: $(WEBAPP)
 	$(GO_BUILD) -o bin/$(APP_NAME) ./cmd
 
 # Builds bin/sauron and runs it with no command, so it serves the web app. CONFIGURATION_FILE,
-# when set, is passed as --config; SAURON_WEB_DIRECTORY, when set, as web.work_directory. A
+# when set, is passed as --config; SAURON_HOME, when set, is the app's home. A
 # relative path is read from the repo root, where make runs; one under ~/ is kept as it is.
 repo_path = $(if $(filter /% ~/%,$(1)),$(1),$(abspath ../$(1)))
 serve: build
-	./bin/$(APP_NAME) $(if $(CONFIGURATION_FILE),--config '$(call repo_path,$(CONFIGURATION_FILE))') $(if $(SAURON_WEB_DIRECTORY),--set 'web.work_directory=$(call repo_path,$(SAURON_WEB_DIRECTORY))')
+	$(if $(SAURON_HOME),SAURON_HOME='$(call repo_path,$(SAURON_HOME))') ./bin/$(APP_NAME) $(if $(CONFIGURATION_FILE),--config '$(call repo_path,$(CONFIGURATION_FILE))')
 
 # The binary for one platform, bin/<GOOS>_<GOARCH>/sauron. It is static (no cgo), so a
 # Linux binary runs on any distribution of its architecture.

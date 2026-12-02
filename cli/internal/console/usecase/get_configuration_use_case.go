@@ -42,9 +42,6 @@ func (u *getConfigurationUseCase) configurationEntries(cfg config.Configuration,
 	var out []appusecase.SettingEntry
 	u.flatten("", public, mask, &out)
 	// Only the web app reads it, so it stays out of Public(), which the templates and the report read.
-	if cfg.Web.WorkDirectory != "" {
-		out = append(out, appusecase.NewSettingEntry("web.work_directory", mask.Mask(cfg.Web.WorkDirectory), false))
-	}
 	if c := cfg.Web.ExecutionCache; c.NumberOfRecords != 0 || c.MaximumDuration != 0 {
 		out = append(out,
 			appusecase.NewSettingEntry("web.execution_cache.number_of_records", int64(c.NumberOfRecords), false),

@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from "react";
 import { EntryValue } from "../components/entry-value";
 import { Icon, type IconName } from "../components/icon";
-import type { ConfigurationSection } from "../lib/configuration";
+import { type ConfigurationSection, NOTES } from "../lib/configuration";
 
 interface ConfigurationCardProps {
   section: ConfigurationSection;
@@ -34,10 +34,8 @@ export function ConfigurationCard({
             <dt>{row.label}</dt>
             <dd>
               <EntryValue entry={row.entry} />
-              {row.key === "execution.commands.environment" && (
-                <span className="configuration-note">
-                  Names only. Their values are never shown.
-                </span>
+              {NOTES[row.key] !== undefined && (
+                <span className="configuration-note">{NOTES[row.key]}</span>
               )}
             </dd>
           </div>

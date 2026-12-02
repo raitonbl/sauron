@@ -135,7 +135,7 @@ func TestPlanRunnerRun(t *testing.T) {
 	}{
 		{
 			name: "runs the feature files of a collection as one suite, with a report",
-			plan: newTestPlan("collections/smoke", "out"),
+			plan: newTestPlan(t, "collections/smoke", "out"),
 			setup: func(mockedSuiteRunner *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, dir string) {
 				plugins.On("List").Return([]model.Plugin(nil)).Once()
 				mockedSuiteRunner.On("Run", mock.Anything, suiteFor(dir, wantSuite{
@@ -150,7 +150,7 @@ func TestPlanRunnerRun(t *testing.T) {
 		},
 		{
 			name: "the report names the plugins started when the run starts",
-			plan: newTestPlan("single/deploy.feature", "out"),
+			plan: newTestPlan(t, "single/deploy.feature", "out"),
 			setup: func(mockedSuiteRunner *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, dir string) {
 				plugins.On("List").Return([]model.Plugin{{Alias: "npm", Name: "npm-plugin", Version: "1.0.0", File: "./plugins/npm"}}).Once()
 				mockedSuiteRunner.On("Run", mock.Anything, suiteFor(dir, wantSuite{
@@ -163,7 +163,7 @@ func TestPlanRunnerRun(t *testing.T) {
 		},
 		{
 			name: "a feature file given directly, without a report",
-			plan: newTestPlan("single/deploy.feature", ""),
+			plan: newTestPlan(t, "single/deploy.feature", ""),
 			setup: func(mockedSuiteRunner *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, dir string) {
 				plugins.On("List").Return([]model.Plugin(nil)).Once()
 				mockedSuiteRunner.On("Run", mock.Anything, suiteFor(dir, wantSuite{
@@ -175,7 +175,7 @@ func TestPlanRunnerRun(t *testing.T) {
 		},
 		{
 			name: "each group is a suite of its own, at concurrency 1, beside the ungrouped suite at the run's; results by file in the order written",
-			plan: newTestPlan("groups", ""),
+			plan: newTestPlan(t, "groups", ""),
 			setup: func(mockedSuiteRunner *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, dir string) {
 				plugins.On("List").Return([]model.Plugin(nil)).Once()
 				mockedSuiteRunner.On("Run", mock.Anything, suiteFor(dir, wantSuite{
@@ -201,18 +201,13 @@ func TestPlanRunnerRun(t *testing.T) {
 			},
 		},
 		{
-			name:    "a missing path runs nothing",
-			plan:    newTestPlan("absent", ""),
-			wantErr: fs.ErrNotExist,
-		},
-		{
 			name:    "a broken feature file runs nothing",
-			plan:    newTestPlan("collections/broken", ""),
+			plan:    newTestPlan(t, "collections/broken", ""),
 			wantMsg: "runner: parser: collections/broken/b.feature",
 		},
 		{
 			name: "a suite runner error fails the run",
-			plan: newTestPlan("single/deploy.feature", ""),
+			plan: newTestPlan(t, "single/deploy.feature", ""),
 			setup: func(mockedSuiteRunner *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, _ string) {
 				plugins.On("List").Return([]model.Plugin(nil)).Once()
 				mockedSuiteRunner.On("Run", mock.Anything, mock.Anything).Return(errBoom).Once()
@@ -235,7 +230,7 @@ func TestPlanRunnerRun(t *testing.T) {
 			if reportDir != "" {
 				reportDir = filepath.Join(dir, reportDir)
 			}
-			plan, recorded := newRecordingPlan(filepath.Join(dir, tt.plan.Path), reportDir)
+			plan, recorded := newRecordingPlan(t, filepath.Join(dir, tt.plan.Path), reportDir)
 
 			// Act
 			err := svc.Run(t.Context(), plan)
@@ -267,7 +262,7 @@ func TestPlanRunnerRunDir(t *testing.T) {
 		mockedSuiteRunner := &MockBasedSuiteRunner{}
 
 		// Act
-		err := newRunner(mockedSuiteRunner, 1).Run(t.Context(), newTestPlan(filepath.Join(dir, "a.feature"), ""))
+		err := newRunner(mockedSuiteRunner, 1).Run(t.Context(), newTestPlan(t, filepath.Join(dir, "a.feature"), ""))
 
 		// Assert
 		require.ErrorContains(t, err, "runner: run dir")
@@ -287,7 +282,7 @@ func TestPlanRunnerRunDir(t *testing.T) {
 			Return(nil).Once()
 
 		// Act
-		err := newRunner(mockedSuiteRunner, 1).Run(t.Context(), newTestPlan(filepath.Join(dir, "a.feature"), ""))
+		err := newRunner(mockedSuiteRunner, 1).Run(t.Context(), newTestPlan(t, filepath.Join(dir, "a.feature"), ""))
 
 		// Assert
 		require.ErrorContains(t, err, "runner: remove run dir")
@@ -334,7 +329,7 @@ func TestPlanRunnerRunTwice(t *testing.T) {
 	// Act
 	for i, path := range paths {
 		var plan service.RunPlan
-		plan, recorded[i] = newRecordingPlan(filepath.Join(dir, path), "")
+		plan, recorded[i] = newRecordingPlan(t, filepath.Join(dir, path), "")
 		runs.Go(func() {
 			errs[i] = svc.Run(t.Context(), plan)
 		})
@@ -377,7 +372,7 @@ func TestPlanRunnerRunsSuitesAtOnce(t *testing.T) {
 					time.Sleep(10 * time.Second)
 				}).Return(nil).Twice()
 
-				plan, recorded := newRecordingPlan(filepath.Join(dir, "smoke"), "")
+				plan, recorded := newRecordingPlan(t, filepath.Join(dir, "smoke"), "")
 
 				// Act
 				err := newRunner(mockedSuiteRunner, limit).Run(t.Context(), plan)
@@ -413,7 +408,7 @@ func TestPlanRunnerOnAScenariosPoolOfOne(t *testing.T) {
 			scenarioPondPool: appPondPool.NewSubpool(1), suitePondPool: appPondPool.NewSubpool(0), submitToAppPondPool: appPondPool.Go,
 		}
 
-		plan, recorded := newRecordingPlan(filepath.Join(dir, "smoke"), filepath.Join(dir, "out"))
+		plan, recorded := newRecordingPlan(t, filepath.Join(dir, "smoke"), filepath.Join(dir, "out"))
 
 		// Act
 		err := svc.Run(t.Context(), plan)
@@ -455,7 +450,7 @@ func TestPlanRunnerRunsGodogInParallel(t *testing.T) {
 		})
 	}
 
-	plan, recorded := newRecordingPlan(filepath.Join(collections, "smoke"), filepath.Join(collections, "out"))
+	plan, recorded := newRecordingPlan(t, filepath.Join(collections, "smoke"), filepath.Join(collections, "out"))
 
 	// Act
 	err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer), 3).Run(t.Context(), plan)
@@ -518,7 +513,7 @@ func TestPlanRunnerRunTraces(t *testing.T) {
 	err := newPlanRunner(planRunnerIn{
 		Parser: parser, Discovery: discovery, Plugins: noPlugins(), Logger: zap.NewNop(), Tracer: tracer, Initializer: initializer,
 		Cfg: cfg, Mask: config.NewSecretMask(cfg), ScenarioPondPool: appPondPool.NewSubpool(1), SuitePondPool: appPondPool.NewSubpool(0), AppPondPool: appPondPool,
-	}).Run(t.Context(), service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus})
+	}).Run(t.Context(), withSource(t, service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus}))
 
 	// Assert
 	require.NoError(t, err)
@@ -662,7 +657,7 @@ func TestPlanRunnerRunsScenariosInSlots(t *testing.T) {
 					running--
 				}}
 
-				plan, recorded := newRecordingPlan(filepath.Join(collections, "smoke"), "")
+				plan, recorded := newRecordingPlan(t, filepath.Join(collections, "smoke"), "")
 
 				// Act
 				err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, p.initialize), tt.limit).Run(t.Context(), plan)
@@ -692,7 +687,7 @@ func TestPlanRunnerRunsAGroupInOrder(t *testing.T) {
 		}}
 
 		// Act
-		err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, p.initialize), 4).Run(t.Context(), newTestPlan(filepath.Join(collections, "smoke"), ""))
+		err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, p.initialize), 4).Run(t.Context(), newTestPlan(t, filepath.Join(collections, "smoke"), ""))
 
 		// Assert
 		require.NoError(t, err)
@@ -738,7 +733,7 @@ func TestPlanRunnerGroupSlotIsGivenBack(t *testing.T) {
 		}}
 
 		// Act
-		err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, p.initialize), 2).Run(t.Context(), newTestPlan(filepath.Join(collections, "smoke"), ""))
+		err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, p.initialize), 2).Run(t.Context(), newTestPlan(t, filepath.Join(collections, "smoke"), ""))
 
 		// Assert
 		require.NoError(t, err)
@@ -774,7 +769,7 @@ func TestPlanRunnerWaitingScenarioStartsWithItsWholeTimeout(t *testing.T) {
 
 		// Act
 		err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer), 1).
-			Run(t.Context(), service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus})
+			Run(t.Context(), withSource(t, service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus}))
 
 		// Assert
 		require.NoError(t, err)
@@ -806,7 +801,7 @@ func TestPlanRunnerRunFailsOnlyTheFeatureOfAFailingScenario(t *testing.T) {
 		sc.Step(`^fail$`, func() error { return errBoom })
 	}
 
-	plan, recorded := newRecordingPlan(filepath.Join(collections, "smoke"), "")
+	plan, recorded := newRecordingPlan(t, filepath.Join(collections, "smoke"), "")
 
 	// Act
 	err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer), 2).Run(t.Context(), plan)
@@ -827,7 +822,7 @@ func TestPlanRunnerRunCancelled(t *testing.T) {
 	hooks.On("BeforeScenario", mock.Anything, "one").Run(func(mock.Arguments) { cancel() }).Return(nil).Once()
 	allowEveryHook(hooks)
 
-	plan, recorded := newRecordingPlan(filepath.Join(collections, "smoke"), "")
+	plan, recorded := newRecordingPlan(t, filepath.Join(collections, "smoke"), "")
 
 	// Act
 	err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, hooks.Initialize), 1).Run(ctx, plan)
@@ -870,7 +865,7 @@ func TestPlanRunnerRunCancelledWhileWaiting(t *testing.T) {
 				hooks.On("BeforeScenario", mock.Anything, mock.Anything).Run(func(mock.Arguments) { cancel() }).Return(nil).Once()
 				allowEveryHook(hooks)
 
-				plan, recorded := newRecordingPlan(filepath.Join(collections, "smoke"), "")
+				plan, recorded := newRecordingPlan(t, filepath.Join(collections, "smoke"), "")
 
 				// Act
 				err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, hooks.Initialize), 1).Run(ctx, plan)
@@ -934,11 +929,12 @@ func TestPlanRunnerRunGroupConflictMessage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			discovery, parser, mockedSuiteRunner := &servicemock.MockBasedDiscoveryService{}, &servicemock.MockBasedFeatureParser{}, &MockBasedSuiteRunner{}
-			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "smoke").Return([]model.FeatureSource{a, b}, nil).Once()
+			plan := newTestPlan(t, "smoke", "")
+			discovery.On("Discover", mock.Anything, plan.Source).Return([]model.FeatureSource{a, b}, nil).Once()
 			tt.setup(parser)
 
 			// Act
-			err := newRunnerOf(parser, discovery, mockedSuiteRunner, noPlugins(), 4).Run(t.Context(), newTestPlan("smoke", ""))
+			err := newRunnerOf(parser, discovery, mockedSuiteRunner, noPlugins(), 4).Run(t.Context(), plan)
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -1008,7 +1004,7 @@ func TestPlanRunnerRunTellsAPartialRun(t *testing.T) {
 			bus, events := recordingBus()
 
 			// Act
-			err := newRunner(mockedSuiteRunner, 2).Run(t.Context(), service.RunPlan{Path: filepath.Join(dir, "smoke"), Events: bus})
+			err := newRunner(mockedSuiteRunner, 2).Run(t.Context(), withSource(t, service.RunPlan{Path: filepath.Join(dir, "smoke"), Events: bus}))
 
 			// Assert
 			mockedSuiteRunner.AssertExpectations(t)
@@ -1165,7 +1161,7 @@ func TestPlanRunnerDrain(t *testing.T) {
 
 				// Act
 				err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(drain)), tt.limit).
-					Run(t.Context(), service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus, Drain: drain})
+					Run(t.Context(), withSource(t, service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus, Drain: drain}))
 
 				// Assert
 				require.NoError(t, err)
@@ -1209,7 +1205,7 @@ func TestPlanRunnerDrainThenCancel(t *testing.T) {
 
 		// Act
 		err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer), 1).
-			Run(ctx, service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus, Drain: drain})
+			Run(ctx, withSource(t, service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus, Drain: drain}))
 
 		// Assert
 		require.NoError(t, err)
@@ -1246,7 +1242,7 @@ func TestPlanRunnerNilDrain(t *testing.T) {
 
 				// Act
 				err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, drainingSteps(make(chan struct{}))), 1).
-					Run(t.Context(), service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus, Drain: tt.drain})
+					Run(t.Context(), withSource(t, service.RunPlan{Path: filepath.Join(collections, "smoke"), Events: bus, Drain: tt.drain}))
 
 				// Assert
 				require.NoError(t, err)
@@ -1279,7 +1275,7 @@ func TestRunSubscribersSeeOneOrder(t *testing.T) {
 
 		// Act
 		err := newRunner(newGodogSuiteRunner(zap.NewNop(), noopTracer, initializer), 8).
-			Run(t.Context(), service.RunPlan{Path: filepath.Join(dir, "smoke"), Events: bus})
+			Run(t.Context(), withSource(t, service.RunPlan{Path: filepath.Join(dir, "smoke"), Events: bus}))
 
 		// Assert
 		require.NoError(t, err)
@@ -1476,7 +1472,7 @@ func TestPlanRunnerRefusesANonEmptyReportDirectory(t *testing.T) {
 			tt.setup(mockedSuiteRunner)
 			bus, events := recordingBus()
 			reportDir := filepath.Join(dir, filepath.FromSlash(tt.reportDir))
-			plan := service.RunPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDirectory: reportDir, Events: bus}
+			plan := withSource(t, service.RunPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDirectory: reportDir, Events: bus})
 
 			// Act
 			err := newReportRunner(mockedSuiteRunner).Run(t.Context(), plan)
@@ -1542,7 +1538,7 @@ func TestPlanRunnerFailsWhenTheReportCannotBeWritten(t *testing.T) {
 			mockedSuiteRunner := &MockBasedSuiteRunner{}
 			mockedSuiteRunner.On("Run", mock.Anything, mock.Anything).Run(finishAfter(lockReport, tt.result)).Return(nil).Once()
 			bus, events := recordingBus()
-			plan := service.RunPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDirectory: reportDir, Events: bus}
+			plan := withSource(t, service.RunPlan{Path: filepath.Join(dir, "deploy.feature"), ReportDirectory: reportDir, Events: bus})
 
 			// Act
 			err := newReportRunner(mockedSuiteRunner).Run(t.Context(), plan)
@@ -1568,51 +1564,86 @@ func TestPlanRunnerFailsWhenTheReportCannotBeWritten(t *testing.T) {
 	}
 }
 
-func TestPlanRunnerRunReadsThroughTheWorkDirectory(t *testing.T) {
+func TestPlanRunnerRunReadsThroughTheSource(t *testing.T) {
+	// Arrange
 	errStop := errors.New("stop")
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+	plan := newTestPlan(t, "https://example.com/smoke.git", "")
+	plan.Source = service.NewProjectSource(model.Project{Name: "smoke"}, root, nil)
+	discovery := &servicemock.MockBasedDiscoveryService{}
+	discovery.On("Discover", mock.Anything, plan.Source).Return(nil, errStop).Once()
+
+	// Act
+	err = newRunnerOf(&servicemock.MockBasedFeatureParser{}, discovery, &MockBasedSuiteRunner{}, noPlugins(), 1).Run(t.Context(), plan)
+
+	// Assert
+	discovery.AssertExpectations(t)
+	assert.EqualError(t, err, "runner: stop")
+}
+
+// Opening the project, and refusing a path that does not exist, is the caller's.
+func TestPlanRunnerRefusesAPlanWithNoSource(t *testing.T) {
+	// Arrange
+	discovery := &servicemock.MockBasedDiscoveryService{}
+	plan := newTestPlan(t, "smoke", "")
+	plan.Source = nil
+
+	// Act
+	err := newRunnerOf(&servicemock.MockBasedFeatureParser{}, discovery, &MockBasedSuiteRunner{}, noPlugins(), 1).Run(t.Context(), plan)
+
+	// Assert
+	require.ErrorIs(t, err, errNoSource)
+	discovery.AssertNotCalled(t, "Discover", mock.Anything, mock.Anything)
+}
+
+func TestPlanRunnerRunsTheSelection(t *testing.T) {
+	files := map[string]string{
+		"worktree/a.feature": "Feature: a\n  Scenario: Deploy\n    Given a\n  Scenario: Rollback\n    Given a\n  Scenario: Deploy\n    Given b\n",
+		"worktree/b.feature": "Feature: b\n  Scenario: Other\n    Given a\n",
+		"worktree/c.feature": broken,
+	}
 	tests := []struct {
-		name          string
-		workDirectory func(t *testing.T) string
-		wantRoot      func(workDirectory string) any
+		name      string
+		selection model.Selection
+		want      []string
 	}{
-		{
-			name:          "a work directory is opened as the root of every read",
-			workDirectory: func(t *testing.T) string { return t.TempDir() },
-			wantRoot: func(workDirectory string) any {
-				return mock.MatchedBy(func(root *os.Root) bool { return root != nil && root.Name() == workDirectory })
-			},
-		},
-		{
-			name:          "no work directory reads the path as it is",
-			workDirectory: func(*testing.T) string { return "" },
-			wantRoot:      func(string) any { return (*os.Root)(nil) },
-		},
-		{
-			name:          "a work directory that cannot be opened fails the run",
-			workDirectory: func(t *testing.T) string { return filepath.Join(t.TempDir(), "missing") },
-		},
+		{name: "nil runs every scenario of every file", selection: nil, want: []string{"smoke/a.feature: Deploy", "smoke/a.feature: Rollback", "smoke/a.feature: Deploy", "smoke/b.feature: Other"}},
+		{name: "a file's scenarios by name, every match, an unparsable file never read", selection: model.Selection{"a.feature": {"Deploy"}}, want: []string{"smoke/a.feature: Deploy", "smoke/a.feature: Deploy"}},
+		{name: "a whole file", selection: model.Selection{"b.feature": nil}, want: []string{"smoke/b.feature: Other"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			workDirectory := tt.workDirectory(t)
-			discovery := &servicemock.MockBasedDiscoveryService{}
-			if tt.wantRoot != nil {
-				discovery.On("Discover", mock.Anything, tt.wantRoot(workDirectory), "smoke").Return(nil, errStop).Once()
+			dir := writeFiles(t, files)
+			if tt.selection == nil {
+				require.NoError(t, os.Remove(filepath.Join(dir, "worktree", "c.feature")))
 			}
-			plan := newTestPlan("smoke", "")
-			plan.WorkDirectory = workDirectory
+			root, err := os.OpenRoot(filepath.Join(dir, "worktree"))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = root.Close() })
+			mockedSuiteRunner := &MockBasedSuiteRunner{}
+			mockedSuiteRunner.On("Run", mock.Anything, mock.Anything).Run(finishEach(model.OutcomePassed)).Return(nil)
+			bus, events := recordingBus()
+			plan := service.RunPlan{Path: "https://example.com/smoke.git", Events: bus, Selection: tt.selection,
+				Source: service.NewProjectSource(model.Project{Name: "smoke", URI: "https://example.com/smoke.git"}, root, nil)}
 
 			// Act
-			err := newRunnerOf(&servicemock.MockBasedFeatureParser{}, discovery, &MockBasedSuiteRunner{}, noPlugins(), 1).Run(t.Context(), plan)
+			err = newRunner(mockedSuiteRunner, 2).Run(t.Context(), plan)
 
 			// Assert
-			discovery.AssertExpectations(t)
-			if tt.wantRoot == nil {
-				assert.ErrorIs(t, err, fs.ErrNotExist)
-				return
+			require.NoError(t, err)
+			seen := events()
+			started, ok := seen[0].(model.RunStartedEvent)
+			require.True(t, ok, "the first event is RunStartedEvent")
+			assert.Equal(t, "https://example.com/smoke.git", started.Path)
+			planned := make([]string, 0, len(started.Scenarios))
+			for _, sc := range started.Scenarios {
+				planned = append(planned, sc.Pickle.Source.DisplayPath()+": "+sc.Pickle.Name)
 			}
-			assert.EqualError(t, err, "runner: stop")
+			assert.Equal(t, tt.want, planned)
 		})
 	}
 }

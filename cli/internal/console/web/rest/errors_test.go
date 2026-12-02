@@ -41,6 +41,10 @@ func TestStatusOf(t *testing.T) {
 		{name: codeForbiddenOrigin, err: ForbiddenOrigin(), want: http.StatusForbidden},
 		{name: appusecase.CodeNotFound, err: &appusecase.Error{Kind: appusecase.ErrorKindNotFound, Code: appusecase.CodeNotFound}, want: http.StatusNotFound},
 		{name: appusecase.CodeExecutionNameTaken, err: conflict(appusecase.CodeExecutionNameTaken), want: http.StatusConflict},
+		{name: appusecase.CodeProjectNameTaken, err: conflict(appusecase.CodeProjectNameTaken), want: http.StatusConflict},
+		{name: appusecase.CodeProjectRunning, err: conflict(appusecase.CodeProjectRunning), want: http.StatusConflict},
+		{name: appusecase.CodeCommitChanged, err: conflict(appusecase.CodeCommitChanged), want: http.StatusConflict},
+		{name: appusecase.CodeGitFailed, err: invalid(appusecase.CodeGitFailed), want: http.StatusBadRequest},
 		{name: appusecase.CodeNotFinished, err: conflict(appusecase.CodeNotFinished), want: http.StatusConflict},
 		{name: appusecase.CodeAlreadyFinished, err: conflict(appusecase.CodeAlreadyFinished), want: http.StatusConflict},
 		{name: appusecase.CodeShuttingDown, err: &appusecase.Error{Kind: appusecase.ErrorKindUnavailable, Code: appusecase.CodeShuttingDown}, want: http.StatusServiceUnavailable},
@@ -81,13 +85,13 @@ func TestWriteErrors(t *testing.T) {
 	validation := &executionusecase.ValidateResult{
 		State: "INVALID",
 		Feature: []executionusecase.ValidateFeature{
-			{Path: "gitlab/merge_request.feature", Name: "Merge request pipelines", NumberOfScenarios: 7, Selected: true},
+			{Path: "merge_request.feature", Name: "Merge request pipelines", NumberOfScenarios: 7, Selected: true},
 			{Path: "approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4, Problem: []executionusecase.ValidateProblem{
 				{Type: "UNDEFINED-STEP", Line: 14, Reason: `no sentence matches "the approver \"lead\" approves the job"`},
 			}, Selected: true},
-			{Path: "release/tags.feature", Name: "Tag releases", NumberOfScenarios: 6, Selected: true},
-			{Path: "gitlab/schedules.feature", Name: "Scheduled pipelines", NumberOfScenarios: 5, Selected: true},
-			{Path: "packages/publish.feature", Name: "Package publishing", NumberOfScenarios: 5, Selected: true},
+			{Path: "tags.feature", Name: "Tag releases", NumberOfScenarios: 6, Selected: true},
+			{Path: "schedules.feature", Name: "Scheduled pipelines", NumberOfScenarios: 5, Selected: true},
+			{Path: "publish.feature", Name: "Package publishing", NumberOfScenarios: 5, Selected: true},
 		},
 	}
 	invalid := func(code, reason, message string) error {
@@ -131,6 +135,14 @@ func TestWriteErrors(t *testing.T) {
 		{name: codeForbiddenOrigin, err: ForbiddenOrigin(), wantStatus: http.StatusForbidden},
 		{name: appusecase.CodeNotFound, err: &appusecase.Error{Kind: appusecase.ErrorKindNotFound, Code: appusecase.CodeNotFound, Reason: "no execution has this id"}, wantStatus: http.StatusNotFound},
 		{name: appusecase.CodeExecutionNameTaken, err: conflict(appusecase.CodeExecutionNameTaken, "the name is used by a live execution"), wantStatus: http.StatusConflict},
+		{name: appusecase.CodeProjectNameTaken, err: conflict(appusecase.CodeProjectNameTaken, "a project of this name exists"), wantStatus: http.StatusConflict},
+		{name: appusecase.CodeProjectRunning, err: conflict(appusecase.CodeProjectRunning, "an execution of the project runs"), wantStatus: http.StatusConflict},
+		{name: appusecase.CodeCommitChanged, err: conflict(appusecase.CodeCommitChanged, "the project was fetched again: fetch again to read it"), wantStatus: http.StatusConflict},
+		{
+			name:       appusecase.CodeGitFailed,
+			err:        invalid(appusecase.CodeGitFailed, "git failed", "git: fatal: repository 'https://git.example/acme/ci.git/' not found"),
+			wantStatus: http.StatusBadRequest,
+		},
 		{name: appusecase.CodeNotFinished, err: conflict(appusecase.CodeNotFinished, "the execution has not finished"), wantStatus: http.StatusConflict},
 		{name: appusecase.CodeAlreadyFinished, err: fmt.Errorf("cancel: %w", conflict(appusecase.CodeAlreadyFinished, "the execution has already finished")), wantStatus: http.StatusConflict},
 		{

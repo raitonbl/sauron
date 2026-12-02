@@ -67,7 +67,11 @@
     "value": "https://gitlab.example/acme/app"
   },
   {
-    "key": "web.work_directory",
-    "value": "/home/me/.sauron/collections"
+    "key": "web.execution_cache.maximum_duration",
+    "value": "72h0m0s"
+  },
+  {
+    "key": "web.execution_cache.number_of_records",
+    "value": 10
   }
 ]

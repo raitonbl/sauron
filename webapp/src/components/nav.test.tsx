@@ -16,6 +16,13 @@ describe("TestNav", () => {
       { Home: "true" },
     ],
     [
+      "a project's tab: Home's section",
+      { page: "project", name: "cli", tab: "files" },
+      { Home: "true" },
+    ],
+    ["running a project: Home's section", { page: "run", name: "cli" }, { Home: "true" }],
+    ["adding a project: Home's section", { page: "add-project" }, { Home: "true" }],
+    [
       "logs: Home's section, not its page",
       { page: "logs", executionId: "e", scenarioId: "s" },
       { Home: "true" },

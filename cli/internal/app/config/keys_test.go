@@ -21,8 +21,8 @@ func TestKeys(t *testing.T) {
 		{name: "a map of structs adds a name", want: Key{Path: "engines.<name>.url", Type: "string", Env: "SAURON_ENGINES_<NAME>_URL"}},
 		{name: "a name no variable can carry has no env", want: Key{Path: "engines.<name>.$ref", Type: "string"}},
 		{name: "the platform does not depend on the build machine", want: Key{Path: "registries.container.platform", Type: "string", Default: "linux/<host arch>", Env: "SAURON_REGISTRIES_CONTAINER_PLATFORM"}},
-		{name: "home", want: Key{Path: "home", Type: "string", Default: "~/.sauron", Env: "SAURON_HOME"}},
-		{name: "the work directory, under home", want: Key{Path: "web.work_directory", Type: "string", Default: "~/.sauron/collections", Env: "SAURON_WEB_WORK_DIRECTORY"}},
+		{name: "records kept", want: Key{Path: "web.execution_cache.number_of_records", Type: "integer", Default: 10, Env: "SAURON_WEB_EXECUTION_CACHE_NUMBER_OF_RECORDS"}},
+		{name: "duration kept", want: Key{Path: "web.execution_cache.maximum_duration", Type: "duration", Default: "72h", Env: "SAURON_WEB_EXECUTION_CACHE_MAXIMUM_DURATION"}},
 		{name: "an empty list has no default", want: Key{Path: "http.proxy.no_proxy", Type: "list", Env: "SAURON_HTTP_PROXY_NO_PROXY"}},
 		{name: "a squashed struct adds no segment", want: Key{Path: "http.download.max_attempts", Type: "integer", Default: 3, Env: "SAURON_HTTP_DOWNLOAD_MAX_ATTEMPTS"}},
 		{name: "a size", want: Key{Path: "http.download.max_size", Type: "size", Default: "1GiB", Env: "SAURON_HTTP_DOWNLOAD_MAX_SIZE"}},
@@ -92,7 +92,7 @@ func TestKeysCoverTheDefaults(t *testing.T) {
 		}
 	}
 	assert.Subset(t, paths, slices.Collect(maps.Keys(defaults)), "every default is a key")
-	assert.ElementsMatch(t, append(slices.Collect(maps.Keys(defaults)), "home"), fixed, "every fixed key has a default")
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(defaults)), fixed, "every fixed key has a default")
 }
 
 func TestKeysSecretsAreWhatTheMaskHides(t *testing.T) {

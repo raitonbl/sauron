@@ -187,7 +187,7 @@ A run plans its scenarios into suites: one per group, run one scenario at a time
 
 ### Context
 
-`sauron run` takes one feature file ({{ <ref id="ADR-0026" /> }}) or a collection ({{ <ref id="FEAT-02" /> }}). Scenarios in no group run in parallel; the scenarios of a group run one at a time, in the order written, across the feature files of the run ({{ <ref id="REQ-F-009" /> }}). A scenario belongs to the group `<name>` when it is tagged `@sauron_group_<name>`, on its Feature, a Rule, the Scenario or Outline, or an Examples table.
+`sauron run` takes one feature file ({{ <ref id="ADR-0026" /> }}) or a project ({{ <ref id="FEAT-02" /> }}). Scenarios in no group run in parallel; the scenarios of a group run one at a time, in the order written, across the feature files of the run ({{ <ref id="REQ-F-009" /> }}). A scenario belongs to the group `<name>` when it is tagged `@sauron_group_<name>`, on its Feature, a Rule, the Scenario or Outline, or an Examples table.
 
 ### Decision
 
@@ -211,7 +211,7 @@ The {{ <ref id="cmp.run.execution" /> }} parses every feature file before anythi
 - The suite of the scenarios in no group exists only when one such scenario does.
 - A group spans feature files: its suite holds each feature file that has one of its scenarios, the files in path order.
 - Every suite is a task of the process's pool for suites ({{ <ref id="ADR-0010" /> }}), and the suite of the scenarios in no group runs them on the scenario runner's own goroutines. The scenario runner must share no state between suites, and a test run with the race detector guards it.
-- The suite runner knows nothing of collections. It returns only the suite's error and publishes an event for every scenario it reached; a suite's error does not stop the other suites, and the run's error is that of the first suite that failed, the groups by name, then the scenarios in no group.
+- The suite runner knows nothing of projects. It returns only the suite's error and publishes an event for every scenario it reached; a suite's error does not stop the other suites, and the run's error is that of the first suite that failed, the groups by name, then the scenarios in no group.
 - The plan, a suite, the report and the run's lines on the error output find a scenario by its location, `path:line`.
 - A scenario with no steps is finished by the suite runner itself, and the count of finished scenarios is its check that the scenario runner ran every one.
 - The suite runner makes a folder per feature file of a suite, with a random suffix, so every suite and every attempt has folders of its own.

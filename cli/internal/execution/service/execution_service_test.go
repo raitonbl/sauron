@@ -13,7 +13,7 @@ func TestExecutionServiceErrors(t *testing.T) {
 		want string
 	}{
 		{name: "not found", err: ErrExecutionNotFound, want: "service: no such execution"},
-		{name: "name taken", err: ErrNameTaken, want: "service: name used by a live execution"},
+		{name: "name taken", err: ErrNameTaken, want: "service: name used by a kept execution of the project"},
 		{name: "not finished", err: ErrExecutionNotFinished, want: "service: the execution has not finished"},
 		{name: "already finished", err: ErrExecutionAlreadyFinished, want: "service: the execution has finished"},
 		{name: "shutting down", err: ErrShuttingDown, want: "service: shutting down"},

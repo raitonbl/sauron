@@ -1,4 +1,5 @@
-import type { EventEnvelope, Execution } from "../api/types";
+import type { EventEnvelope, Execution, ProjectItem } from "../api/types";
+import { isFinished } from "./execution";
 
 export type HomeState = readonly Execution[];
 
@@ -20,9 +21,17 @@ function replace(state: HomeState, id: string, next: (e: Execution) => Execution
   return state.map((e) => (e.id === id ? next(e) : e));
 }
 
-export function applyHomeEvent(state: HomeState, event: EventEnvelope): HomeState {
+// With a project, the executions of the others are not held.
+export function applyHomeEvent(
+  state: HomeState,
+  event: EventEnvelope,
+  project?: string,
+): HomeState {
   switch (event.eventType) {
     case "ExecutionCreateEvent":
+      if (project !== undefined && event.event.execution.project !== project) {
+        return state;
+      }
       return homeState([
         ...state.filter((e) => e.id !== event.event.execution.id),
         event.event.execution,
@@ -43,7 +52,35 @@ export function applyHomeEvent(state: HomeState, event: EventEnvelope): HomeStat
   }
 }
 
-// The executions Home shows: all of them, or those with the tag the address names.
-export function withTag(state: HomeState, tag: string | undefined): HomeState {
-  return tag === undefined ? state : state.filter((e) => e.tags.includes(tag));
+// Home's state: the projects, which the stream does not change, and the live executions.
+export interface HomeView {
+  projects: readonly ProjectItem[];
+  executions: HomeState;
+}
+
+export function applyHome(view: HomeView, event: EventEnvelope): HomeView {
+  const executions = applyHomeEvent(view.executions, event);
+  return executions === view.executions ? view : { ...view, executions };
+}
+
+export function runningNow(executions: HomeState): HomeState {
+  return executions.filter((e) => !isFinished(e.state));
+}
+
+export interface ProjectCard {
+  // The project's newest execution, running or finished.
+  latest?: Execution;
+  running: number;
+  kept: number;
+}
+
+// The card is read off the live executions, so it follows the stream.
+export function projectCard(project: string, executions: HomeState): ProjectCard {
+  const own = executions.filter((e) => e.project === project);
+  const latest = own[0];
+  return {
+    ...(latest === undefined ? {} : { latest }),
+    running: runningNow(own).length,
+    kept: own.length,
+  };
 }

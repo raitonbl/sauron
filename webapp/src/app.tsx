@@ -5,6 +5,7 @@ import { AppShell } from "./components/app-shell";
 import { useResource } from "./hooks/use-resource";
 import { useRoute } from "./hooks/use-route";
 import type { Route } from "./lib/route";
+import { AddProjectPage } from "./pages/add-project";
 import { ConfigurationPage } from "./pages/configuration";
 import { ExecutionLive } from "./pages/execution-live";
 import { FeaturePage } from "./pages/feature";
@@ -14,6 +15,7 @@ import { LogsPage } from "./pages/logs";
 import { NewExecutionPage } from "./pages/new-execution";
 import { NotFound } from "./pages/not-found";
 import { PluginsPage } from "./pages/plugins";
+import { ProjectPage } from "./pages/project";
 import { ScenarioPage } from "./pages/scenario";
 import { TracesPage } from "./pages/traces";
 import { VocabularyPage } from "./pages/vocabulary";
@@ -28,8 +30,12 @@ function pageOf(route: Route, client: ApiClient, info: Info): JSX.Element {
   switch (route.page) {
     case "home":
       return <Home client={client} tag={route.tag} />;
-    case "new":
-      return <NewExecutionPage client={client} info={info} />;
+    case "add-project":
+      return <AddProjectPage client={client} />;
+    case "project":
+      return <ProjectPage key={route.name} client={client} name={route.name} tab={route.tab} />;
+    case "run":
+      return <NewExecutionPage key={route.name} client={client} info={info} name={route.name} />;
     case "execution":
       return (
         <ExecutionLive key={route.executionId} client={client} executionId={route.executionId} />

@@ -66,10 +66,6 @@ spec:
       type: duration
       default: 30m
       env: SAURON_EXECUTION_SCENARIO_TIMEOUT
-    - path: home
-      type: string
-      default: ~/.sauron
-      env: SAURON_HOME
     - path: http.download.backoff
       type: duration
       default: 2s
@@ -262,7 +258,3 @@ spec:
       type: integer
       default: 7878
       env: SAURON_WEB_PORT
-    - path: web.work_directory
-      type: string
-      default: ~/.sauron/collections
-      env: SAURON_WEB_WORK_DIRECTORY

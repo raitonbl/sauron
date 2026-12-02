@@ -47,7 +47,7 @@ A plugin takes the settings its schema declares, such as the address of the serv
 
 ## Check the settings
 
-1. Run `sauron validate` with your configuration on a feature file or a collection.
+1. Run `sauron validate` with your configuration on a feature file or a project.
 2. Correct each setting it reports, as [What the check says](@/reference/configuration.md#what-the-check-says) explains.
 
 ## What's next

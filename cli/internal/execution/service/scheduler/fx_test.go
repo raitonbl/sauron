@@ -11,10 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
+	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/service/store"
 )
 
 func TestNewFxOption(t *testing.T) {
@@ -22,7 +24,7 @@ func TestNewFxOption(t *testing.T) {
 	var got service.ExecutionService
 	app := fxtest.New(t,
 		fx.Provide(func() service.Runner { return refusingRunner(nil) }),
-		fx.Supply(service.APIEventEncoder((&recorder{}).encode), config.Configuration{}),
+		fx.Supply(service.APIEventEncoder((&recorder{}).encode), config.Configuration{}, zap.NewNop()),
 		fx.Provide(fx.Annotate(func() pond.Pool { return pond.NewPool(0, pond.WithoutPanicRecovery()) },
 			fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
@@ -63,7 +65,7 @@ func TestServerGraphStopWaitsForCancelledExecutions(t *testing.T) {
 	}
 	var executions service.ExecutionService
 	app := fxtest.New(t,
-		fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode), config.Configuration{}),
+		fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode), config.Configuration{}, zap.NewNop()),
 		fx.Provide(fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
 		fx.Populate(&executions),
@@ -98,7 +100,7 @@ func TestNewFxOptionStopsTheExecutions(t *testing.T) {
 	var calls atomic.Int32
 	var executions service.ExecutionService
 	app := fxtest.New(t,
-		fx.Supply(fx.Annotate(blockingRunner(&calls), fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode), config.Configuration{}),
+		fx.Supply(fx.Annotate(blockingRunner(&calls), fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode), config.Configuration{}, zap.NewNop()),
 		fx.Provide(fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`))),
 		NewFxOption(),
 		fx.Populate(&executions),
@@ -124,5 +126,40 @@ func TestNewFxOptionStopsTheExecutions(t *testing.T) {
 	got, err := executions.Get(created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, model.ExecutionStateStopped, got.State)
+	assert.True(t, appPondPool.Stopped())
+}
+
+// Outside a bubble: it stops the pool, which would wait forever for a sweep nobody ended.
+func TestNewFxOptionWithAStore(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	const id = "01JDZ8RUNNING0000000000000"
+	seedRecord(t, dir, testProject, id, "Release check", model.ExecutionStateRunning, time.Time{})
+	var appPondPool pond.Pool
+	newStoppedAppPondPool := func(lc fx.Lifecycle) pond.Pool {
+		appPondPool = pond.NewPool(0, pond.WithoutPanicRecovery())
+		lc.Append(fx.StopHook(appPondPool.StopAndWait))
+		return appPondPool
+	}
+	var executions service.ExecutionService
+	app := fxtest.New(t,
+		fx.Supply(fx.Annotate(refusingRunner(nil), fx.As(new(service.Runner))), service.APIEventEncoder((&recorder{}).encode),
+			config.Configuration{Web: config.Web{ExecutionCache: testCache}}, zap.NewNop(), store.New(dir)),
+		fx.Provide(fx.Annotate(newStoppedAppPondPool, fx.ResultTags(`name:"appPondPool"`))),
+		NewFxOption(),
+		fx.Populate(&executions),
+	)
+	stopCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	// Act
+	app.RequireStart()
+	got, getErr := executions.Get(id)
+	stopErr := app.Stop(stopCtx)
+
+	// Assert
+	require.NoError(t, getErr)
+	assert.Equal(t, model.ExecutionStateErrored, got.State)
+	require.NoError(t, stopErr)
 	assert.True(t, appPondPool.Stopped())
 }

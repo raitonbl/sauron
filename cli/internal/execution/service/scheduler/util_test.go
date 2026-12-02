@@ -14,11 +14,13 @@ import (
 	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/execution/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/execution/service/store"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
@@ -169,6 +171,23 @@ func newTestScheduler(t *testing.T, runner service.Runner) (*scheduler, *recorde
 		Encode:      rec.encode,
 		Cfg:         config.Configuration{EnvPrefix: "SAURON"},
 		AppPondPool: pond.NewPool(0, pond.WithoutPanicRecovery()),
+		Logger:      zap.NewNop(),
+	})
+	t.Cleanup(func() { _ = s.Stop(cancelledContext(t)) })
+	return s, rec
+}
+
+// As newTestScheduler, keeping its executions in a store over dir.
+func newTestStoreScheduler(t *testing.T, runner service.Runner, cache config.ExecutionCache, dir string) (*scheduler, *recorder) {
+	t.Helper()
+	rec := &recorder{}
+	s := newScheduler(schedulerParams{
+		Runner:      runner,
+		Encode:      rec.encode,
+		Cfg:         config.Configuration{EnvPrefix: "SAURON", Web: config.Web{ExecutionCache: cache}},
+		AppPondPool: pond.NewPool(0, pond.WithoutPanicRecovery()),
+		Logger:      zap.NewNop(),
+		Store:       store.New(dir),
 	})
 	t.Cleanup(func() { _ = s.Stop(cancelledContext(t)) })
 	return s, rec

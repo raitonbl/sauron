@@ -1,8 +1,6 @@
 import { arr, bool, type Decoder, num, obj, oneOf, opt, raw, rec, type Shape, str } from "./decode";
 import {
   type ApiErrorBody,
-  type Collection,
-  type CollectionParameter,
   type CurrentStep,
   type EngineActivity,
   type Entry,
@@ -14,10 +12,19 @@ import {
   type ExecutionCreate,
   type ExecutionState,
   type Feature,
+  type FetchResult,
   type Info,
   type LogEntry,
   type ParameterSchema,
   type Plugin,
+  type Project,
+  type ProjectItem,
+  type ProjectKind,
+  type ProjectParameter,
+  type ProjectParameterList,
+  type ProjectType,
+  type RepositoryFolder,
+  type RepositoryTree,
   type Scenario,
   type ScenarioCount,
   type ScenarioState,
@@ -85,6 +92,7 @@ export const decodeEntry: Decoder<Entry> = (value, path = "value") => {
 export const decodeInfo: Decoder<Info> = obj<Info>({
   version: str,
   hash: opt(str),
+  home: str,
   repository: obj({ kind: opt(str) }),
   engine: obj({ name: opt(str), kind: opt(str) }),
   maximumConcurrency: num,
@@ -116,21 +124,19 @@ export const decodeValidation: Decoder<Validation> = obj<Validation>({
                 "UNDEFINED-STEP",
                 "UNSUPPORTED-STEP",
                 "INVALID-VALUE",
-                "INVALID-PARAMETERS",
+                "INVALID-INDEX",
+                "INVALID-VALUES",
               ),
               line: opt(num),
               reason: str,
             }),
           ),
         ),
+        selected: bool,
+        scenario: opt(arr(obj({ name: str, line: num }))),
       }),
     ),
   ),
-});
-
-export const decodeCollection: Decoder<Collection> = obj<Collection>({
-  name: str,
-  numberOfFeatures: num,
 });
 
 const parameterSchema: Decoder<ParameterSchema> = obj<ParameterSchema>({
@@ -146,18 +152,34 @@ const parameterSchema: Decoder<ParameterSchema> = obj<ParameterSchema>({
   format: opt(str),
 });
 
-export const decodeCollectionParameter: Decoder<CollectionParameter> = obj<CollectionParameter>({
+export const decodeProjectParameter: Decoder<ProjectParameter> = obj<ProjectParameter>({
   name: str,
   numberOfScenarios: num,
   schema: parameterSchema,
   default: opt(str),
+  value: opt(str),
   description: opt(str),
   examples: opt(arr(str)),
 });
 
+export const decodeProjectType: Decoder<ProjectType> = obj<ProjectType>({
+  name: str,
+  schema: parameterSchema,
+  description: opt(str),
+  examples: opt(arr(str)),
+});
+
+// The parameters response: the page of parameters and every custom type of the index.
+export const decodeProjectParameterList: Decoder<ProjectParameterList> = obj<ProjectParameterList>({
+  parameter: arr(decodeProjectParameter),
+  type: arr(decodeProjectType),
+});
+
 export const decodeExecutionCreate: Decoder<ExecutionCreate> = obj<ExecutionCreate>({
   name: str,
-  collection: str,
+  project: str,
+  commit: opt(str),
+  scenario: opt(arr(str)),
   parameters: opt(rec(str)),
   maximumConcurrency: opt(num),
   tags: opt(arr(str)),
@@ -168,7 +190,9 @@ const executionShape: Shape<Execution> = {
   id: str,
   name: str,
   path: str,
-  collection: str,
+  project: str,
+  commit: opt(str),
+  scenario: arr(str),
   parameters: opt(rec(str)),
   maximumConcurrency: num,
   tags: arr(str),
@@ -187,6 +211,44 @@ const decodeEventExecution: Decoder<Execution> = obj<Execution>(executionShape);
 export const decodeExecution: Decoder<WithHref<Execution>> = obj<WithHref<Execution>>({
   ...executionShape,
   href: str,
+});
+
+const projectShape: Shape<Project> = {
+  name: str,
+  kind: oneOf<ProjectKind>("local", "git"),
+  path: str,
+  description: opt(str),
+  tags: arr(str),
+  numberOfFeatures: num,
+  uri: opt(str),
+  ref: opt(str),
+  subPath: opt(str),
+  addedAt: opt(str),
+  href: str,
+};
+
+export const decodeProject: Decoder<Project> = obj<Project>(projectShape);
+
+export const decodeProjectItem: Decoder<ProjectItem> = obj<ProjectItem>({
+  ...projectShape,
+  numberOfRunningExecutions: num,
+  latestExecution: opt(decodeEventExecution),
+});
+
+export const decodeFetchResult: Decoder<FetchResult> = obj<FetchResult>({ commit: opt(str) });
+
+const repositoryFolder: Decoder<RepositoryFolder> = obj<RepositoryFolder>({
+  path: str,
+  numberOfFeatures: num,
+  index: bool,
+  name: opt(str),
+  description: opt(str),
+  tags: opt(arr(str)),
+});
+
+export const decodeRepositoryTree: Decoder<RepositoryTree> = obj<RepositoryTree>({
+  commit: str,
+  folder: arr(repositoryFolder),
 });
 
 export const decodeFeature: Decoder<Feature> = obj<Feature>({

@@ -2,10 +2,20 @@
   "state": "OK",
   "feature": [
     {
-      "path": "gitlab/merge_request.feature",
+      "path": "merge_request.feature",
       "name": "Merge request pipelines",
       "numberOfScenarios": 7,
-      "selected": true
+      "selected": true,
+      "scenario": [
+        {
+          "name": "A merge request pipeline passes",
+          "line": 3
+        },
+        {
+          "name": "A merge request pipeline fails",
+          "line": 11
+        }
+      ]
     },
     {
       "path": "approvals.feature",
@@ -14,19 +24,26 @@
       "selected": true
     },
     {
-      "path": "release/tags.feature",
+      "path": "tags.feature",
       "name": "Tag releases",
       "numberOfScenarios": 6,
-      "selected": true
+      "problem": [
+        {
+          "type": "UNDEFINED-STEP",
+          "line": 9,
+          "reason": "no sentence matches \"the tag is signed\""
+        }
+      ],
+      "selected": false
     },
     {
-      "path": "gitlab/schedules.feature",
+      "path": "schedules.feature",
       "name": "Scheduled pipelines",
       "numberOfScenarios": 5,
       "selected": true
     },
     {
-      "path": "packages/publish.feature",
+      "path": "publish.feature",
       "name": "Package publishing",
       "numberOfScenarios": 5,
       "selected": true

@@ -52,7 +52,7 @@ expression.MustParse(`the tag {string} is pushed`)                    // the tag
 
 ## Custom placeholders {#custom-placeholders}
 
-A sentence may name a placeholder type the plugin does not define, such as `{environment}`: Sauron's configuration defines it (`spec.types`, see the CLI's [configuration](@/reference/configuration.md#types)), which the plugin process cannot see.
+A sentence may name a placeholder type the plugin does not define, such as `{environment}`: Sauron's configuration or a project's index defines it (`spec.types`, see the CLI's [configuration](@/reference/configuration.md#types) and [index](@/reference/configuration.md#index-file)), which the plugin process cannot see.
 
 ```go
 extension.Capability{
@@ -68,7 +68,7 @@ func (d *Deployer) ServiceIsDeployedTo(ctx context.Context, _ extension.Request,
 - **The name** follows the rule for names under [types](@/reference/configuration.md#types) (`CheckCustomName`). `{Name}`, `{my-type}` and `{enum}` stay "unknown placeholder" errors.
 - **The operation's parameter** must take the value of `{string}`, `{int}`, `{float}` or `{bool}` (a string, int64, float64 or bool, under the `step.Convert` rules), since only Sauron knows which; `Accepts`, and so `Serve`, refuses one that takes none of them, such as a `time.Duration`, a `[]string` or a named string without `UnmarshalText`.
 - **What arrives** is the base value, a string, an int64, a float64 or a bool, checked against the type as [Custom placeholders](@/reference/language.md#custom-placeholders) says before the operation is called.
-- **Sauron resolves the name** when it launches the plugin, before it configures it; a name the configuration does not define fails the start of every command that launches the plugins, `sauron validate` included, naming the plugin and the sentence.
+- **Sauron resolves the name** for each project, not when it launches the plugin: the project's type wins over the configuration's. A name no configuration defines is listed as "type defined per project", and validating or running a project whose index and configuration both lack it fails as a whole, even if no step uses that sentence, naming the sentence and the type.
 
 The operator defines `{environment}` under `types`:
 
@@ -81,7 +81,7 @@ spec:
       description: Where a service is deployed.
 ```
 
-A scenario then writes `Then the service is deployed to staging`. {{ <ref id="ADR-0019" /> }} records why custom types come only from the configuration.
+A scenario then writes `Then the service is deployed to staging`. {{ <ref id="ADR-0019" /> }} records why custom types come from the configuration and from a project.
 
 ## What's next
 

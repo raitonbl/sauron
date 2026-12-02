@@ -52,7 +52,7 @@ func TestListFeaturesUseCase(t *testing.T) {
 			for _, f := range got.Items {
 				assert.Equal(t, testFeatureID, f.ID)
 				assert.Equal(t, "Merge request pipelines", f.Name)
-				assert.Equal(t, "gitlab/merge_request.feature", f.Path)
+				assert.Equal(t, "merge_request.feature", f.Path)
 				assert.Equal(t, model.StateRunning, f.State)
 				assert.Equal(t, 1, f.ScenarioCount.Running)
 				assert.Equal(t, 1, f.ScenarioCount.Pending)

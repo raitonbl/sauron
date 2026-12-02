@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"path/filepath"
 	"time"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
@@ -150,7 +151,7 @@ func featureOf(f *model.FeatureState) Feature {
 		ID:             f.ID,
 		Name:           f.Name,
 		Description:    f.Description,
-		Path:           f.Source.DisplayPath(),
+		Path:           filepath.Base(f.Source.Path),
 		State:          f.State,
 		StartDate:      utc(f.StartDate),
 		CompletionDate: utc(f.CompletionDate),

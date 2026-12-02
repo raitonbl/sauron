@@ -49,7 +49,11 @@ export function ExecutionLive({ client, executionId }: ExecutionLiveProps): JSX.
           />
         )}
       {reporting && view !== undefined && (
-        <ReportDialog execution={view.execution} onClose={() => setReporting(false)} />
+        <ReportDialog
+          client={client}
+          execution={view.execution}
+          onClose={() => setReporting(false)}
+        />
       )}
     </div>
   );

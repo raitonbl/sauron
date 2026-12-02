@@ -16,60 +16,78 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
-func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {
+func TestDiscoveryServiceDiscover(t *testing.T) {
 	files := map[string]string{
-		"smoke/b.feature":      minimal,
-		"smoke/a.feature":      minimal,
-		"smoke/README.md":      "ignored",
-		"smoke/c.gherkin":      "ignored: not a .feature file",
-		"smoke/ch1/d.feature":  "ignored: in a subdirectory",
-		"other/single.feature": minimal,
-		"other/notes.txt":      "not a feature",
-		"empty/ch1/x.feature":  "ignored: in a subdirectory",
+		"smoke/b.feature":     minimal,
+		"smoke/a.feature":     minimal,
+		"smoke/README.md":     "ignored",
+		"smoke/c.gherkin":     "ignored: not a .feature file",
+		"smoke/ch1/d.feature": "ignored: in a subdirectory",
+		"empty/ch1/x.feature": "ignored: in a subdirectory",
 	}
 	tests := []struct {
 		name    string
 		setup   func(t *testing.T, dir string)
-		path    string
-		want    []model.FeatureSource
+		folder  string
+		project model.Project
+		// Joined to the project's Path.
+		want    []string
 		wantErr error
 	}{
 		{
-			name: "a collection: the feature files directly inside it, sorted",
-			path: "smoke",
-			want: []model.FeatureSource{{Path: "smoke/a.feature", Project: "smoke"}, {Path: "smoke/b.feature", Project: "smoke"}},
+			name:    "the feature files directly in the project, sorted, of its name",
+			folder:  "smoke",
+			project: model.Project{Name: "smoke", Path: "/home/dev/smoke"},
+			want:    []string{"a.feature", "b.feature"},
 		},
-		{name: "a collection given with a trailing slash", path: "smoke/", want: []model.FeatureSource{{Path: "smoke/a.feature", Project: "smoke"}, {Path: "smoke/b.feature", Project: "smoke"}}},
-		{name: "a feature file given directly", path: "other/single.feature", want: []model.FeatureSource{{Path: "other/single.feature"}}},
-		{name: "a collection with feature files only in subdirectories", path: "empty", wantErr: errEmptyCollection},
-		{name: "a file with another extension", path: "other/notes.txt", wantErr: errNotFeature},
-		{name: "a .gherkin file", path: "smoke/c.gherkin", wantErr: errNotFeature},
-		{name: "a missing path", path: "absent", wantErr: fs.ErrNotExist},
-		{name: "an unreadable collection", setup: func(t *testing.T, dir string) { unreadable(t, filepath.Join(dir, "smoke")) }, path: "smoke", wantErr: fs.ErrPermission},
+		{
+			name:    "a sub-path read through its own root: the paths follow the project's path",
+			folder:  "smoke",
+			project: model.Project{Name: "repo", Path: "/home/dev/.sauron/projects/repo"},
+			want:    []string{"a.feature", "b.feature"},
+		},
+		{
+			name:    "a feature file run on its own: no project name",
+			folder:  "smoke",
+			project: model.Project{Path: "/home/dev/smoke"},
+			want:    []string{"a.feature", "b.feature"},
+		},
+		{name: "feature files only in subdirectories", folder: "empty", project: model.Project{Name: "empty", Path: "empty"}, wantErr: errEmptyProject},
+		{
+			name:    "an unreadable project",
+			setup:   func(t *testing.T, dir string) { unreadable(t, filepath.Join(dir, "smoke")) },
+			folder:  "smoke",
+			project: model.Project{Name: "smoke", Path: "smoke"},
+			wantErr: fs.ErrPermission,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := writeFiles(t, files)
+			root, err := os.OpenRoot(filepath.Join(dir, tt.folder))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = root.Close() })
 			if tt.setup != nil {
 				tt.setup(t, dir)
 			}
+			src := service.NewProjectSource(tt.project, root, nil)
 			want := make([]model.FeatureSource, 0, len(tt.want))
-			for _, src := range tt.want {
-				src.Path = filepath.Join(dir, src.Path)
-				want = append(want, src)
+			for _, file := range tt.want {
+				want = append(want, model.FeatureSource{Path: filepath.Join(tt.project.Path, file), Project: tt.project.Name, Root: root})
 			}
 
 			// Act
-			got, err := (&discoveryService{}).discover(nil, dir+string(os.PathSeparator)+tt.path)
+			got, err := newDiscoveryService(noop.NewTracerProvider().Tracer("")).Discover(t.Context(), src)
 
 			// Assert
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
-				if errors.Is(tt.wantErr, errEmptyCollection) {
-					assert.ErrorContains(t, err, "discovery: collection holds no feature file")
+				if errors.Is(tt.wantErr, errEmptyProject) {
+					assert.ErrorContains(t, err, "discovery: the project holds no feature file")
 				}
 				return
 			}
@@ -79,71 +97,54 @@ func TestDiscoveryServiceDiscoverOnFs(t *testing.T) {
 	}
 }
 
-// The work directory holds features/a.feature and shared/b.feature; outside holds c.feature.
-func TestDiscoveryServiceDiscoverThroughARoot(t *testing.T) {
+// The project holds a.feature; outside holds c.feature. Every file found is then parsed.
+func TestDiscoveryServiceDiscoverReadsOnlyInsideTheRoot(t *testing.T) {
 	tests := []struct {
 		name    string
-		arrange func(t *testing.T, workDirectory, outside string)
-		path    string
+		arrange func(t *testing.T, project, outside string)
 		wantErr string
 	}{
-		{name: "a collection of plain files", path: "features"},
+		{name: "plain files"},
 		{
-			name: "a feature file symlink inside the work directory",
-			arrange: func(t *testing.T, workDirectory, _ string) {
-				require.NoError(t, os.Symlink("../shared/b.feature", filepath.Join(workDirectory, "features", "b.feature")))
+			name: "a feature file symlink inside the project",
+			arrange: func(t *testing.T, project, _ string) {
+				require.NoError(t, os.Symlink("a.feature", filepath.Join(project, "b.feature")))
 			},
-			path: "features",
 		},
 		{
-			name: "a feature file symlink through a nested directory symlink inside the work directory",
-			arrange: func(t *testing.T, workDirectory, _ string) {
-				require.NoError(t, os.Symlink("shared", filepath.Join(workDirectory, "linked")))
-				require.NoError(t, os.Symlink("../linked/b.feature", filepath.Join(workDirectory, "features", "b.feature")))
+			name: "a feature file symlink outside the project",
+			arrange: func(t *testing.T, project, outside string) {
+				require.NoError(t, os.Symlink(filepath.Join(outside, "c.feature"), filepath.Join(project, "c.feature")))
 			},
-			path: "features",
+			wantErr: "path escapes from parent",
 		},
 		{
-			name: "a feature file symlink outside the work directory",
-			arrange: func(t *testing.T, workDirectory, outside string) {
-				require.NoError(t, os.Symlink(filepath.Join(outside, "c.feature"), filepath.Join(workDirectory, "features", "c.feature")))
+			name: "a feature file symlink through a directory symlink outside the project",
+			arrange: func(t *testing.T, project, outside string) {
+				require.NoError(t, os.Symlink(outside, filepath.Join(project, "linked")))
+				require.NoError(t, os.Symlink("linked/c.feature", filepath.Join(project, "c.feature")))
 			},
-			path: "features", wantErr: "path escapes from parent",
+			wantErr: "path escapes from parent",
 		},
-		{
-			name: "a feature file symlink through a nested directory symlink outside the work directory",
-			arrange: func(t *testing.T, workDirectory, outside string) {
-				require.NoError(t, os.Symlink(outside, filepath.Join(workDirectory, "linked")))
-				require.NoError(t, os.Symlink("../linked/c.feature", filepath.Join(workDirectory, "features", "c.feature")))
-			},
-			path: "features", wantErr: "path escapes from parent",
-		},
-		{
-			name: "a collection symlink outside the work directory",
-			arrange: func(t *testing.T, workDirectory, outside string) {
-				require.NoError(t, os.Symlink(outside, filepath.Join(workDirectory, "escape")))
-			},
-			path: "escape", wantErr: "path escapes from parent",
-		},
-		{name: "a path outside the work directory", path: "..", wantErr: "is outside"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			workDirectory := writeFiles(t, map[string]string{"features/a.feature": minimal, "shared/b.feature": minimal})
+			project := writeFiles(t, map[string]string{"a.feature": minimal})
 			outside := writeFiles(t, map[string]string{"c.feature": minimal})
 			if tt.arrange != nil {
-				tt.arrange(t, workDirectory, outside)
+				tt.arrange(t, project, outside)
 			}
-			root, err := os.OpenRoot(workDirectory)
+			root, err := os.OpenRoot(project)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = root.Close() })
+			src := service.NewProjectSource(model.Project{Name: "p", Path: project}, root, nil)
 			parser := &featureParser{tracer: noop.NewTracerProvider().Tracer("")}
 
 			// Act
-			sources, err := (&discoveryService{}).discover(root, filepath.Join(workDirectory, tt.path))
-			for _, src := range sources {
-				err = errors.Join(err, func() error { _, err := parser.Parse(t.Context(), src); return err }())
+			sources, err := (&discoveryService{tracer: noop.NewTracerProvider().Tracer("")}).Discover(t.Context(), src)
+			for _, s := range sources {
+				err = errors.Join(err, func() error { _, err := parser.Parse(t.Context(), s); return err }())
 			}
 
 			// Assert
@@ -157,52 +158,35 @@ func TestDiscoveryServiceDiscoverThroughARoot(t *testing.T) {
 	}
 }
 
-// The command line reads any path: a symlink leaving the directory is followed.
-func TestDiscoveryServiceDiscoverWithNoRootFollowsAnySymlink(t *testing.T) {
-	// Arrange
-	dir := writeFiles(t, map[string]string{"features/a.feature": minimal})
-	outside := writeFiles(t, map[string]string{"c.feature": minimal})
-	require.NoError(t, os.Symlink(filepath.Join(outside, "c.feature"), filepath.Join(dir, "features", "c.feature")))
-	parser := &featureParser{tracer: noop.NewTracerProvider().Tracer("")}
-
-	// Act
-	sources, err := (&discoveryService{}).discover(nil, filepath.Join(dir, "features"))
-
-	// Assert
-	require.NoError(t, err)
-	require.Len(t, sources, 2)
-	for _, src := range sources {
-		_, err := parser.Parse(t.Context(), src)
-		assert.NoError(t, err, src.Path)
-	}
-}
-
 func TestDiscoveryServiceDiscoverSpan(t *testing.T) {
 	tests := []struct {
 		name         string
-		path         string
+		files        map[string]string
 		wantFeatures int
 		wantStatus   codes.Code
 	}{
-		{name: "the path and the feature files found", path: "a.feature", wantFeatures: 1, wantStatus: codes.Unset},
-		{name: "a path that does not exist", path: "missing.feature", wantStatus: codes.Error},
+		{name: "the path and the feature files found", files: map[string]string{"a.feature": "Feature: f\n"}, wantFeatures: 1, wantStatus: codes.Unset},
+		{name: "a project with no feature file", files: map[string]string{"notes.txt": ""}, wantStatus: codes.Error},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			recorder := tracetest.NewSpanRecorder()
 			tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-			path := filepath.Join(writeFiles(t, map[string]string{"a.feature": "Feature: f\n"}), tt.path)
+			dir := writeFiles(t, tt.files)
+			root, err := os.OpenRoot(dir)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = root.Close() })
 
 			// Act
-			_, _ = newDiscoveryService(tp.Tracer("")).Discover(t.Context(), nil, path)
+			_, _ = newDiscoveryService(tp.Tracer("")).Discover(t.Context(), service.NewProjectSource(model.Project{Path: dir}, root, nil))
 
 			// Assert
 			spans := recorder.Ended()
 			require.Len(t, spans, 1)
 			assert.Equal(t, "discover", spans[0].Name())
 			assert.Equal(t, tt.wantStatus, spans[0].Status().Code)
-			assert.Contains(t, spans[0].Attributes(), attribute.String("sauron.path", path))
+			assert.Contains(t, spans[0].Attributes(), attribute.String("sauron.path", dir))
 			assert.Contains(t, spans[0].Attributes(), attribute.Int("sauron.number_of_features", tt.wantFeatures))
 		})
 	}

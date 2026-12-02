@@ -32,14 +32,38 @@ var (
 	errOpen = errors.New("permission denied")
 )
 
-func newTestPlan(path, reportDir string) service.RunPlan {
-	return service.RunPlan{ID: ulid.Make().String(), Path: path, ReportDirectory: reportDir, Events: event.New[model.Event]()}
+func newTestPlan(t testing.TB, path, reportDir string) service.RunPlan {
+	t.Helper()
+	return withSource(t, service.RunPlan{ID: ulid.Make().String(), Path: path, ReportDirectory: reportDir, Events: event.New[model.Event]()})
+}
+
+// Reads plan.Path as the command line opens it: a folder is a project of its name; a .feature file is the only
+// selected file of its folder, with no project name. A path that does not exist gets a source with no root, for a
+// mocked discovery.
+func withSource(t testing.TB, plan service.RunPlan) service.RunPlan {
+	t.Helper()
+	p := model.Project{Name: filepath.Base(plan.Path), Path: plan.Path}
+	info, err := os.Stat(plan.Path)
+	if err != nil {
+		plan.Source = service.NewProjectSource(p, nil, nil)
+		return plan
+	}
+	if !info.IsDir() {
+		p = model.Project{Path: filepath.Dir(plan.Path)}
+		plan.Selection = model.Selection{filepath.Base(plan.Path): nil}
+	}
+	root, err := os.OpenRoot(p.Path)
+	require.NoError(t, err)
+	plan.Source = service.NewProjectSource(p, root, nil)
+	t.Cleanup(func() { _ = plan.Source.Close() })
+	return plan
 }
 
 // newTestPlan on a recordingBus. Once Run has returned, the function gives the planned scenarios and the finished ones'
 // results in the plan's order, each carrying its planned scenario found by Location (godog's own ids differ).
-func newRecordingPlan(path, reportDir string) (service.RunPlan, func() ([]model.Scenario, []model.ScenarioResult)) {
-	plan := newTestPlan(path, reportDir)
+func newRecordingPlan(t testing.TB, path, reportDir string) (service.RunPlan, func() ([]model.Scenario, []model.ScenarioResult)) {
+	t.Helper()
+	plan := newTestPlan(t, path, reportDir)
 	events := recordOn(plan.Events)
 	return plan, func() ([]model.Scenario, []model.ScenarioResult) {
 		// A run closes its bus before it returns, but one refused before it began has not.
@@ -251,6 +275,8 @@ func featuresOf(dir string, results []model.ScenarioResult) []wantFeature {
 		source := feature[0].Scenario.Source
 		source.Path, _ = filepath.Rel(dir, source.Path)
 		source.Path = filepath.ToSlash(source.Path)
+		// The root is the plan's; the path and the project say which file it is.
+		source.Root = nil
 		f := wantFeature{source: source}
 		for _, s := range feature {
 			f.scenarios = append(f.scenarios, s.Scenario.Name)
@@ -343,7 +369,7 @@ func TestNewRecordingPlan(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			plan, recorded := newRecordingPlan("", "")
+			plan, recorded := newRecordingPlan(t, "", "")
 
 			// Act
 			plan.Events.Publish(model.RunStartedEvent{Scenarios: planned})

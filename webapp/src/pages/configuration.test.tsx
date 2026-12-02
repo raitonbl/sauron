@@ -31,7 +31,9 @@ describe("TestConfiguration", () => {
         expect(masked.textContent).toBe("*****");
       }
       expect(screen.getByText("Most scenarios at once")).toBeDefined();
-      expect(screen.getByText("10").nextSibling?.textContent).toBe(", the limit for this machine");
+      expect(screen.getByText(", the limit for this machine").previousSibling?.textContent).toBe(
+        "10",
+      );
       expect(screen.getByText("Names only. Their values are never shown.")).toBeDefined();
       const chips = [...document.querySelectorAll(".entry-chip")].map((c) => c.textContent);
       expect(chips).toEqual(["PATH", "HOME"]);
@@ -40,6 +42,27 @@ describe("TestConfiguration", () => {
       expect(screen.getByText("64 KiB")).toBeDefined();
     },
   );
+
+  test.each<[string]>([
+    ["the Storage section: home read-only, how many executions are kept and for how long"],
+  ])("%s", async () => {
+    // Arrange
+    const body = await golden("configuration.json");
+
+    // Act
+    await opened(body);
+
+    // Assert
+    const rows = [...document.querySelectorAll(".configuration-row")].map((r) => r.textContent);
+    expect(rows).toContain(
+      "Home directory/home/dev/.sauronSet by SAURON_HOME. Every project, local or Git, is a folder in its projects folder; executions and their reports are kept beside them.",
+    );
+    expect(rows).toContain(
+      "Executions kept10For each project. The oldest finished execution is removed first.",
+    );
+    expect(rows).toContain("Kept for3 daysAfter an execution finished.");
+    expect(screen.queryByText("Work directory")).toBeNull();
+  });
 
   test.each<[string]>([["a sensitive entry with a value never shows it"]])("%s", async () => {
     // Arrange

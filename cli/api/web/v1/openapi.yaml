@@ -252,12 +252,13 @@ paths:
       - $ref: "#/components/parameters/projectName"
     get:
       operationId: listProjectParameters
-      summary: The parameters the project's scenarios use, sorted by name.
+      summary: The parameters the project's scenarios use, sorted by name, and the custom types its index defines.
       description: |
         Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
         are expanded, with the number of scenarios that use it, typed as the project's index declares it. A name the
         index declares and no scenario uses is left out. A feature file, a dynamic value or an index that cannot be read
-        is skipped: validation reports it.
+        is skipped: validation reports it. `offset`, `limit` and the count headers apply to `parameter` only; `type`
+        always holds every custom type of the index.
       parameters:
         - $ref: "#/components/parameters/commit"
         - $ref: "#/components/parameters/scenario"
@@ -274,9 +275,7 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ProjectParameter"
+                $ref: "#/components/schemas/ProjectParameterList"
         "400":
           $ref: "#/components/responses/Invalid"
         "403":
@@ -1020,6 +1019,10 @@ components:
         subPath:
           type: string
           description: A Git project's folder inside the repository; absent for the repository's root.
+        addedAt:
+          type: string
+          format: date-time
+          description: When a Git project was added; absent for a local project.
     ProjectResource:
       description: A project, with its own path.
       allOf:
@@ -1134,6 +1137,38 @@ components:
           type: string
         tags:
           type: array
+          items:
+            type: string
+    ProjectParameterList:
+      type: object
+      additionalProperties: false
+      required: [parameter, type]
+      properties:
+        parameter:
+          type: array
+          description: The page of parameters.
+          items:
+            $ref: "#/components/schemas/ProjectParameter"
+        type:
+          type: array
+          description: Every custom type the project's index defines, sorted by name; empty when it defines none.
+          items:
+            $ref: "#/components/schemas/ProjectType"
+    ProjectType:
+      description: A custom type of the project's index, which wins over the configuration's type of that name.
+      type: object
+      additionalProperties: false
+      required: [name, schema]
+      properties:
+        name:
+          type: string
+        schema:
+          $ref: "#/components/schemas/ParameterSchema"
+        description:
+          type: string
+        examples:
+          type: array
+          description: Values it takes, written as text.
           items:
             type: string
     ProjectParameter:

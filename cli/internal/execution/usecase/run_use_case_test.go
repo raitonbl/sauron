@@ -101,12 +101,12 @@ func TestRunUseCaseExecute(t *testing.T) {
 				var spec service.ExecutionSpec
 				executions := &servicemock.MockBasedExecutionService{}
 				executions.On("Schedule", mock.Anything, mock.MatchedBy(func(s service.ExecutionSpec) bool {
-					return s.Name == "smoke" && s.Path == "collections/smoke" && s.ReportDirectory == "out" &&
+					return s.Name == "smoke" && s.Path == "collections/smoke" && s.ReportDirectory == "out" && s.Open != nil &&
 						maps.Equal(s.Parameters, cfg.Parameters) && s.MaximumConcurrency == 2 && len(s.Observers) == 1
 				})).Run(func(args mock.Arguments) { spec = args.Get(1).(service.ExecutionSpec) }).
 					Return(model.ExecutionSnapshot{ID: id}, tt.scheduleErr).Once()
 				tt.setup(executions)
-				req := RunRequest{Path: "collections/smoke", ReportDirectory: "out", Drain: drain, Observers: []service.Observer{observer}}
+				req := RunRequest{Source: featureFileSource(), Path: "collections/smoke", ReportDirectory: "out", Drain: drain, Observers: []service.Observer{observer}}
 				acted := make(chan struct{})
 				go func() {
 					defer close(acted)
@@ -147,10 +147,15 @@ func TestRunUseCaseExecutionName(t *testing.T) {
 		req  RunRequest
 		want string
 	}{
-		{name: "the name given", req: RunRequest{Path: "collections/smoke", Name: "nightly"}, want: "nightly"},
-		{name: "the last element of the path", req: RunRequest{Path: "collections/smoke/"}, want: "smoke"},
-		{name: "the current folder's for .", req: RunRequest{Path: "."}, want: filepath.Base(wd)},
-		{name: "the parent folder's for ..", req: RunRequest{Path: "smoke/../.."}, want: filepath.Base(filepath.Dir(wd))},
+		{name: "the name given", req: RunRequest{Source: projectSource("smoke"), Path: "collections/smoke", Name: "nightly"}, want: "nightly"},
+		{name: "the project's", req: RunRequest{Source: projectSource("release"), Path: "https://example.com/r.git"}, want: "release"},
+		{name: "a Git source's sub-path's last element", req: RunRequest{Source: gitSource("https://example.com/r.git", "suites/smoke"), Path: "https://example.com/r.git"}, want: "smoke"},
+		{name: "a Git source's URI's last element, without .git", req: RunRequest{Source: gitSource("https://example.com/org/r.git", ""), Path: "https://example.com/org/r.git"}, want: "r"},
+		{name: "a Git source's URI with a trailing slash", req: RunRequest{Source: gitSource("https://example.com/org/r/", ""), Path: "https://example.com/org/r/"}, want: "r"},
+		{name: "a Git source's scp-like URI", req: RunRequest{Source: gitSource("git@example.com:r.git", ""), Path: "git@example.com:r.git"}, want: "r"},
+		{name: "the last element of the path", req: RunRequest{Source: featureFileSource(), Path: "collections/smoke/deploy.feature"}, want: "deploy.feature"},
+		{name: "the current folder's for .", req: RunRequest{Source: featureFileSource(), Path: "."}, want: filepath.Base(wd)},
+		{name: "the parent folder's for ..", req: RunRequest{Source: featureFileSource(), Path: "smoke/../.."}, want: filepath.Base(filepath.Dir(wd))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -161,6 +166,11 @@ func TestRunUseCaseExecutionName(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// A Git source the command line opened with no project name.
+func gitSource(uri, subPath string) *service.ProjectSource {
+	return service.NewProjectSource(model.Project{Kind: model.ProjectKindGit, URI: uri, SubPath: subPath}, nil, nil)
 }
 
 func TestRunUseCaseCancelsAndWaitsWhenTheForwardIsRefused(t *testing.T) {
@@ -177,7 +187,7 @@ func TestRunUseCaseCancelsAndWaitsWhenTheForwardIsRefused(t *testing.T) {
 		uc := &runUseCase{executions: executions, submitToAppPondPool: func(func()) error { return pond.ErrPoolStopped }}
 
 		// Act
-		got, err := uc.Execute(t.Context(), RunRequest{Path: "collections/smoke"})
+		got, err := uc.Execute(t.Context(), RunRequest{Source: featureFileSource(), Path: "collections/smoke"})
 
 		// Assert
 		executions.AssertExpectations(t)
@@ -238,7 +248,7 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 				fx.Provide(newRunUseCase), fx.Populate(&uc))
 			app.RequireStart()
 			defer app.RequireStop()
-			req := RunRequest{Path: "collections/smoke", ReportDirectory: filepath.Join(t.TempDir(), "report"), Drain: drain, Observers: []service.Observer{observer}}
+			req := RunRequest{Source: featureFileSource(), Path: "collections/smoke", ReportDirectory: filepath.Join(t.TempDir(), "report"), Drain: drain, Observers: []service.Observer{observer}}
 			acted := make(chan struct{})
 			go func() {
 				defer close(acted)
@@ -265,14 +275,68 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 	}
 }
 
-func TestRunUseCaseChecksACollectionsParameters(t *testing.T) {
+// What a feature file's run reads: no project name, no index.
+func featureFileSource() *service.ProjectSource {
+	return service.NewProjectSource(model.Project{}, nil, nil)
+}
+
+func projectSource(name string) *service.ProjectSource {
+	return service.NewProjectSource(model.Project{Name: name, Commit: testCommit}, nil, nil)
+}
+
+func TestRunUseCaseSchedulesTheSource(t *testing.T) {
+	// Arrange
+	src := projectSource("smoke")
+	executions := &servicemock.MockBasedExecutionService{}
+	var spec service.ExecutionSpec
+	executions.On("Schedule", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { spec = args.Get(1).(service.ExecutionSpec) }).
+		Return(model.ExecutionSnapshot{}, errBoom).Once()
+	parameters := &parametersMock{}
+	parameters.On("Execute", mock.Anything, ListProjectParametersRequest{Source: src, Scenario: []string{"a.feature:X"}, unmasked: true}).
+		Return(&ListProjectParametersResult{}, nil).Once()
+	uc := newRunUseCase(runUseCaseParams{Executions: executions, Parameters: parameters, AppPondPool: newAppPondPool()})
+
+	// Act
+	_, err := uc.Execute(t.Context(), RunRequest{Source: src, Path: "https://example.com/smoke.git", Scenario: []string{"a.feature:X"}})
+	opened, openErr := spec.Open(t.Context(), "")
+
+	// Assert
+	require.ErrorIs(t, err, errBoom)
+	parameters.AssertExpectations(t)
+	assert.Equal(t, "smoke", spec.Project)
+	assert.Equal(t, testCommit, spec.Commit)
+	assert.Equal(t, []string{"a.feature:X"}, spec.Scenarios)
+	assert.Equal(t, "https://example.com/smoke.git", spec.Path)
+	require.NoError(t, openErr)
+	assert.Same(t, src, opened)
+}
+
+func TestRunUseCaseRefusesARunWithNoSource(t *testing.T) {
+	// Arrange
+	executions := &servicemock.MockBasedExecutionService{}
+
+	// Act
+	_, err := (&runUseCase{executions: executions}).Execute(t.Context(), RunRequest{Path: "smoke"})
+
+	// Assert
+	require.ErrorIs(t, err, errNoSource)
+	executions.AssertNotCalled(t, "Schedule", mock.Anything, mock.Anything)
+}
+
+func TestRunUseCaseChecksAProjectsParameters(t *testing.T) {
 	stages := ParameterSchema{Type: config.TypeString, Enum: []any{"dev", "prod"}}
 	tests := []struct {
 		name    string
+		source  *service.ProjectSource
 		given   map[string]string
 		used    []ProjectParameter
 		wantMsg string
 	}{
+		{
+			name:   "a feature file's run checks none",
+			source: featureFileSource(),
+			given:  map[string]string{"stage": "qa"},
+		},
 		{
 			name:  "values the schemas take",
 			given: map[string]string{"stage": "dev", "extra": "x"},
@@ -288,13 +352,16 @@ func TestRunUseCaseChecksACollectionsParameters(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			path := t.TempDir()
+			req := RunRequest{Source: tt.source}
 			parameters := &parametersMock{}
-			parameters.On("Execute", mock.Anything, ListProjectParametersRequest{Path: path, unmasked: true}).Return(&ListProjectParametersResult{Items: tt.used}, nil).Once()
+			if req.Source == nil {
+				req.Source = projectSource("smoke")
+				parameters.On("Execute", mock.Anything, ListProjectParametersRequest{Source: req.Source, unmasked: true}).Return(parametersPage(tt.used, len(tt.used)), nil).Once()
+			}
 			uc := &runUseCase{parameters: parameters, cfg: config.Configuration{Parameters: tt.given}}
 
 			// Act
-			err := uc.checkParameters(t.Context(), path)
+			err := uc.checkParameters(t.Context(), req)
 
 			// Assert
 			parameters.AssertExpectations(t)
@@ -304,36 +371,6 @@ func TestRunUseCaseChecksACollectionsParameters(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-		})
-	}
-}
-
-func TestCollectionParameterDefaults(t *testing.T) {
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
-		"smoke/parameters.yaml": "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Parameters\nspec:\n" +
-			"  stage: {type: string, default: dev}\n  pods: {$ref: replicas, default: 2}\n  version: {type: string}\n  given: {type: string, default: d}\n  blank: {type: string, default: b}\n",
-		"smoke/deploy.feature":   "Feature: Deploy\n",
-		"broken/parameters.yaml": "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Parameters\nspec:\n  stage: {type: integer, default: dev}\n",
-	})
-	cfg := config.Configuration{Parameters: map[string]string{"given": "g", "blank": " "}, Types: map[string]config.Type{"replicas": {Type: config.TypeInteger}}}
-	tests := []struct {
-		name string
-		path string
-		want map[string]string
-	}{
-		{name: "a collection's defaults fill the parameters not given", path: filepath.Join(dir, "smoke"), want: map[string]string{"stage": "dev", "pods": "2", "given": "g", "blank": "b"}},
-		{name: "a feature file's run reads no parameters file", path: filepath.Join(dir, "smoke", "deploy.feature"), want: map[string]string{"given": "g", "blank": " "}},
-		{name: "a parameters file with problems declares nothing", path: filepath.Join(dir, "broken"), want: map[string]string{"given": "g", "blank": " "}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Act
-			got := CollectionParameterDefaults(tt.path, cfg)
-
-			// Assert
-			assert.Equal(t, tt.want, got)
-			assert.Equal(t, map[string]string{"given": "g", "blank": " "}, cfg.Parameters, "the configuration's own map is left alone")
 		})
 	}
 }

@@ -236,6 +236,22 @@ func TestGetVocabularyUseCaseExecuteDescribesEachSentence(t *testing.T) {
 	}
 }
 
+// A view with no project lists the sentence; its type, in no spec.types, reads "type defined per project".
+func TestGetVocabularyUseCaseExecuteListsATypeDefinedPerProject(t *testing.T) {
+	// Arrange
+	uc := getVocabularyUseCaseOf(t, argoConfiguration, pluginSentences[:1])
+
+	// Act
+	got, err := uc.Execute(t.Context(), GetVocabularyRequest{})
+
+	// Assert
+	require.NoError(t, err)
+	i := slices.Index(texts(got.Spec.Sentences), pluginSentences[0].Expression.Text)
+	require.GreaterOrEqual(t, i, 0)
+	assert.Equal(t, []VocabularyParameter{{Name: "environment", Type: "environment"}}, got.Spec.Sentences[i].Parameters)
+	assert.False(t, slices.ContainsFunc(got.Spec.Types, func(t VocabularyType) bool { return t.Name == "environment" }))
+}
+
 func TestGetVocabularyUseCaseExecuteOrder(t *testing.T) {
 	// Arrange
 	uc := getVocabularyUseCaseOf(t, gitlabOwnCIConfiguration, pluginSentences)
@@ -294,7 +310,7 @@ func TestGetVocabularyUseCaseExecuteFollowsTheSchema(t *testing.T) {
 		plugins []pluginSentence
 	}{
 		{name: "gitlab with its own CI and plugins", cfg: gitlabOwnCIConfiguration, plugins: pluginSentences},
-		{name: "argo", cfg: argoConfiguration, plugins: pluginSentences[1:]},
+		{name: "argo, with a type defined per project", cfg: argoConfiguration, plugins: pluginSentences},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -80,7 +80,7 @@ func TestSchedulerSchedule(t *testing.T) {
 		assert.NoError(t, call.ctx.Err())
 	})
 
-	t.Run("without a report directory it makes a temporary one", func(t *testing.T) {
+	t.Run("without a report directory nor a store the plan has none", func(t *testing.T) {
 		// Arrange
 		var calls atomic.Int32
 		s, _ := newTestScheduler(t, blockingRunner(&calls))
@@ -92,10 +92,7 @@ func TestSchedulerSchedule(t *testing.T) {
 
 		// Assert
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = os.RemoveAll(got.ReportDirectory) })
-		assert.DirExists(t, got.ReportDirectory)
-		assert.Equal(t, filepath.Clean(os.TempDir()), filepath.Dir(got.ReportDirectory))
-		assert.Regexp(t, `^sauron-report-\d+$`, filepath.Base(got.ReportDirectory))
+		assert.Empty(t, got.ReportDirectory)
 	})
 
 	t.Run("the plan carries the spec's parameters and concurrency", func(t *testing.T) {
@@ -595,8 +592,6 @@ func TestSchedulerRemove(t *testing.T) {
 			wantErr: service.ErrExecutionNotFinished, wantListed: 1},
 		{name: "finished, in a report directory it was given", arrange: finishedIn(filepath.Join(t.TempDir(), reportDir)),
 			assertDirectory: assert.DirExists},
-		{name: "finished, in the report directory it made", arrange: finishedIn(""),
-			assertDirectory: assert.NoDirExists},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -627,42 +622,6 @@ func TestSchedulerRemove(t *testing.T) {
 			assert.Empty(t, conflicts)
 		})
 	}
-}
-
-// The folder is deleted before the execution is forgotten, so a failed delete can be retried.
-func TestSchedulerRemoveKeepsTheExecutionWhenItsFolderStays(t *testing.T) {
-	// Arrange
-	run := newHeldRun(t)
-	s, _ := newTestScheduler(t, run.runner)
-	given := spec(t, "Release check")
-	given.ReportDirectory = ""
-	scheduled, err := s.Schedule(t.Context(), given)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(scheduled.ReportDirectory) })
-	locked := filepath.Join(scheduled.ReportDirectory, "scenario")
-	require.NoError(t, os.Mkdir(locked, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(locked, "bdd.txt"), []byte("x"), 0o600))
-	require.NoError(t, os.Chmod(locked, 0o500))
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
-	_, err = s.Cancel(scheduled.ID)
-	require.NoError(t, err)
-	run.release()
-	_, _ = s.Wait(t.Context(), scheduled.ID)
-	if os.Remove(filepath.Join(locked, "bdd.txt")) == nil {
-		t.Skip("the folder's mode does not stop a delete here")
-	}
-
-	// Act
-	err = s.Remove(scheduled.ID)
-	require.NoError(t, os.Chmod(locked, 0o755))
-	retryErr := s.Remove(scheduled.ID)
-
-	// Assert
-	require.Error(t, err)
-	require.NoError(t, retryErr)
-	assert.NoDirExists(t, scheduled.ReportDirectory)
-	_, getErr := s.Get(scheduled.ID)
-	require.ErrorIs(t, getErr, service.ErrExecutionNotFound)
 }
 
 func TestSchedulerList(t *testing.T) {

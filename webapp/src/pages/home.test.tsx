@@ -1,82 +1,33 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { type ApiClient, ApiError, type Listed } from "../api/client";
+import { apiError, FakeSource, golden, listed, source } from "../../tests/live";
+import type { ApiClient, Listed } from "../api/client";
 import { arr } from "../api/decode";
-import { decodeApiErrorBody, decodeExecution } from "../api/decoders";
-import type { Execution } from "../api/types";
+import { decodeExecution, decodeProjectItem } from "../api/decoders";
+import type { Execution, ProjectItem } from "../api/types";
 import { Home } from "./home";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
-
-const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
-
-// Stands in for the browser's EventSource, which happy-dom does not provide.
-class FakeSource {
-  static last: FakeSource | undefined;
-  readyState = 1;
-  private readonly listeners = new Map<string, ((e: MessageEvent<string>) => void)[]>();
-
-  constructor(readonly url: string) {
-    FakeSource.last = this;
-  }
-
-  addEventListener(type: string, listener: (e: MessageEvent<string>) => void): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-  }
-
-  close(): void {
-    this.readyState = 2;
-  }
-
-  emit(type: string, envelope: unknown): void {
-    const event = new MessageEvent<string>(type, { data: JSON.stringify(envelope) });
-    for (const listener of this.listeners.get(type) ?? []) {
-      listener(event);
-    }
-  }
-
-  fail(): void {
-    this.readyState = 2;
-    for (const listener of this.listeners.get("error") ?? []) {
-      listener(new MessageEvent<string>("error"));
-    }
-  }
-}
-
-function source(): FakeSource {
-  if (FakeSource.last === undefined) {
-    throw new Error("no stream opened");
-  }
-  return FakeSource.last;
-}
-
 async function executions(): Promise<Listed<Execution>> {
-  const items = arr(decodeExecution)(await golden("execution-list.json"));
-  return { items, totalCount: items.length, resultCount: items.length, eventId: "01M8GP0000" };
+  return listed(arr(decodeExecution)(await golden("execution-list.json")));
 }
 
-async function apiError(status: number, code: string): Promise<ApiError> {
-  return new ApiError(status, decodeApiErrorBody(await golden(`error/${code}.json`)));
+async function projects(): Promise<Listed<ProjectItem>> {
+  return listed(arr(decodeProjectItem)(await golden("project-list.json")));
 }
 
 function clientWith(overrides: Partial<ApiClient>): ApiClient {
-  // Home calls only these three.
+  // Home calls only these.
   return {
+    listProjects: projects,
     listExecutions: executions,
     cancelExecution: () => new Promise(() => {}),
-    deleteExecution: () => new Promise(() => {}),
     ...overrides,
   } as unknown as ApiClient;
 }
 
-function card(name: string): HTMLElement {
-  return screen.getByRole("article", { name });
-}
-
-function actions(name: string): string[] {
-  return [...card(name).querySelectorAll("a, button")].map((e) => e.textContent ?? "");
-}
+const card = (name: string): HTMLElement => screen.getByRole("article", { name });
+const buttons = (el: HTMLElement): string[] =>
+  [...el.querySelectorAll("a, button")].map((e) => e.textContent ?? "");
 
 const original = globalThis.EventSource;
 
@@ -93,99 +44,255 @@ afterEach(() => {
 });
 
 describe("TestHome", () => {
-  test.each<[string, string, string[], string | undefined]>([
-    ["RUNNING: Open and Stop", "Release check", ["Open", "Stop"], undefined],
-    ["CANCELLING: Open only", "Hotfix 0.0.9", ["Open"], "1 still running"],
-    ["COMPLETE: Open, Report and Remove", "Release 0.0.8", ["Open", "Report", "Remove"], undefined],
+  test.each<[string]>([["the projects with their cards, and the executions that run"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const client = clientWith({});
+
+      // Act
+      render(<Home client={client} />);
+
+      // Assert
+      expect(await screen.findByRole("heading", { name: "2 projects", level: 1 })).toBeDefined();
+      expect(
+        screen.getByText(
+          "4 executions running now. Open a project to run it or to see its history.",
+        ),
+      ).toBeDefined();
+      expect(source().url).toBe("/api/v1/event");
+      const running = screen.getByRole("region", { name: "Running now" });
+      expect(within(running).getAllByRole("article")).toHaveLength(4);
+      expect(buttons(card("Release check"))).toContain("Stop");
+      // CANCELLING is already stopping.
+      expect(buttons(card("Hotfix 0.0.9"))).not.toContain("Stop");
+      expect(buttons(card("Release check"))).not.toContain("Report");
+      expect(buttons(card("Release check"))).not.toContain("Remove");
+    },
+  );
+
+  test.each<[string, string[], string]>([
     [
-      "FAILED: Open, Report and Remove",
-      "Merge request checks",
-      ["Open", "Report", "Remove"],
-      undefined,
+      "features",
+      ["LOCAL", "RUNNING", "Release check, running now", "6 executions"],
+      "/project/features",
     ],
-  ])("%s", async (_, name, expected, text) => {
+    ["ci", ["GIT", "RUNNING", "Release candidate, running now", "1 execution"], "/project/ci"],
+  ])("the card of %s", async (name, texts, href) => {
     // Arrange
-    const client = clientWith({});
+    render(<Home client={clientWith({})} />);
+    await screen.findByRole("heading", { name: "2 projects" });
+
     // Act
-    render(<Home client={client} />);
+    const article = screen.getByRole("article", { name });
+
     // Assert
-    expect(await screen.findByRole("heading", { name: "3 executions running" })).toBeDefined();
-    expect(screen.getByText("6 in total. Open one to watch it live.")).toBeDefined();
-    expect(screen.getAllByRole("article")).toHaveLength(6);
-    expect(screen.queryByText(/DRAINING/i)).toBeNull();
-    expect(source().url).toBe("/api/v1/event");
-    expect(actions(name)).toEqual(expected);
-    if (text !== undefined) {
-      expect(card(name).textContent).toContain(text);
+    for (const text of texts) {
+      expect(article.textContent).toContain(text);
     }
+    expect(within(article).getByRole("link", { name: "Open" }).getAttribute("href")).toBe(href);
   });
 
-  test.each<[string, Execution[], string, string]>([
-    ["nothing yet", [], "No executions running", "Nothing has run yet. Start one with New."],
-  ])("%s", async (_, items, heading, line) => {
+  test.each<[string]>([["a Git project says its source"]])("%s", async () => {
+    // Arrange
+    render(<Home client={clientWith({})} />);
+    await screen.findByRole("heading", { name: "2 projects" });
+
+    // Act
+    const text = card("ci").textContent;
+
+    // Assert
+    expect(text).toContain("https://git.example/acme/ci.git · main · features");
+    expect(text).toContain("CI pipelines of Acme");
+  });
+
+  test.each<[string]>([["a running card names its project and links it"]])("%s", async () => {
+    // Arrange
+    render(<Home client={clientWith({})} />);
+    await screen.findByRole("heading", { name: "2 projects" });
+
+    // Act
+    const link = within(
+      within(screen.getByRole("region", { name: "Running now" })).getByRole("article", {
+        name: "Release check",
+      }),
+    ).getByRole("link", { name: "features" });
+
+    // Assert
+    expect(link.getAttribute("href")).toBe("/project/features");
+  });
+
+  test.each<[string, Execution[], ProjectItem[], string, string]>([
+    [
+      "nothing at all",
+      [],
+      [],
+      "No projects",
+      "Add a Git project, or put a folder with an index file in Sauron's home.",
+    ],
+  ])("%s", async (_, items, projectItems, heading, line) => {
     // Arrange
     const client = clientWith({
-      listExecutions: async () => ({ items, totalCount: 0, resultCount: 0 }),
+      listExecutions: async () => listed(items),
+      listProjects: async () => listed(projectItems),
     });
+
     // Act
     render(<Home client={client} />);
+
     // Assert
     expect(await screen.findByRole("heading", { name: heading })).toBeDefined();
     expect(screen.getByText(line)).toBeDefined();
+    expect(screen.queryByRole("region", { name: "Running now" })).toBeNull();
+  });
+
+  test.each<[string]>([["Add project leads to the page that adds one"]])("%s", async () => {
+    // Arrange
+    render(<Home client={clientWith({})} />);
+
+    // Act
+    const link = await screen.findByRole("link", { name: "Add project" });
+
+    // Assert
+    expect(link.getAttribute("href")).toBe("/add-project");
+  });
+});
+
+describe("TestHomeFilter", () => {
+  test.each<[string, string, string | undefined, string[]]>([
+    ["a name", "FEAT", undefined, ["features"]],
+    ["a description", "acme", undefined, ["ci"]],
+    ["nothing matches", "zzz", undefined, []],
+    ["a tag", "", "smoke", ["ci"]],
+  ])("%s", async (_, query, tag, names) => {
+    // Arrange
+    render(<Home client={clientWith({})} tag={tag} />);
+    await screen.findByRole("heading", { name: "2 projects" });
+
+    // Act
+    fireEvent.change(screen.getByLabelText("Filter projects"), { target: { value: query } });
+
+    // Assert
+    const projectCards = within(screen.getByRole("region", { name: "Projects" })).queryAllByRole(
+      "article",
+    );
+    expect(projectCards.map((a) => a.querySelector("h2")?.textContent)).toEqual(names);
+    if (names.length === 0) {
+      expect(screen.getByText("No project matches.")).toBeDefined();
+    }
+  });
+
+  test.each<[string]>([["a tag has a chip that clears it"]])("%s", async () => {
+    // Arrange
+    render(<Home client={clientWith({})} tag="smoke" />);
+    await screen.findByRole("heading", { name: "2 projects" });
+
+    // Act
+    const chip = screen.getByRole("link", { name: "Tag: smoke , clear the filter" });
+
+    // Assert
+    expect(chip.getAttribute("href")).toBe("/");
+  });
+
+  test.each<[string]>([["a project's tag filters Home by it"]])("%s", async () => {
+    // Arrange
+    render(<Home client={clientWith({})} />);
+    const link = await screen.findByRole("link", { name: "smoke" });
+
+    // Act
+    act(() => link.click());
+
+    // Assert
+    expect(window.location.pathname + window.location.search).toBe("/?tag=smoke");
   });
 });
 
 describe("TestHomeLive", () => {
-  test.each<[string, () => Promise<void>, number]>([
-    [
-      "ExecutionCreateEvent: a seventh row",
-      async () => {
-        const envelope = (await golden("event/ExecutionCreateEvent.json")) as {
-          eventId: string;
-          event: { execution: Record<string, unknown> };
-        };
-        const fresh = {
+  test.each<[string]>([["ExecutionCreateEvent: the project's card has a new latest execution"]])(
+    "%s",
+    async () => {
+      // Arrange
+      render(<Home client={clientWith({})} />);
+      await screen.findByRole("heading", { name: "2 projects" });
+      const envelope = (await golden("event/ExecutionCreateEvent.json")) as {
+        event: { execution: Record<string, unknown> };
+      };
+
+      // Act
+      await act(async () => {
+        source().emit("ExecutionCreateEvent", {
           ...envelope,
           eventId: "01M8GP9999",
           event: {
-            execution: { ...envelope.event.execution, id: "01M8GP9999NEW", name: "Fresh run" },
+            execution: {
+              ...envelope.event.execution,
+              id: "01M8GP9999NEW",
+              name: "Fresh run",
+              project: "features",
+              creationDate: "2026-11-29T08:00:00Z",
+            },
           },
-        };
-        source().emit("ExecutionCreateEvent", fresh);
-      },
-      7,
-    ],
-    [
-      "ExecutionDeleteEvent: the row is gone",
-      async () => {
-        const envelope = (await golden("event/ExecutionDeleteEvent.json")) as { eventId: string };
-        source().emit("ExecutionDeleteEvent", { ...envelope, eventId: "01M8GP9999" });
-      },
-      5,
-    ],
-  ])("%s", async (_, emit, rows) => {
-    // Arrange
-    render(<Home client={clientWith({})} />);
-    await screen.findByRole("heading", { name: "3 executions running" });
-    // Act
-    await act(emit);
-    // Assert
-    expect(screen.getAllByRole("article")).toHaveLength(rows);
-  });
+        });
+      });
 
-  test.each<[string]>([["disconnected: banner shows and clocks stop"]])("%s", async () => {
+      // Assert
+      expect(card("features").textContent).toContain("Fresh run");
+      expect(card("features").textContent).toContain("7 executions");
+      expect(
+        within(screen.getByRole("region", { name: "Running now" })).getAllByRole("article"),
+      ).toHaveLength(5);
+    },
+  );
+
+  test.each<[string]>([["ExecutionStateChangeEvent: a finished execution leaves Running now"]])(
+    "%s",
+    async () => {
+      // Arrange
+      render(<Home client={clientWith({})} />);
+      await screen.findByRole("heading", { name: "2 projects" });
+      const envelope = (await golden("event/ExecutionStateChangeEvent.json")) as {
+        event: { execution: Record<string, unknown> };
+      };
+
+      // Act
+      await act(async () => {
+        source().emit("ExecutionStateChangeEvent", {
+          ...envelope,
+          eventId: "01M8GP9999",
+          event: {
+            execution: {
+              ...envelope.event.execution,
+              id: "01M8GP3TQRW088ZJQAN1ZWNZ86",
+              state: "FAILED",
+              completionDate: "2026-11-28T09:20:00Z",
+            },
+          },
+        });
+      });
+
+      // Assert
+      expect(
+        within(screen.getByRole("region", { name: "Running now" })).getAllByRole("article"),
+      ).toHaveLength(3);
+      expect(screen.getByText(/3 executions running now/)).toBeDefined();
+    },
+  );
+
+  test.each<[string]>([["disconnected: the banner shows and clocks stop"]])("%s", async () => {
     // Arrange
     jest.useFakeTimers();
     const first = await executions();
+    const firstProjects = await projects();
     const listExecutions = jest
       .fn(() => new Promise<Listed<Execution>>(() => {}))
       .mockImplementationOnce(async () => first);
-    render(<Home client={clientWith({ listExecutions })} />);
+    render(
+      <Home client={clientWith({ listExecutions, listProjects: async () => firstProjects })} />,
+    );
     await act(async () => {
-      await Promise.resolve();
-    });
-    await act(async () => {
-      await Promise.resolve();
+      for (let i = 0; i < 10; i++) {
+        await Promise.resolve();
+      }
     });
     const clockOf = (): string =>
       card("Release check").querySelector(".execution-clock")?.textContent ?? "";
@@ -195,32 +302,26 @@ describe("TestHomeLive", () => {
     act(() => {
       jest.advanceTimersByTime(2000);
     });
+
     // Assert
     expect(screen.getByRole("status").textContent).toContain("Connection to Sauron lost");
     expect(clockOf()).toBe(before);
   });
-});
 
-describe("TestHomeRemove", () => {
-  test.each<[string]>([["NOT_FINISHED: reason shown, row kept"]])("%s", async () => {
+  test.each<[string]>([["a failed load is retried: the banner says so"]])("%s", async () => {
     // Arrange
-    const failure = await apiError(409, "NOT_FINISHED");
-    const deleteExecution = jest.fn(async (_id: string): Promise<void> => {
-      throw failure;
+    const failure = await apiError(500, "INTERNAL");
+    const client = clientWith({
+      listProjects: async () => {
+        throw failure;
+      },
     });
-    render(<Home client={clientWith({ deleteExecution })} />);
-    const remove = within(await screen.findByRole("article", { name: "Release 0.0.8" })).getByRole(
-      "button",
-      { name: "Remove" },
-    );
+
     // Act
-    await act(async () => {
-      remove.click();
-    });
+    render(<Home client={client} />);
+
     // Assert
-    expect(deleteExecution).toHaveBeenCalledWith("01M8DWVHC0XHXYXY6YN04Z7NS4");
-    expect(card("Release 0.0.8")).toBeDefined();
-    expect(screen.getByRole("alert").textContent).toContain("the execution has not finished");
+    expect((await screen.findByRole("status")).textContent).toContain("Connection to Sauron lost");
   });
 });
 
@@ -238,95 +339,19 @@ describe("TestHomeStop", () => {
       { name: "Stop" },
     );
     act(() => stop.click());
-    const input = screen.getByLabelText<HTMLInputElement>("Type Release check to confirm");
-    fireEvent.change(input, { target: { value: "Release check" } });
+    fireEvent.change(screen.getByLabelText<HTMLInputElement>("Type Release check to confirm"), {
+      target: { value: "Release check" },
+    });
+
     // Act
     await act(async () => {
       within(document.querySelector("dialog") as HTMLElement)
         .getByRole("button", { name: "Stop", hidden: true })
         .click();
     });
+
     // Assert
     expect(cancelExecution).toHaveBeenCalledWith("01M8GP3TQRW088ZJQAN1ZWNZ86");
     expect(document.querySelector("dialog")).toBeNull();
   });
-});
-
-describe("TestHomeReport", () => {
-  test.each<[string, string, string]>([
-    [
-      "Report opens the dialog with that execution's paths",
-      "Release 0.0.8",
-      "/home/dev/cli/reports/release-0.0.8",
-    ],
-  ])("%s", async (_, name, report) => {
-    // Arrange
-    render(<Home client={clientWith({})} />);
-    const button = within(await screen.findByRole("article", { name })).getByRole("button", {
-      name: "Report",
-    });
-    // Act
-    act(() => button.click());
-    // Assert
-    expect(screen.getByLabelText<HTMLInputElement>("Report").value).toBe(report);
-    act(() => screen.getByRole("button", { name: "Close", hidden: true }).click());
-    expect(document.querySelector("dialog")).toBeNull();
-  });
-});
-
-describe("TestHomeTags", () => {
-  // execution-list.json carries no tags; execution.json, the same execution, does.
-  async function tagged(): Promise<Listed<Execution>> {
-    const listed = await executions();
-    const withTags = decodeExecution(await golden("execution.json"));
-    const items = listed.items.map((e) => (e.id === withTags.id ? withTags : e));
-    return { ...listed, items };
-  }
-
-  test.each<[string, string | undefined, string[], string | undefined]>([
-    ["no tag: every card, the tagged one with its description and tags", undefined, [], undefined],
-    ["a tag: only its cards, and a chip to clear it", "smoke", ["Release check"], "/"],
-    ["a tag none has: no card, and says so", "nightly", [], "/"],
-  ])("%s", async (_, tag, names, clear) => {
-    // Arrange
-    const client = clientWith({ listExecutions: tagged });
-    // Act
-    render(<Home client={client} tag={tag} />);
-    // Assert
-    await screen.findByRole("heading", { name: "3 executions running" });
-    const chip = screen
-      .queryAllByRole("link")
-      .find((l) => l.textContent === `Tag: ${tag}, clear the filter`);
-    expect(chip?.getAttribute("href") ?? undefined).toBe(clear);
-    if (tag === undefined) {
-      expect(screen.getAllByRole("article")).toHaveLength(6);
-      const release = card("Release check");
-      expect(release.textContent).toContain("The release candidate, before the tag");
-      const tags = within(within(release).getByRole("list", { name: "Tags" })).getAllByRole("link");
-      expect(tags.map((t) => [t.textContent, t.getAttribute("href")])).toEqual([
-        ["release", "/?tag=release"],
-        ["smoke", "/?tag=smoke"],
-      ]);
-      return;
-    }
-    expect(screen.queryAllByRole("article").map((a) => a.querySelector("h2")?.textContent)).toEqual(
-      names,
-    );
-    if (names.length === 0) {
-      expect(screen.getByText(`No execution has the tag ${tag}.`)).toBeDefined();
-    }
-  });
-
-  test.each<[string, string]>([["a card's tag filters Home by it", "release"]])(
-    "%s",
-    async (_, tag) => {
-      // Arrange
-      render(<Home client={clientWith({ listExecutions: tagged })} />);
-      const link = await screen.findByRole("link", { name: tag });
-      // Act
-      act(() => link.click());
-      // Assert
-      expect(window.location.pathname + window.location.search).toBe(`/?tag=${tag}`);
-    },
-  );
 });

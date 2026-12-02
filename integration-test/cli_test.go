@@ -48,9 +48,17 @@ func binary(t *testing.T) string {
 	return abs
 }
 
+// Runs sauron with a SAURON_HOME of its own, so no test reads or writes the user's home.
 func sauron(t *testing.T, args ...string) (string, error) {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), binary(t), args...).CombinedOutput()
+	return sauronIn(t, t.TempDir(), args...)
+}
+
+func sauronIn(t *testing.T, home string, args ...string) (string, error) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), binary(t), args...)
+	cmd.Env = append(os.Environ(), "SAURON_HOME="+home)
+	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
@@ -84,9 +92,10 @@ func TestValidate(t *testing.T) {
 			wantCode: 1,
 		},
 		{
-			name:     "a step no sentence matches",
-			args:     []string{"validate", "--config", unreachable, singletonUndefined},
-			want:     []string{"INVALID\nundefined.feature:4 UNDEFINED-STEP "},
+			name: "a step no sentence matches",
+			args: []string{"validate", "--config", unreachable, singletonUndefined},
+			// The folder is the project: broken.feature is deselected, so it is listed but does not decide the state.
+			want:     []string{"INVALID\n", "undefined.feature:4 UNDEFINED-STEP "},
 			wantCode: 1,
 		},
 		{
@@ -138,6 +147,105 @@ func TestRunWritesReport(t *testing.T) {
 	bdd := readFile(t, filepath.Join(scenarios[0], "bdd.txt"))
 	assert.Contains(t, bdd, "Scenario: Deploy waits for a manual trigger")
 	assert.Contains(t, bdd, `  And the branch "develop"`, "a step's keyword as written")
+}
+
+func TestRunSelectsScenarios(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "a whole file", args: []string{"--scenario", "release.feature"}, want: "0 passed, 1 failed"},
+		{name: "a scenario by name", args: []string{"--scenario", "merge_request.feature:Deploy waits for a manual trigger"}, want: "0 passed, 1 failed"},
+		{name: "two entries", args: []string{"--scenario", "release.feature", "--scenario", "merge_request.feature"}, want: "0 passed, 2 failed"},
+		{name: "none: everything", want: "0 passed, 2 failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			args := append([]string{"run", "--config", unreachable, collectionSmoke, t.TempDir()}, tt.args...)
+
+			// Act
+			out, err := sauron(t, args...)
+
+			// Assert
+			require.Equal(t, 1, exitCode(err), out)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}
+
+func TestRunRefusesAScenarioNothingMatches(t *testing.T) {
+	out, err := sauron(t, "run", "--config", unreachable, "--scenario", "release.feature:Nope", collectionSmoke, t.TempDir())
+	require.Equal(t, 1, exitCode(err), out)
+	assert.Contains(t, out, `no scenario named "Nope" in release.feature`)
+}
+
+func TestRunRefusesGitFlagsOnALocalProject(t *testing.T) {
+	out, err := sauron(t, "run", "--config", unreachable, "--ref", "main", collectionSmoke, t.TempDir())
+	require.Equal(t, 2, exitCode(err), out)
+	assert.Contains(t, out, "--ref takes --type git")
+}
+
+// A bare repository holding the smoke project on main, under sub when it is not empty.
+func bareRepository(t *testing.T, sub string) string {
+	t.Helper()
+	work, bare := t.TempDir(), filepath.Join(t.TempDir(), "smoke.git")
+	require.NoError(t, os.CopyFS(filepath.Join(work, sub), os.DirFS(collectionSmoke)))
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"add", "."},
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "smoke"},
+		{"clone", "-q", "--bare", ".", bare},
+	} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = work
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	return bare
+}
+
+func TestRunAGitProjectWritesNothingInHome(t *testing.T) {
+	tests := []struct {
+		name string
+		sub  string
+		args []string
+		want string
+	}{
+		{name: "the whole repository", args: []string{"--ref", "main"}, want: "0 passed, 2 failed"},
+		{name: "a sub-path and a scenario", sub: "apps/smoke", args: []string{"--path", "apps/smoke", "--scenario", "release.feature"}, want: "0 passed, 1 failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			home, report := t.TempDir(), filepath.Join(t.TempDir(), "report")
+			args := append([]string{"run", "--config", unreachable, "--type", "git", bareRepository(t, tt.sub), report}, tt.args...)
+
+			// Act
+			out, err := sauronIn(t, home, args...)
+
+			// Assert
+			require.Equal(t, 1, exitCode(err), out)
+			assert.Contains(t, out, tt.want)
+			assert.FileExists(t, filepath.Join(report, "overview.yaml"))
+			assert.NoDirExists(t, filepath.Join(home, "executions"), "sauron run writes no web history")
+			assert.NoDirExists(t, filepath.Join(home, "projects"), "sauron run adds no project")
+		})
+	}
+}
+
+func TestRunALocalProjectWritesNothingInHome(t *testing.T) {
+	// Arrange
+	home := t.TempDir()
+
+	// Act
+	out, err := sauronIn(t, home, "run", "--config", unreachable, collectionSmoke, t.TempDir())
+
+	// Assert
+	require.Equal(t, 1, exitCode(err), out)
+	assert.NoDirExists(t, filepath.Join(home, "executions"))
+	assert.NoDirExists(t, filepath.Join(home, "projects"))
 }
 
 func TestRunRefusesAParameterItsTypeRefuses(t *testing.T) {

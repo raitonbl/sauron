@@ -1,13 +1,26 @@
 import { join } from "node:path";
-import { type ApiClient, ApiError, type Listed, type Snapshot } from "../src/api/client";
+import {
+  type ApiClient,
+  ApiError,
+  type Listed,
+  type ProjectParameters,
+  type Snapshot,
+} from "../src/api/client";
 import { arr } from "../src/api/decode";
 import {
   decodeApiErrorBody,
   decodeExecution,
   decodeFeature,
+  decodeProject,
   decodeScenarioSummary,
 } from "../src/api/decoders";
-import type { Execution, Feature, ScenarioSummary } from "../src/api/types";
+import type {
+  Execution,
+  Feature,
+  ProjectParameter,
+  ProjectType,
+  ScenarioSummary,
+} from "../src/api/types";
 
 const GOLDEN = join(import.meta.dir, "../../cli/internal/console/web/rest/testdata/golden");
 
@@ -34,6 +47,14 @@ export class FakeSource {
     this.readyState = 2;
   }
 
+  // The browser gave up on the stream.
+  fail(): void {
+    this.readyState = 2;
+    for (const listener of this.listeners.get("error") ?? []) {
+      listener(new MessageEvent<string>("error"));
+    }
+  }
+
   emit(type: string, envelope: unknown): void {
     const event = new MessageEvent<string>(type, { data: JSON.stringify(envelope) });
     for (const listener of this.listeners.get(type) ?? []) {
@@ -57,6 +78,14 @@ export function listed<T>(items: T[]): Listed<T> {
   return { items, totalCount: items.length, resultCount: items.length, eventId: LOADED_AT };
 }
 
+// The parameters response: a page of parameters and the index's custom types.
+export function parametersOf(
+  items: ProjectParameter[],
+  types: ProjectType[] = [],
+): ProjectParameters {
+  return { ...listed(items), types };
+}
+
 export async function scenarioList(): Promise<ScenarioSummary[]> {
   return arr(decodeScenarioSummary)(await golden("scenario-list.json"));
 }
@@ -75,6 +104,7 @@ export function executionClient(overrides: Partial<ApiClient> = {}): ApiClient {
     listFeatures: async () => listed(await featureList()),
     listScenarios: async () => listed(await scenarioList()),
     cancelExecution: () => new Promise(() => {}),
+    getProject: async () => decodeProject(await golden("project.json")),
     ...overrides,
   } as unknown as ApiClient;
 }

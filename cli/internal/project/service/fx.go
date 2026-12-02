@@ -10,12 +10,16 @@ import (
 func NewFxOption() fx.Option {
 	return fx.Provide(
 		git.New,
-		fx.Annotate(newProjectService, fx.As(new(ProjectService)), fx.As(new(execservice.ProjectResolver))),
+		newProjectService,
+		func(s *projectService) ProjectService { return s },
+		func(s *projectService) execservice.ProjectResolver { return s },
 	)
 }
 
-// The server's start hook that deletes the executions of a project whose folder vanished.
-// shortcut: registers nothing until the projects are implemented.
+// The server's start hook that deletes the executions of a project whose folder vanished. Its hook is appended after
+// the execution module's, because the service takes the ExecutionService and fx builds that first.
 func NewVanishedCleanupFxOption() fx.Option {
-	return fx.Options()
+	return fx.Invoke(func(lc fx.Lifecycle, s *projectService) {
+		lc.Append(fx.Hook{OnStart: s.removeVanishedExecutions})
+	})
 }

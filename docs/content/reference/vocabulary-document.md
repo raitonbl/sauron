@@ -50,7 +50,7 @@ Types by name; dynamic values by path; sentences by keyword (Given, When, Then),
 
 The built-ins are `string`, `int`, `float`, `bool`, their lists `[]string`, `[]int`, `[]float`, `[]bool`, `url`, `status`, `glob`, `regexp`, `duration`, `date`, `timestamp`, `size`, `enum`, and the blocks `table` and `docstring`. Each has a description and a JSON Schema (`duration` is `{type: string, format: duration}`, `status` an `enum` of the statuses). A custom type's schema is the keywords the configuration sets.
 
-Each type also lists `examples`, values as a step writes them: `SUCCEEDED` and `FAILED` for `status`, `| name | status |` for `table`. A custom type's are the configuration's `examples`, else its `enum`; with neither, the list is empty.
+Each type also lists `examples`, values as a step writes them: `SUCCEEDED` and `FAILED` for `status`, `| name | status |` for `table`. A custom type's are the configuration's `examples`, else its `enum`; with neither, the list is empty. A sentence's parameter whose type no configuration defines is shown as "type defined per project", since only a project's index may define it.
 
 ## `dynamicValues`
 

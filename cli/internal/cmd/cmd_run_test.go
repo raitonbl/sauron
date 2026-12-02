@@ -160,9 +160,10 @@ func TestNewRunCmdFlags(t *testing.T) {
 	c.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
 
 	// Assert
-	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "name", "refresh", "concurrency"}, got)
+	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "name", "refresh", "concurrency", "type", "ref", "path", "scenario"}, got)
 	assert.Equal(t, "1m0s", c.Flags().Lookup("refresh").DefValue)
 	assert.Equal(t, "1", c.Flags().Lookup("concurrency").DefValue)
+	assert.Equal(t, "local", c.Flags().Lookup("type").DefValue)
 }
 
 func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
@@ -232,7 +233,7 @@ func TestNewRunCmdRefusesACollectionsParametersBeforeAnyScenario(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
 	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"{{ .Parameters.project }}-{{ .Parameters.stage }}\"\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "parameters.yaml"), []byte("apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Parameters\nspec:\n  stage: {type: string, enum: [dev, prod]}\n  project: {type: string, default: group/x}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "index.yaml"), []byte("apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Project\nspec:\n  parameters:\n    stage: {type: string, enum: [dev, prod]}\n    project: {type: string, default: group/x}\n"), 0o600))
 	report := filepath.Join(t.TempDir(), "report")
 	c := newRunCmd(build, options{})
 	c.SilenceUsage = true
@@ -446,7 +447,7 @@ func TestRunWith(t *testing.T) {
 				// Arrange
 				req := executionusecase.RunRequest{Path: "books/smoke", ReportDirectory: "out"}
 				validate := &usecasemock.MockBasedUseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]{}
-				validate.On("Execute", mock.Anything, executionusecase.ValidateRequest{Path: req.Path}).Return(tt.validation, tt.validateErr).Once()
+				validate.On("Execute", mock.Anything, executionusecase.ValidateRequest{}).Return(tt.validation, tt.validateErr).Once()
 				run := &usecasemock.MockBasedUseCase[executionusecase.RunRequest, executionusecase.RunResult]{}
 				if !tt.noRun {
 					expectRun(run, req, tt.wantDrain, tt.events).Return(tt.result, tt.runErr).Once()

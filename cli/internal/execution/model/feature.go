@@ -12,7 +12,7 @@ type FeatureSource struct {
 	Path string
 	// Empty for a feature file given directly.
 	Project string
-	// When set, the file is read through it, at Path relative to its directory.
+	// When set, the file is read through it by its name: a project's feature files sit directly in its root.
 	Root *os.Root
 }
 

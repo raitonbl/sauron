@@ -266,7 +266,7 @@ func TestFeatureOf(t *testing.T) {
 	got := featureOf(f)
 
 	// Assert
-	assert.Equal(t, "gitlab/a.feature", got.Path)
+	assert.Equal(t, "a.feature", got.Path)
 	assert.Equal(t, time.UTC, got.StartDate.Location())
 	assert.True(t, got.CompletionDate.IsZero())
 }

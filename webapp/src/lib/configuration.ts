@@ -1,4 +1,5 @@
 import type { Entry, EntryValue, Info, Plugin } from "../api/types";
+import { durationText } from "./format";
 
 export interface ConfigurationRow {
   key: string;
@@ -68,7 +69,16 @@ const SECTIONS: readonly SectionSpec[] = [
     fields: { environment: "Environment variables passed", max_output: "Largest output kept" },
   },
   { title: "Package registries", prefix: startsWith("registries.") },
-  { title: "Web app", prefix: startsWith("web."), fields: { work_directory: "Work directory" } },
+  {
+    title: "Storage",
+    prefix: (key) => startsWith("storage.")(key) ?? startsWith("web.execution_cache.")(key),
+    fields: {
+      home: "Home directory",
+      number_of_records: "Executions kept",
+      maximum_duration: "Kept for",
+    },
+  },
+  { title: "Web app", prefix: startsWith("web.") },
   { title: "Other", prefix: () => "" },
 ];
 
@@ -102,6 +112,17 @@ export function readableLabel(key: string): string {
 }
 
 const BYTE_KEYS = new Set(["execution.commands.max_output"]);
+const DURATION_KEYS = new Set(["web.execution_cache.maximum_duration"]);
+
+// What a row says beside its value.
+export const NOTES: Readonly<Record<string, string>> = {
+  "execution.commands.environment": "Names only. Their values are never shown.",
+  "storage.home":
+    "Set by SAURON_HOME. Every project, local or Git, is a folder in its projects folder; executions and their reports are kept beside them.",
+  "web.execution_cache.number_of_records":
+    "For each project. The oldest finished execution is removed first.",
+  "web.execution_cache.maximum_duration": "After an execution finished.",
+};
 
 function bytes(n: number): string {
   const units = ["B", "KiB", "MiB", "GiB"];
@@ -120,6 +141,9 @@ export function formatValue(value: EntryValue | undefined, key = ""): string {
   }
   if (typeof value === "number" && BYTE_KEYS.has(key)) {
     return bytes(value);
+  }
+  if (typeof value === "string" && DURATION_KEYS.has(key)) {
+    return durationText(value);
   }
   return String(value);
 }
@@ -143,11 +167,12 @@ function ordered(
     }));
 }
 
-// Adds what /configuration leaves out but /info knows: the engine's name, and the kinds.
+// Adds what /configuration leaves out but /info knows: the engine's name, the kinds and the home.
 export function withInfo(entries: readonly Entry[], info: Info): Entry[] {
   const keys = new Set(entries.map((e) => e.key));
   const { name = "", kind = "" } = info.engine;
   const extra: Entry[] = [
+    { key: "storage.home", value: info.home },
     { key: "repository.kind", value: info.repository.kind ?? "" },
     ...(name === ""
       ? []

@@ -1,14 +1,15 @@
 package usecase
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
-	"strings"
 	"testing"
 
 	messages "github.com/cucumber/messages/go/v34"
@@ -64,6 +65,7 @@ func catalogOf(checks map[string]error) *integrationmock.MockBasedSentenceCatalo
 		catalog.On("Check", text).Return(err)
 	}
 	catalog.On("Check", mock.Anything).Return(nil).Maybe()
+	catalog.On("UndefinedTypes", mock.Anything).Return(nil).Maybe()
 	return catalog
 }
 
@@ -72,7 +74,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 	errSecret := errors.New(`{token} "glpat-x": refused`)
 	errDiscoverSecret := errors.New("discovery: read collection /work/glpat-x: no such file")
 	errGroup := fmt.Errorf("%w: scenario is in two groups: a.feature:6: @sauron_group_a and @sauron_group_b", service.ErrGroupTag)
-	approvals := model.FeatureSource{Path: "/work/approvals.feature"}
+	approvals := model.FeatureSource{Path: "/work/smoke/approvals.feature", Project: "smoke"}
 	deploy := model.FeatureSource{Path: "/work/smoke/deploy.feature", Project: "smoke"}
 	secret := model.FeatureSource{Path: "/work/glpat-x/login.feature", Project: "glpat-x"}
 	fourScenarios := func(moon testStep) model.FeatureFile {
@@ -85,6 +87,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 	}
 	tests := []struct {
 		name     string
+		project  string
 		sources  []model.FeatureSource
 		features map[string]model.FeatureFile
 		parseErr map[string]error
@@ -104,7 +107,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 				deploy.Path:    parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "a pipeline", line: 3}}}),
 			},
 			want: &ValidateResult{State: validationOK, Feature: []ValidateFeature{
-				{Path: "approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4},
+				{Path: "smoke/approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4},
 				{Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1},
 			}},
 		},
@@ -114,10 +117,10 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			features: map[string]model.FeatureFile{approvals.Path: fourScenarios(testStep{text: "the moon is full", line: 14})},
 			checks:   map[string]error{"the moon is full": integration.ErrUndefinedStep},
 			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
-				Path: "approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4,
+				Path: "smoke/approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4,
 				Problem: []ValidateProblem{{Type: problemUndefinedStep, Line: 14, Reason: `no sentence matches "the moon is full"`}},
 			}}},
-			wantJSON: `{"state":"INVALID","feature":[{"path":"approvals.feature","name":"Manual approvals","numberOfScenarios":4,"problem":[{"type":"UNDEFINED-STEP","line":14,"reason":"no sentence matches \"the moon is full\""}],"selected":true}]}`,
+			wantJSON: `{"state":"INVALID","feature":[{"path":"smoke/approvals.feature","name":"Manual approvals","numberOfScenarios":4,"problem":[{"type":"UNDEFINED-STEP","line":14,"reason":"no sentence matches \"the moon is full\""}],"selected":true}]}`,
 		},
 		{
 			name:     "an unsupported step",
@@ -199,6 +202,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 		},
 		{
 			name:     "path and reasons are masked",
+			project:  "glpat-x",
 			sources:  []model.FeatureSource{secret},
 			features: map[string]model.FeatureFile{secret.Path: parsedFeature(secret, "Login", testScenario{line: 2, steps: []testStep{{text: `the token "glpat-x"`, line: 3}}})},
 			checks:   map[string]error{`the token "glpat-x"`: errSecret},
@@ -219,8 +223,9 @@ func TestValidateUseCaseExecute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
+			src := folderSource(t, model.Project{Name: cmp.Or(tt.project, "smoke")})
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "collection").Return(tt.sources, tt.discover).Once()
+			discovery.On("Discover", mock.Anything, src).Return(tt.sources, tt.discover).Once()
 			parser := parserOf(tt.sources, tt.features, tt.parseErr)
 			catalog := catalogOf(tt.checks)
 			mask := tt.mask
@@ -229,7 +234,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			}
 
 			// Act
-			got, err := newValidateUseCase(parser, discovery, catalog, mask, config.Configuration{}).Execute(t.Context(), ValidateRequest{Path: "collection"})
+			got, err := newTestValidateUseCase(parser, discovery, catalog, mask, nil).Execute(t.Context(), ValidateRequest{Source: src})
 
 			// Assert
 			discovery.AssertExpectations(t)
@@ -247,7 +252,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, allSelected(tt.want), got)
+			assert.Equal(t, allSelected(tt.want), withoutScenarios(got))
 			if tt.wantJSON != "" {
 				b, err := json.Marshal(got)
 				require.NoError(t, err)
@@ -255,6 +260,20 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A source over a fresh folder read as project.
+func folderSource(t *testing.T, project model.Project) *service.ProjectSource {
+	t.Helper()
+	root, err := os.OpenRoot(t.TempDir())
+	require.NoError(t, err)
+	src := service.NewProjectSource(project, root, nil)
+	t.Cleanup(func() { _ = src.Close() })
+	return src
+}
+
+func newTestValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.SentenceCatalog, mask *config.SecretMask, resolver service.ProjectResolver) appusecase.UseCase[ValidateRequest, *ValidateResult] {
+	return newValidateUseCase(validateUseCaseParams{Parser: parser, Discovery: discovery, Catalog: catalog, Mask: mask, Resolver: resolver})
 }
 
 func TestValidateResultValid(t *testing.T) {
@@ -288,12 +307,13 @@ func TestValidateUseCaseEndedContextIsNoPathError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
+			src := folderSource(t, model.Project{Name: "smoke"})
 			discovery := &servicemock.MockBasedDiscoveryService{}
-			discovery.On("Discover", mock.Anything, (*os.Root)(nil), "collection").Return(nil, fmt.Errorf("discovery: %w", tt.cause)).Once()
-			uc := newValidateUseCase(parserOf(nil, nil, nil), discovery, catalogOf(nil), new(config.SecretMask), config.Configuration{})
+			discovery.On("Discover", mock.Anything, src).Return(nil, fmt.Errorf("discovery: %w", tt.cause)).Once()
+			uc := newTestValidateUseCase(parserOf(nil, nil, nil), discovery, catalogOf(nil), new(config.SecretMask), nil)
 
 			// Act
-			got, err := uc.Execute(t.Context(), ValidateRequest{Path: "collection"})
+			got, err := uc.Execute(t.Context(), ValidateRequest{Source: src})
 
 			// Assert
 			assert.Nil(t, got)
@@ -304,200 +324,269 @@ func TestValidateUseCaseEndedContextIsNoPathError(t *testing.T) {
 	}
 }
 
-func TestValidateUseCaseResolvesTheCollection(t *testing.T) {
+func TestValidateUseCaseOpensTheAPIsProject(t *testing.T) {
 	tests := []struct {
 		name       string
-		collection string
-		wantPath   string
+		project    string
+		open       error
+		wantKind   appusecase.ErrorKind
+		wantCode   string
 		wantDetail []appusecase.FieldError
 	}{
-		{name: "a collection of the work directory", collection: "features", wantPath: "features"},
-		{name: "a name that leaves the work directory", collection: "..", wantDetail: []appusecase.FieldError{{Field: "project", Code: appusecase.CodeInvalidRequest, Reason: reasonCollectionNotAName}}},
-		{name: "a collection the work directory does not hold", collection: "smoke", wantDetail: []appusecase.FieldError{{Field: "project", Code: appusecase.CodePathNotFound, Reason: reasonCollectionNotFound}}},
+		{name: "opened at the commit, its paths file names, then closed", project: "smoke"},
+		{name: "no name", project: "", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest,
+			wantDetail: []appusecase.FieldError{{Field: "project", Code: appusecase.CodeInvalidRequest, Reason: "is required"}}},
+		{name: "a name that is a path", project: "..", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest,
+			wantDetail: []appusecase.FieldError{{Field: "project", Code: appusecase.CodeInvalidRequest, Reason: reasonProjectNotAName}}},
+		{name: "a project home does not hold", project: "smoke", open: service.ErrProjectNotFound, wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest,
+			wantDetail: []appusecase.FieldError{{Field: "project", Code: appusecase.CodePathNotFound, Reason: reasonProjectNotFound}}},
+		{name: "a moved clone", project: "smoke", open: service.ErrCommitChanged, wantKind: appusecase.ErrorKindConflict, wantCode: appusecase.CodeCommitChanged},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			workDirectory := newWorkDirectory(t)
-			discovery := &servicemock.MockBasedDiscoveryService{}
-			if tt.wantPath != "" {
-				discovery.On("Discover", mock.Anything, mock.MatchedBy(func(root *os.Root) bool { return root != nil && root.Name() == workDirectory }), filepath.Join(workDirectory, tt.wantPath)).Return(nil, nil).Once()
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"smoke/deploy.feature": "Feature: Deploy\n  Scenario: S\n    Given a\n"})
+			root, err := os.OpenRoot(filepath.Join(dir, "smoke"))
+			require.NoError(t, err)
+			src := service.NewProjectSource(model.Project{Name: "smoke"}, root, nil)
+			resolver := &servicemock.MockBasedProjectResolver{}
+			resolver.On("Open", mock.Anything, "smoke", testCommit).Return(src, tt.open).Maybe()
+			if tt.open != nil {
+				resolver.ExpectedCalls[0].ReturnArguments = mock.Arguments{nil, tt.open}
 			}
-			uc := newValidateUseCase(parserOf(nil, nil, nil), discovery, catalogOf(nil), new(config.SecretMask), config.Configuration{Web: config.Web{WorkDirectory: workDirectory}})
+			discovery, parser := featureServices(t)
 
 			// Act
-			got, err := uc.Execute(t.Context(), ValidateRequest{Project: tt.collection})
+			got, err := newTestValidateUseCase(parser, discovery, catalogOf(nil), new(config.SecretMask), resolver).Execute(t.Context(), ValidateRequest{Project: tt.project, Commit: testCommit})
 
 			// Assert
-			discovery.AssertExpectations(t)
-			if tt.wantDetail == nil {
-				require.NoError(t, err)
-				assert.True(t, got.Valid())
+			if tt.wantCode != "" {
+				assert.Nil(t, got)
+				e := requireRefusal(t, err, tt.wantKind)
+				assert.Equal(t, tt.wantCode, e.Code)
+				assert.Equal(t, tt.wantDetail, e.Detail)
 				return
 			}
-			assert.Nil(t, got)
-			var e *appusecase.Error
-			require.ErrorAs(t, err, &e)
-			assert.Equal(t, appusecase.ErrorKindInvalid, e.Kind)
-			assert.Equal(t, appusecase.CodeInvalidRequest, e.Code)
-			assert.Equal(t, validateRefused, e.Reason)
-			assert.Equal(t, tt.wantDetail, e.Detail)
+			require.NoError(t, err)
+			assert.Equal(t, &ValidateResult{State: validationOK, Feature: []ValidateFeature{{
+				Path: "deploy.feature", Name: "Deploy", NumberOfScenarios: 1, Selected: true, Scenario: []ValidateScenario{{Name: "S", Line: 2}},
+			}}}, got)
+			assert.True(t, closedSource(src))
 		})
 	}
 }
 
-func TestValidateUseCaseReportsTheParametersFile(t *testing.T) {
-	const header = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Parameters\n"
-	invalid := func(reasons ...string) []ValidateProblem {
-		problems := make([]ValidateProblem, 0, len(reasons))
-		for _, r := range reasons {
-			problems = append(problems, ValidateProblem{Type: problemInvalidParams, Reason: r})
-		}
-		return problems
+func TestValidateUseCaseChecksTheSelectedFilesOnly(t *testing.T) {
+	files := map[string]string{
+		"smoke/a.feature": "Feature: A\n  Scenario: Deploy\n    Given a\n  Scenario: Rollback\n    Given a\n  Scenario: Deploy\n    Given a\n",
+		"smoke/b.feature": "Feature: B\n  Scenario: Other\n    Given the moon is full\n",
+		"smoke/c.feature": "Feature: C\n  Scenario: S\n    Given a\n    this line is not a step\n",
 	}
+	undefined := []ValidateProblem{{Type: problemUndefinedStep, Line: 3, Reason: `no sentence matches "the moon is full"`}}
 	tests := []struct {
-		name        string
-		files       map[string]string
-		wantPath    string
-		wantProblem []ValidateProblem
+		name         string
+		scenario     []string
+		wantState    string
+		wantSelected []bool
+		wantDetail   []appusecase.FieldError
 	}{
+		{name: "none: every file, every problem", wantState: validationInvalid, wantSelected: []bool{true, true, true}},
+		{name: "a scenario by name: the others' problems are notices", scenario: []string{"a.feature:Deploy"}, wantState: validationOK, wantSelected: []bool{true, false, false}},
+		{name: "a whole file with a problem", scenario: []string{"b.feature"}, wantState: validationInvalid, wantSelected: []bool{false, true, false}},
+		{name: "a file that does not parse, selected", scenario: []string{"c.feature"}, wantState: validationInvalid, wantSelected: []bool{false, false, true}},
 		{
-			name:     "a YAML file with no problem",
-			files:    map[string]string{"parameters.yaml": header + "spec:\n  env: {type: string, enum: [dev, prod], default: dev}\n  replicas: {$ref: replicas, default: 2, description: Pods.}\n"},
-			wantPath: "parameters.yaml",
+			name: "entries naming no file or no scenario are refused", scenario: []string{"a.feature:Upgrade", "d.feature"},
+			wantDetail: []appusecase.FieldError{
+				{Field: "scenario", Code: appusecase.CodeInvalidRequest, Reason: `"a.feature:Upgrade": no scenario named "Upgrade" in a.feature`},
+				{Field: "scenario", Code: appusecase.CodeInvalidRequest, Reason: `"d.feature": no feature file d.feature in the project`},
+			},
 		},
 		{
-			name:     "a JSON file with no problem",
-			files:    map[string]string{"parameters.json": `{"apiVersion": "sauron.raitonbl.github.io/v1alpha1", "kind": "Parameters", "spec": {"replicas": {"type": "integer", "maximum": 5, "default": 3}}}`},
-			wantPath: "parameters.json",
-		},
-		{
-			name:        "both files",
-			files:       map[string]string{"parameters.yaml": header, "parameters.json": "{}"},
-			wantPath:    "parameters.yaml",
-			wantProblem: invalid("parameters.yaml and parameters.json both exist: keep one"),
-		},
-		{
-			name:        "not YAML",
-			files:       map[string]string{"parameters.yaml": header + "spec: [\n"},
-			wantPath:    "parameters.yaml",
-			wantProblem: []ValidateProblem{{Type: problemSyntax, Reason: "yaml: line 3: did not find expected node content"}},
-		},
-		{
-			name:        "not JSON",
-			files:       map[string]string{"parameters.json": `{"kind": `},
-			wantPath:    "parameters.json",
-			wantProblem: []ValidateProblem{{Type: problemSyntax, Reason: "unexpected EOF"}},
-		},
-		{
-			name:        "another kind",
-			files:       map[string]string{"parameters.yaml": "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Configuration\n"},
-			wantPath:    "parameters.yaml",
-			wantProblem: invalid("kind \"Configuration\" is not Parameters"),
-		},
-		{
-			name: "every declaration's problem, each once",
-			files: map[string]string{"parameters.yaml": header + `spec:
-  colour: {type: string, color: red}
-  replicas: {type: integer, maxLength: 3}
-  region: {$ref: regions}
-  stage: {$ref: replicas, enum: [a]}
-  size: {type: integer, maximum: 5, default: 9}
-  flag: {type: boolean, default: "yes"}
-  bad-name: {type: string}
-`},
-			wantPath: "parameters.yaml",
-			wantProblem: invalid(
-				`parameter "bad-name": a name holds letters, digits and underscores only, not starting with a digit`,
-				`parameter "colour": unknown keywords color`,
-				`parameter "flag": default: yes: not a boolean`,
-				`parameter "region": $ref "regions" names no type of the configuration's types`,
-				`parameter "replicas": maxLength applies only to a string`,
-				`parameter "size": default: 9: greater than 5`,
-				`parameter "stage": $ref takes only default and description beside it, not enum`,
-			),
-		},
-		{
-			name:        "a keyword written in another case",
-			files:       map[string]string{"parameters.yaml": header + "spec:\n  name: {type: string, maxlength: 3}\n"},
-			wantPath:    "parameters.yaml",
-			wantProblem: invalid(`parameter "name": unknown keywords maxlength`),
-		},
-		{
-			name:        "a value of another type than its keyword's",
-			files:       map[string]string{"parameters.yaml": header + "spec:\n  name: {type: string, maxLength: \"3\"}\n"},
-			wantPath:    "parameters.yaml",
-			wantProblem: invalid("parameter \"name\": decode: decoding failed due to the following error(s):\n\n'maxLength' expected type 'int', got unconvertible type 'string'"),
-		},
-		{
-			name:        "a declaration with no value",
-			files:       map[string]string{"parameters.yaml": header + "spec:\n  name:\n"},
-			wantPath:    "parameters.yaml",
-			wantProblem: invalid("name has no value"),
-		},
-		{
-			name:        "over 1 MiB",
-			files:       map[string]string{"parameters.yaml": header + "# " + strings.Repeat("a", 1<<20)},
-			wantPath:    "parameters.yaml",
-			wantProblem: invalid("the file is larger than 1 MiB"),
+			name: "a malformed entry is refused", scenario: []string{"a.txt"},
+			wantDetail: []appusecase.FieldError{{Field: "scenario", Code: appusecase.CodeInvalidRequest, Reason: `"a.txt": neither <file>.feature nor <file>.feature:<scenario name>`}},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := t.TempDir()
-			files := map[string]string{"suite/deploy.feature": "Feature: Deploy\n  Scenario: S\n    Given a\n"}
-			for name, content := range tt.files {
-				files["suite/"+name] = content
-			}
 			writeFiles(t, dir, files)
-			cfg := config.Configuration{Web: config.Web{WorkDirectory: dir}, Types: map[string]config.Type{"replicas": {Type: config.TypeInteger, Minimum: new(1.0)}}}
+			root, err := os.OpenRoot(filepath.Join(dir, "smoke"))
+			require.NoError(t, err)
+			src := service.NewProjectSource(model.Project{Name: "smoke"}, root, nil)
+			t.Cleanup(func() { _ = src.Close() })
 			discovery, parser := featureServices(t)
+			catalog := catalogOf(map[string]error{"the moon is full": integration.ErrUndefinedStep})
 
 			// Act
-			got, err := newValidateUseCase(parser, discovery, catalogOf(nil), new(config.SecretMask), cfg).Execute(t.Context(), ValidateRequest{Project: "suite"})
+			got, err := newTestValidateUseCase(parser, discovery, catalog, new(config.SecretMask), nil).Execute(t.Context(), ValidateRequest{Source: src, Scenario: tt.scenario})
 
 			// Assert
+			if tt.wantDetail != nil {
+				assert.Nil(t, got)
+				e := requireRefusal(t, err, appusecase.ErrorKindInvalid)
+				assert.Equal(t, tt.wantDetail, e.Detail)
+				return
+			}
 			require.NoError(t, err)
-			require.Len(t, got.Feature, 2)
-			assert.Equal(t, ValidateFeature{Path: tt.wantPath, Problem: tt.wantProblem, Selected: true}, got.Feature[1])
-			assert.Equal(t, len(tt.wantProblem) == 0, got.Valid())
+			assert.Equal(t, tt.wantState, got.State)
+			require.Len(t, got.Feature, 3)
+			var selected []bool
+			for _, f := range got.Feature {
+				selected = append(selected, f.Selected)
+			}
+			assert.Equal(t, tt.wantSelected, selected)
+			assert.Equal(t, "smoke/a.feature", got.Feature[0].Path)
+			assert.Equal(t, []ValidateScenario{{Name: "Deploy", Line: 2}, {Name: "Rollback", Line: 4}}, got.Feature[0].Scenario)
+			assert.Equal(t, undefined, got.Feature[1].Problem)
+			assert.NotEmpty(t, got.Feature[2].Problem)
 		})
 	}
 }
 
-func TestValidateUseCaseReportsAParametersFileOutOfTheCollection(t *testing.T) {
-	// Arrange
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
-		"suite/deploy.feature": "Feature: Deploy\n  Scenario: S\n    Given a\n",
-		"other.yaml":           "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Parameters\n",
-	})
-	require.NoError(t, os.Symlink(filepath.Join(dir, "other.yaml"), filepath.Join(dir, "suite", "parameters.yaml")))
-	discovery, parser := featureServices(t)
+func TestValidateUseCaseReportsTheIndexAndTheValues(t *testing.T) {
+	replicas := map[string]config.Parameter{"replicas": {Type: config.Type{Type: config.TypeInteger, Maximum: new(5.0)}}}
+	tests := []struct {
+		name    string
+		project model.Project
+		want    []ValidateFeature
+	}{
+		{name: "no index: a feature file's run", project: model.Project{}, want: []ValidateFeature{}},
+		{
+			name:    "an index and a values file with no problem",
+			project: model.Project{Name: "smoke", IndexFile: "index.yaml", ValuesFile: "values.json", Parameters: replicas, Values: map[string]string{"replicas": "3"}},
+			want:    []ValidateFeature{{Path: "smoke/index.yaml", Selected: true}, {Path: "smoke/values.json", Selected: true}},
+		},
+		{
+			name: "an index's problems, a syntax error apart",
+			project: model.Project{Name: "smoke", IndexFile: "index.yaml", Problems: map[string]error{
+				"index.yaml": errors.Join(errors.New(`parameter "a": unknown keywords color`), errors.New(`parameter "b": default: x: not an integer`)),
+			}},
+			want: []ValidateFeature{{Path: "smoke/index.yaml", Selected: true, Problem: []ValidateProblem{
+				{Type: problemInvalidIndex, Reason: `parameter "a": unknown keywords color`},
+				{Type: problemInvalidIndex, Reason: `parameter "b": default: x: not an integer`},
+			}}},
+		},
+		{
+			name:    "an index that is not YAML",
+			project: model.Project{Name: "smoke", IndexFile: "index.yaml", Problems: map[string]error{"index.yaml": &config.SyntaxError{Err: errors.New("yaml: line 3")}}},
+			want:    []ValidateFeature{{Path: "smoke/index.yaml", Selected: true, Problem: []ValidateProblem{{Type: problemSyntax, Reason: (&config.SyntaxError{Err: errors.New("yaml: line 3")}).Error()}}}},
+		},
+		{
+			name:    "a value its parameter's schema refuses",
+			project: model.Project{Name: "smoke", ValuesFile: "values.yaml", Parameters: replicas, Values: map[string]string{"replicas": "9", "other": "x"}},
+			want: []ValidateFeature{{Path: "smoke/values.yaml", Selected: true, Problem: []ValidateProblem{
+				{Type: problemInvalidValues, Reason: `parameter "replicas": greater than 5`},
+			}}},
+		},
+		{
+			name:    "a values file's problem",
+			project: model.Project{Name: "smoke", ValuesFile: "values.yaml", Problems: map[string]error{"values.yaml": errors.New("spec: not a map")}},
+			want:    []ValidateFeature{{Path: "smoke/values.yaml", Selected: true, Problem: []ValidateProblem{{Type: problemInvalidValues, Reason: "spec: not a map"}}}},
+		},
+		{
+			name:    "both index files",
+			project: model.Project{Name: "smoke", IndexFile: "index.json", Problems: map[string]error{"index.yaml": errors.New("index.json and index.yaml both exist: keep one")}},
+			want: []ValidateFeature{
+				{Path: "smoke/index.json", Selected: true},
+				{Path: "smoke/index.yaml", Selected: true, Problem: []ValidateProblem{{Type: problemInvalidIndex, Reason: "index.json and index.yaml both exist: keep one"}}},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"smoke/deploy.feature": "Feature: Deploy\n  Scenario: S\n    Given a\n"})
+			root, err := os.OpenRoot(filepath.Join(dir, "smoke"))
+			require.NoError(t, err)
+			src := service.NewProjectSource(tt.project, root, nil)
+			t.Cleanup(func() { _ = src.Close() })
+			discovery, parser := featureServices(t)
 
-	// Act
-	got, err := newValidateUseCase(parser, discovery, catalogOf(nil), new(config.SecretMask), config.Configuration{}).Execute(t.Context(), ValidateRequest{Path: filepath.Join(dir, "suite")})
+			// Act
+			got, err := newTestValidateUseCase(parser, discovery, catalogOf(nil), new(config.SecretMask), nil).Execute(t.Context(), ValidateRequest{Source: src})
 
-	// Assert
-	require.NoError(t, err)
-	require.Len(t, got.Feature, 2)
-	assert.Equal(t, ValidateFeature{Path: "suite/parameters.yaml", Problem: []ValidateProblem{{Type: problemInvalidParams, Reason: "cannot be opened inside the collection"}}, Selected: true}, got.Feature[1])
+			// Assert
+			require.NoError(t, err)
+			require.Len(t, got.Feature, 1+len(tt.want))
+			assert.Equal(t, tt.want, got.Feature[1:])
+			valid := !slices.ContainsFunc(tt.want, func(f ValidateFeature) bool { return len(f.Problem) > 0 })
+			assert.Equal(t, valid, got.Valid())
+		})
+	}
 }
 
-func TestValidateUseCaseReadsNoParametersFileForAFeatureFile(t *testing.T) {
-	// Arrange
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"deploy.feature": "Feature: Deploy\n  Scenario: S\n    Given a\n", "parameters.yaml": "not: a parameters file\n"})
-	discovery, parser := featureServices(t)
+// Every scenario deselected but a.feature's, which holds no problem: an undefined type still fails the project.
+func TestValidateUseCaseFailsAProjectWithAnUndefinedType(t *testing.T) {
+	types := map[string]config.Type{"stage": {Type: config.TypeString}}
+	tagged := []integration.UndefinedType{{Sentence: "a release {version}", Type: "version"}, {Sentence: "a deploy to {region}", Type: "region"}}
+	// In the catalog's order.
+	reasons := []ValidateProblem{
+		{Type: problemInvalidIndex, Reason: `sentence "a release {version}" names {version}, a type neither the project nor the configuration defines`},
+		{Type: problemInvalidIndex, Reason: `sentence "a deploy to {region}" names {region}, a type neither the project nor the configuration defines`},
+	}
+	tests := []struct {
+		name      string
+		project   model.Project
+		undefined []integration.UndefinedType
+		want      []ValidateFeature
+	}{
+		{name: "every type defined", project: model.Project{Name: "smoke", IndexFile: "index.yaml", Types: types}, want: []ValidateFeature{{Path: "smoke/index.yaml", Selected: true}}},
+		{
+			name: "on the project's index", project: model.Project{Name: "smoke", IndexFile: "index.json", Types: types}, undefined: tagged,
+			want: []ValidateFeature{{Path: "smoke/index.json", Selected: true, Problem: reasons}},
+		},
+		{
+			name: "on index.yaml when the project has no index", project: model.Project{Name: "smoke"}, undefined: tagged[:1],
+			want: []ValidateFeature{{Path: "smoke/index.yaml", Selected: true, Problem: reasons[:1]}},
+		},
+		{
+			name: "beside the index's own problems", undefined: tagged[:1],
+			project: model.Project{Name: "smoke", IndexFile: "index.yaml", Problems: map[string]error{"index.yaml": errors.New(`parameter "a": unknown keywords color`)}},
+			want: []ValidateFeature{{Path: "smoke/index.yaml", Selected: true, Problem: []ValidateProblem{
+				{Type: problemInvalidIndex, Reason: `parameter "a": unknown keywords color`}, reasons[0],
+			}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{
+				"smoke/a.feature": "Feature: A\n  Scenario: S\n    Given a\n",
+				"smoke/b.feature": "Feature: B\n  Scenario: S\n    Given the moon is full\n",
+			})
+			root, err := os.OpenRoot(filepath.Join(dir, "smoke"))
+			require.NoError(t, err)
+			src := service.NewProjectSource(tt.project, root, nil)
+			t.Cleanup(func() { _ = src.Close() })
+			discovery, parser := featureServices(t)
+			catalog := &integrationmock.MockBasedSentenceCatalog{}
+			catalog.On("UndefinedTypes", tt.project.Types).Return(tt.undefined).Once()
+			catalog.On("Check", "the moon is full").Return(integration.ErrUndefinedStep)
+			catalog.On("Check", mock.Anything).Return(nil)
 
-	// Act
-	got, err := newValidateUseCase(parser, discovery, catalogOf(nil), new(config.SecretMask), config.Configuration{}).Execute(t.Context(), ValidateRequest{Path: filepath.Join(dir, "deploy.feature")})
+			// Act
+			got, err := newTestValidateUseCase(parser, discovery, catalog, new(config.SecretMask), nil).Execute(t.Context(), ValidateRequest{Source: src, Scenario: []string{"a.feature"}})
 
-	// Assert
-	require.NoError(t, err)
-	assert.True(t, got.Valid())
-	assert.Len(t, got.Feature, 1)
+			// Assert
+			require.NoError(t, err)
+			catalog.AssertExpectations(t)
+			require.Len(t, got.Feature, 2+len(tt.want))
+			assert.Equal(t, tt.want, got.Feature[2:])
+			assert.Equal(t, len(tt.undefined) == 0, got.Valid())
+		})
+	}
+}
+
+// The scope tree is left to the tests of the selection.
+func withoutScenarios(got *ValidateResult) *ValidateResult {
+	for i := range got.Feature {
+		got.Feature[i].Scenario = nil
+	}
+	return got
 }
 
 // Marks every feature of want selected, as a validation without a selection reports it.

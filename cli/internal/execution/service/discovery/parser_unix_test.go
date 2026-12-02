@@ -29,6 +29,7 @@ func TestFeatureParserDoesNotWaitForAFIFOWriter(t *testing.T) {
 	}{
 		{name: "by its path", src: model.FeatureSource{Path: path}},
 		{name: "through a root", src: model.FeatureSource{Path: path, Root: root}},
+		{name: "through a root, by its name whatever the path's folder", src: model.FeatureSource{Path: filepath.Join("elsewhere", "pipe.feature"), Root: root}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -8,9 +8,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/project/model"
 )
 
-// shortcut: the contract's stubs fail with it until the projects are implemented.
-var errNotImplemented = errors.New("project: not implemented")
-
 // Console calls it from another module, so it is an interface.
 type ProjectService interface {
 	// Every project, by name. Description and tags of a local project are read live from its index.
@@ -44,4 +41,8 @@ var (
 	ErrNameTaken    = errors.New("project: name taken")
 	ErrNotGit       = errors.New("project: not a Git project")
 	ErrFileTooLarge = errors.New("project: the file is larger than 1 MiB")
+	// Add's or UpdateRef's sub-path is not a folder at the ref.
+	ErrSubPathNotFound = errors.New("project: the sub-path is not a folder at the ref")
+	// The file exists but cannot be opened inside the project, as a link that leads out of it.
+	ErrFileUnreadable = errors.New("project: the file cannot be opened inside the project")
 )

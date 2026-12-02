@@ -10,8 +10,6 @@ import { cancellingText, countsText, plural } from "./format";
 
 export type ExecutionAction = "stop" | "remove";
 
-const ACTIVE: ReadonlySet<ExecutionState> = new Set(["STARTING", "RUNNING", "CANCELLING"]);
-
 export function displayName(execution: Execution): string {
   return execution.name === "" ? execution.id : execution.name;
 }
@@ -24,24 +22,18 @@ export function executionActions(state: ExecutionState): readonly ExecutionActio
   return isFinished(state) ? ["remove"] : [];
 }
 
+// What an execution was given to run: every scenario, or the entries it was given.
+export function scopeText(execution: Execution): string {
+  const entries = execution.scenario.length;
+  return entries === 0
+    ? "Every scenario"
+    : `${plural(entries, "selection", "selections")}: ${execution.scenario.join(", ")}`;
+}
+
 export function executionCountsText(execution: Execution): string {
   return execution.state === "CANCELLING"
     ? cancellingText(execution.scenarioCount)
     : countsText(execution.scenarioCount);
-}
-
-export function homeHeading(executions: readonly Execution[]): { title: string; line: string } {
-  const running = executions.filter((e) => ACTIVE.has(e.state)).length;
-  return {
-    title:
-      running === 0
-        ? "No executions running"
-        : `${plural(running, "execution", "executions")} running`,
-    line:
-      executions.length === 0
-        ? "Nothing has run yet. Start one with New."
-        : `${executions.length} in total. Open one to watch it live.`,
-  };
 }
 
 const COUNTED: ReadonlySet<ScenarioState> = new Set([
@@ -84,8 +76,4 @@ export const LIVE_COUNTERS: readonly ScenarioState[] = [
 
 export function featureName(feature: Feature): string {
   return feature.name ?? feature.path;
-}
-
-export function reportStatus(state: ExecutionState): string {
-  return isFinished(state) ? "The report is complete." : "The report is still being written.";
 }

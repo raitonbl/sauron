@@ -7,6 +7,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	"github.com/raitonbl/sauron/cli/internal/project/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/project/service/mock"
@@ -25,6 +26,7 @@ func TestNewFxOption(t *testing.T) {
 		Browse appusecase.UseCase[BrowseRepositoryRequest, *BrowseRepositoryResult]
 	}
 	app := fxtest.New(t,
+		fx.Supply(&config.SecretMask{}),
 		fx.Provide(func() service.ProjectService { return &servicemock.MockBasedProjectService{} }),
 		NewFxOption(), fx.Populate(&graph))
 

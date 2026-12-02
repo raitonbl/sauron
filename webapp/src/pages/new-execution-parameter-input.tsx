@@ -1,10 +1,10 @@
 import type { JSX } from "react";
-import type { CollectionParameter, ParameterSchema } from "../api/types";
+import type { ParameterSchema, ProjectParameter } from "../api/types";
 import { parameterText } from "../lib/parameter-schema";
 import type { FieldInputProps } from "./new-execution-field";
 
 interface NewExecutionParameterInputProps {
-  parameter: CollectionParameter;
+  parameter: ProjectParameter;
   field: FieldInputProps;
   value: string;
   onChange: (value: string) => void;

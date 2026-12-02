@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"path/filepath"
+	"slices"
 
 	"github.com/alitto/pond/v2"
+	messages "github.com/cucumber/messages/go/v34"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
 	"go.uber.org/zap"
@@ -55,14 +57,7 @@ func newPlanRunner(in struct {
 }
 
 func (s *planRunner) Run(ctx context.Context, plan service.RunPlan) (err error) {
-	var root *os.Root
-	if plan.WorkDirectory != "" {
-		if root, err = os.OpenRoot(plan.WorkDirectory); err != nil {
-			return fmt.Errorf("runner: %w", err)
-		}
-		defer func() { err = errors.Join(err, root.Close()) }()
-	}
-	suites, err := s.loadSuitePlan(ctx, root, plan.Path)
+	suites, err := s.loadSuitePlan(ctx, plan)
 	if err != nil {
 		return err
 	}
@@ -75,15 +70,23 @@ func (s *planRunner) Run(ctx context.Context, plan service.RunPlan) (err error) 
 	return r.execute(ctx)
 }
 
-// A file that cannot be read fails the run before a group error does.
-func (s *planRunner) loadSuitePlan(ctx context.Context, root *os.Root, path string) (suitePlan, error) {
-	sources, err := s.discovery.Discover(ctx, root, path)
+// A file that cannot be read fails the run before a group error does. A file the selection does not name is never
+// parsed, and only the selected scenarios of the others are kept.
+func (s *planRunner) loadSuitePlan(ctx context.Context, plan service.RunPlan) (suitePlan, error) {
+	if plan.Source == nil {
+		return suitePlan{}, errNoSource
+	}
+	sources, err := s.discovery.Discover(ctx, plan.Source)
 	if err != nil {
 		return suitePlan{}, fmt.Errorf("runner: %w", err)
 	}
 	features := make([]model.FeatureFile, 0, len(sources))
 	var groupErr error
 	for _, src := range sources {
+		file := filepath.Base(src.Path)
+		if !plan.Selection.SelectsFile(file) {
+			continue
+		}
 		feature, err := s.parser.Parse(ctx, src)
 		switch {
 		case err == nil:
@@ -92,6 +95,7 @@ func (s *planRunner) loadSuitePlan(ctx context.Context, root *os.Root, path stri
 		case groupErr == nil:
 			groupErr = s.firstJoinedError(err)
 		}
+		feature.Pickles = slices.DeleteFunc(feature.Pickles, func(p *messages.Pickle) bool { return !plan.Selection.Selects(file, p.Name) })
 		features = append(features, feature)
 	}
 	if groupErr != nil {

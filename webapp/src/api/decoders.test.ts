@@ -1,26 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Glob } from "bun";
-import { arr, type Decoder, obj, str } from "./decode";
+import { arr, type Decoder, obj, opt, str } from "./decode";
 import {
   decodeApiErrorBody,
-  decodeCollection,
-  decodeCollectionParameter,
   decodeEntry,
   decodeEventEnvelope,
   decodeExecution,
   decodeExecutionCreate,
   decodeFeature,
+  decodeFetchResult,
   decodeInfo,
   decodeLogEntry,
   decodePlugin,
+  decodeProject,
+  decodeProjectItem,
+  decodeProjectParameterList,
+  decodeRepositoryTree,
   decodeScenario,
   decodeScenarioSummary,
   decodeTrace,
   decodeValidation,
   decodeVocabulary,
 } from "./decoders";
-import { EVENT_TYPES } from "./types";
+import { type AddProject, EVENT_TYPES, type ValidateRequest, type Validation } from "./types";
 
 const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
@@ -28,7 +31,7 @@ const ERROR_CODES = [
   "INVALID_REQUEST",
   "INVALID_BODY",
   "PATH_NOT_FOUND",
-  "INVALID_COLLECTION",
+  "INVALID_PROJECT",
   "CONCURRENCY_ABOVE_LIMIT",
   "INVALID_PARAMETER_NAME",
   "ATTRIBUTE_NOT_PATCHABLE",
@@ -38,6 +41,10 @@ const ERROR_CODES = [
   "NOT_FOUND",
   "FILE_TOO_LARGE",
   "EXECUTION_NAME_TAKEN",
+  "PROJECT_NAME_TAKEN",
+  "PROJECT_RUNNING",
+  "COMMIT_CHANGED",
+  "GIT_FAILED",
   "NOT_FINISHED",
   "ALREADY_FINISHED",
   "SHUTTING_DOWN",
@@ -48,12 +55,31 @@ const FIXTURES: [string, Decoder<unknown>][] = [
   ["info.json", decodeInfo],
   ["configuration.json", arr(decodeEntry)],
   ["plugin.json", arr(decodePlugin)],
-  ["collection-list.json", arr(decodeCollection)],
-  ["collection-parameter-list.json", arr(decodeCollectionParameter)],
+  ["project.json", decodeProject],
+  ["project-list.json", arr(decodeProjectItem)],
+  ["project-fetch.json", decodeFetchResult],
+  ["repository-tree.json", decodeRepositoryTree],
+  ["project-parameter-list.json", decodeProjectParameterList],
   ["vocabulary.json", decodeVocabulary],
   ["validation-ok.json", decodeValidation],
   ["validation-invalid.json", decodeValidation],
-  ["validation-request.json", obj<{ collection: string }>({ collection: str })],
+  [
+    "validation-request.json",
+    obj<ValidateRequest>({ project: str, commit: opt(str), scenario: opt(arr(str)) }),
+  ],
+  [
+    "project-add.json",
+    obj<AddProject>({
+      uri: str,
+      ref: str,
+      subPath: opt(str),
+      name: str,
+      description: opt(str),
+      tags: opt(arr(str)),
+    }),
+  ],
+  ["project-update.json", obj<{ ref: string }>({ ref: str })],
+  ["repository-tree-request.json", obj<{ uri: string; ref: string }>({ uri: str, ref: str })],
   ["execution-create.json", decodeExecutionCreate],
   ["execution.json", decodeExecution],
   ["execution-patch.json", obj<{ state: string }>({ state: str })],
@@ -87,7 +113,7 @@ describe("TestFixturesDecode", () => {
 });
 
 describe("TestEveryFixtureIsCovered", () => {
-  test("the files on disk are the table's", async () => {
+  test.each<[string]>([["the files on disk are the table's"]])("%s", async () => {
     // Arrange
     const onDisk = await Array.fromAsync(new Glob("**/*.json").scan({ cwd: GOLDEN }));
 
@@ -100,7 +126,7 @@ describe("TestEveryFixtureIsCovered", () => {
 });
 
 describe("TestDecodeScenarioStep", () => {
-  test("a failed step keeps what was expected and found", async () => {
+  test.each<[string]>([["a failed step keeps what was expected and found"]])("%s", async () => {
     // Arrange
     const json = await fixture("scenario-failed.json");
 
@@ -173,7 +199,7 @@ describe("TestDecodeEntry", () => {
 });
 
 describe("TestDecodeEventEnvelope", () => {
-  test("an unknown eventType throws", () => {
+  test.each<[string]>([["an unknown eventType throws"]])("%s", () => {
     // Arrange
     const input = { eventId: "x", eventTime: "y", eventType: "ExecutionRenameEvent", event: {} };
 
@@ -233,7 +259,7 @@ describe("TestDecodeEventEnvelope", () => {
     },
   );
 
-  test("an event that does not fit its type throws", () => {
+  test.each<[string]>([["an event that does not fit its type throws"]])("%s", () => {
     // Arrange
     const input = {
       eventId: "x",
@@ -303,4 +329,49 @@ describe("TestDecodeStepProgress", () => {
     // Assert
     expect(act).toThrow(want);
   });
+});
+
+describe("TestDecodeProject", () => {
+  test.each([
+    {
+      name: "a kind outside the design",
+      change: { kind: "svn" },
+      want: "value.kind: expected one of",
+    },
+    { name: "tags that are not a list", change: { tags: "a" }, want: "value.tags: expected array" },
+    { name: "no href", change: { href: undefined }, want: "value.href: expected string" },
+  ])("a project with $name throws", async ({ change, want }) => {
+    // Arrange
+    const input = { ...((await fixture("project.json")) as object), ...change };
+
+    // Act
+    const act = (): unknown => decodeProject(input);
+
+    // Assert
+    expect(act).toThrow(want);
+  });
+
+  test.each<[string]>([["a validation keeps whether a file is selected and its scenarios"]])(
+    "%s",
+    () => {
+      // Arrange
+      const input: Validation = {
+        state: "OK",
+        feature: [
+          {
+            path: "a.feature",
+            numberOfScenarios: 1,
+            selected: false,
+            scenario: [{ name: "A", line: 3 }],
+          },
+        ],
+      };
+
+      // Act
+      const got = decodeValidation(input);
+
+      // Assert
+      expect(got).toEqual(input);
+    },
+  );
 });

@@ -2,7 +2,19 @@
   "state": "INVALID",
   "feature": [
     {
-      "path": "gitlab/merge_request.feature",
+      "path": "index.yaml",
+      "numberOfScenarios": 0,
+      "problem": [
+        {
+          "type": "INVALID-INDEX",
+          "line": 4,
+          "reason": "parameters.version: type \"semver\" is not defined"
+        }
+      ],
+      "selected": true
+    },
+    {
+      "path": "merge_request.feature",
       "name": "Merge request pipelines",
       "numberOfScenarios": 7,
       "selected": true
@@ -21,19 +33,19 @@
       "selected": true
     },
     {
-      "path": "release/tags.feature",
+      "path": "tags.feature",
       "name": "Tag releases",
       "numberOfScenarios": 6,
       "selected": true
     },
     {
-      "path": "gitlab/schedules.feature",
+      "path": "schedules.feature",
       "name": "Scheduled pipelines",
       "numberOfScenarios": 5,
       "selected": true
     },
     {
-      "path": "packages/publish.feature",
+      "path": "publish.feature",
       "name": "Package publishing",
       "numberOfScenarios": 5,
       "selected": true

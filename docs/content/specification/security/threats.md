@@ -76,6 +76,13 @@ boundary = "TB-5"
 stride = ["I", "E"]
 status = "accepted-gap"
 elements = ["ctr.cli", "ctr.webapp"]
+
+[[extra.records]]
+id = "THR-011"
+boundary = "TB-4"
+stride = ["I", "E"]
+status = "accepted-gap"
+elements = ["ctr.cli", "ctr.webapp"]
 +++
 
 Each section below is one threat: how it could happen, what is exposed, how it is mitigated and what remains. The [Threat model](@/concepts/threat-model.md) says how to read them, describes the trust boundaries their flows cross, and lists every threat in one table with its boundary, its STRIDE category and its status.
@@ -356,8 +363,8 @@ The web app's API asks for no credential, so any account or program on the compu
 
 ### What is exposed
 
-- **The data:** the executions, their scenarios, logs and traces, the configuration as the web app shows it, the vocabulary, and the collections of the work directory with the text of their feature files, secret values masked.
-- **The actions:** validating and starting an execution, which runs the collection's scenarios against the Git host and the engine with the repository's token and the other credentials of the configuration, and cancelling or removing an execution.
+- **The data:** the executions, their scenarios, logs and traces, the configuration as the web app shows it, the vocabulary, and the projects of Sauron's home with the text of their feature files, their index and their values file, secret values masked.
+- **The actions:** validating and starting an execution, which runs the project's scenarios against the Git host and the engine with the repository's token and the other credentials of the configuration, and cancelling or removing an execution.
 - **To whom:** every account and program on the computer that runs `sauron`.
 
 ### Mitigation
@@ -367,3 +374,25 @@ No control answers this threat. The web app listens on the loopback interface on
 ### What remains
 
 Any account or program on the computer can use the web app as the user who started it, for as long as it runs. Who and what runs on that computer is the user's responsibility. It is accepted for release 1 as a residual risk.
+
+## Git is run against any URI it is given {#thr-011}
+
+A Git project's URI, given to `sauron run --type git` or added in the web app, is passed to the host's git as it is, so it can name anything git accepts: a remote repository, a path on the computer or a transport that runs a program.
+
+### How it could happen
+
+The URI comes from the operator, on the command line, or from any account or program on the computer that can call the {{ <ref id="ctr.webapp" /> }}, which asks for no credential ({{ <ref id="THR-010" /> }}). Sauron applies no scheme allowlist: `file://` and a local path read a repository on the computer, `ssh://` and `https://` reach any host the machine can, and git's `ext::` transport runs the command it names. Sauron refuses only a URI or a ref that starts with `-`, which git would read as an option, and an `http` or `https` URI that carries a user name or a password, so that no credential is written into a URI, an API response or a report. The git it runs is the machine's own, with the machine's credential helpers and SSH configuration, and never prompts.
+
+### What is exposed
+
+- **The data:** the repositories the user's git can read, whatever their host, and the files of a local repository, which Sauron then reads as a project.
+- **The actions:** a clone, a fetch and a checkout into Sauron's home, and, for a transport that runs a program, that program, as the user who runs `sauron`.
+- **To whom:** the operator, and every account and program on the computer that can call the web app.
+
+### Mitigation
+
+No control answers this threat. The choice to accept any URI git takes is the user's, and the refusals above only keep an option or a credential out of the command.
+
+### What remains
+
+Sauron runs git against any URI it is given. Who and what can give one is the same as for the web app ({{ <ref id="THR-010" /> }}). It is accepted for release 1 as a residual risk.

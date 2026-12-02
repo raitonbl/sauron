@@ -56,12 +56,21 @@ func NewParameterTypes(custom map[string]config.Type, opts ...ParameterTypesOpti
 	for _, opt := range opts {
 		opt(byName)
 	}
+	return ParameterTypes{byName: byName}.With(custom)
+}
+
+// A copy of t with custom over its own custom types: a project's types over the configuration's (ADR-0019).
+func (t ParameterTypes) With(custom map[string]config.Type) (ParameterTypes, error) {
+	byName := maps.Clone(t.byName)
 	for _, name := range slices.Sorted(maps.Keys(custom)) {
-		t, err := customType(name, custom[name], byName)
+		if byName[name].Builtin {
+			return ParameterTypes{}, fmt.Errorf("runtime: type %q: {%s} is a built-in placeholder", name, name)
+		}
+		ct, err := customType(name, custom[name], byName)
 		if err != nil {
 			return ParameterTypes{}, err
 		}
-		byName[name] = t
+		byName[name] = ct
 	}
 	return ParameterTypes{byName: byName}, nil
 }
@@ -77,8 +86,11 @@ func (t ParameterTypes) All() []ParameterType {
 func (t ParameterTypes) lookup(p expression.Parameter) (ParameterType, error) {
 	if p.Type == expression.Custom {
 		pt, ok := t.byName[p.Name]
-		if !ok || pt.Builtin {
-			return ParameterType{}, fmt.Errorf("{%s} is not a type the configuration defines", p.Name)
+		switch {
+		case !ok:
+			return ParameterType{}, fmt.Errorf("{%s}%w", p.Name, ErrUndefinedType)
+		case pt.Builtin:
+			return ParameterType{}, fmt.Errorf("{%s} is a built-in placeholder", p.Name)
 		}
 		return pt, nil
 	}
@@ -88,6 +100,9 @@ func (t ParameterTypes) lookup(p expression.Parameter) (ParameterType, error) {
 	}
 	return pt, nil
 }
+
+// Its text follows the placeholder: "{environment} is a type ...".
+var ErrUndefinedType = errors.New(" is a type neither the project nor the configuration defines")
 
 var builtinNameByConfigType = map[string]string{
 	config.TypeString: "string", config.TypeInteger: "int", config.TypeNumber: "float", config.TypeBoolean: "bool",

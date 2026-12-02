@@ -116,25 +116,25 @@ type godogSuiteInput struct {
 	stepless []model.SourcedPickle
 }
 
-// Hands godog only the scenarios that have steps: godog calls the
-// scenario initializer for a stepless one too, then runs none of its hooks.
+// Hands godog only the suite's scenarios that have steps: godog calls the scenario initializer for a stepless one
+// too, then runs none of its hooks, and it would run a scenario the selection left out.
 func newGodogSuiteInput(s suite) (godogSuiteInput, error) {
 	in := godogSuiteInput{sources: make(featureSources, len(s.Features))}
 	for _, f := range s.Features {
 		in.sources[f.Source.Path] = f.Source
-		withSteps := 0
+		kept := map[int64]bool{}
 		for _, pickle := range f.Pickles {
 			if len(pickle.Steps) == 0 {
 				in.stepless = append(in.stepless, model.SourcedPickle{Source: f.Source, Pickle: pickle})
 				continue
 			}
-			withSteps++
+			kept[model.SourcedPickle{Pickle: pickle}.Line()] = true
+			in.scenariosWithSteps++
 		}
-		in.scenariosWithSteps += withSteps
-		if withSteps == 0 {
+		if len(kept) == 0 {
 			continue
 		}
-		contents, err := withoutStepless(f.Contents)
+		contents, err := keepingOnly(f.Contents, kept)
 		if err != nil {
 			return godogSuiteInput{}, fmt.Errorf("%s: %w", f.Source.Path, err)
 		}
@@ -190,33 +190,56 @@ func (emptyFS) Open(name string) (fs.File, error) {
 	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 }
 
-// Blanks each stepless scenario, from its first tag to the line before the next scenario or rule.
+// Keeps the scenarios, and an outline's example rows, whose pickle is at a line of kept. Every other scenario is
+// blanked from its first tag to the line before the next scenario or rule, and every other row is made a comment.
 // Lines keep their numbers, which is how events find their scenario.
-func withoutStepless(contents []byte) ([]byte, error) {
+func keepingOnly(contents []byte, kept map[int64]bool) ([]byte, error) {
 	doc, err := gherkin.ParseGherkinDocument(bytes.NewReader(contents), func() string { return "" })
 	if err != nil {
 		return nil, fmt.Errorf("parse: %w", err)
 	}
-	starts, stepless := startLinesAndSteplessOf(doc)
-	if len(stepless) == 0 {
-		return contents, nil
-	}
+	starts, scenarios := startLinesAndScenariosOf(doc)
 	lines := bytes.Split(contents, []byte("\n"))
-	for _, sc := range stepless {
-		to := int64(len(lines))
-		for _, start := range starts {
-			if start > sc.Location.Line {
-				to = min(to, start-1)
+	for _, sc := range scenarios {
+		rows := exampleRowsOf(sc)
+		keptRows := slices.ContainsFunc(rows, func(row *messages.TableRow) bool { return kept[row.Location.Line] })
+		switch {
+		case len(rows) == 0 && kept[sc.Location.Line]:
+		case keptRows:
+			for _, row := range rows {
+				if !kept[row.Location.Line] {
+					lines[row.Location.Line-1] = []byte("#")
+				}
 			}
-		}
-		for line := startLine(sc.Location, sc.Tags); line <= to; line++ {
-			lines[line-1] = nil
+		default:
+			blankScenario(lines, sc, starts)
 		}
 	}
 	return bytes.Join(lines, []byte("\n")), nil
 }
 
-func startLinesAndSteplessOf(doc *messages.GherkinDocument) (starts []int64, stepless []*messages.Scenario) {
+func exampleRowsOf(sc *messages.Scenario) []*messages.TableRow {
+	var rows []*messages.TableRow
+	for _, examples := range sc.Examples {
+		rows = append(rows, examples.TableBody...)
+	}
+	return rows
+}
+
+// From its first tag to the line before the next scenario or rule.
+func blankScenario(lines [][]byte, sc *messages.Scenario, starts []int64) {
+	to := int64(len(lines))
+	for _, start := range starts {
+		if start > sc.Location.Line {
+			to = min(to, start-1)
+		}
+	}
+	for line := startLine(sc.Location, sc.Tags); line <= to; line++ {
+		lines[line-1] = nil
+	}
+}
+
+func startLinesAndScenariosOf(doc *messages.GherkinDocument) (starts []int64, scenarios []*messages.Scenario) {
 	if doc.Feature == nil {
 		return nil, nil
 	}
@@ -225,9 +248,7 @@ func startLinesAndSteplessOf(doc *messages.GherkinDocument) (starts []int64, ste
 			return
 		}
 		starts = append(starts, startLine(sc.Location, sc.Tags))
-		if len(sc.Steps) == 0 {
-			stepless = append(stepless, sc)
-		}
+		scenarios = append(scenarios, sc)
 	}
 	for _, child := range doc.Feature.Children {
 		add(child.Scenario)
@@ -239,7 +260,7 @@ func startLinesAndSteplessOf(doc *messages.GherkinDocument) (starts []int64, ste
 			add(rc.Scenario)
 		}
 	}
-	return starts, stepless
+	return starts, scenarios
 }
 
 func startLine(keyword *messages.Location, tags []*messages.Tag) int64 {

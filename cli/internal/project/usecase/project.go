@@ -2,12 +2,12 @@ package usecase
 
 import (
 	"errors"
+	"time"
 
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
+	execservice "github.com/raitonbl/sauron/cli/internal/execution/service"
 	"github.com/raitonbl/sauron/cli/internal/project/model"
 )
-
-// shortcut: the contract's stubs fail with it until their use case is implemented.
-var errNotImplemented = errors.New("project: not implemented")
 
 type Project struct {
 	Name string `json:"name"`
@@ -20,6 +20,8 @@ type Project struct {
 	URI              string   `json:"uri,omitempty"`
 	Ref              string   `json:"ref,omitempty"`
 	SubPath          string   `json:"subPath,omitempty"`
+	// The marker's addedAt, a Git project's only: the Settings page's Added row.
+	AddedAt time.Time `json:"addedAt,omitzero"`
 }
 
 // Exported so console builds the same result.
@@ -34,5 +36,21 @@ func NewProject(s model.Summary) Project {
 		URI:              s.URI,
 		Ref:              s.Ref,
 		SubPath:          s.SubPath,
+		AddedAt:          s.AddedAt,
 	}
+}
+
+// The refusal of what a project service refused, shared by the use cases that name a project.
+func projectErrorOf(name string, err error) error {
+	switch {
+	case errors.Is(err, execservice.ErrProjectNotFound):
+		return appusecase.NotFound("project", name)
+	case errors.Is(err, execservice.ErrProjectRunning):
+		return appusecase.Conflict(appusecase.CodeProjectRunning, "an execution of the project runs")
+	case errors.Is(err, execservice.ErrCommitChanged):
+		return appusecase.Conflict(appusecase.CodeCommitChanged, "the project was fetched again: fetch it again")
+	case errors.Is(err, execservice.ErrShuttingDown):
+		return &appusecase.Error{Kind: appusecase.ErrorKindUnavailable, Code: appusecase.CodeShuttingDown, Reason: "the server is shutting down"}
+	}
+	return err
 }

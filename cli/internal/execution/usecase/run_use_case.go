@@ -2,9 +2,11 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/alitto/pond/v2"
 	"go.uber.org/fx"
@@ -16,13 +18,13 @@ import (
 )
 
 type RunRequest struct {
-	// shortcut: Path is read as it is until Source replaces it.
-	Path string
-	// What the run reads, already open: cmd closes it.
+	// What the run reads, already open: cmd closes it, and so does the execution once its run ends.
 	Source *service.ProjectSource
-	// As service.ParseSelection takes them.
+	// As shown and reported: the path or the URI as given.
+	Path string
+	// As model.ParseSelection takes them.
 	Scenario []string
-	// The execution's name; "" names it after the path's last element.
+	// The execution's name; "" names it after the project, else after the path's last element.
 	Name            string
 	ReportDirectory string
 	// Nil means the run never drains.
@@ -37,6 +39,8 @@ type RunResult struct {
 }
 
 const runRefused = "the run cannot start"
+
+var errNoSource = errors.New("run: no project source")
 
 type runUseCase struct {
 	executions          service.ExecutionService
@@ -58,15 +62,24 @@ func newRunUseCase(in runUseCaseParams) appusecase.UseCase[RunRequest, RunResult
 }
 
 // Returns only once the execution has ended, even when ctx ends first: ctx cancels the execution, it does not abandon it.
-// A collection's parameters are checked first, the configuration holding their defaults (CollectionParameterDefaults):
-// a refused one starts no execution.
+// A project's parameters are checked first, the configuration holding their values (model.Project.ParameterValues):
+// a refused one starts no execution. Nothing is kept in Sauron's home: the command line's graph has no store.
 func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (RunResult, error) {
-	if err := u.checkParameters(ctx, req.Path); err != nil {
+	if req.Source == nil {
+		return RunResult{}, errNoSource
+	}
+	if err := u.checkParameters(ctx, req); err != nil {
 		return RunResult{}, err
 	}
 	snapshot, err := u.executions.Schedule(ctx, service.ExecutionSpec{
-		Name:               u.executionName(req),
-		Path:               req.Path,
+		Name:      u.executionName(req),
+		Path:      req.Path,
+		Project:   req.Source.Name,
+		Commit:    req.Source.Commit,
+		Scenarios: req.Scenario,
+		Open: func(context.Context, string) (*service.ProjectSource, error) {
+			return req.Source, nil
+		},
 		ReportDirectory:    req.ReportDirectory,
 		Parameters:         u.cfg.Parameters,
 		MaximumConcurrency: u.cfg.Concurrency,
@@ -95,12 +108,12 @@ func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (RunResult, er
 	return RunResult{ExecutionID: snapshot.ID, FinalState: final.State}, nil
 }
 
-// A feature file's run checks none.
-func (u *runUseCase) checkParameters(ctx context.Context, path string) error {
-	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+// A feature file's run, whose source has no project name, checks none.
+func (u *runUseCase) checkParameters(ctx context.Context, req RunRequest) error {
+	if req.Source.Name == "" {
 		return nil
 	}
-	used, err := u.parameters.Execute(ctx, ListProjectParametersRequest{Path: path, unmasked: true})
+	used, err := u.parameters.Execute(ctx, ListProjectParametersRequest{Source: req.Source, Scenario: req.Scenario, unmasked: true})
 	if err != nil {
 		return err
 	}
@@ -110,16 +123,25 @@ func (u *runUseCase) checkParameters(ctx context.Context, path string) error {
 	return nil
 }
 
-// The request's name, else the last element of its absolute path, so "." names the current folder.
+// The request's name, else the project's, else a Git source's sub-path's or URI's last element (without .git), else
+// the last element of the path's absolute path, so "." names the current folder.
 func (u *runUseCase) executionName(req RunRequest) string {
-	if req.Name != "" {
+	switch {
+	case req.Name != "":
 		return req.Name
+	case req.Source.Name != "":
+		return req.Source.Name
+	case req.Source.SubPath != "":
+		return path.Base(req.Source.SubPath)
+	case req.Source.URI != "":
+		uri := strings.TrimSuffix(strings.TrimRight(req.Source.URI, "/"), ".git")
+		return uri[strings.LastIndexAny(uri, "/:")+1:]
 	}
-	path, err := filepath.Abs(req.Path)
+	abs, err := filepath.Abs(req.Path)
 	if err != nil {
-		path = filepath.Clean(req.Path)
+		abs = filepath.Clean(req.Path)
 	}
-	return filepath.Base(path)
+	return filepath.Base(abs)
 }
 
 func (u *runUseCase) forwardDrainAndCancel(ctx context.Context, id string, drain, done <-chan struct{}) {

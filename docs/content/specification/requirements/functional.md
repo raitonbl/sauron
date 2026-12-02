@@ -271,7 +271,7 @@ then = "it exits non-zero"
 
 [[extra.records.criteria]]
 id = "REQ-F-008.3"
-given = "a collection of two feature files"
+given = "a project of two feature files"
 when = "you run `sauron run` on it"
 then = "the scenarios of both files run"
 
@@ -358,7 +358,7 @@ priority = "should"
 
 [[extra.records.criteria]]
 id = "REQ-F-011.1"
-given = "a collection or a feature file whose files all parse"
+given = "a project or a feature file whose files all parse"
 when = "you run `sauron validate` on it"
 then = "it prints `OK` and exits zero"
 
@@ -388,7 +388,7 @@ then = "it reports `{environment} \"Prod\": does not match ^[a-z]+$`"
 
 [[extra.records.criteria]]
 id = "REQ-F-011.6"
-given = "a collection and a feature file"
+given = "a project and a feature file"
 when = "you run `sauron validate` with both paths"
 then = "it exits non-zero, refusing the second path"
 
@@ -487,9 +487,9 @@ then = "its kind is `ExecutionReport`, its status `finished` and its verdict `fa
 
 [[extra.records.criteria]]
 id = "REQ-F-014.2"
-given = "a feature file or a collection"
+given = "a feature file or a project"
 when = "`sauron run` writes its report"
-then = "each scenario has one folder, `<report-dir>/[<collection>/]<feature>/<scenario>`, with its `overview.yaml` and its `bdd.txt`"
+then = "each scenario has one folder, `<report-dir>/[<project>/]<feature>/<scenario>`, with its `overview.yaml` and its `bdd.txt`"
 
 [[extra.records.criteria]]
 id = "REQ-F-014.3"
@@ -640,9 +640,9 @@ No closed vocabulary covers every team's CI; a plugin adds the checks of one dom
 The exact values are in [Configuration](@/reference/configuration.md#configuration), [The language](@/reference/language.md#the-language), [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md), [Settings schema](@/reference/plugin-contract.md#settings-schema) and [Protocol](@/reference/plugin-contract.md#protocol).
 {% </devlab.details> %}
 
-## Run a feature file or a collection {#req-f-008}
+## Run a feature file or a project {#req-f-008}
 
-When `sauron run <path> [<report-dir>]` is given a feature file or a collection, the CLI shall run its scenarios, show their progress and, without colour, the totals, and exit non-zero when a feature file did not pass.
+When `sauron run <path> [<report-dir>]` is given a feature file or a project, the CLI shall run its scenarios, show their progress and, without colour, the totals, and exit non-zero when a feature file did not pass.
 
 The one command that tests the CI; its exit code lets a pipeline gate on the verdict, and its lines and totals land in CI logs and files.
 
@@ -672,7 +672,7 @@ The exact values are in [Configuration](@/reference/configuration.md#configurati
 
 ## Validate before running {#req-f-011}
 
-When the user runs `sauron validate <path>`, the CLI shall check every feature file of the feature file or collection without credentials, print `OK` or `INVALID` with a line for each problem, and exit non-zero when a file is invalid.
+When the user runs `sauron validate <path>`, the CLI shall check every feature file of the feature file or project without credentials, print `OK` or `INVALID` with a line for each problem, and exit non-zero when a file is invalid.
 
 Operating safely: a mistake in a scenario is found before anything reaches the Git host or the engine, by anyone, with no token.
 

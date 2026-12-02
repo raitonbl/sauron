@@ -195,11 +195,73 @@ func TestNewParameterTypesCustom(t *testing.T) {
 }
 
 func TestNewParameterTypesRefuses(t *testing.T) {
-	// Act
-	_, err := NewParameterTypes(map[string]config.Type{"pause": {Type: "duration"}})
+	tests := []struct {
+		name    string
+		custom  map[string]config.Type
+		wantMsg string
+	}{
+		{name: "a base that is not simple", custom: map[string]config.Type{"pause": {Type: "duration"}}, wantMsg: `runtime: type "pause": "duration" is not string, integer, number or boolean`},
+		{name: "a built-in name", custom: map[string]config.Type{"string": {Type: config.TypeString}}, wantMsg: `runtime: type "string": {string} is a built-in placeholder`},
+		{name: "a block's name", custom: map[string]config.Type{"table": {Type: config.TypeString}}, wantMsg: `runtime: type "table": {table} is a built-in placeholder`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			_, err := NewParameterTypes(tt.custom)
 
-	// Assert
-	assert.EqualError(t, err, `runtime: type "pause": "duration" is not string, integer, number or boolean`)
+			// Assert
+			assert.EqualError(t, err, tt.wantMsg)
+		})
+	}
+}
+
+func TestParameterTypesWith(t *testing.T) {
+	configured := map[string]config.Type{
+		"environment": {Type: config.TypeString, Enum: []any{"dev", "staging", "prod"}},
+		"replicas":    {Type: config.TypeInteger},
+	}
+	tests := []struct {
+		name    string
+		project map[string]config.Type
+		text    string
+		wantMsg string
+	}{
+		{name: "no project type keeps the configuration's", text: "deploy staging with 9"},
+		{name: "a project type wins over the configuration's", project: map[string]config.Type{"replicas": {Type: config.TypeInteger, Maximum: new(5.0)}}, text: "deploy staging with 9", wantMsg: `{replicas} "9": greater than 5`},
+		{name: "a project type the configuration lacks", project: map[string]config.Type{"zone": {Type: config.TypeString}}, text: "deploy staging with 1"},
+		{name: "a built-in name", project: map[string]config.Type{"int": {Type: config.TypeInteger}}, wantMsg: `runtime: type "int": {int} is a built-in placeholder`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			types, err := NewParameterTypes(configured, WithCheck("status", func(any) error { return errBoom }, nil))
+			require.NoError(t, err)
+
+			// Act
+			got, err := types.With(tt.project)
+
+			// Assert
+			if tt.text == "" {
+				assert.EqualError(t, err, tt.wantMsg)
+				return
+			}
+			require.NoError(t, err)
+			d := declare(t, "deploy {environment} with {replicas}", got)
+			captures, ok := d.Match(tt.text)
+			require.True(t, ok)
+			if tt.wantMsg == "" {
+				assert.NoError(t, d.Check(captures))
+			} else {
+				assert.EqualError(t, d.Check(captures), tt.wantMsg)
+			}
+			for name := range tt.project {
+				assert.Contains(t, got.byName, name)
+			}
+			assert.ErrorIs(t, declare(t, "{status}", got).Check([]string{"OK"}), errBoom, "the options stay")
+			_, inOriginal := types.byName["zone"]
+			assert.False(t, inOriginal, "the receiver is left as it was")
+		})
+	}
 }
 
 // The table the web app's checker reads too.

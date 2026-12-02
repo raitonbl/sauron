@@ -99,6 +99,11 @@ type projectItemResponse struct {
 	Href string `json:"href"`
 }
 
+type projectParameterListResponse struct {
+	Parameter []executionusecase.ProjectParameter `json:"parameter"`
+	Type      []executionusecase.ProjectType      `json:"type"`
+}
+
 type scenarioResponse struct {
 	executionusecase.Scenario
 	Href string `json:"href"`

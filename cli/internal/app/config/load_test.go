@@ -364,36 +364,38 @@ func TestLoad(t *testing.T) {
 			},
 		},
 		{
-			name: "the work directory defaults under home",
-			env:  map[string]string{"SAURON_HOME": "/opt/sauron"},
-			want: func(t *testing.T, cfg Configuration) {
-				assert.Equal(t, filepath.Join("/opt/sauron", "collections"), cfg.Web.WorkDirectory)
-			},
+			name:    "a relative home is refused",
+			env:     map[string]string{"SAURON_HOME": "state"},
+			wantMsg: `config: invalid: SAURON_HOME "state": not an absolute path or one under ~/`,
 		},
 		{
-			name: "the work directory under a relative home is made absolute",
-			env:  map[string]string{"SAURON_HOME": "state"},
-			want: func(t *testing.T, cfg Configuration) {
-				wd, err := os.Getwd()
-				require.NoError(t, err)
-				assert.Equal(t, filepath.Join(wd, "state", "collections"), cfg.Web.WorkDirectory)
-			},
-		},
-		{
-			name: "the work directory from the environment, ~ expanded",
-			env:  map[string]string{"SAURON_WEB_WORK_DIRECTORY": "~/suites"},
+			name: "home from the environment, ~ expanded",
+			env:  map[string]string{"SAURON_HOME": "~/sauron-x"},
 			want: func(t *testing.T, cfg Configuration) {
 				user, err := os.UserHomeDir()
 				require.NoError(t, err)
-				assert.Equal(t, filepath.Join(user, "suites"), cfg.Web.WorkDirectory)
+				assert.Equal(t, filepath.Join(user, "sauron-x"), cfg.Home)
 			},
 		},
+		{name: "home is no key", opts: []Option{WithOverrides("home=/srv/x")}, wantMsg: "config: invalid: unknown keys home"},
+		{name: "the work directory is no key", opts: []Option{WithOverrides("web.work_directory=/srv/x")}, wantMsg: "config: invalid: unknown keys web.work_directory"},
 		{
-			name: "the work directory from an override",
-			opts: []Option{WithOverrides("web.work_directory=/srv/collections")},
-			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, "/srv/collections", cfg.Web.WorkDirectory) },
+			name: "the work directory variable is not read",
+			env:  map[string]string{"SAURON_WEB_WORK_DIRECTORY": "/srv/x"},
+			want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 10, cfg.Web.ExecutionCache.NumberOfRecords) },
 		},
-		{name: "a relative work directory", opts: []Option{WithOverrides("web.work_directory=collections")}, wantMsg: `config: invalid: web.work_directory "collections": not an absolute path or one under ~/`},
+		{name: "the execution cache defaults", want: func(t *testing.T, cfg Configuration) {
+			assert.Equal(t, ExecutionCache{NumberOfRecords: 10, MaximumDuration: 72 * time.Hour}, cfg.Web.ExecutionCache)
+		}},
+		{
+			name: "the execution cache from the environment",
+			env:  map[string]string{"SAURON_WEB_EXECUTION_CACHE_NUMBER_OF_RECORDS": "3", "SAURON_WEB_EXECUTION_CACHE_MAXIMUM_DURATION": "1h"},
+			want: func(t *testing.T, cfg Configuration) {
+				assert.Equal(t, ExecutionCache{NumberOfRecords: 3, MaximumDuration: time.Hour}, cfg.Web.ExecutionCache)
+			},
+		},
+		{name: "no record kept", opts: []Option{WithOverrides("web.execution_cache.number_of_records=0")}, wantMsg: "config: invalid: web.execution_cache.number_of_records 0: must be at least 1"},
+		{name: "no duration kept", opts: []Option{WithOverrides("web.execution_cache.maximum_duration=0s")}, wantMsg: "config: invalid: web.execution_cache.maximum_duration 0s: must be positive"},
 		{name: "the web port defaults to 7878", want: func(t *testing.T, cfg Configuration) { assert.Equal(t, 7878, cfg.Web.Port) }},
 		{
 			name: "the web port from the environment",

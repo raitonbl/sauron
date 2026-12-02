@@ -134,6 +134,7 @@ func TestSentenceCatalogCheck(t *testing.T) {
 		{name: "a regular expression that does not compile", cfg: gitCI, text: `job "build" log should match "(unclosed"`, wantMsg: `{regexp} "(unclosed": error parsing regexp`},
 		{name: "a custom value its type refuses", cfg: gitCI, text: "scale to 6", wantMsg: `{replicas} "6": greater than 5`},
 		{name: "a dynamic value is known only when the step runs", cfg: gitCI, text: "scale to {{ .Values.n }}"},
+		{name: "a type only a project defines is left to UndefinedTypes", cfg: gitCI, text: "deploy to prod"},
 		{name: "a step no sentence matches", cfg: gitCI, text: "anything", wantErr: ErrUndefinedStep},
 	}
 	for _, tt := range tests {
@@ -141,7 +142,7 @@ func TestSentenceCatalogCheck(t *testing.T) {
 			// Arrange
 			cfg := tt.cfg
 			cfg.Types = replicas
-			plugin := sourceOf(t, declared(t, typesOf(t, cfg), "deployer", nil, "scale to {replicas}"), nil)
+			plugin := sourceOf(t, declared(t, typesOf(t, cfg), "deployer", nil, "scale to {replicas}", "deploy to {environment}"), nil)
 			c := loaded(t, cfg, coreSource{}, plugin)
 
 			// Act
@@ -156,6 +157,48 @@ func TestSentenceCatalogCheck(t *testing.T) {
 				assert.ErrorIs(t, err, tt.wantErr)
 			}
 			assert.ErrorContains(t, err, tt.wantMsg)
+		})
+	}
+}
+
+func TestSentenceCatalogUndefinedTypes(t *testing.T) {
+	tests := []struct {
+		name  string
+		types map[string]config.Type
+		want  []UndefinedType
+	}{
+		{
+			name: "a project with no types lacks every type the configuration does not define",
+			want: []UndefinedType{
+				{Sentence: "deploy to {environment} in {region}", Type: "environment"},
+				{Sentence: "deploy to {environment} in {region}", Type: "region"},
+				{Sentence: "{environment} mirrors {environment}", Type: "environment"},
+			},
+		},
+		{
+			name:  "a project's type covers the sentences naming it",
+			types: map[string]config.Type{"environment": {Type: config.TypeString}},
+			want:  []UndefinedType{{Sentence: "deploy to {environment} in {region}", Type: "region"}},
+		},
+		{
+			name:  "a project defining every type lacks none",
+			types: map[string]config.Type{"environment": {Type: config.TypeString}, "region": {Type: config.TypeString}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			cfg := gitCI
+			cfg.Types = replicas
+			plugin := sourceOf(t, declared(t, typesOf(t, cfg), "deployer", nil,
+				"scale to {replicas}", "deploy to {environment} in {region}", "{environment} mirrors {environment}"), nil)
+			c := loaded(t, cfg, coreSource{}, plugin)
+
+			// Act
+			got := c.UndefinedTypes(tt.types)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

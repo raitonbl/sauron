@@ -2,7 +2,6 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ApiError } from "../api/client";
-import { arr } from "../api/decode";
 import { decodeApiErrorBody, decodeExecution } from "../api/decoders";
 import type { Execution } from "../api/types";
 import { StopDialog } from "./stop-dialog";
@@ -10,11 +9,7 @@ import { StopDialog } from "./stop-dialog";
 const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
 async function releaseCheck(): Promise<Execution> {
-  const [first] = arr(decodeExecution)(await Bun.file(join(GOLDEN, "execution-list.json")).json());
-  if (first === undefined) {
-    throw new Error("execution-list.json is empty");
-  }
-  return first;
+  return decodeExecution(await Bun.file(join(GOLDEN, "execution.json")).json());
 }
 
 async function apiError(status: number, code: string): Promise<ApiError> {

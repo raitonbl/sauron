@@ -224,7 +224,7 @@ func TestNewMasksSecrets(t *testing.T) {
 				return []string{"run", "--config", cfg, secretDir + "/a.feature", secretDir + "/report"}
 			},
 			wantErr: fs.ErrNotExist,
-			wantMsg: "validate: discovery: stat ***/a.feature: no such file or directory",
+			wantMsg: "project: stat ***/a.feature: no such file or directory",
 		},
 		{
 			name: "validate",
@@ -232,7 +232,7 @@ func TestNewMasksSecrets(t *testing.T) {
 				return []string{"validate", "--config", cfg, secretDir + "/a.feature"}
 			},
 			wantErr: fs.ErrNotExist,
-			wantMsg: "validate: discovery: stat ***/a.feature: no such file or directory",
+			wantMsg: "project: stat ***/a.feature: no such file or directory",
 		},
 		{
 			name: "export vocabulary",
@@ -391,28 +391,28 @@ func TestServerConfig(t *testing.T) {
 	}
 }
 
-func TestServerConfigMakesTheWorkDirectory(t *testing.T) {
+func TestServerConfigMakesHomesFolders(t *testing.T) {
 	tests := []struct {
 		name    string
-		arrange func(t *testing.T, dir string)
+		arrange func(t *testing.T, home string)
 		wantMsg string
 	}{
-		{name: "a missing work directory is made", arrange: func(*testing.T, string) {}},
+		{name: "a missing home is made with its folders", arrange: func(*testing.T, string) {}},
 		{
-			name:    "a work directory that is a file",
-			arrange: func(t *testing.T, dir string) { require.NoError(t, os.WriteFile(dir, nil, 0o600)) },
-			wantMsg: "web.work_directory: the work directory cannot be made: mkdir ",
+			name:    "a home that is a file",
+			arrange: func(t *testing.T, home string) { require.NoError(t, os.WriteFile(home, nil, 0o600)) },
+			wantMsg: "home: ",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			dir := filepath.Join(t.TempDir(), "collections")
-			tt.arrange(t, dir)
-			flags := configFlags{file: writeConfig(t, specLocalRepository), set: []string{"web.work_directory=" + dir}}
+			home := filepath.Join(t.TempDir(), "sauron")
+			tt.arrange(t, home)
+			t.Setenv("SAURON_HOME", home)
 
 			// Act
-			cfg, err := serverConfig(build, flags)
+			cfg, err := serverConfig(build, configFlags{file: writeConfig(t, specLocalRepository)})
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -420,8 +420,9 @@ func TestServerConfigMakesTheWorkDirectory(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, dir, cfg.Web.WorkDirectory)
-			assert.DirExists(t, dir)
+			assert.Equal(t, home, cfg.Home)
+			assert.DirExists(t, filepath.Join(home, "projects"))
+			assert.DirExists(t, filepath.Join(home, "executions"))
 		})
 	}
 }
@@ -678,8 +679,10 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	cfg := writeConfig(t, specLocalRepository)
 	dir := t.TempDir()
-	require.NoError(t, os.Mkdir(filepath.Join(dir, "smoke"), 0o750))
-	feature := filepath.Join(dir, "smoke", "deploy.feature")
+	t.Setenv("SAURON_HOME", dir)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "projects", "smoke"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "projects", "smoke", "index.yaml"), []byte(projectIndex), 0o600))
+	feature := filepath.Join(dir, "projects", "smoke", "deploy.feature")
 	reading, release := make(chan struct{}), make(chan struct{})
 	releaseOnce := sync.OnceFunc(func() { close(release) })
 	// Create validates the file and scans its parameters; the run's read is the third.
@@ -692,7 +695,7 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	stop := make(chan struct{})
 	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, nil))
 	root.SetErr(io.Discard)
-	root.SetArgs([]string{"--config", cfg, "--no-browser", "--set", "web.work_directory=" + dir})
+	root.SetArgs([]string{"--config", cfg, "--no-browser"})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	srv := startServing(t, func(out io.Writer) error {

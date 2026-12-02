@@ -1,14 +1,17 @@
 import { arr, type Decoder } from "./decode";
 import {
   decodeApiErrorBody,
-  decodeCollection,
-  decodeCollectionParameter,
   decodeEntry,
   decodeExecution,
   decodeFeature,
+  decodeFetchResult,
   decodeInfo,
   decodeLogEntry,
   decodePlugin,
+  decodeProject,
+  decodeProjectItem,
+  decodeProjectParameterList,
+  decodeRepositoryTree,
   decodeScenario,
   decodeScenarioSummary,
   decodeTrace,
@@ -16,20 +19,27 @@ import {
   decodeVocabulary,
 } from "./decoders";
 import type {
+  AddProject,
   ApiErrorBody,
-  Collection,
-  CollectionParameter,
   Entry,
   Execution,
   ExecutionCreate,
+  ExecutionState,
   Feature,
+  FetchResult,
   Info,
   LogEntry,
   Plugin,
+  Project,
+  ProjectItem,
+  ProjectParameter,
+  ProjectType,
+  RepositoryTree,
   Scenario,
   ScenarioState,
   ScenarioSummary,
   Trace,
+  ValidateRequest,
   Validation,
   Vocabulary,
 } from "./types";
@@ -72,11 +82,22 @@ export type ApiClient = {
   listPlugins(): Promise<Listed<Plugin>>;
   getVocabulary(): Promise<Vocabulary>;
   getVocabularyText(format: "json" | "yaml"): Promise<string>;
-  listCollections(): Promise<Listed<Collection>>;
-  listCollectionParameters(collection: string): Promise<Listed<CollectionParameter>>;
-  readCollectionFile(collection: string, path: string): Promise<string>;
-  validate(collection: string): Promise<Validation>;
-  listExecutions(): Promise<Listed<Execution>>;
+  listProjects(): Promise<Listed<ProjectItem>>;
+  getProject(name: string): Promise<Project>;
+  addProject(body: AddProject): Promise<Project>;
+  updateProject(name: string, ref: string): Promise<Project>;
+  removeProject(name: string): Promise<void>;
+  // A Git project's clone is fetched at its ref; the commit it answers is the one every later
+  // request of a run names. A local project answers none.
+  fetchProject(name: string): Promise<FetchResult>;
+  listProjectParameters(name: string, query?: SelectionQuery): Promise<ProjectParameters>;
+  readProjectFile(name: string, path: string, commit?: string): Promise<string>;
+  browseRepository(uri: string, ref: string): Promise<RepositoryTree>;
+  validate(body: ValidateRequest): Promise<Validation>;
+  listExecutions(query?: {
+    project?: string;
+    state?: ExecutionState[];
+  }): Promise<Listed<Execution>>;
   createExecution(body: ExecutionCreate): Promise<Execution>;
   getExecution(id: string): Promise<Snapshot<Execution>>;
   cancelExecution(id: string): Promise<Execution>;
@@ -91,16 +112,38 @@ export type ApiClient = {
   getTrace(id: string, scenarioId: string): Promise<Trace>;
 };
 
+// The page of parameters, and every custom type of the project's index (not paged).
+export type ProjectParameters = Listed<ProjectParameter> & { types: ProjectType[] };
+
+// What a run reads: the commit a Git project is pinned at, and the scenarios it was given.
+export interface SelectionQuery {
+  commit?: string | undefined;
+  scenario?: readonly string[];
+}
+
+function project(name: string, ...rest: string[]): string {
+  return [`${BASE}/project`, name, ...rest]
+    .map((s, i) => (i === 0 ? s : encodeURIComponent(s)))
+    .join("/");
+}
+
 function execution(id: string, ...rest: string[]): string {
   return [`${BASE}/execution`, id, ...rest]
     .map((s, i) => (i === 0 ? s : encodeURIComponent(s)))
     .join("/");
 }
 
-function withQuery(path: string, query: Record<string, string | number | undefined>): string {
+function withQuery(
+  path: string,
+  query: Record<string, string | number | readonly string[] | undefined>,
+): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined) {
+    if (Array.isArray(value)) {
+      for (const each of value) {
+        params.append(key, each);
+      }
+    } else if (value !== undefined) {
       params.set(key, String(value));
     }
   }
@@ -183,21 +226,46 @@ export function createApiClient(fetchFn: FetchFn = fetch): ApiClient {
       });
       return response.text();
     },
-    listCollections: () => list(`${BASE}/collection`, decodeCollection),
-    listCollectionParameters: (collection) =>
-      list(
-        `${BASE}/collection/${encodeURIComponent(collection)}/parameter`,
-        decodeCollectionParameter,
-      ),
-    readCollectionFile: async (collection, path) => {
-      const response = await send(
-        withQuery(`${BASE}/collection/${encodeURIComponent(collection)}/file`, { path }),
-      );
+    listProjects: () => list(`${BASE}/project`, decodeProjectItem),
+    getProject: (name) => get(project(name), decodeProject),
+    addProject: (body) =>
+      get(`${BASE}/project`, decodeProject, { method: "POST", ...jsonBody(body) }),
+    updateProject: (name, ref) =>
+      get(project(name), decodeProject, { method: "PATCH", ...jsonBody({ ref }) }),
+    removeProject: async (name) => {
+      await send(project(name), { method: "DELETE" });
+    },
+    fetchProject: (name) => get(project(name, "fetch"), decodeFetchResult, { method: "POST" }),
+    listProjectParameters: async (name, query = {}) => {
+      const path = withQuery(project(name, "parameter"), {
+        commit: query.commit,
+        scenario: query.scenario,
+      });
+      const { value, response } = await read(path, decodeProjectParameterList);
+      return {
+        items: value.parameter,
+        types: value.type,
+        totalCount: count(response, "X-Total-Count", value.parameter.length),
+        resultCount: count(response, "X-Result-Count", value.parameter.length),
+        ...eventIdOf(response),
+      };
+    },
+    readProjectFile: async (name, path, commit) => {
+      const response = await send(withQuery(project(name, "file"), { path, commit }));
       return response.text();
     },
-    validate: (collection) =>
-      get(`${BASE}/validation`, decodeValidation, { method: "POST", ...jsonBody({ collection }) }),
-    listExecutions: () => list(`${BASE}/execution`, decodeExecution),
+    browseRepository: (uri, ref) =>
+      get(`${BASE}/repository/tree`, decodeRepositoryTree, {
+        method: "POST",
+        ...jsonBody({ uri, ref }),
+      }),
+    validate: (body) =>
+      get(`${BASE}/validation`, decodeValidation, { method: "POST", ...jsonBody(body) }),
+    listExecutions: (query = {}) =>
+      list(
+        withQuery(`${BASE}/execution`, { project: query.project, state: query.state }),
+        decodeExecution,
+      ),
     createExecution: (body) =>
       get(`${BASE}/execution`, decodeExecution, { method: "POST", ...jsonBody(body) }),
     getExecution: (id) => snapshot(execution(id), decodeExecution),

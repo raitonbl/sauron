@@ -29,7 +29,7 @@
       "id": "01M8GP3VQ0XV756EAVK8JAZM6J",
       "name": "Merge request pipelines",
       "description": "Pipelines for merge requests",
-      "path": "gitlab/merge_request.feature",
+      "path": "merge_request.feature",
       "state": "RUNNING",
       "startDate": "2026-11-28T09:00:22Z",
       "scenarioCount": {

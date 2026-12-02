@@ -509,7 +509,7 @@ A scenario is a Gherkin feature file, because Given/When/Then reads as plain lan
 
 The {{ <ref id="ctx.scenarioauthor" /> }} writes the feature files: the scenarios Sauron runs, in its closed vocabulary ({{ <ref id="ADR-0001" /> }}).
 
-A feature file is a Gherkin file (`*.feature`), and a scenario is one test in it. A feature file is a unit of its own, with its own verdict. A collection is a directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a collection (see [Units of test](@/concepts/units-of-test.md)).
+A feature file is a Gherkin file (`*.feature`), and a scenario is one test in it. A feature file is a unit of its own, with its own verdict. A project is a directory of tests: the feature files directly inside it. `run` and `validate` take one path, a feature file or a project (see [Units of test](@/concepts/units-of-test.md)).
 
 ### Decision
 
