@@ -21,6 +21,15 @@ jobs:
       docs: ${{ steps.changes.outputs.docs }}
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git gh
+      # Network probe of the job container, on a re-run with debug logging: a 1472-byte ping that
+      # fails while the 1372 one passes means the job network's MTU exceeds the host's.
+      - if: runner.debug == '1'
+        run: |
+          apt-get install -y --no-install-recommends curl iproute2 iputils-ping
+          ip link show eth0
+          curl -sv --max-time 20 -o /dev/null https://github.com || true
+          ping -c2 -M do -s 1472 github.com || true
+          ping -c2 -M do -s 1372 github.com || true
       # <kind>[.<build>] from the branch.
       - id: version
         env:
