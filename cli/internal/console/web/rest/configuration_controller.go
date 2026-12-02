@@ -8,16 +8,10 @@ import (
 	consoleusecase "github.com/raitonbl/sauron/cli/internal/console/usecase"
 )
 
-type configurationController struct {
-	get appusecase.UseCase[consoleusecase.GetConfigurationRequest, *consoleusecase.GetConfigurationResult]
-}
-
-func newConfigurationController(get appusecase.UseCase[consoleusecase.GetConfigurationRequest, *consoleusecase.GetConfigurationResult]) *configurationController {
-	return &configurationController{get: get}
-}
-
-func (ctl *configurationController) Bind(g *gin.RouterGroup, v *validator.Validate) {
-	g.GET("/configuration", handle(ctl.get, bindQuery(v, func(_ *gin.Context, q pageRequest) consoleusecase.GetConfigurationRequest {
-		return consoleusecase.GetConfigurationRequest{PageRequest: q.asPageRequest()}
-	}), respondList(identity[appusecase.SettingEntry])))
+func newConfigurationController(get appusecase.UseCase[consoleusecase.GetConfigurationRequest, *consoleusecase.GetConfigurationResult]) controllerFunc {
+	return func(g *gin.RouterGroup, v *validator.Validate) {
+		g.GET("/configuration", handle(get, bindQuery(v, func(_ *gin.Context, q pageRequest) consoleusecase.GetConfigurationRequest {
+			return consoleusecase.GetConfigurationRequest{PageRequest: q.asPageRequest()}
+		}), respondList(identity[appusecase.SettingEntry])))
+	}
 }

@@ -1,8 +1,6 @@
 package report
 
 import (
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -12,20 +10,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 )
 
-// As the suite runner reports them: it parses the files again, so its pickle ids differ from the plan's.
-func runnerScenarios(features []model.FeatureFile) []model.SourcedPickle {
-	var scenarios []model.SourcedPickle
-	for _, f := range features {
-		for _, p := range f.Pickles {
-			runners := *p
-			runners.Id = "runner-" + p.Id
-			scenarios = append(scenarios, model.SourcedPickle{Source: f.Source, Pickle: &runners})
-		}
-	}
-	return scenarios
-}
-
-func TestScenarioDirectories(t *testing.T) {
+func TestAssignDirectories(t *testing.T) {
 	feature := func(project, path string, names ...string) model.FeatureFile {
 		f := model.FeatureFile{Source: model.FeatureSource{Path: path, Project: project}}
 		for i, name := range names {
@@ -88,21 +73,20 @@ func TestScenarioDirectories(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			dirs := NewScenarioDirectories("out", plannedScenariosOf(tt.features))
-			scenarios := runnerScenarios(tt.features)
+			planned := plannedScenariosOf(tt.features)
+			for i := range planned {
+				planned[i].Directory = ""
+			}
 
 			// Act
-			got := make([]string, len(scenarios))
-			for i, s := range slices.Backward(scenarios) {
-				got[i] = dirs.Of(s)
-			}
+			AssignDirectories(planned)
 
 			// Assert
-			want := make([]string, len(tt.want))
-			for i, w := range tt.want {
-				want[i] = filepath.Join("out", filepath.FromSlash(w))
+			got := make([]string, len(planned))
+			for i, p := range planned {
+				got[i] = p.Directory
 			}
-			assert.Equal(t, want, got)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

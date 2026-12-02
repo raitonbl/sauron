@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/raitonbl/sauron/cli/internal/app/config"
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	"github.com/raitonbl/sauron/cli/internal/project/service"
 )
@@ -20,7 +19,7 @@ type UpdateProjectRequest struct {
 
 type UpdateProjectResult = Project
 
-func newUpdateProjectUseCase(projects service.ProjectService, mask *config.SecretMask) appusecase.UseCase[UpdateProjectRequest, *UpdateProjectResult] {
+func newUpdateProjectUseCase(projects service.ProjectService) appusecase.UseCase[UpdateProjectRequest, *UpdateProjectResult] {
 	return appusecase.NewUseCase(func(ctx context.Context, req UpdateProjectRequest) (*UpdateProjectResult, error) {
 		if details := refProblems(req.Ref); len(details) > 0 {
 			return nil, appusecase.InvalidRequest(updateRefused, details)
@@ -28,11 +27,11 @@ func newUpdateProjectUseCase(projects service.ProjectService, mask *config.Secre
 		summary, err := projects.UpdateRef(ctx, req.Name, req.Ref)
 		switch {
 		case errors.Is(err, service.ErrNotGit):
-			return nil, appusecase.InvalidRequest(updateRefused, []appusecase.FieldError{{Field: "ref", Code: codeAttributeNotPatchable, Reason: "a local project has no ref"}})
+			return nil, appusecase.InvalidRequest(updateRefused, []appusecase.FieldError{{Field: "ref", Code: appusecase.CodeAttributeNotPatchable, Reason: "a local project has no ref"}})
 		case errors.Is(err, service.ErrSubPathNotFound):
-			return nil, appusecase.InvalidRequest(updateRefused, []appusecase.FieldError{invalidField("ref", "the project's sub-path is not a folder at this ref")})
+			return nil, appusecase.InvalidRequest(updateRefused, []appusecase.FieldError{appusecase.InvalidField("ref", "the project's sub-path is not a folder at this ref")})
 		case err != nil:
-			return nil, gitErrorOf(mask, projectErrorOf(req.Name, err))
+			return nil, gitErrorOf(projectErrorOf(req.Name, err))
 		}
 		project := NewProject(summary)
 		return &project, nil

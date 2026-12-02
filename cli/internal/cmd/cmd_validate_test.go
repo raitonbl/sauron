@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,8 +11,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 	usecasemock "github.com/raitonbl/sauron/cli/internal/app/usecase/mock"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
+	projectservice "github.com/raitonbl/sauron/cli/internal/project/service"
 )
 
 func TestNewValidateCmd(t *testing.T) {
@@ -35,7 +39,7 @@ func TestNewValidateCmd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newValidateCmd(build, options{})
+			c := newValidateCmd(build, newOptions(nil))
 
 			// Act
 			out, err := executeCommand(t, c, tt.args...)
@@ -74,7 +78,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	noToken := newTokenlessConfig(t)
 	t.Run("no repository token", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build, options{})
+		c := newValidateCmd(build, newOptions(nil))
 
 		// Act
 		out, err := executeCommand(t, c, "--config", noToken, w.project)
@@ -85,7 +89,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	})
 	t.Run("a bad override", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build, options{})
+		c := newValidateCmd(build, newOptions(nil))
 		c.SilenceUsage = true
 
 		// Act
@@ -96,7 +100,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	})
 	t.Run("no engine is configured", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build, options{})
+		c := newValidateCmd(build, newOptions(nil))
 		c.SilenceUsage = true
 
 		// Act
@@ -109,7 +113,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 
 func TestValidateFlags(t *testing.T) {
 	// Arrange
-	c := newValidateCmd(build, options{})
+	c := newValidateCmd(build, newOptions(nil))
 	var got []string
 
 	// Act
@@ -138,7 +142,7 @@ func TestNewValidateCmdEngine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newValidateCmd(build, options{})
+			c := newValidateCmd(build, newOptions(nil))
 
 			// Act
 			out, err := executeCommand(t, c, append(tt.args, feature)...)
@@ -219,4 +223,26 @@ func TestValidateWith(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNewValidateCmdFailedCloseAfterSuccessIsAFailure(t *testing.T) {
+	// Arrange
+	w := newValidWorkspace(t)
+	c := newValidateCmd(build, optionsWith(func(o *options) {
+		o.openLocal = func(path string, cfg config.Configuration) (*service.ProjectSource, error) {
+			src, err := projectservice.OpenLocal(path, cfg)
+			if err != nil {
+				return nil, err
+			}
+			return service.NewProjectSource(src.Project, src.Root, func() error { return errors.New("worktree: cannot remove") }), nil
+		}
+	}))
+	c.SilenceUsage = true
+
+	// Act
+	r := executeWithErrOut(t, c, "--config", w.cfg, "--set", "log.level=error", w.project)
+
+	// Assert
+	require.ErrorContains(t, r.err, "worktree: cannot remove")
+	assert.False(t, IsUsage(r.err), "the project was validated, so the exit status is 1")
 }

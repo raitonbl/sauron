@@ -11,7 +11,7 @@ listing = "threats"
 
 Each row of the table below is one threat, and its title opens the threat in [Threats](@/specification/security/threats.md), which says how it could happen, what is exposed, how it is mitigated and what remains.
 
-- **Boundary** is the trust boundary the threat's flow crosses, TB-1 to TB-5, as [Trust boundaries](@/concepts/threat-model.md#trust-boundaries) describes them.
+- **Boundary** is the trust boundary the threat's flow crosses, TB-1 to TB-5, as [Trust boundaries](#trust-boundaries) describes them.
 - **STRIDE** is the kind of harm: S spoofing, T tampering, R repudiation, I information disclosure, D denial of service, E elevation of privilege. A threat may have more than one.
 - **Status** says how far the controls answer the threat: mitigated, partially mitigated when something remains, or an accepted gap when no control answers it. [Known gaps](@/specification/security/known-gaps.md) lists what remains of each threat and every accepted gap.
 
@@ -29,7 +29,7 @@ These are trusted:
 - **What is piped into a `sauron` command**, which holds no secret: {{ <ref id="THR-009" /> }}, an accepted gap.
 - **Every account and program on the computer that runs the web app**, which can use its API as the user who started it: {{ <ref id="THR-010" /> }}, an accepted gap.
 
-Out of scope for release 1:
+Out of scope:
 
 - the host's operating system;
 - the CI engines and the Git hosts themselves;
@@ -39,11 +39,11 @@ Out of scope for release 1:
 
 The five places where data crosses between the sauron process and what it does not control: the operator's host, the plugins, the Git hosts and engines, downloaded content and the outputs.
 
-This view shows the `sauron` process and the five trust boundaries around it, where data enters or leaves the process from something it does not control. The sections below say, per boundary, what crosses it, in which direction, and the threats that name it, which [The threats](@/concepts/threat-model.md#the-threats) lists with their status. [Known gaps](@/specification/security/known-gaps.md) lists what the controls leave open.
+This view shows the `sauron` process and the five trust boundaries around it, where data enters or leaves the process from something it does not control. The sections below say, per boundary, what crosses it, in which direction, and the threats that name it, which [The threats](#the-threats) lists with their status. [Known gaps](@/specification/security/known-gaps.md) lists what the controls leave open.
 
 {{ <diagram src="sec-trust-boundaries" alt="The Sauron CLI at the centre, with five trust boundaries around it. Above it, in the operator's host and inputs, the operator gives it the configuration, flags, variables, signals and the host's credential files, and the scenario author its feature files; in the Git hosts and engines, the CLI changes the repository on the Git Repository Server and starts and follows its CI with the repository's token, and starts and follows workflows on the standalone CI Workflow Engine with the engine's token. To its right, in the plugin processes, it starts the Sauron plugin and sends it settings and calls over gRPC, and gets back results, spans and log lines. To its left, in the downloaded content, it downloads files and packages from Artifactory and reads image manifests and configs there. Above it, to the right, in the outputs, it writes the report directory, masked; its other output, the web app, is not drawn. Outside the boundaries, below the CLI, it runs containers with the container runtime, which pulls images from Artifactory across the downloaded-content boundary." /> }}
 
-The operator and the scenario author give the CLI its inputs. The CLI starts each plugin and exchanges settings, calls, results, spans and log lines with it over gRPC. Over HTTP it changes the Git repository, starts and follows workflows on the built-in and the standalone engine, downloads files and packages, and reads image manifests and configs. It runs containers with the container runtime, which pulls their images across TB-4, and writes the report directory. The container runtime is Sauron's own container, inside Sauron on the [Overview](@/concepts/architecture/containers.md), so it is drawn outside the boundaries; the images it pulls are TB-4's content. The CLI's other output, the web app that TB-5 names, is left out of the drawing. In TB-3 the CI Workflow Engine is the standalone engine, Argo Workflows, though its box keeps the label of System context, where the role also covers GitHub Actions and GitLab CI, the Git host's own engines.
+The CLI takes its inputs from the operator and the scenario author, exchanges settings, calls, spans and log lines with each plugin over gRPC, and over HTTP changes the Git repository, follows workflows on the engines, downloads files and packages and reads image manifests. It runs containers with the container runtime, which pulls their images across TB-4, and writes the report directory. The container runtime is Sauron's own container, as [Containers](@/concepts/architecture/containers.md) shows, so it is drawn outside the boundaries. The web app that TB-5 names is left out of the drawing. In TB-3 the CI Workflow Engine is the standalone engine, Argo Workflows.
 
 What the CI does lies beyond the boundaries, and Sauron only observes it: the engines run the project's workflows and publish what they build to the registries.
 

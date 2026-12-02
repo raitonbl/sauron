@@ -10,12 +10,11 @@ import (
 	"github.com/cucumber/godog"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 type scenarioEventPublisher struct {
-	featurePublisher *featureEventPublisher
-	sources          featureSources
+	publish func(model.Event)
+	sources featureSources
 	// The suite's ctx: once it is done, the run is being cancelled.
 	runCtx context.Context
 	// Only the scenarios godog ran.
@@ -25,13 +24,13 @@ type scenarioEventPublisher struct {
 // The outermost decorator: its Before hook names the scenario for every decorator inside it. godog runs the After hooks
 // with the failing step, before the hooks of the steps it then skips, so ScenarioFinishedEvent waits for the last step's hooks.
 func (l *scenarioEventPublisher) finishedDecorator() scenarioDecorator {
-	return scenarioDecoratorFunc(func(next scenarioHookRegistrar) scenarioHookRegistrar {
-		return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(next scenarioHookRegistrar) scenarioHookRegistrar {
+		return func(s *scenarioHookState, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				s.pickle, s.sourcedPickle = p, l.sources.sourcedPickle(p)
 				return ctx, nil
 			})
-			next(s, dir, report, sc)
+			next(s, sc)
 			sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, _ error) (context.Context, error) {
 				l.stepDone(s, st, status)
 				return ctx, nil
@@ -47,7 +46,7 @@ func (l *scenarioEventPublisher) finishedDecorator() scenarioDecorator {
 				return ctx, nil
 			})
 		}
-	})
+	}
 }
 
 func (l *scenarioEventPublisher) stepDone(s *scenarioHookState, st *godog.Step, status godog.StepResultStatus) {
@@ -65,16 +64,16 @@ func (l *scenarioEventPublisher) stepDone(s *scenarioHookState, st *godog.Step, 
 
 // Sends ScenarioStartedEvent once the scenario has its slot and its span.
 func (l *scenarioEventPublisher) startedDecorator() scenarioDecorator {
-	return scenarioDecoratorFunc(func(next scenarioHookRegistrar) scenarioHookRegistrar {
-		return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(next scenarioHookRegistrar) scenarioHookRegistrar {
+		return func(s *scenarioHookState, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 				s.startedAt = time.Now()
-				l.featurePublisher.scenarioStarted(model.ScenarioStartedEvent{Scenario: s.sourcedPickle, TraceID: s.traceID, At: s.startedAt})
+				l.publish(model.ScenarioStartedEvent{Scenario: s.sourcedPickle, TraceID: s.traceID, At: s.startedAt})
 				return ctx, nil
 			})
-			next(s, dir, report, sc)
+			next(s, sc)
 		}
-	})
+	}
 }
 
 func (l *scenarioEventPublisher) publishFinished(s *scenarioHookState, result model.ScenarioResult) {
@@ -82,8 +81,7 @@ func (l *scenarioEventPublisher) publishFinished(s *scenarioHookState, result mo
 	if !s.startedAt.IsZero() {
 		result.Duration = at.Sub(s.startedAt)
 	}
-	result.LastStepNumber, result.LastStepStatus = s.lastStepNumber, s.lastStepStatus
-	l.featurePublisher.scenarioFinished(model.ScenarioFinishedEvent{Result: result, At: at})
+	l.publish(model.ScenarioFinishedEvent{Result: result, At: at})
 	l.finishedCount.Add(1)
 }
 
@@ -107,7 +105,7 @@ func (l *scenarioEventPublisher) finishStepless(s model.SourcedPickle, admission
 		result = l.classifyOutcome(admissionEndedError(context.Cause(admission)), "", false, false)
 	}
 	result.Scenario = s
-	l.featurePublisher.scenarioFinished(model.ScenarioFinishedEvent{Result: result, At: time.Now()})
+	l.publish(model.ScenarioFinishedEvent{Result: result, At: time.Now()})
 }
 
 // err is what godog accumulated for the scenario: its steps' errors and every hook's.

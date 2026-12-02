@@ -20,6 +20,7 @@ import (
 	execservice "github.com/raitonbl/sauron/cli/internal/execution/service"
 	"github.com/raitonbl/sauron/cli/internal/project/model"
 	"github.com/raitonbl/sauron/cli/internal/project/service/git"
+	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 // Both the ProjectService and execution's ProjectResolver.
@@ -40,7 +41,7 @@ func newProjectService(cfg config.Configuration, executions execservice.Executio
 
 func (s *projectService) List(ctx context.Context) ([]model.Summary, error) {
 	projects, err := s.openProjects()
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, execservice.ErrProjectNotFound) {
 		return nil, nil
 	}
 	if err != nil {
@@ -74,9 +75,6 @@ func (s *projectService) List(ctx context.Context) ([]model.Summary, error) {
 
 func (s *projectService) Get(_ context.Context, name string) (model.Summary, error) {
 	projects, err := s.openProjects()
-	if errors.Is(err, fs.ErrNotExist) {
-		return model.Summary{}, execservice.ErrProjectNotFound
-	}
 	if err != nil {
 		return model.Summary{}, err
 	}
@@ -87,7 +85,7 @@ func (s *projectService) Get(_ context.Context, name string) (model.Summary, err
 // The name is reserved by making its empty folder; the clone lands in a hidden sibling, gets its marker and replaces
 // the reserved folder. A failed or cancelled add removes both.
 func (s *projectService) Add(ctx context.Context, req AddRequest) (model.Summary, error) {
-	if !isDirectName(req.Name) || isHidden(req.Name) {
+	if !pkgfs.IsName(req.Name) || isHidden(req.Name) {
 		return model.Summary{}, fmt.Errorf("project: %q is not a folder name", req.Name)
 	}
 	if err := os.MkdirAll(s.projectsDir(), 0o750); err != nil {
@@ -114,14 +112,7 @@ func (s *projectService) addClone(ctx context.Context, req AddRequest, clone, re
 	if err := s.git.Clone(ctx, req.URI, clone); err != nil {
 		return err
 	}
-	commit, err := s.git.Fetch(ctx, clone, req.Ref)
-	if err != nil {
-		return err
-	}
-	if err := s.checkSubPath(ctx, clone, commit, req.SubPath); err != nil {
-		return err
-	}
-	if err := s.git.Reset(ctx, clone, commit); err != nil {
+	if _, err := s.resetTo(ctx, clone, req.Ref, req.SubPath); err != nil {
 		return err
 	}
 	return s.underLock(ctx, clone, func() error {
@@ -138,30 +129,23 @@ func (s *projectService) addClone(ctx context.Context, req AddRequest, clone, re
 }
 
 func (s *projectService) UpdateRef(ctx context.Context, name, ref string) (model.Summary, error) {
-	p, _, err := s.lookup(name)
+	e, err := s.lookup(name)
 	if err != nil {
 		return model.Summary{}, err
 	}
-	if p.Kind != execmodel.ProjectKindGit {
+	if e.Kind != execmodel.ProjectKindGit {
 		return model.Summary{}, ErrNotGit
 	}
-	err = s.underLock(ctx, p.Path, func() error {
-		marker, err := git.ReadMarker(p.Path)
+	err = s.underLock(ctx, e.Path, func() error {
+		marker, err := git.ReadMarker(e.Path)
 		if err != nil {
 			return err
 		}
-		commit, err := s.git.Fetch(ctx, p.Path, ref)
-		if err != nil {
-			return err
-		}
-		if err := s.checkSubPath(ctx, p.Path, commit, marker.SubPath); err != nil {
-			return err
-		}
-		if err := s.git.Reset(ctx, p.Path, commit); err != nil {
+		if _, err := s.resetTo(ctx, e.Path, ref, marker.SubPath); err != nil {
 			return err
 		}
 		marker.Ref = ref
-		return git.WriteMarker(p.Path, marker)
+		return git.WriteMarker(e.Path, marker)
 	})
 	if err != nil {
 		return model.Summary{}, err
@@ -170,25 +154,18 @@ func (s *projectService) UpdateRef(ctx context.Context, name, ref string) (model
 }
 
 func (s *projectService) Fetch(ctx context.Context, name string) (string, error) {
-	p, _, err := s.lookup(name)
-	if err != nil || p.Kind != execmodel.ProjectKindGit {
+	e, err := s.lookup(name)
+	if err != nil || e.Kind != execmodel.ProjectKindGit {
 		return "", err
 	}
 	var commit string
-	err = s.underLock(ctx, p.Path, func() error {
-		marker, err := git.ReadMarker(p.Path)
+	err = s.underLock(ctx, e.Path, func() error {
+		marker, err := git.ReadMarker(e.Path)
 		if err != nil {
 			return err
 		}
-		fetched, err := s.git.Fetch(ctx, p.Path, marker.Ref)
-		if err != nil {
-			return err
-		}
-		if err := s.git.Reset(ctx, p.Path, fetched); err != nil {
-			return err
-		}
-		commit = fetched
-		return nil
+		commit, err = s.resetTo(ctx, e.Path, marker.Ref, marker.SubPath)
+		return err
 	})
 	if err != nil {
 		return "", err
@@ -199,18 +176,14 @@ func (s *projectService) Fetch(ctx context.Context, name string) (string, error)
 // The folder is deleted through the projects root, which removes a link and never follows it.
 func (s *projectService) Remove(ctx context.Context, name string) (err error) {
 	projects, err := s.openProjects()
-	if errors.Is(err, fs.ErrNotExist) {
-		return execservice.ErrProjectNotFound
-	}
 	if err != nil {
 		return err
 	}
 	defer func() { _ = projects.Close() }()
-	dir, _, isGit, err := identify(projects, name)
+	e, err := s.entry(projects, name)
 	if err != nil {
 		return err
 	}
-	_ = dir.Close()
 	return s.executions.RemoveProject(name, func() error {
 		// A request that waited on the project's lock finds it removed by the one before.
 		if _, err := projects.Lstat(name); errors.Is(err, fs.ErrNotExist) {
@@ -222,7 +195,7 @@ func (s *projectService) Remove(ctx context.Context, name string) (err error) {
 			}
 			return nil
 		}
-		if isGit {
+		if e.Kind == execmodel.ProjectKindGit {
 			return s.underLock(ctx, filepath.Join(s.projectsDir(), name), remove)
 		}
 		return remove()
@@ -230,8 +203,8 @@ func (s *projectService) Remove(ctx context.Context, name string) (err error) {
 }
 
 func (s *projectService) ReadFile(ctx context.Context, name, commit, file string) ([]byte, error) {
-	if !isDirectName(file) {
-		return nil, fmt.Errorf("project: %q is not a name directly in the project: %w", file, fs.ErrNotExist)
+	if !IsProjectFile(file) {
+		return nil, fmt.Errorf("project: %q is not a file a run reads directly in the project: %w", file, fs.ErrNotExist)
 	}
 	src, err := s.Open(ctx, name, commit)
 	if err != nil {
@@ -277,7 +250,7 @@ func (s *projectService) folders(ctx context.Context, dir, commit string, files 
 			folder = ""
 		}
 		switch name := path.Base(file); {
-		case path.Ext(name) == featureExtension:
+		case path.Ext(name) == execmodel.FeatureExtension:
 			byPath[folder].NumberOfFeatures++
 		case slices.Contains(indexFiles, name):
 			indexes[folder] = append(indexes[folder], name)
@@ -313,20 +286,20 @@ func (s *projectService) prefill(ctx context.Context, dir, commit, file string, 
 // A Git project's clone is read at its HEAD under the clone's lock, which Open releases before it returns (a Create
 // holds the source while Checkout takes the lock). A local project's folder is read in place.
 func (s *projectService) Open(ctx context.Context, name, commit string) (*execservice.ProjectSource, error) {
-	p, _, err := s.lookup(name)
+	e, err := s.lookup(name)
 	if err != nil {
 		return nil, err
 	}
-	if p.Kind != execmodel.ProjectKindGit {
+	if e.Kind != execmodel.ProjectKindGit {
 		return s.source(name)
 	}
 	var src *execservice.ProjectSource
-	err = s.underLock(ctx, p.Path, func() error {
+	err = s.underLock(ctx, e.Path, func() error {
 		opened, err := s.source(name)
 		if err != nil {
 			return err
 		}
-		head, err := s.git.Head(ctx, p.Path)
+		head, err := s.git.Head(ctx, e.Path)
 		if err == nil && commit != "" && commit != head {
 			err = fmt.Errorf("%w: %s is at %s", execservice.ErrCommitChanged, name, head)
 		}
@@ -350,45 +323,61 @@ func (s *projectService) Open(ctx context.Context, name, commit string) (*execse
 // A Git project gets a worktree at commit (HEAD when "") in <dir>/worktree, made under the clone's lock; the source
 // reads it and has no release, since the worktree goes with dir. A local project's folder is read in place.
 func (s *projectService) Checkout(ctx context.Context, name, commit, dir string) (*execservice.ProjectSource, error) {
-	p, marker, err := s.lookup(name)
+	e, err := s.lookup(name)
 	if err != nil {
 		return nil, err
 	}
-	if p.Kind != execmodel.ProjectKindGit {
+	if e.Kind != execmodel.ProjectKindGit {
 		return s.source(name)
 	}
 	worktree := filepath.Join(dir, "worktree")
-	err = s.underLock(ctx, p.Path, func() (err error) {
+	err = s.underLock(ctx, e.Path, func() (err error) {
 		if commit == "" {
-			if commit, err = s.git.Head(ctx, p.Path); err != nil {
+			if commit, err = s.git.Head(ctx, e.Path); err != nil {
 				return err
 			}
 		}
-		return s.git.AddWorktree(ctx, p.Path, worktree, commit)
+		return s.git.AddWorktree(ctx, e.Path, worktree, commit)
 	})
 	if err != nil {
 		return nil, err
 	}
-	p.Commit = commit
-	return s.sourceAt(p, marker, worktree, nil)
+	e.Commit = commit
+	return s.sourceAt(e, worktree, nil)
 }
 
+// The project's folder, or a Git project's sub-path, read in place; the caller closes it.
 func (s *projectService) source(name string) (*execservice.ProjectSource, error) {
-	p, _, content, err := s.read(name)
+	projects, err := s.openProjects()
 	if err != nil {
 		return nil, err
 	}
-	return execservice.NewProjectSource(p, content, nil), nil
+	defer func() { _ = projects.Close() }()
+	e, err := s.entry(projects, name)
+	if err != nil {
+		return nil, err
+	}
+	return s.sourceIn(projects, e)
+}
+
+// e's folder is opened again through the projects root, never by its path, so that a link swapped in stays inside.
+func (s *projectService) sourceIn(projects *os.Root, e entry) (*execservice.ProjectSource, error) {
+	dir, err := projects.OpenRoot(e.Name)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", execservice.ErrProjectNotFound, err)
+	}
+	defer func() { _ = dir.Close() }()
+	return s.describe(e, dir, nil)
 }
 
 // The project read from dir, a clone or a worktree of it; release runs when it cannot be read, else on Close.
-func (s *projectService) sourceAt(p execmodel.Project, marker git.Marker, dir string, release func() error) (*execservice.ProjectSource, error) {
+func (s *projectService) sourceAt(e entry, dir string, release func() error) (*execservice.ProjectSource, error) {
 	base, err := os.OpenRoot(dir)
 	if err == nil {
 		defer func() { _ = base.Close() }()
-		var content *os.Root
-		if p, content, err = s.describeAt(p, marker, base); err == nil {
-			return execservice.NewProjectSource(p, content, release), nil
+		var src *execservice.ProjectSource
+		if src, err = s.describe(e, base, release); err == nil {
+			return src, nil
 		}
 	}
 	if release != nil {
@@ -414,141 +403,120 @@ func (s *projectService) underLock(ctx context.Context, dir string, f func() err
 	return f()
 }
 
-// ErrSubPathNotFound unless sub is "" or a folder at commit.
-func (s *projectService) checkSubPath(ctx context.Context, dir, commit, sub string) error {
-	if sub == "" {
-		return nil
-	}
-	files, err := s.git.ListFiles(ctx, dir, commit)
+// Fetches ref and resets dir to it; ErrSubPathNotFound, with no reset, unless sub is "" or a folder at the commit.
+func (s *projectService) resetTo(ctx context.Context, dir, ref, sub string) (string, error) {
+	commit, err := s.git.Fetch(ctx, dir, ref)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if !slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, sub+"/") }) {
-		return fmt.Errorf("%w: %s", ErrSubPathNotFound, sub)
+	if sub != "" {
+		files, err := s.git.ListFiles(ctx, dir, commit)
+		if err != nil {
+			return "", err
+		}
+		if !slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, sub+"/") }) {
+			return "", fmt.Errorf("%w: %s", ErrSubPathNotFound, sub)
+		}
 	}
-	return nil
+	return commit, s.git.Reset(ctx, dir, commit)
 }
 
 func (s *projectService) projectsDir() string {
 	return filepath.Join(s.cfg.Home, "projects")
 }
 
-// The caller closes it. fs.ErrNotExist when home has no projects folder.
+// The caller closes it. execservice.ErrProjectNotFound when home has no projects folder.
 func (s *projectService) openProjects() (*os.Root, error) {
 	root, err := os.OpenRoot(s.projectsDir())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, execservice.ErrProjectNotFound
+	}
 	if err != nil {
 		return nil, fmt.Errorf("project: open %s: %w", s.projectsDir(), err)
 	}
 	return root, nil
 }
 
-// The project name of the home as its folder and marker say, nothing read from its index.
-func (s *projectService) lookup(name string) (execmodel.Project, git.Marker, error) {
+// A folder of <home>/projects as its name and marker say; nothing read from its index.
+type entry struct {
+	execmodel.Project
+	marker git.Marker // zero for a local project
+}
+
+func (s *projectService) lookup(name string) (entry, error) {
 	projects, err := s.openProjects()
-	if errors.Is(err, fs.ErrNotExist) {
-		return execmodel.Project{}, git.Marker{}, execservice.ErrProjectNotFound
-	}
 	if err != nil {
-		return execmodel.Project{}, git.Marker{}, err
+		return entry{}, err
 	}
 	defer func() { _ = projects.Close() }()
-	dir, marker, isGit, err := identify(projects, name)
-	if err != nil {
-		return execmodel.Project{}, git.Marker{}, err
-	}
-	_ = dir.Close()
-	return s.projectOf(name, marker, isGit), marker, nil
+	return s.entry(projects, name)
 }
 
-func (s *projectService) projectOf(name string, marker git.Marker, isGit bool) execmodel.Project {
-	p := execmodel.Project{Name: name, Kind: execmodel.ProjectKindLocal, Path: filepath.Join(s.projectsDir(), name)}
-	if isGit {
-		p.Kind, p.URI, p.Ref, p.SubPath = execmodel.ProjectKindGit, marker.URI, marker.Ref, marker.SubPath
-	}
-	return p
-}
-
-// Opens the project name of the home to read; the caller closes the root, which is the project's folder, or a Git
-// project's sub-path.
-func (s *projectService) read(name string) (execmodel.Project, git.Marker, *os.Root, error) {
-	projects, err := s.openProjects()
-	if errors.Is(err, fs.ErrNotExist) {
-		return execmodel.Project{}, git.Marker{}, nil, execservice.ErrProjectNotFound
-	}
-	if err != nil {
-		return execmodel.Project{}, git.Marker{}, nil, err
-	}
-	defer func() { _ = projects.Close() }()
-	return s.readIn(projects, name)
-}
-
-func (s *projectService) readIn(projects *os.Root, name string) (execmodel.Project, git.Marker, *os.Root, error) {
-	dir, marker, isGit, err := identify(projects, name)
-	if err != nil {
-		return execmodel.Project{}, marker, nil, err
-	}
-	defer func() { _ = dir.Close() }()
-	p, content, err := s.describeAt(s.projectOf(name, marker, isGit), marker, dir)
-	return p, marker, content, err
-}
-
-// p read through base, the project's folder, a clone or a worktree of it: its sub-path, index and values, with the
-// marker's description and tags over the index's. The caller closes content.
-func (s *projectService) describeAt(p execmodel.Project, marker git.Marker, base *os.Root) (execmodel.Project, *os.Root, error) {
+// e read through base, the project's folder, a clone or a worktree of it: its sub-path, index and values, with the
+// marker's description and tags over the index's.
+func (s *projectService) describe(e entry, base *os.Root, release func() error) (*execservice.ProjectSource, error) {
 	sub := "."
-	if marker.SubPath != "" {
-		sub = filepath.FromSlash(marker.SubPath)
+	if e.SubPath != "" {
+		sub = filepath.FromSlash(e.SubPath)
 	}
 	content, err := base.OpenRoot(sub)
 	if err != nil {
-		return execmodel.Project{}, nil, fmt.Errorf("project: open %s: %w", p.Name, err)
+		return nil, fmt.Errorf("project: open %s: %w", e.Name, err)
 	}
+	p := e.Project
 	s.decode.describe(content, s.cfg.Types, &p)
-	if marker.Description != "" {
-		p.Description = marker.Description
+	if e.marker.Description != "" {
+		p.Description = e.marker.Description
 	}
-	if len(marker.Tags) > 0 {
-		p.Tags = marker.Tags
+	if len(e.marker.Tags) > 0 {
+		p.Tags = e.marker.Tags
 	}
-	return p, content, nil
+	return execservice.NewProjectSource(p, content, release), nil
 }
 
 func (s *projectService) summary(projects *os.Root, name string) (model.Summary, error) {
-	p, marker, content, err := s.readIn(projects, name)
+	e, err := s.entry(projects, name)
 	if err != nil {
 		return model.Summary{}, err
 	}
-	defer func() { _ = content.Close() }()
-	n, err := countFeatures(content)
+	src, err := s.sourceIn(projects, e)
 	if err != nil {
 		return model.Summary{}, err
 	}
-	return model.Summary{Project: p, NumberOfFeatures: n, AddedAt: marker.AddedAt}, nil
+	defer func() { _ = src.Close() }()
+	n, err := countFeatures(src.Root)
+	if err != nil {
+		return model.Summary{}, err
+	}
+	return model.Summary{Project: src.Project, NumberOfFeatures: n, AddedAt: e.marker.AddedAt}, nil
 }
 
-// The project's folder, opened through the projects root, and its marker when Sauron cloned it. A name that is not a
-// project is execservice.ErrProjectNotFound: a path, a hidden folder, a file, a link out, a folder with neither a
-// marker nor an index. The caller closes dir.
-func identify(projects *os.Root, name string) (dir *os.Root, marker git.Marker, isGit bool, err error) {
-	if !isDirectName(name) || isHidden(name) {
-		return nil, marker, false, execservice.ErrProjectNotFound
+// A name that is not a project is execservice.ErrProjectNotFound: a path, a hidden folder, a file, a link out, a
+// folder with neither a marker nor an index.
+func (s *projectService) entry(projects *os.Root, name string) (entry, error) {
+	if !pkgfs.IsName(name) || isHidden(name) {
+		return entry{}, execservice.ErrProjectNotFound
 	}
 	// The exact entry: a case-insensitive filesystem opens "ALPHA" as alpha, which the scheduler and the store key apart.
 	if entries, _ := fs.ReadDir(projects.FS(), "."); !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == name }) {
-		return nil, marker, false, execservice.ErrProjectNotFound
+		return entry{}, execservice.ErrProjectNotFound
 	}
-	if dir, err = projects.OpenRoot(name); err != nil {
-		return nil, marker, false, fmt.Errorf("%w: %w", execservice.ErrProjectNotFound, err)
+	dir, err := projects.OpenRoot(name)
+	if err != nil {
+		return entry{}, fmt.Errorf("%w: %w", execservice.ErrProjectNotFound, err)
 	}
-	if marker, isGit, err = readMarker(dir); err != nil {
-		_ = dir.Close()
-		return nil, marker, false, err
+	defer func() { _ = dir.Close() }()
+	marker, err := readMarker(dir)
+	if err != nil {
+		return entry{}, err
 	}
-	if !isGit {
+	e := entry{Project: execmodel.Project{Name: name, Kind: execmodel.ProjectKindLocal, Path: filepath.Join(s.projectsDir(), name)}}
+	if marker == nil {
 		if file, _ := findOne(dir, indexFiles); file == "" {
-			_ = dir.Close()
-			return nil, marker, false, execservice.ErrProjectNotFound
+			return entry{}, execservice.ErrProjectNotFound
 		}
+		return e, nil
 	}
-	return dir, marker, isGit, nil
+	e.Kind, e.URI, e.Ref, e.SubPath, e.marker = execmodel.ProjectKindGit, marker.URI, marker.Ref, marker.SubPath, *marker
+	return e, nil
 }

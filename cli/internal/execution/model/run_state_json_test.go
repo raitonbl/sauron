@@ -63,15 +63,15 @@ func TestRunStateJSON(t *testing.T) {
 				RunFinishedEvent{Err: errors.New("plugin crashed"), At: at(6)},
 			},
 			assert: func(t *testing.T, want, got *RunState) {
-				assert.Equal(t, "plugin crashed", errorText(got.Err))
+				assert.Equal(t, "plugin crashed", ErrorText(got.Err))
 				a, b := got.Scenario(aULID), got.Scenario(bULID)
 				require.NotNil(t, a)
 				require.NotNil(t, b)
-				assert.Equal(t, mismatch.Error(), errorText(a.Steps[0].Err))
+				assert.Equal(t, mismatch.Error(), ErrorText(a.Steps[0].Err))
 				assert.Equal(t, "green", a.Steps[0].Expected)
 				assert.Equal(t, "red", a.Steps[0].Actual)
 				assert.Nil(t, a.Err, "the scenario's error repeats its step's")
-				assert.Equal(t, "setup: engine down", errorText(b.Err))
+				assert.Equal(t, "setup: engine down", ErrorText(b.Err))
 				assert.Nil(t, a.Steps[1].Err)
 				assert.Equal(t, want.Count, got.Count)
 				assert.Equal(t, want.State, got.State)
@@ -91,8 +91,6 @@ func TestRunStateJSON(t *testing.T) {
 				assert.True(t, change.ScenarioStatesChanged)
 				assert.Equal(t, StatePassed, got.Scenario(aULID).State)
 				assert.Equal(t, 1, got.Features[0].Count.Passed)
-				got.Apply(GroupStartedEvent{Group: "", At: at(3)})
-				assert.Equal(t, at(3), got.Groups[0].StartDate)
 			},
 		},
 		{

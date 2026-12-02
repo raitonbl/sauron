@@ -301,7 +301,7 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			require.NoError(t, err)
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
-			srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, nil, nil) })
+			srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, newOptions(nil).drain, nil) })
 			client := newClient(t, true)
 			get(t, client, srv.url)
 			streaming := &http.Client{Jar: client.Jar}
@@ -372,7 +372,7 @@ func TestServerNoSecretReachesTheAPIWhenNoReportFolderIsMade(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, nil, nil) })
+	srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, newOptions(nil).drain, nil) })
 	client := newClient(t, true)
 	get(t, client, srv.url)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.base+"/api/v1/execution", strings.NewReader(`{"name":"Release check","project":"smoke"}`))

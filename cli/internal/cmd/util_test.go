@@ -30,7 +30,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 )
 
-const testConfigHeader = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Configuration\n"
+const testConfigHeader = "apiVersion: sauron.raitonbl.github.io/v1\nkind: Configuration\n"
 
 const (
 	specGitLab = `spec:
@@ -97,7 +97,7 @@ func TestMain(m *testing.M) {
 }
 
 var (
-	build    = config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT", Hash: "abc"}
+	build    = config.BuildInfo{Name: "sauron", Version: "1.0.0-SNAPSHOT", Hash: "abc"}
 	errBoom  = errors.New("boom")
 	errWrite = errors.New("broken pipe")
 	update   = flag.Bool("update", false, "rewrite the exported documents' samples under testdata")
@@ -135,7 +135,7 @@ func writeConfig(t *testing.T, spec string) string {
 
 type workspace struct {
 	project string
-	cfg        string
+	cfg     string
 }
 
 // Its repository answers every request with 404, which the client does not retry: a scenario that calls it fails at once.
@@ -249,7 +249,7 @@ func appGraph(cfg config.Configuration, graph fx.Option, opts ...app.Option) fx.
 }
 
 // The index every project of home holds.
-const projectIndex = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Project\nspec:\n  description: smoke\n"
+const projectIndex = "apiVersion: sauron.raitonbl.github.io/v1\nkind: Project\nspec:\n  description: smoke\n"
 
 func writeFiles(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -260,4 +260,10 @@ func writeFiles(t *testing.T, files map[string]string) string {
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
 	return dir
+}
+
+func optionsWith(set func(*options)) options {
+	o := newOptions(nil)
+	set(&o)
+	return o
 }

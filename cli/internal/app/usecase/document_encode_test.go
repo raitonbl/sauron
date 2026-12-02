@@ -1,14 +1,10 @@
 package usecase
 
 import (
-	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-
-	usecasemock "github.com/raitonbl/sauron/cli/internal/app/usecase/mock"
 )
 
 var sampleDocument = struct {
@@ -27,15 +23,12 @@ func TestEncodeDocument(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			var out bytes.Buffer
-
 			// Act
-			err := EncodeDocument(&out, sampleDocument, tt.format)
+			got, err := EncodeDocument(sampleDocument, tt.format)
 
 			// Assert
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, out.String())
+			assert.Equal(t, tt.want, string(got))
 		})
 	}
 }
@@ -43,25 +36,25 @@ func TestEncodeDocument(t *testing.T) {
 func TestEncodeDocumentRefuses(t *testing.T) {
 	tests := []struct {
 		name    string
+		doc     any
 		format  string
-		setup   func(w *usecasemock.MockBasedWriter)
 		wantErr error
+		wantMsg string
 	}{
-		{name: "an unknown format writes nothing", format: "html", setup: func(*usecasemock.MockBasedWriter) {}, wantErr: ErrUnknownDocumentFormat},
-		{name: "a json write error", format: DocumentFormatJSON, setup: func(w *usecasemock.MockBasedWriter) { w.On("Write", mock.Anything).Return(0, errWrite) }, wantErr: errWrite},
+		{name: "an unknown format", doc: sampleDocument, format: "html", wantErr: ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`},
+		{name: "a value json cannot encode", doc: make(chan int), format: DocumentFormatJSON, wantMsg: "json: json: unsupported type: chan int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			w := &usecasemock.MockBasedWriter{}
-			tt.setup(w)
-
 			// Act
-			err := EncodeDocument(w, sampleDocument, tt.format)
+			got, err := EncodeDocument(tt.doc, tt.format)
 
 			// Assert
-			require.ErrorIs(t, err, tt.wantErr)
-			w.AssertExpectations(t)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+			assert.EqualError(t, err, tt.wantMsg)
+			assert.Nil(t, got)
 		})
 	}
 }

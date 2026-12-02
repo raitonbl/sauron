@@ -16,6 +16,11 @@ type controller interface {
 	Bind(g *gin.RouterGroup, v *validator.Validate)
 }
 
+// Builds a controller of one route from a function; one with helper methods is a struct.
+type controllerFunc func(g *gin.RouterGroup, v *validator.Validate)
+
+func (f controllerFunc) Bind(g *gin.RouterGroup, v *validator.Validate) { f(g, v) }
+
 type API struct {
 	controllers []controller
 	validate    *validator.Validate

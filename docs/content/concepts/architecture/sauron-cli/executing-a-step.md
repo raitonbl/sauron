@@ -98,12 +98,12 @@ The binder converts with `step.Convert` or a table decoder and calls the bound m
 
 Each decision below shapes a step of the sequence above, named after its link.
 
-- {{ <ref id="ADR-0012" /> }}: **The events** announce each step before and after it.
-- {{ <ref id="ADR-0001" /> }}: **The values** go to a step function made from a sentence the core table or a plugin declares; a step no sentence matches errors its scenario.
-- {{ <ref id="ADR-0019" /> }}: **The values** are checked against their placeholders' types, and a custom type of a sentence comes only from the configuration.
-- {{ <ref id="ADR-0008" /> }}: **The call** runs in the integration, which the execution service reaches only through the binding contract.
-- {{ <ref id="ADR-0006" /> }}: **The call** lands on the scenario's driver, which pairs the built-in Git host and engine compiled into the CLI.
-- {{ <ref id="ADR-0003" /> }}: **The call** waits and probes as the configuration says, within the scenario's timeout.
-- {{ <ref id="ADR-0025" /> }}: **The call** of a package or image step takes its registry and credentials from the configuration or the host's files, and runs no package client.
-- {{ <ref id="ADR-0017" /> }}: **The call** reads and writes the scenario's files by path, in the scenario's own folder.
-- {{ <ref id="ADR-0023" /> }}: **The facts** are reported before the step ends, and the scenario's `overview.yaml` is rewritten at once.
+- {{ <ref id="ADR-0025" /> }}: **The events** announce each step before and after it.
+- {{ <ref id="ADR-0004" /> }}: **The values** go to a step function made from a sentence the core table or a plugin declares; a step no sentence matches errors its scenario.
+- {{ <ref id="ADR-0014" /> }}: **The values** are checked against their placeholders' types, and a custom type of a sentence comes only from the configuration.
+- {{ <ref id="ADR-0017" /> }}: **The call** runs in the integration, which the execution service reaches only through the binding contract.
+- {{ <ref id="ADR-0018" /> }}: **The call** lands on the scenario's driver, which pairs the built-in Git host and engine compiled into the CLI.
+- {{ <ref id="ADR-0002" /> }}: **The call** waits and probes as the configuration says, within the scenario's timeout.
+- {{ <ref id="ADR-0019" /> }}: **The call** of a package or image step takes its registry and credentials from the configuration or the host's files, and runs no package client.
+- {{ <ref id="ADR-0020" /> }}: **The call** reads and writes the scenario's files by path, in the scenario's own folder.
+- {{ <ref id="ADR-0027" /> }}: **The facts** are reported before the step ends, and the scenario's `overview.yaml` is rewritten at once.

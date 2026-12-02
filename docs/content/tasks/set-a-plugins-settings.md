@@ -21,7 +21,7 @@ A plugin takes the settings its schema declares, such as the address of the serv
 1. In the configuration, declare the plugin under `plugins` and give its settings:
 
    ```yaml
-   apiVersion: sauron.raitonbl.github.io/v1alpha1
+   apiVersion: sauron.raitonbl.github.io/v1
    kind: Configuration
    spec:
      plugins:

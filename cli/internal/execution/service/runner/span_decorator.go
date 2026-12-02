@@ -8,7 +8,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 const stepIndexAttribute = "sauron.step.index"
@@ -18,7 +17,7 @@ const stepIndexAttribute = "sauron.step.index"
 type spanDecorator struct{ tracer trace.Tracer }
 
 func (d *spanDecorator) decorate(next scenarioHookRegistrar) scenarioHookRegistrar {
-	return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(s *scenarioHookState, sc *godog.ScenarioContext) {
 		spans := &scenarioSpans{tracer: d.tracer}
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 			ctx = spans.start(ctx, p)
@@ -28,7 +27,7 @@ func (d *spanDecorator) decorate(next scenarioHookRegistrar) scenarioHookRegistr
 		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
 			return spans.startStep(ctx, st), nil
 		})
-		next(s, dir, report, sc)
+		next(s, sc)
 		sc.StepContext().After(func(ctx context.Context, _ *godog.Step, _ godog.StepResultStatus, err error) (context.Context, error) {
 			return spans.endStep(ctx, err), nil
 		})

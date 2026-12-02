@@ -9,7 +9,6 @@ import (
 	"github.com/cucumber/godog"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 // Also keeps in the scenarioHookState the step the scenario stopped at.
@@ -19,18 +18,18 @@ type stepEventPublisher struct {
 }
 
 func (l *stepEventPublisher) decorate(next scenarioHookRegistrar) scenarioHookRegistrar {
-	return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(s *scenarioHookState, sc *godog.ScenarioContext) {
 		sc.StepContext().Before(func(ctx context.Context, st *godog.Step) (context.Context, error) {
 			l.publish(model.StepStartedEvent{Scenario: s.sourcedPickle, Index: stepIndexOf(s.pickle, st), SpanID: l.spanIDOf(ctx), At: time.Now()})
 			return ctx, nil
 		})
-		next(s, dir, report, sc)
+		next(s, sc)
 		sc.StepContext().After(func(ctx context.Context, st *godog.Step, status godog.StepResultStatus, err error) (context.Context, error) {
 			index := stepIndexOf(s.pickle, st)
 			cancelling := l.runCtx.Err() != nil
 			stepStatus, err := l.stepStatusOf(index, st, status, err, cancelling)
 			if stepStatus != model.StepStatusSkipped {
-				s.lastStepNumber, s.lastStepStatus = index+1, stepStatus
+				s.lastStepStatus = stepStatus
 				s.cancelled = cancelling && stepStatus != model.StepStatusPassed
 			}
 			l.publish(model.StepFinishedEvent{Scenario: s.sourcedPickle, Index: index, Status: stepStatus, Err: err, At: time.Now()})

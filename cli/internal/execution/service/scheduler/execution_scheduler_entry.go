@@ -4,16 +4,17 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
+	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
-// Bounds an error kept in memory: a step's, a scenario's, an execution's.
+// Bounds an error kept in memory: a step's, a scenario's, a run's, an execution's.
 const maxErrorBytes = 8 << 10
 
 // Lock order: execution, then the API event bus's turn (inside publish).
@@ -46,7 +47,7 @@ func (e *execution) consume(events <-chan event.Envelope[model.Event]) {
 func (e *execution) apply(ev model.Event) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	change := e.runState.Apply(e.cutErrors(ev))
+	change := e.runState.Apply(model.MapErrors(ev, e.cutError))
 	_, runStarted := ev.(model.RunStartedEvent)
 	if runStarted && !e.runStarted && e.runState.State != "" {
 		e.runStarted = true
@@ -76,18 +77,6 @@ func (e *execution) apply(ev model.Event) {
 }
 
 // A scenario's error that repeats its step's is cut to the same text, so the run state still sees them as one.
-func (ex *execution) cutErrors(ev model.Event) model.Event {
-	switch e := ev.(type) {
-	case model.StepFinishedEvent:
-		e.Err = ex.cutError(e.Err)
-		return e
-	case model.ScenarioFinishedEvent:
-		e.Result.Err = ex.cutError(e.Result.Err)
-		return e
-	}
-	return ev
-}
-
 func (e *execution) cutError(err error) error {
 	if err != nil && len(err.Error()) > maxErrorBytes {
 		return errors.New(e.truncateOnRune(err.Error(), maxErrorBytes))
@@ -95,10 +84,12 @@ func (e *execution) cutError(err error) error {
 	return err
 }
 
-// The caller holds the lock.
+// The caller holds the lock. The snapshot is the caller's own copy.
 func (e *execution) currentSnapshot() model.ExecutionSnapshot {
 	s := e.snapshot
 	s.Parameters = maps.Clone(s.Parameters)
+	s.Scenarios = slices.Clone(s.Scenarios)
+	s.Tags = slices.Clone(s.Tags)
 	s.Count = e.runState.Count
 	s.EventID = e.lastAPIEventID()
 	return s
@@ -171,9 +162,5 @@ func (e *execution) truncateOnRune(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	i := n
-	for i > 0 && !utf8.RuneStart(s[i]) {
-		i--
-	}
-	return s[:i]
+	return strings.ToValidUTF8(s[:n], "")
 }

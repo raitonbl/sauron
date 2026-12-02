@@ -120,7 +120,7 @@ func executionRouteCases(t *testing.T) []routeCase {
 			arrange:    func(*fixtureMocks) {},
 			wantStatus: http.StatusBadRequest,
 			assertBody: invalidRequest(
-				fieldError("name", codeAttributeNotPatchable, "only state can be changed"),
+				fieldError("name", appusecase.CodeAttributeNotPatchable, "only state can be changed"),
 				fieldError("state", appusecase.CodeInvalidStateTransition, "the state can only be changed to CANCELLING"),
 			),
 		},

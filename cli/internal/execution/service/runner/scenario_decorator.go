@@ -6,7 +6,6 @@ import (
 	"github.com/cucumber/godog"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 // One per call of the decorated initializer, shared by its decorators: no decorator keeps a scenario's state in its own value.
@@ -18,8 +17,7 @@ type scenarioHookState struct {
 	traceID string
 	// Zero when the scenario never started.
 	startedAt time.Time
-	// 1-based; a skipped step does not count.
-	lastStepNumber int
+	// A skipped step does not count.
 	lastStepStatus model.StepStatus
 	// The scenario's own timeout ran out; written by timeoutDecorator's After hook, which runs before the scenario publisher's.
 	timedOut bool
@@ -32,17 +30,10 @@ type scenarioHookState struct {
 	deferredResult *model.ScenarioResult
 }
 
-type scenarioHookRegistrar func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext)
+type scenarioHookRegistrar func(s *scenarioHookState, sc *godog.ScenarioContext)
 
 // A decorator registers its Before hooks, lets next register its own, then registers its After hooks: godog runs hooks
 // in the order registered, so a decorator's hooks surround next's. A suite at a concurrency above 1 calls the initializer
 // from several goroutines: what belongs to one scenario lives in s or in the values of one decorate call.
-type scenarioDecorator interface {
-	decorate(next scenarioHookRegistrar) scenarioHookRegistrar
-}
-
-type scenarioDecoratorFunc func(next scenarioHookRegistrar) scenarioHookRegistrar
-
-func (f scenarioDecoratorFunc) decorate(next scenarioHookRegistrar) scenarioHookRegistrar {
-	return f(next)
-}
+// A decorator struct passes its decorate method value.
+type scenarioDecorator func(next scenarioHookRegistrar) scenarioHookRegistrar

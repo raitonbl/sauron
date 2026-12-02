@@ -9,7 +9,7 @@ import (
 
 type Summary struct {
 	model.Project
-	// The feature files a run would find, through the execution service's DiscoveryService, not parsed.
+	// The .feature files directly in the folder, counted, not parsed: what a run would find.
 	NumberOfFeatures int
 	// The marker's addedAt; zero for a local project.
 	AddedAt time.Time

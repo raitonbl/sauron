@@ -66,7 +66,6 @@ func TestListProjectParametersUseCase(t *testing.T) {
 		files    map[string]string
 		project  model.Project
 		scenario []string
-		unmasked bool
 		page     appusecase.PageRequest
 		want     *ListProjectParametersResult
 	}{
@@ -135,16 +134,6 @@ func TestListProjectParametersUseCase(t *testing.T) {
 			}}, 1),
 		},
 		{
-			name:     "unmasked for a run's checks",
-			files:    oneEnv,
-			project:  model.Project{Parameters: secretEnv, Values: map[string]string{"env": "s3cret"}},
-			unmasked: true,
-			want: parametersPage([]ProjectParameter{{
-				Name: "env", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeString, Enum: []any{"dev", "s3cret"}, Pattern: "^(dev|s3cret)$"},
-				Default: new("s3cret"), Value: new("s3cret"), Description: "Not s3cret.", Examples: []string{"s3cret"},
-			}}, 1),
-		},
-		{
 			name:    "numbers in plain decimal",
 			files:   map[string]string{"features/release.feature": "Feature: A\n  Scenario: S\n    Given {{ .Parameters.n }}\n"},
 			project: model.Project{Parameters: map[string]config.Parameter{"n": {Type: config.Type{Type: config.TypeNumber, Examples: []any{0.00001}}, Default: 1000000.0}}},
@@ -166,8 +155,11 @@ func TestListProjectParametersUseCase(t *testing.T) {
 			writeFiles(t, dir, tt.files)
 			discovery, parser := featureServices(t)
 			mask := config.NewSecretMask(config.Configuration{Repository: config.Repository{Token: "s3cret"}})
-			uc := newListProjectParametersUseCase(listProjectParametersUseCaseParams{Parser: parser, Discovery: discovery, Mask: mask})
-			req := ListProjectParametersRequest{Source: featuresSource(t, dir, tt.project), Scenario: tt.scenario, PageRequest: tt.page, unmasked: tt.unmasked}
+			tt.project.Name = "features"
+			resolver := &servicemock.MockBasedProjectResolver{}
+			resolver.On("Open", mock.Anything, "features", "").Return(featuresSource(t, dir, tt.project), nil).Once()
+			uc := newListProjectParametersUseCase(listProjectParametersUseCaseParams{Parser: parser, Discovery: discovery, Mask: mask, Resolver: resolver})
+			req := ListProjectParametersRequest{Project: "features", Scenario: tt.scenario, PageRequest: tt.page}
 
 			// Act
 			got, err := uc.Execute(t.Context(), req)
@@ -177,6 +169,26 @@ func TestListProjectParametersUseCase(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestProjectReaderLeavesTheParametersUnmasked(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"features/release.feature": "Feature: A\n  Scenario: S\n    Given {{ .Parameters.env }}\n"})
+	project := model.Project{
+		Parameters: map[string]config.Parameter{"env": {Type: config.Type{Type: config.TypeString, Enum: []any{"dev", "s3cret"}, Description: "Not s3cret."}, Default: "s3cret"}},
+		Values:     map[string]string{"env": "s3cret"},
+	}
+	discovery, parser := featureServices(t)
+
+	// Act
+	got := projectReader{parser: parser, discovery: discovery}.usedParameters(t.Context(), featuresSource(t, dir, project), nil)
+
+	// Assert
+	assert.Equal(t, []ProjectParameter{{
+		Name: "env", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeString, Enum: []any{"dev", "s3cret"}},
+		Default: new("s3cret"), Value: new("s3cret"), Description: "Not s3cret.",
+	}}, got)
 }
 
 func parametersPage(items []ProjectParameter, total int) *ListProjectParametersResult {

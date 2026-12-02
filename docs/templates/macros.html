@@ -78,13 +78,11 @@
 {%- endcomponent link %}
 
 {# The other side of the written links: the records, features included, that name an ID in their keys. A
-   requirement is named in "requirements", a threat in "threats", an ADR in "supersedes", an element in
-   "elements". `kind` picks the pages: "feature", "adr", "threat", "control", or "any" (all four, by title). Each
+   requirement is named in "requirements", a threat in "threats", an element in "elements". `kind` picks the pages: "feature", "adr", "threat", "control", or "any" (all four, by title). Each
    link is the record's title to its anchor; `sep` is "li" for list items, else the text between two links. #}
 {% component linkers(id, kind, sep) -%}
 {%- if id is starting_with(pat="ctx.") or id is starting_with(pat="ctr.") or id is starting_with(pat="cmp.") %}{% set key = "elements" -%}
 {%- elif id is starting_with(pat="THR-") %}{% set key = "threats" -%}
-{%- elif id is starting_with(pat="ADR-") %}{% set key = "supersedes" -%}
 {%- else %}{% set key = "requirements" %}{% endif -%}
 {#- one line per link: its sort key (the ID, or the title for "any"), its title and its URL, tab-separated -#}
 {%- set_global lines = "" -%}
@@ -172,7 +170,7 @@
 {{ <fact label="Area" value={r.area | default(value="")} /> }}
 {{ <fact label="Priority" value={r.priority | default(value="")} /> }}
 {%- elif kind == "adr" -%}
-{%- if r.date | default(value="") %}<dt>Date</dt><dd>{{ r.date }}{% if r.dated_by | default(value="") == "commit" %} (the introducing commit){% elif r.dated_by | default(value="") == "writing" %} (when this record was written){% endif %}</dd>{% endif -%}
+{%- if r.date | default(value="") %}<dt>Date</dt><dd>{{ r.date }}</dd>{% endif -%}
 {%- elif kind == "threat" -%}
 {{ <boundary id={r.boundary | default(value="")} /> }}
 {{ <fact label="STRIDE" value={r.stride | default(value="")} /> }}
@@ -180,11 +178,7 @@
 {{ <fact label="Impact" value={r.impact | default(value="")} /> }}
 {%- endif -%}
 {{ <written values={r} /> }}
-{%- if kind == "adr" -%}
-{%- if r.supersedes | default(value=[]) %}<dt>Supersedes</dt><dd><ul>{% for id in r.supersedes %}<li>{{ <link id={id} /> }}</li>{% endfor %}</ul></dd>{% endif -%}
-{%- set by = <linkers id={r.id} kind="adr" sep="li" /> -%}
-{%- if by %}<dt>Superseded by</dt><dd><ul>{{ by | safe }}</ul></dd>{% endif -%}
-{%- elif kind == "requirement" or kind == "threat" -%}
+{%- if kind == "requirement" or kind == "threat" -%}
 {%- for k in ["feature", "adr", "control"] -%}
 {%- set from = <linkers id={r.id} kind={k} sep="li" /> -%}
 {%- if from -%}

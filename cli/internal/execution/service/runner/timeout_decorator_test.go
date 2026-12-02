@@ -9,8 +9,6 @@ import (
 	"github.com/cucumber/godog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 func TestTimeoutDecorator(t *testing.T) {
@@ -55,24 +53,24 @@ func TestTimeoutDecorator(t *testing.T) {
 				// Arrange
 				in, err := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", feature)))
 				require.NoError(t, err)
-				initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+				initializer := func(sc *godog.ScenarioContext) {
 					sc.Step(`^waits$`, func() { time.Sleep(tt.wait) })
 				}
 				var timedOut []bool
 				var errs []error
-				recorder := scenarioDecoratorFunc(func(next scenarioHookRegistrar) scenarioHookRegistrar {
-					return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
-						next(s, dir, report, sc)
+				recorder := func(next scenarioHookRegistrar) scenarioHookRegistrar {
+					return func(s *scenarioHookState, sc *godog.ScenarioContext) {
+						next(s, sc)
 						sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 							timedOut = append(timedOut, s.timedOut)
 							errs = append(errs, ctx.Err())
 							return ctx, nil
 						})
 					}
-				})
+				}
 
 				// Act
-				runChained(t, tt.parent(t), in, (&godogSuiteRunner{}).decorateInitializer(initializer, &timeoutDecorator{timeout: tt.timeout}, recorder))
+				runChained(t, tt.parent(t), in, (&godogSuiteRunner{}).decorateInitializer(initializer, (&timeoutDecorator{timeout: tt.timeout}).decorate, recorder))
 
 				// Assert
 				assert.Equal(t, []bool{tt.want}, timedOut)

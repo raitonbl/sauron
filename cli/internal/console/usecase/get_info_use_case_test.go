@@ -26,7 +26,7 @@ func TestGetInfoUseCase(t *testing.T) {
 				Engines:    map[string]config.Engine{"gitlab-ci": {Ref: config.RefRepository}},
 				EngineName: "gitlab-ci",
 			},
-			want: `{"version":"0.0.1-SNAPSHOT","hash":"ecc06fc","home":"/home/***/.sauron","repository":{"kind":"gitlab"},` +
+			want: `{"version":"1.0.0-SNAPSHOT","hash":"ecc06fc","home":"/home/***/.sauron","repository":{"kind":"gitlab"},` +
 				`"engine":{"name":"gitlab-ci","kind":"gitlab"},"maximumConcurrency":%d}`,
 		},
 		{
@@ -36,19 +36,19 @@ func TestGetInfoUseCase(t *testing.T) {
 				Engines:    map[string]config.Engine{"argo": {Kind: config.KindArgoWorkflows}},
 				EngineName: "argo",
 			},
-			want: `{"version":"0.0.1-SNAPSHOT","hash":"ecc06fc","home":"","repository":{"kind":"gitlab"},` +
+			want: `{"version":"1.0.0-SNAPSHOT","hash":"ecc06fc","home":"","repository":{"kind":"gitlab"},` +
 				`"engine":{"name":"argo","kind":"argo-workflows"},"maximumConcurrency":%d}`,
 		},
 		{
 			name: "no repository and no engine",
 			cfg:  config.Configuration{},
-			want: `{"version":"0.0.1-SNAPSHOT","hash":"ecc06fc","home":"","repository":{},"engine":{},"maximumConcurrency":%d}`,
+			want: `{"version":"1.0.0-SNAPSHOT","hash":"ecc06fc","home":"","repository":{},"engine":{},"maximumConcurrency":%d}`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			build := config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT", Hash: "ecc06fc"}
+			build := config.BuildInfo{Name: "sauron", Version: "1.0.0-SNAPSHOT", Hash: "ecc06fc"}
 			mask := &config.SecretMask{}
 			mask.Add("s3cr3t")
 			uc := newGetInfoUseCase(build, tt.cfg, mask)

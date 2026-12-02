@@ -1,6 +1,6 @@
 # Sauron integration tests
 
-`github.com/raitonbl/sauron/integration-test` runs the built `sauron` binary against its fixtures, as a user would. What Sauron is and the other modules are in the root [README](../README.md); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
+`github.com/raitonbl/sauron/integration-test` runs the built `sauron` binary against its fixtures, as a user would. What Sauron is and the other modules: the root [README](../README.md); this module's rules: [CONSTITUTION.md](CONSTITUTION.md).
 
 ## What it checks and how
 
@@ -8,7 +8,6 @@
 - Every run gets a `SAURON_HOME` of its own (a temporary folder); the tests check that `sauron run` writes no execution history and adds no project there.
 - A server a run needs is served by the test itself, in-process (`httptest`), and reaches the run as a test parameter: `download.feature` downloads from `--parameter base=<server URL>`.
 - `SAURON_BINARY` names the binary; by default `../cli/bin/sauron`, which `make cli/build` produces (`make cli/compile` is the same binary without the web app).
-- It will run against the public GitHub service; that setup is still to do.
 
 ## `testdata/`
 
@@ -26,4 +25,4 @@ make integration-test/test  # needs make cli/compile first, or SAURON_BINARY=<pa
 
 ## CI
 
-`ci.yaml` calls `.github/workflows/integration-test.yaml` (see the root [CI](../README.md#ci) for when): after `cli.yaml`, it runs the integration tests on the `linux_amd64` binary `cli.yaml` built and scanned (the `binary-artifact` input). Started on its own from the Actions tab, it builds the CLI first.
+`.github/workflows/integration-test.yaml` (when it runs: the root [CI](../README.md#ci)) runs the integration tests on the binary its `binary-artifact` input names. Started on its own from the Actions tab, it builds the CLI first.

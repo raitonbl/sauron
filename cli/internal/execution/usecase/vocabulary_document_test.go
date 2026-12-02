@@ -1,23 +1,20 @@
 package usecase
 
 import (
-	"bytes"
 	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
-	usecasemock "github.com/raitonbl/sauron/cli/internal/app/usecase/mock"
 )
 
 var sampleVocabulary = &Vocabulary{
-	APIVersion: "sauron.raitonbl.github.io/v1alpha1",
+	APIVersion: "sauron.raitonbl.github.io/v1",
 	Kind:       "Vocabulary",
-	Metadata:   VocabularyMetadata{CLI: VocabularyCLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
+	Metadata:   VocabularyMetadata{CLI: VocabularyCLI{Version: "1.0.0-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
 	Spec: VocabularySpec{
 		Types:         []VocabularyType{{Name: "string", Description: "Quoted text", Schema: map[string]any{"type": "string"}, Examples: []string{"main"}, Builtin: true}},
 		DynamicValues: []VocabularyDynamicValue{{Path: ".Git.Branch", Description: "the branch"}},
@@ -26,27 +23,19 @@ var sampleVocabulary = &Vocabulary{
 }
 
 func TestVocabularyEncode(t *testing.T) {
-	writesTo := func(w *usecasemock.MockBasedWriter, out *bytes.Buffer) {
-		w.On("Write", mock.Anything).Return(out.Write)
-	}
-	failing := func(w *usecasemock.MockBasedWriter, _ *bytes.Buffer) {
-		w.On("Write", mock.Anything).Return(0, errWrite)
-	}
 	tests := []struct {
 		name    string
 		format  string
-		setup   func(w *usecasemock.MockBasedWriter, out *bytes.Buffer)
 		check   func(t *testing.T, out string)
 		wantErr error
 		wantMsg string
 	}{
 		{
 			name:   "json is indented by two",
-			setup:  writesTo,
 			format: appusecase.DocumentFormatJSON,
 			check: func(t *testing.T, out string) {
-				assert.Contains(t, out, "{\n  \"apiVersion\": \"sauron.raitonbl.github.io/v1alpha1\",\n")
-				assert.Contains(t, out, "\n    \"cli\": {\n      \"version\": \"0.0.1-SNAPSHOT\",")
+				assert.Contains(t, out, "{\n  \"apiVersion\": \"sauron.raitonbl.github.io/v1\",\n")
+				assert.Contains(t, out, "\n    \"cli\": {\n      \"version\": \"1.0.0-SNAPSHOT\",")
 				var doc Vocabulary
 				require.NoError(t, json.Unmarshal([]byte(out), &doc))
 				assert.Equal(t, *sampleVocabulary, doc)
@@ -54,7 +43,6 @@ func TestVocabularyEncode(t *testing.T) {
 		},
 		{
 			name:   "json does not escape HTML",
-			setup:  writesTo,
 			format: appusecase.DocumentFormatJSON,
 			check: func(t *testing.T, out string) {
 				assert.Contains(t, out, `"text": "a <branch> & more"`)
@@ -62,11 +50,10 @@ func TestVocabularyEncode(t *testing.T) {
 		},
 		{
 			name:   "yaml is indented by two",
-			setup:  writesTo,
 			format: appusecase.DocumentFormatYAML,
 			check: func(t *testing.T, out string) {
 				assert.Contains(t, out, "spec:\n  types:\n    - name: string\n")
-				assert.Contains(t, out, "metadata:\n  cli:\n    version: 0.0.1-SNAPSHOT\n")
+				assert.Contains(t, out, "metadata:\n  cli:\n    version: 1.0.0-SNAPSHOT\n")
 				var doc Vocabulary
 				require.NoError(t, yaml.Unmarshal([]byte(out), &doc))
 				assert.Equal(t, *sampleVocabulary, doc)
@@ -74,29 +61,16 @@ func TestVocabularyEncode(t *testing.T) {
 		},
 		{
 			name:    "an unknown format is refused",
-			setup:   writesTo,
 			format:  "html",
 			check:   func(t *testing.T, out string) { assert.Empty(t, out) },
 			wantErr: appusecase.ErrUnknownDocumentFormat,
-			wantMsg: `unknown format "html": use json or yaml`,
-		},
-		{
-			name:    "a writer that fails",
-			format:  appusecase.DocumentFormatJSON,
-			setup:   failing,
-			wantErr: errWrite,
-			wantMsg: "encode vocabulary: json: broken pipe",
+			wantMsg: `encode vocabulary: unknown format "html": use json or yaml`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			var out bytes.Buffer
-			w := &usecasemock.MockBasedWriter{}
-			tt.setup(w, &out)
-
 			// Act
-			err := sampleVocabulary.Encode(w, tt.format)
+			got, err := sampleVocabulary.Encode(tt.format)
 
 			// Assert
 			if tt.wantMsg != "" {
@@ -106,7 +80,7 @@ func TestVocabularyEncode(t *testing.T) {
 				require.NoError(t, err)
 			}
 			if tt.check != nil {
-				tt.check(t, out.String())
+				tt.check(t, string(got))
 			}
 		})
 	}

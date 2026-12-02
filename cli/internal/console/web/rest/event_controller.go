@@ -15,24 +15,18 @@ import (
 
 const keepAliveInterval = 15 * time.Second
 
-type eventController struct {
-	subscribe appusecase.UseCase[executionusecase.SubscribeEventsRequest, *executionusecase.SubscribeEventsResult]
-}
-
-func newEventController(subscribe appusecase.UseCase[executionusecase.SubscribeEventsRequest, *executionusecase.SubscribeEventsResult]) *eventController {
-	return &eventController{subscribe: subscribe}
-}
-
 // Subscribes before it writes anything, so that a refusal is still a JSON error.
-func (ctl *eventController) Bind(g *gin.RouterGroup, v *validator.Validate) {
-	g.GET("/event", handle(ctl.subscribe, bindQuery(v, func(c *gin.Context, q subscribeEventsRequest) executionusecase.SubscribeEventsRequest {
-		return executionusecase.SubscribeEventsRequest{LastEventID: c.GetHeader("Last-Event-ID"), ExecutionID: q.ExecutionID}
-	}), ctl.streamEvents))
+func newEventController(subscribe appusecase.UseCase[executionusecase.SubscribeEventsRequest, *executionusecase.SubscribeEventsResult]) controllerFunc {
+	return func(g *gin.RouterGroup, v *validator.Validate) {
+		g.GET("/event", handle(subscribe, bindQuery(v, func(c *gin.Context, q subscribeEventsRequest) executionusecase.SubscribeEventsRequest {
+			return executionusecase.SubscribeEventsRequest{LastEventID: c.GetHeader("Last-Event-ID"), ExecutionID: q.ExecutionID}
+		}), streamEvents))
+	}
 }
 
 // Writes each frame by hand: Data is already the envelope JSON the subscription built, which c.SSEvent would re-encode.
 // The subscription does not watch the request's context, so the stream ends on it and calls Close.
-func (ctl *eventController) streamEvents(c *gin.Context, sub *executionusecase.SubscribeEventsResult) error {
+func streamEvents(c *gin.Context, sub *executionusecase.SubscribeEventsResult) error {
 	defer sub.Close()
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-store")

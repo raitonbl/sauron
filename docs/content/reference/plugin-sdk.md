@@ -81,7 +81,7 @@ spec:
       description: Where a service is deployed.
 ```
 
-A scenario then writes `Then the service is deployed to staging`. {{ <ref id="ADR-0019" /> }} records where a custom type applies.
+A scenario then writes `Then the service is deployed to staging`. {{ <ref id="ADR-0014" /> }} records where a custom type applies.
 
 ## What's next
 

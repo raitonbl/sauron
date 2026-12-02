@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	commandsSchemaPath = "../../api/commands/v1alpha1/commands.schema.json"
+	commandsSchemaPath = "../../api/commands/v1/commands.schema.json"
 	commandsSamplePath = "testdata/commands.yaml"
 )
 
@@ -120,10 +120,10 @@ func TestNewCommandsDocument(t *testing.T) {
 	got := newCommandsDocument(root, build)
 
 	// Assert
-	assert.Equal(t, commandsDocument{
-		APIVersion: "sauron.raitonbl.github.io/v1alpha1",
+	assert.Equal(t, exportDocument[commandsSpec]{
+		APIVersion: "sauron.raitonbl.github.io/v1",
 		Kind:       "Commands",
-		Metadata:   exportMetadata{CLI: exportCLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}},
+		Metadata:   exportMetadata{CLI: exportCLI{Version: "1.0.0-SNAPSHOT", Hash: "abc"}},
 		Spec: commandsSpec{Commands: []commandEntry{
 			{Path: "app", Synopsis: "app [flags]", Short: "The app", Flags: []flagEntry{configFlag}, InheritedFlags: []flagEntry{}},
 			{
@@ -148,7 +148,7 @@ func TestExportCommandsListsEveryCommandOfTheRoot(t *testing.T) {
 
 	// Assert
 	require.NoError(t, r.err)
-	var doc commandsDocument
+	var doc exportDocument[commandsSpec]
 	require.NoError(t, json.Unmarshal([]byte(r.out), &doc))
 	var paths []string
 	for _, c := range doc.Spec.Commands {
@@ -191,9 +191,9 @@ func TestCommandsSchemaRefusesAnotherDocument(t *testing.T) {
 		document string
 		wantMsg  string
 	}{
-		{name: "a vocabulary", wantMsg: "at '/kind': value must be 'Commands'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""}},"spec":{"commands":[]}}`},
-		{name: "no kind", wantMsg: "missing property 'kind'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","metadata":{"cli":{"version":"","hash":""}},"spec":{"commands":[]}}`},
-		{name: "an unknown key", wantMsg: "additional properties 'extra' not allowed", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"Commands","metadata":{"cli":{"version":"","hash":""}},"spec":{"commands":[{"path":"a","synopsis":"a","short":"","flags":[],"inheritedFlags":[],"extra":1}]}}`},
+		{name: "a vocabulary", wantMsg: "at '/kind': value must be 'Commands'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""}},"spec":{"commands":[]}}`},
+		{name: "no kind", wantMsg: "missing property 'kind'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1","metadata":{"cli":{"version":"","hash":""}},"spec":{"commands":[]}}`},
+		{name: "an unknown key", wantMsg: "additional properties 'extra' not allowed", document: `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"Commands","metadata":{"cli":{"version":"","hash":""}},"spec":{"commands":[{"path":"a","synopsis":"a","short":"","flags":[],"inheritedFlags":[],"extra":1}]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

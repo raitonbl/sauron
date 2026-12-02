@@ -6,7 +6,6 @@ import (
 	"github.com/cucumber/godog"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 // Puts the scenario's service.ScenarioIdentity on the ctx of the hooks registered inside it.
@@ -25,7 +24,7 @@ func newScenarioIdentityDecorator(executionID, executionName string, features []
 }
 
 func (d *scenarioIdentityDecorator) decorate(next scenarioHookRegistrar) scenarioHookRegistrar {
-	return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(s *scenarioHookState, sc *godog.ScenarioContext) {
 		sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 			f := d.features[p.Uri]
 			return model.WithScenarioIdentity(ctx, model.ScenarioIdentity{
@@ -33,6 +32,6 @@ func (d *scenarioIdentityDecorator) decorate(next scenarioHookRegistrar) scenari
 				Project: f.Source.Project, Feature: f.Name, Scenario: p.Name,
 			}), nil
 		})
-		next(s, dir, report, sc)
+		next(s, sc)
 	}
 }

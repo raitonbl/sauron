@@ -21,7 +21,7 @@ import (
 // scenario.yaml and bdd.txt, and overview.yaml once it has caught up with its events and at the run's end.
 // A file that cannot be written fails the run, never a scenario: the first error is kept for Err.
 type Writer struct {
-	dirs        ScenarioDirectories
+	root        string
 	state       model.RunState
 	settings    reportSettings
 	overviewDue bool
@@ -29,7 +29,7 @@ type Writer struct {
 }
 
 // Creates path with its parents; a non-empty path is refused, so a run never mixes its report with another's.
-func NewWriter(path string, planned []model.Scenario, plugins []model.Plugin, build config.BuildInfo, cfg config.Configuration) (*Writer, error) {
+func NewWriter(path string, plugins []model.Plugin, build config.BuildInfo, cfg config.Configuration) (*Writer, error) {
 	if err := pkgfs.CheckEmptyDir(path); err != nil {
 		if errors.Is(err, pkgfs.ErrDirNotEmpty) {
 			return nil, fmt.Errorf("runner: report: %s is not empty: %w", path, fs.ErrExist)
@@ -44,7 +44,7 @@ func NewWriter(path string, planned []model.Scenario, plugins []model.Plugin, bu
 		reported = append(reported, reportPlugin{Alias: p.Alias, Name: p.Name, Version: p.Version, File: p.File})
 	}
 	return &Writer{
-		dirs: NewScenarioDirectories(path, planned),
+		root: path,
 		settings: reportSettings{
 			Parameters:         cfg.Parameters,
 			MaximumConcurrency: cfg.Concurrency,
@@ -89,7 +89,7 @@ func (w *Writer) apply(e model.Event) {
 		w.writeOverview()
 	}
 	for _, sc := range change.Scenarios {
-		folder := w.dirs.Of(sc.Pickle)
+		folder := filepath.Join(w.root, filepath.FromSlash(sc.Directory))
 		w.keepFirstError(w.writeYAML(filepath.Join(folder, "scenario.yaml"), w.scenarioReportOf(&w.state, sc)))
 		if change.ActivityChanged {
 			continue
@@ -100,7 +100,7 @@ func (w *Writer) apply(e model.Event) {
 
 func (w *Writer) writeOverview() {
 	w.overviewDue = false
-	w.keepFirstError(w.writeYAML(filepath.Join(w.dirs.root, "overview.yaml"), w.executionReportOf(&w.state, w.settings)))
+	w.keepFirstError(w.writeYAML(filepath.Join(w.root, "overview.yaml"), w.executionReportOf(&w.state, w.settings)))
 }
 
 func (w *Writer) keepFirstError(err error) {
@@ -134,27 +134,8 @@ func (w *Writer) writeFileAtomically(path string, content []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return fmt.Errorf("write: %w", err)
-	}
-	if err := w.writeAndRename(f, path, content); err != nil {
-		_ = os.Remove(f.Name())
+	if err := pkgfs.WriteFileAtomic(path, content, 0o644); err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
 	return nil
-}
-
-func (w *Writer) writeAndRename(f *os.File, path string, content []byte) error {
-	_, err := f.Write(content)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Chmod(f.Name(), 0o644)
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	return err //nolint:wrapcheck // writeFileAtomically wraps it
 }

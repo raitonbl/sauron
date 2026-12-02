@@ -64,7 +64,7 @@ type scheduler struct {
 }
 
 func newScheduler(in schedulerParams) *scheduler {
-	s := &scheduler{
+	return &scheduler{
 		executions:          map[string]*execution{},
 		projectLocks:        map[string]*sync.Mutex{},
 		runner:              in.Runner,
@@ -77,7 +77,6 @@ func newScheduler(in schedulerParams) *scheduler {
 		logger:              in.Logger,
 		sweepStopped:        make(chan struct{}),
 	}
-	return s
 }
 
 func (s *scheduler) publish(c model.ExecutionChange) {
@@ -120,29 +119,21 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (m
 		return refuse(service.ErrShuttingDown)
 	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	e := &execution{
-		snapshot: model.ExecutionSnapshot{
-			ID:                 id,
-			Name:               spec.Name,
-			Path:               spec.Path,
-			Project:            spec.Project,
-			Commit:             spec.Commit,
-			Scenarios:          slices.Clone(spec.Scenarios),
-			ReportDirectory:    spec.ReportDirectory,
-			Parameters:         maps.Clone(spec.Parameters),
-			MaximumConcurrency: spec.MaximumConcurrency,
-			Tags:               slices.Clone(spec.Tags),
-			Description:        spec.Description,
-			State:              model.ExecutionStateStarting,
-			CreationDate:       s.now().UTC(),
-		},
-		cancel:         cancel,
-		drain:          make(chan struct{}),
-		done:           make(chan struct{}),
-		publish:        s.publish,
-		lastAPIEventID: s.apiEvents.LastID,
-		now:            s.now,
-	}
+	e := s.newExecution(model.ExecutionSnapshot{
+		ID:                 id,
+		Name:               spec.Name,
+		Path:               spec.Path,
+		Project:            spec.Project,
+		Commit:             spec.Commit,
+		Scenarios:          slices.Clone(spec.Scenarios),
+		ReportDirectory:    spec.ReportDirectory,
+		Parameters:         maps.Clone(spec.Parameters),
+		MaximumConcurrency: spec.MaximumConcurrency,
+		Tags:               slices.Clone(spec.Tags),
+		Description:        spec.Description,
+		State:              model.ExecutionStateStarting,
+		CreationDate:       s.now().UTC(),
+	}, cancel)
 	if err := s.save(e); err != nil {
 		cancel()
 		return refuse(err)
@@ -167,6 +158,18 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (m
 		s.logIfUnsaved(e)
 	}
 	return created, nil
+}
+
+func (s *scheduler) newExecution(snapshot model.ExecutionSnapshot, cancel context.CancelFunc) *execution {
+	return &execution{
+		snapshot:       snapshot,
+		cancel:         cancel,
+		drain:          make(chan struct{}),
+		done:           make(chan struct{}),
+		publish:        s.publish,
+		lastAPIEventID: s.apiEvents.LastID,
+		now:            s.now,
+	}
 }
 
 // "" without a store.
@@ -224,19 +227,6 @@ func (s *scheduler) refusal(spec service.ExecutionSpec) error {
 	return nil
 }
 
-// Takes the project's lock and returns its unlock.
-func (s *scheduler) lockProject(project string) func() {
-	s.mu.Lock()
-	l, ok := s.projectLocks[project]
-	if !ok {
-		l = &sync.Mutex{}
-		s.projectLocks[project] = l
-	}
-	s.mu.Unlock()
-	l.Lock()
-	return l.Unlock
-}
-
 func (s *scheduler) run(ctx context.Context, e *execution, plan service.RunPlan, observers []service.Observer) {
 	bus := event.New[model.Event]()
 	var err error
@@ -262,76 +252,6 @@ func (s *scheduler) run(ctx context.Context, e *execution, plan service.RunPlan,
 	if s.store != nil {
 		project := e.readSnapshot().Project
 		s.prune(func(p string) bool { return p == project })
-	}
-}
-
-// Removes the finished executions of the projects of that store.Expired names.
-func (s *scheduler) prune(of func(project string) bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var snapshots []model.ExecutionSnapshot
-	for _, e := range s.executions {
-		if snapshot := e.readSnapshot(); of(snapshot.Project) {
-			snapshots = append(snapshots, snapshot)
-		}
-	}
-	for _, id := range store.Expired(snapshots, s.cache, s.now()) {
-		if err := s.remove(s.executions[id]); err != nil {
-			s.logger.Warn("prune an execution", zap.String("execution.id", id), zap.Error(err))
-		}
-	}
-}
-
-func everyProject(string) bool { return true }
-
-// The server's start hook: the kept executions come back, interrupted ones errored, then every project is pruned
-// and the hourly sweep starts. A store that cannot be read whole is logged; what it read is kept.
-func (s *scheduler) start(context.Context) error {
-	records, err := s.store.Recover(s.now().UTC())
-	if err != nil {
-		s.logger.Warn("recover the kept executions", zap.Error(err))
-	}
-	s.mu.Lock()
-	for _, r := range records {
-		s.executions[r.Execution.ID] = s.recovered(r)
-	}
-	s.mu.Unlock()
-	s.prune(everyProject)
-	if err := s.submitToAppPondPool(s.sweep); err != nil {
-		return fmt.Errorf("scheduler: start the hourly prune: %w", err)
-	}
-	return nil
-}
-
-// A finished execution as its record left it.
-func (s *scheduler) recovered(r store.Record) *execution {
-	e := &execution{
-		snapshot:       r.Execution,
-		cancel:         func() {},
-		drain:          make(chan struct{}),
-		done:           make(chan struct{}),
-		publish:        s.publish,
-		lastAPIEventID: s.apiEvents.LastID,
-		now:            s.now,
-	}
-	if r.Run != nil {
-		e.runState = *r.Run
-		e.runStarted = r.Run.State != ""
-	}
-	close(e.done)
-	return e
-}
-
-func (s *scheduler) sweep() {
-	ticker := time.NewTicker(sweepInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			s.prune(everyProject)
-		case <-s.sweepStopped:
-			return
-		}
 	}
 }
 
@@ -493,49 +413,6 @@ func (s *scheduler) Stop(ctx context.Context) error {
 		case <-e.done:
 		case <-ctx.Done():
 			return fmt.Errorf("wait for execution %s: %w", e.snapshot.ID, ctx.Err())
-		}
-	}
-	return nil
-}
-
-// then may be nil; it runs under the project's lock only, so it may take its time; no Schedule of the project registers meanwhile.
-func (s *scheduler) RemoveProject(project string, then func() error) error {
-	defer s.lockProject(project)()
-	if err := s.removeExecutionsOf(project); err != nil {
-		return err
-	}
-	if s.store != nil {
-		if err := s.store.DeleteProject(project); err != nil {
-			return fmt.Errorf("scheduler: %w", err)
-		}
-	}
-	if then == nil {
-		return nil
-	}
-	return then()
-}
-
-// Removes nothing while one of them is unfinished.
-func (s *scheduler) removeExecutionsOf(project string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.stopping {
-		return service.ErrShuttingDown
-	}
-	var finished []*execution
-	for _, e := range s.executions {
-		snapshot := e.readSnapshot()
-		if snapshot.Project != project {
-			continue
-		}
-		if !snapshot.State.Finished() {
-			return service.ErrProjectRunning
-		}
-		finished = append(finished, e)
-	}
-	for _, e := range finished {
-		if err := s.remove(e); err != nil {
-			return err
 		}
 	}
 	return nil

@@ -3,6 +3,7 @@ package rest
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 
@@ -11,11 +12,10 @@ import (
 
 // The codes only rest produces; every other code is the use cases'.
 const (
-	codeInvalidBody           = "INVALID_BODY"
-	codeAttributeNotPatchable = "ATTRIBUTE_NOT_PATCHABLE"
-	codeUnsupportedMediaType  = "UNSUPPORTED_MEDIA_TYPE"
-	codeForbiddenOrigin       = "FORBIDDEN_ORIGIN"
-	codeInternal              = "INTERNAL"
+	codeInvalidBody          = "INVALID_BODY"
+	codeUnsupportedMediaType = "UNSUPPORTED_MEDIA_TYPE"
+	codeForbiddenOrigin      = "FORBIDDEN_ORIGIN"
+	codeInternal             = "INTERNAL"
 )
 
 // An answer of rest's own whose status no appusecase.ErrorKind covers.
@@ -34,10 +34,6 @@ func UnsupportedMediaType(reason string) error {
 
 func ForbiddenOrigin() error {
 	return &statusError{status: http.StatusForbidden, body: &appusecase.Error{Code: codeForbiddenOrigin, Reason: "the request came from another origin"}}
-}
-
-func InvalidBody(reason string) error {
-	return invalidBody(reason, "")
 }
 
 func invalidBody(reason, message string) *appusecase.Error {
@@ -70,7 +66,7 @@ func statusOf(err error) int {
 }
 
 // Writes the body of the last error recorded with fail, unless something was written or the request's own ctx is done.
-// It is the only writer of error bodies. An error that is not a refusal a client can act on is a masked 500, since its text
+// It is the only writer of error bodies and masks every one: a refusal's message and detail reasons, and a 500's whole text. An error that is not a refusal a client can act on is a masked 500, since its text
 // may hold a sensitive value; so is a context.Canceled of a request whose client still waits.
 func WriteErrors(mask func(string) string) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -99,9 +95,15 @@ func bodyOf(status int, mask func(string) string, err error) *appusecase.Error {
 	if status == http.StatusInternalServerError {
 		return &appusecase.Error{Code: codeInternal, Reason: "an internal error occurred", Message: mask(err.Error())}
 	}
-	if r, ok := errors.AsType[*statusError](err); ok {
-		return r.body
-	}
 	e, _ := errors.AsType[*appusecase.Error](err)
-	return e
+	if r, ok := errors.AsType[*statusError](err); ok {
+		e = r.body
+	}
+	masked := *e
+	masked.Message = mask(e.Message)
+	masked.Detail = slices.Clone(e.Detail)
+	for i := range masked.Detail {
+		masked.Detail[i].Reason = mask(masked.Detail[i].Reason)
+	}
+	return &masked
 }

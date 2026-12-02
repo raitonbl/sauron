@@ -53,4 +53,4 @@ The report directory holds the result. Its `overview.yaml` gives the run's verdi
 ## What's next
 
 - [Where each audience starts](@/getting-started/_index.md#who-it-is-for): the pages each of the seven audiences starts with.
-- {{ <ref id="ADR-0011" /> }}: why a script reads the report directory.
+- {{ <ref id="ADR-0010" /> }}: why a script reads the report directory.

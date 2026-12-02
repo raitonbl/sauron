@@ -11,7 +11,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
@@ -35,7 +34,7 @@ func TestStatusOf(t *testing.T) {
 		{name: appusecase.CodeInvalidProject, err: invalid(appusecase.CodeInvalidProject), want: http.StatusBadRequest},
 		{name: appusecase.CodeConcurrencyAboveLimit, err: invalid(appusecase.CodeConcurrencyAboveLimit), want: http.StatusBadRequest},
 		{name: appusecase.CodeInvalidParameterName, err: invalid(appusecase.CodeInvalidParameterName), want: http.StatusBadRequest},
-		{name: codeAttributeNotPatchable, err: invalid(codeAttributeNotPatchable), want: http.StatusBadRequest},
+		{name: appusecase.CodeAttributeNotPatchable, err: invalid(appusecase.CodeAttributeNotPatchable), want: http.StatusBadRequest},
 		{name: appusecase.CodeInvalidStateTransition, err: invalid(appusecase.CodeInvalidStateTransition), want: http.StatusBadRequest},
 		{name: codeUnsupportedMediaType, err: UnsupportedMediaType("the body must be application/json"), want: http.StatusUnsupportedMediaType},
 		{name: codeForbiddenOrigin, err: ForbiddenOrigin(), want: http.StatusForbidden},
@@ -129,7 +128,7 @@ func TestWriteErrors(t *testing.T) {
 		},
 		{name: appusecase.CodeConcurrencyAboveLimit, err: invalid(appusecase.CodeConcurrencyAboveLimit, "the maximum concurrency is above the limit of 10", ""), wantStatus: http.StatusBadRequest},
 		{name: appusecase.CodeInvalidParameterName, err: invalid(appusecase.CodeInvalidParameterName, "a parameter name is not valid", "1version"), wantStatus: http.StatusBadRequest},
-		{name: codeAttributeNotPatchable, err: invalid(codeAttributeNotPatchable, "only state can be changed", "name"), wantStatus: http.StatusBadRequest},
+		{name: appusecase.CodeAttributeNotPatchable, err: invalid(appusecase.CodeAttributeNotPatchable, "only state can be changed", "name"), wantStatus: http.StatusBadRequest},
 		{name: appusecase.CodeInvalidStateTransition, err: invalid(appusecase.CodeInvalidStateTransition, "the state can only be changed to CANCELLING", ""), wantStatus: http.StatusBadRequest},
 		{name: codeUnsupportedMediaType, err: UnsupportedMediaType("the body must be application/json"), wantStatus: http.StatusUnsupportedMediaType},
 		{name: codeForbiddenOrigin, err: ForbiddenOrigin(), wantStatus: http.StatusForbidden},
@@ -176,6 +175,27 @@ func TestWriteErrors(t *testing.T) {
 			assertGolden(t, "error/"+tt.name+".json", w.Body.Bytes())
 		})
 	}
+}
+
+func TestWriteErrorsMasksRefusals(t *testing.T) {
+	// Arrange
+	err := &appusecase.Error{
+		Kind: appusecase.ErrorKindInvalid, Code: appusecase.CodeGitFailed, Reason: "git failed", Message: "git: token=s3cr3t",
+		Detail: []appusecase.FieldError{{Field: "uri", Code: appusecase.CodeInvalidRequest, Reason: "token=s3cr3t"}},
+	}
+	engine := gin.New()
+	engine.Use(WriteErrors(func(s string) string { return strings.ReplaceAll(s, "s3cr3t", "***") }))
+	engine.GET("/", func(c *gin.Context) { fail(c, err) })
+	w := httptest.NewRecorder()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+
+	// Act
+	engine.ServeHTTP(w, r)
+
+	// Assert
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.JSONEq(t, `{"code":"GIT_FAILED","reason":"git failed","message":"git: token=***","detail":[{"field":"uri","code":"INVALID_REQUEST","reason":"token=***"}]}`, w.Body.String())
+	assert.Equal(t, "git: token=s3cr3t", err.Message, "the use case's error is not changed")
 }
 
 func TestWriteErrorsWritesNothing(t *testing.T) {
@@ -250,30 +270,6 @@ func TestWriteErrorsWritesNothing(t *testing.T) {
 			assert.Equal(t, tt.wantStatus, w.Code)
 			assert.Equal(t, tt.wantBody, w.Body.String())
 			assert.Equal(t, tt.wantContentType, w.Header().Get("Content-Type"))
-		})
-	}
-}
-
-func TestInvalidBody(t *testing.T) {
-	tests := []struct {
-		name     string
-		err      error
-		wantCode string
-	}{
-		{name: "invalid body", err: InvalidBody("the body must be application/json"), wantCode: codeInvalidBody},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			err := tt.err
-
-			// Act
-			e, ok := errors.AsType[*appusecase.Error](err)
-
-			// Assert
-			require.True(t, ok)
-			assert.Equal(t, tt.wantCode, e.Code)
-			assert.Equal(t, appusecase.ErrorKindInvalid, e.Kind)
 		})
 	}
 }

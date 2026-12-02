@@ -40,7 +40,6 @@ func describe(start time.Time, e model.Event) string {
 }
 
 func describeAll(start time.Time, events []model.Event) []string {
-	events = withoutGroupsAndFeatures(events)
 	described := make([]string, 0, len(events))
 	for _, e := range events {
 		described = append(described, describe(start, e))
@@ -73,11 +72,9 @@ func hookSteps(setupErr, cleanupErr error) service.ScenarioInitializer {
 // A passing step takes three seconds.
 func TestScenarioEventPublisherEvents(t *testing.T) {
 	type wantResult struct {
-		outcome    model.Outcome
-		reason     model.OutcomeReason
-		step       int
-		stepStatus model.StepStatus
-		duration   time.Duration
+		outcome  model.Outcome
+		reason   model.OutcomeReason
+		duration time.Duration
 	}
 	tests := []struct {
 		name       string
@@ -100,7 +97,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 				"3s step 0 PASSED",
 				"3s finished s PASSED",
 			},
-			wantResult: wantResult{outcome: model.OutcomePassed, step: 1, stepStatus: model.StepStatusPassed, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: model.OutcomePassed, duration: 3 * time.Second},
 		},
 		{
 			name:    "failed: the steps after the failing one are skipped",
@@ -115,7 +112,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 				"3s step 2 SKIPPED",
 				"3s finished s FAILED",
 			},
-			wantResult: wantResult{outcome: model.OutcomeFailed, step: 2, stepStatus: model.StepStatusFailed, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: model.OutcomeFailed, duration: 3 * time.Second},
 			wantErr:    errBoom,
 			wantMsg:    "boom",
 		},
@@ -132,7 +129,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 				"3s step 2 SKIPPED",
 				"3s finished s ERRORED",
 			},
-			wantResult: wantResult{outcome: model.OutcomeErrored, reason: model.OutcomeReasonUndefined, step: 2, stepStatus: model.StepStatusErrored, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: model.OutcomeErrored, reason: model.OutcomeReasonUndefined, duration: 3 * time.Second},
 			wantErr:    errNotImplemented,
 			wantMsg:    `runner: step not implemented: "is not defined"`,
 		},
@@ -147,7 +144,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 				"0s step 1 SKIPPED",
 				"0s finished s ERRORED",
 			},
-			wantResult: wantResult{outcome: model.OutcomeErrored, step: 1, stepStatus: model.StepStatusErrored},
+			wantResult: wantResult{outcome: model.OutcomeErrored},
 			wantErr:    godog.ErrPending,
 			wantMsg:    "step implementation is pending",
 		},
@@ -189,7 +186,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 				"1h0m0s step 1 SKIPPED",
 				"1h0m0s finished s FAILED",
 			},
-			wantResult: wantResult{outcome: model.OutcomeFailed, reason: model.OutcomeReasonTimedOut, step: 1, stepStatus: model.StepStatusFailed, duration: time.Hour},
+			wantResult: wantResult{outcome: model.OutcomeFailed, reason: model.OutcomeReasonTimedOut, duration: time.Hour},
 			wantErr:    context.DeadlineExceeded,
 			wantMsg:    "context deadline exceeded",
 		},
@@ -219,7 +216,7 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 				"3s step 0 PASSED",
 				"3s finished s FAILED",
 			},
-			wantResult: wantResult{outcome: model.OutcomeFailed, step: 1, stepStatus: model.StepStatusPassed, duration: 3 * time.Second},
+			wantResult: wantResult{outcome: model.OutcomeFailed, duration: 3 * time.Second},
 			wantErr:    errHook,
 			wantMsg:    "hook failed",
 		},
@@ -245,14 +242,14 @@ func TestScenarioEventPublisherEvents(t *testing.T) {
 
 				// Assert
 				require.NoError(t, err)
-				got := withoutGroupsAndFeatures(events())
+				got := events()
 				assert.Equal(t, tt.wantEvents, describeAll(start, got))
 				require.NotEmpty(t, got)
 				finished, ok := got[len(got)-1].(model.ScenarioFinishedEvent)
 				require.True(t, ok, "the last event is the scenario's ScenarioFinishedEvent")
 				result := finished.Result
 				assert.Equal(t, feature.Source, result.Scenario.Source)
-				assert.Equal(t, tt.wantResult, wantResult{outcome: result.Outcome, reason: result.Reason, step: result.LastStepNumber, stepStatus: result.LastStepStatus, duration: result.Duration})
+				assert.Equal(t, tt.wantResult, wantResult{outcome: result.Outcome, reason: result.Reason, duration: result.Duration})
 				if tt.wantErr == nil {
 					assert.NoError(t, result.Err)
 					return
@@ -560,10 +557,8 @@ func TestScenarioEventPublisherFinishStepless(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			feature := newFeature(t, "f.feature", "Feature: f\n  Scenario: Empty\n")
-			features := []model.FeatureFile{feature}
-			_, planned := featuresAndScenariosOf(features)
 			publish, events := recordEvents()
-			l := &scenarioEventPublisher{featurePublisher: newFeatureEventPublisher(publish, planned), runCtx: t.Context()}
+			l := &scenarioEventPublisher{publish: publish, runCtx: t.Context()}
 			admission, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
 			tt.end(cancel)
@@ -574,7 +569,7 @@ func TestScenarioEventPublisherFinishStepless(t *testing.T) {
 
 			// Assert
 			got := events()
-			require.Len(t, got, 2)
+			require.Len(t, got, 1)
 			finished, ok := got[0].(model.ScenarioFinishedEvent)
 			require.True(t, ok, "the first event is the scenario's ScenarioFinishedEvent")
 			assert.Equal(t, scenario, finished.Result.Scenario)
@@ -582,8 +577,6 @@ func TestScenarioEventPublisherFinishStepless(t *testing.T) {
 			assert.Equal(t, tt.wantReason, finished.Result.Reason)
 			require.ErrorIs(t, finished.Result.Err, tt.wantErr)
 			assert.EqualError(t, finished.Result.Err, tt.wantMsg)
-			assert.Equal(t, model.FeatureFinishedEvent{FeatureID: planned[0].FeatureID, At: finished.At}, got[1],
-				"the feature finishes without having started")
 			assert.Zero(t, l.finishedCount.Load(), "godog did not run it")
 		})
 	}

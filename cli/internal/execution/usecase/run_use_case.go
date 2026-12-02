@@ -44,7 +44,7 @@ var errNoSource = errors.New("run: no project source")
 
 type runUseCase struct {
 	executions          service.ExecutionService
-	parameters          appusecase.UseCase[ListProjectParametersRequest, *ListProjectParametersResult]
+	reader              projectReader
 	cfg                 config.Configuration
 	submitToAppPondPool func(task func()) error
 }
@@ -52,13 +52,14 @@ type runUseCase struct {
 type runUseCaseParams struct {
 	fx.In
 	Executions  service.ExecutionService
-	Parameters  appusecase.UseCase[ListProjectParametersRequest, *ListProjectParametersResult]
+	Parser      service.FeatureParser
+	Discovery   service.DiscoveryService
 	Cfg         config.Configuration
 	AppPondPool pond.Pool `name:"appPondPool"`
 }
 
 func newRunUseCase(in runUseCaseParams) appusecase.UseCase[RunRequest, RunResult] {
-	return &runUseCase{executions: in.Executions, parameters: in.Parameters, cfg: in.Cfg, submitToAppPondPool: in.AppPondPool.Go}
+	return &runUseCase{executions: in.Executions, reader: projectReader{parser: in.Parser, discovery: in.Discovery}, cfg: in.Cfg, submitToAppPondPool: in.AppPondPool.Go}
 }
 
 // Returns only once the execution has ended, even when ctx ends first: ctx cancels the execution, it does not abandon it.
@@ -113,11 +114,11 @@ func (u *runUseCase) checkParameters(ctx context.Context, req RunRequest) error 
 	if req.Source.Name == "" {
 		return nil
 	}
-	used, err := u.parameters.Execute(ctx, ListProjectParametersRequest{Source: req.Source, Scenario: req.Scenario, unmasked: true})
+	selection, err := model.ParseSelection(req.Scenario)
 	if err != nil {
-		return err
+		return invalidRequest(runRefused, scenarioDetails(err), nil)
 	}
-	if _, refused := parameterValues(used.Items, u.cfg.Parameters); len(refused) > 0 {
+	if _, refused := parameterValues(u.reader.usedParameters(ctx, req.Source, selection), u.cfg.Parameters); len(refused) > 0 {
 		return invalidRequest(runRefused, refused, nil)
 	}
 	return nil

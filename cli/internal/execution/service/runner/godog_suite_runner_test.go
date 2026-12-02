@@ -638,17 +638,16 @@ func TestSuiteRunnerRunKeepsScenariosApart(t *testing.T) {
 	// Arrange
 	const failing = "s3"
 	var (
-		content   strings.Builder
-		wantSteps = map[string]int{}
-		wantStats = map[string]model.StepStatus{}
+		content      strings.Builder
+		wantOutcomes = map[string]model.Outcome{}
 	)
 	content.WriteString("Feature: f\n")
 	for i := range 8 {
 		name := fmt.Sprintf("s%d", i)
 		fmt.Fprintf(&content, "  Scenario: %s\n    Given first of %s\n    Then second\n", name, name)
-		wantSteps[name], wantStats[name] = 2, model.StepStatusPassed
+		wantOutcomes[name] = model.OutcomePassed
 	}
-	wantSteps[failing], wantStats[failing] = 1, model.StepStatusFailed
+	wantOutcomes[failing] = model.OutcomeFailed
 	publish, events := recordEvents()
 	s := suiteOn(t, publish, newFeature(t, "f.feature", content.String()))
 	s.Concurrency = 4
@@ -682,28 +681,19 @@ func TestSuiteRunnerRunKeepsScenariosApart(t *testing.T) {
 	assert.NotContains(t, traces, "")
 	results := resultsOf(got)
 	require.Len(t, results, 8)
-	gotSteps, gotStats := map[string]int{}, map[string]model.StepStatus{}
+	gotOutcomes := map[string]model.Outcome{}
 	for _, r := range results {
-		gotSteps[r.Scenario.Name], gotStats[r.Scenario.Name] = r.LastStepNumber, r.LastStepStatus
+		gotOutcomes[r.Scenario.Name] = r.Outcome
 		assert.Equal(t, startedAt[r.Scenario.Location()], r.Scenario.Name, "the scenario its start named")
 		assert.Positive(t, r.Duration, "scenario %s", r.Scenario.Name)
 	}
-	assert.Equal(t, wantSteps, gotSteps)
-	assert.Equal(t, wantStats, gotStats)
+	assert.Equal(t, wantOutcomes, gotOutcomes)
 }
 
-func groupTrace(events []model.Event) []string {
+func scenarioTrace(events []model.Event) []string {
 	var trace []string
 	for _, e := range events {
 		switch e := e.(type) {
-		case model.GroupStartedEvent:
-			trace = append(trace, "group started "+e.Group)
-		case model.GroupFinishedEvent:
-			trace = append(trace, "group finished "+e.Group)
-		case model.FeatureStartedEvent:
-			trace = append(trace, "feature started "+e.FeatureID)
-		case model.FeatureFinishedEvent:
-			trace = append(trace, "feature finished "+e.FeatureID)
 		case model.ScenarioStartedEvent:
 			trace = append(trace, "started "+e.Scenario.Name)
 		case model.ScenarioFinishedEvent:
@@ -713,7 +703,7 @@ func groupTrace(events []model.Event) []string {
 	return trace
 }
 
-func TestSuiteRunnerRunGroupEvents(t *testing.T) {
+func TestSuiteRunnerRunSteplessScenarios(t *testing.T) {
 	passing := newFeature(t, "p.feature", "Feature: p\n  Scenario: full\n    Given passes\n")
 	mixed := newFeature(t, "m.feature", "Feature: m\n  Scenario: empty\n  Scenario: full\n    Given passes\n")
 	stepless := newFeature(t, "s.feature", "Feature: s\n  Scenario: empty\n")
@@ -722,42 +712,29 @@ func TestSuiteRunnerRunGroupEvents(t *testing.T) {
 	lost.Contents = []byte("Feature: l\n")
 	tests := []struct {
 		name    string
-		group   string
 		feature model.FeatureFile
 		want    []string
 		wantErr string
 	}{
 		{
-			name:    "a group of one passing scenario",
-			group:   "a",
+			name:    "one passing scenario",
 			feature: passing,
-			want: []string{
-				"group started a",
-				"feature started " + passing.ID, "started full", "finished full PASSED", "feature finished " + passing.ID,
-				"group finished a",
-			},
+			want:    []string{"started full", "finished full PASSED"},
 		},
 		{
-			name:    "a scenario without steps finishes after the group started, before godog's scenarios",
+			name:    "a scenario without steps finishes before godog's scenarios",
 			feature: mixed,
-			want: []string{
-				"group started ",
-				"finished empty ERRORED",
-				"feature started " + mixed.ID, "started full", "finished full PASSED", "feature finished " + mixed.ID,
-				"group finished ",
-			},
+			want:    []string{"finished empty ERRORED", "started full", "finished full PASSED"},
 		},
 		{
 			name:    "only scenarios without steps: godog is not run",
-			group:   "a",
 			feature: stepless,
-			want:    []string{"group started a", "finished empty ERRORED", "feature finished " + stepless.ID, "group finished a"},
+			want:    []string{"finished empty ERRORED"},
 		},
 		{
 			name:    "godog runs none of the suite's scenarios",
-			group:   "a",
 			feature: lost,
-			want:    []string{"group started a", "group finished a"},
+			want:    nil,
 			wantErr: "runner: godog ran 0 of 1 scenarios (status 0)",
 		},
 	}
@@ -766,7 +743,6 @@ func TestSuiteRunnerRunGroupEvents(t *testing.T) {
 			// Arrange
 			publish, events := recordEvents()
 			s := suiteOn(t, publish, tt.feature)
-			s.Group = tt.group
 			initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
 				sc.Step(`^passes$`, func() error { return nil })
 			}
@@ -780,7 +756,7 @@ func TestSuiteRunnerRunGroupEvents(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
-			assert.Equal(t, tt.want, groupTrace(events()))
+			assert.Equal(t, tt.want, scenarioTrace(events()))
 		})
 	}
 }
@@ -838,11 +814,10 @@ func TestSuiteRunnerRunHookOrder(t *testing.T) {
 	unused := func(*MockBasedTraceFileRouter, *hookTrace, string) {}
 	withFiles := func(f *telemetryFiles) *telemetryFiles { return f }
 	withFilesOpen := []string{
-		"GroupStartedEvent",
-		"span start: scenario Deploys", "open", "FeatureStartedEvent", "ScenarioStartedEvent", "setup",
+		"span start: scenario Deploys", "open", "ScenarioStartedEvent", "setup",
 		"span start: step the pipeline runs", "StepStartedEvent", "step", "StepFinishedEvent", "span end: step the pipeline runs",
 		"cleanup", "span end: scenario Deploys", "close",
-		"ScenarioFinishedEvent", "FeatureFinishedEvent", "GroupFinishedEvent",
+		"ScenarioFinishedEvent",
 	}
 	tests := []struct {
 		name      string
@@ -867,7 +842,7 @@ func TestSuiteRunnerRunHookOrder(t *testing.T) {
 		{
 			name:  "a scenario refused a slot",
 			files: withFiles, admission: ended, setup: unused,
-			want:    []string{"GroupStartedEvent", "ScenarioFinishedEvent", "FeatureFinishedEvent", "GroupFinishedEvent"},
+			want:    []string{"ScenarioFinishedEvent"},
 			outcome: model.OutcomeCancelled,
 		},
 		{

@@ -25,7 +25,7 @@ func executionErrorOf(id string, err error) error {
 	case errors.Is(err, service.ErrExecutionNotFinished):
 		return appusecase.Conflict(appusecase.CodeNotFinished, "the execution has not finished")
 	case errors.Is(err, service.ErrShuttingDown):
-		return &appusecase.Error{Kind: appusecase.ErrorKindUnavailable, Code: appusecase.CodeShuttingDown, Reason: "the server is shutting down"}
+		return appusecase.ShuttingDown()
 	}
 	return err
 }
@@ -42,5 +42,5 @@ func conflictDetail(err error) appusecase.FieldError {
 	if errors.Is(err, service.ErrNameTaken) {
 		return appusecase.FieldError{Field: "name", Code: appusecase.CodeExecutionNameTaken, Reason: "used by a live execution"}
 	}
-	return appusecase.FieldError{Field: "name", Code: appusecase.CodeInvalidRequest, Reason: err.Error()}
+	return appusecase.InvalidField("name", err.Error())
 }

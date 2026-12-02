@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"io"
 
 	"github.com/spf13/cobra"
@@ -33,24 +32,13 @@ and a secret key never has a default.`,
 // The keys come from the configuration's declaration, never from a loaded one, so no secret value can
 // reach the document.
 func exportConfiguration(out io.Writer, build config.BuildInfo, format, path string) error {
-	doc := configurationKeysDocument{
+	doc := exportDocument[configurationKeysSpec]{
 		APIVersion: exportAPIVersion,
 		Kind:       "ConfigurationKeys",
 		Metadata:   newExportMetadata(build),
 		Spec:       configurationKeysSpec{Keys: config.Keys(build.EnvPrefix())},
 	}
-	var b bytes.Buffer
-	if err := appusecase.EncodeDocument(&b, doc, format); err != nil {
-		return asFailure(err)
-	}
-	return asFailure(writeExport(out, "configuration", b.Bytes(), path))
-}
-
-type configurationKeysDocument struct {
-	APIVersion string                `json:"apiVersion" yaml:"apiVersion"`
-	Kind       string                `json:"kind"       yaml:"kind"`
-	Metadata   exportMetadata        `json:"metadata"   yaml:"metadata"`
-	Spec       configurationKeysSpec `json:"spec"       yaml:"spec"`
+	return encodeExport(out, "configuration", doc, format, path)
 }
 
 type configurationKeysSpec struct {

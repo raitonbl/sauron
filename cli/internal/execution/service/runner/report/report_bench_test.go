@@ -19,14 +19,13 @@ func BenchmarkWriterConsume(b *testing.B) {
 	for _, n := range benchmarkSizes {
 		b.Run(fmt.Sprintf("scenarios=%d", n), func(b *testing.B) {
 			events := runOfScenarios(b, n)
-			planned := events[0].(model.RunStartedEvent).Scenarios
 			var w *Writer
 			var root string
 			for b.Loop() {
 				b.StopTimer()
 				root = filepath.Join(b.TempDir(), "r")
 				var err error
-				w, err = NewWriter(root, planned, nil, config.BuildInfo{}, config.Configuration{})
+				w, err = NewWriter(root, nil, config.BuildInfo{}, config.Configuration{})
 				require.NoError(b, err)
 				ch := envelopesOf(events...)
 				b.StartTimer()
@@ -43,11 +42,11 @@ func BenchmarkWriterOverview(b *testing.B) {
 		b.Run(fmt.Sprintf("scenarios=%d", n), func(b *testing.B) {
 			events := runOfScenarios(b, n)
 			run := events[0].(model.RunStartedEvent)
-			w, err := NewWriter(filepath.Join(b.TempDir(), "r"), run.Scenarios, nil, config.BuildInfo{}, config.Configuration{})
+			w, err := NewWriter(filepath.Join(b.TempDir(), "r"), nil, config.BuildInfo{}, config.Configuration{})
 			require.NoError(b, err)
 			w.apply(run)
 			for b.Loop() {
-				w.keepFirstError(w.writeYAML(filepath.Join(w.dirs.root, "overview.yaml"), w.executionReportOf(&w.state, w.settings)))
+				w.keepFirstError(w.writeYAML(filepath.Join(w.root, "overview.yaml"), w.executionReportOf(&w.state, w.settings)))
 			}
 			require.NoError(b, w.Err())
 		})
@@ -89,7 +88,7 @@ func runOfScenarios(tb testing.TB, scenarios int) []model.Event {
 				)
 			}
 			events = append(events, model.ScenarioFinishedEvent{
-				Result: model.ScenarioResult{Scenario: s, Outcome: model.OutcomePassed, LastStepNumber: 10, LastStepStatus: model.StepStatusPassed, Duration: 10 * time.Second},
+				Result: model.ScenarioResult{Scenario: s, Outcome: model.OutcomePassed, Duration: 10 * time.Second},
 				At:     at(tick + 2),
 			})
 			tick += 3

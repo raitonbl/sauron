@@ -4,7 +4,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"maps"
-	"net/http"
 	"slices"
 
 	"github.com/gin-gonic/gin"
@@ -47,7 +46,7 @@ func (ctl *executionController) Bind(g *gin.RouterGroup, v *validator.Validate) 
 	}), respondList(ctl.response)))
 	g.POST("/execution", handle(ctl.create, bindBody(v, func(_ *gin.Context, b createExecutionRequest) executionusecase.CreateExecutionRequest {
 		return executionusecase.CreateExecutionRequest(b)
-	}), ctl.respondCreated))
+	}), respondCreated(ctl.response, func(e executionResponse) string { return e.Href })))
 	g.GET("/execution/:id", handle(ctl.get, func(c *gin.Context) (executionusecase.GetExecutionRequest, error) {
 		return executionusecase.GetExecutionRequest{ID: c.Param("id")}, nil
 	}, respondView(ctl.response, ctl.executionEventID)))
@@ -61,17 +60,6 @@ func (ctl *executionController) response(_ *gin.Context, e executionusecase.Exec
 	return executionResponse{Execution: e, Href: BasePath + "/execution/" + e.ID}
 }
 
-func (ctl *executionController) respondCreated(c *gin.Context, e *executionusecase.Execution) error {
-	view := ctl.response(c, *e)
-	body, err := encode(view)
-	if err != nil {
-		return err
-	}
-	c.Header("Location", view.Href)
-	c.Data(http.StatusCreated, contentTypeJSON, body)
-	return nil
-}
-
 // Reports every member but state, and a state other than CANCELLING, together.
 func (ctl *executionController) decodePatch(c *gin.Context) (executionusecase.CancelExecutionRequest, error) {
 	var members map[string]jsontext.Value
@@ -81,7 +69,7 @@ func (ctl *executionController) decodePatch(c *gin.Context) (executionusecase.Ca
 	var detail []appusecase.FieldError
 	for _, key := range slices.Sorted(maps.Keys(members)) {
 		if key != "state" {
-			detail = append(detail, appusecase.FieldError{Field: key, Code: codeAttributeNotPatchable, Reason: "only state can be changed"})
+			detail = append(detail, appusecase.FieldError{Field: key, Code: appusecase.CodeAttributeNotPatchable, Reason: "only state can be changed"})
 		}
 	}
 	var state executionusecase.ExecutionState

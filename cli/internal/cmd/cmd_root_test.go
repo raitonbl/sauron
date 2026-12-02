@@ -693,7 +693,7 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	t.Cleanup(wait)
 	t.Cleanup(releaseOnce)
 	stop := make(chan struct{})
-	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, nil))
+	root := New(build.Name, build.Version, build.Hash, WithDrain(stop, new(ProcessState)))
 	root.SetErr(io.Discard)
 	root.SetArgs([]string{"--config", cfg, "--no-browser"})
 	ctx, cancel := context.WithCancel(t.Context())
@@ -774,7 +774,7 @@ func TestServeWarnsWhenTheBrowserCannotBeOpened(t *testing.T) {
 	var errOut lockedBuffer
 	var opened string
 	srv := startServing(t, func(out io.Writer) error {
-		return serve(ctx, out, build, cfg, nil, func(url string) error {
+		return serve(ctx, out, build, cfg, newOptions(nil).drain, func(url string) error {
 			opened = url
 			return errors.New("open the browser: exec: \"xdg-open\": executable file not found in $PATH")
 		}, fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }, fx.ResultTags(`name:"stderr"`))))
@@ -802,7 +802,7 @@ func TestServeRefusesAPortInUse(t *testing.T) {
 	defer func() { _ = taken.Close() }()
 
 	// Act
-	err = serve(t.Context(), io.Discard, build, cfg, nil, nil)
+	err = serve(t.Context(), io.Discard, build, cfg, newOptions(nil).drain, nil)
 
 	// Assert
 	require.Error(t, err)
@@ -821,7 +821,7 @@ func TestServeHidesTheRepositoryToken(t *testing.T) {
 	defer cancel()
 	var errOut lockedBuffer
 	srv := startServing(t, func(out io.Writer) error {
-		return serve(ctx, out, build, cfg, nil, nil, fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }, fx.ResultTags(`name:"stderr"`))))
+		return serve(ctx, out, build, cfg, newOptions(nil).drain, nil, fx.Decorate(fx.Annotate(func() zapcore.WriteSyncer { return zapcore.AddSync(&errOut) }, fx.ResultTags(`name:"stderr"`))))
 	})
 	client := newClient(t, true)
 	get(t, client, srv.url)

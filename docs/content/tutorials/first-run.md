@@ -28,7 +28,7 @@ A run needs four things: the binary, a configuration file, a feature file and th
 The configuration is a YAML file. It opens with a header, and every setting goes under `spec`. The smallest useful one names the repository and one engine, the repository's own CI:
 
 ```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Configuration
 spec:
   repository:
@@ -77,7 +77,7 @@ export SAURON_REPOSITORY_TOKEN=<token>
 sauron run --config sauron.yaml merge_request.feature report
 ```
 
-The report directory is made when it does not exist and refused, before anything runs, when it is not empty. While the run goes, the error output carries one plain line when it starts (`sauron: RUNNING  1 scenario in 1 feature`) and one for each scenario that finishes, such as `PASSED     A merge request starts a workflow  merge_request.feature:3  1/1  12.4s`. At the end the output holds the totals line, such as `sauron: COMPLETE  1 passed, 0 failed  12.4s`, then `Report: report`. The command exits with status 1 when the feature file did not pass: see [Exit status](@/reference/commands.md#exit-status), and [`sauron run`](@/reference/commands.md#sauron-run) for the lines.
+The [report directory](@/reference/report-directory.md#report-directory) is made when it does not exist. While the run goes, the error output carries one plain line when it starts (`sauron: RUNNING  1 scenario in 1 feature`) and one for each scenario that finishes, such as `PASSED     A merge request starts a workflow  merge_request.feature:3  1/1  12.4s`. At the end the output holds the totals line, such as `sauron: COMPLETE  1 passed, 0 failed  12.4s`, then `Report: report`. The command exits with status 1 when the feature file did not pass: see [Exit status](@/reference/commands.md#exit-status), and [`sauron run`](@/reference/commands.md#sauron-run) for the lines.
 
 Whatever the outcome, the scenario cleans up: the branches it created are deleted, and the merge requests it opened are closed unless `execution.post_execution_cleanup.enabled` is `false`.
 

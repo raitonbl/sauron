@@ -9,7 +9,6 @@ import (
 	"github.com/cucumber/godog"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 // The run's own files are opened under the trace id "".
@@ -48,8 +47,8 @@ func (f *telemetryFiles) openRun() {
 // Registered inside the span decorator, so the trace id is known, and outside the scenario's start,
 // so the files are open before ScenarioStartedEvent.
 func (f *telemetryFiles) openDecorator() scenarioDecorator {
-	return scenarioDecoratorFunc(func(next scenarioHookRegistrar) scenarioHookRegistrar {
-		return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(next scenarioHookRegistrar) scenarioHookRegistrar {
+		return func(s *scenarioHookState, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 				if s.traceID != "" {
 					f.keepFirstError(f.traceFiles.Open(s.traceID, f.directoryByLocation[s.sourcedPickle.Location()]))
@@ -60,16 +59,16 @@ func (f *telemetryFiles) openDecorator() scenarioDecorator {
 				}
 				return ctx, nil
 			})
-			next(s, dir, report, sc)
+			next(s, sc)
 		}
-	})
+	}
 }
 
 // Registered outside the span decorator, so the span has ended and what it exported is in the files.
 func (f *telemetryFiles) closeDecorator() scenarioDecorator {
-	return scenarioDecoratorFunc(func(next scenarioHookRegistrar) scenarioHookRegistrar {
-		return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
-			next(s, dir, report, sc)
+	return func(next scenarioHookRegistrar) scenarioHookRegistrar {
+		return func(s *scenarioHookState, sc *godog.ScenarioContext) {
+			next(s, sc)
 			sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 				if s.traceID != "" {
 					f.keepFirstError(f.traceFiles.Close(s.traceID))
@@ -77,7 +76,7 @@ func (f *telemetryFiles) closeDecorator() scenarioDecorator {
 				return ctx, nil
 			})
 		}
-	})
+	}
 }
 
 func (f *telemetryFiles) keepFirstError(err error) {

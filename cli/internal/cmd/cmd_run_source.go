@@ -19,8 +19,6 @@ import (
 const (
 	sourceLocal = "local"
 	sourceGit   = "git"
-
-	featureSuffix = ".feature"
 )
 
 // What `sauron run` reads, from the flags that say where.
@@ -72,7 +70,7 @@ func checkURI(uri string) error {
 	if strings.HasPrefix(uri, "-") {
 		return fmt.Errorf("<uri> %q: must not start with -", uri)
 	}
-	if hasUserinfo(uri) {
+	if projectservice.HasUserinfo(uri) {
 		return errors.New("<uri>: credentials go in git's credential helper, not in the URI")
 	}
 	return nil
@@ -84,7 +82,7 @@ func (s runSource) checkScenarios(target string) error {
 		if err != nil {
 			return fmt.Errorf("--scenario %q: %w", entry, err)
 		}
-		if s.kind != sourceLocal || !strings.HasSuffix(target, featureSuffix) {
+		if s.kind != sourceLocal || !strings.HasSuffix(target, model.FeatureExtension) {
 			continue
 		}
 		for file := range selection {
@@ -98,7 +96,7 @@ func (s runSource) checkScenarios(target string) error {
 
 // A .feature file given as the local target selects only that file, which the project (its folder) does not say.
 func (s runSource) selection(target string) []string {
-	if s.kind == sourceLocal && len(s.scenarios) == 0 && strings.HasSuffix(target, featureSuffix) {
+	if s.kind == sourceLocal && len(s.scenarios) == 0 && strings.HasSuffix(target, model.FeatureExtension) {
 		return []string{filepath.Base(target)}
 	}
 	return s.scenarios
@@ -108,29 +106,16 @@ type openLocalFunc func(path string, cfg config.Configuration) (*service.Project
 
 type openGitFunc func(ctx context.Context, cfg config.Configuration, uri, ref, subPath string) (*service.ProjectSource, error)
 
+// A failed Close comes after the project was read, so it is a failure (exit status 1), not a refusal (2).
+func closeSource(cfg config.Configuration, src *service.ProjectSource, err error) error {
+	return errors.Join(err, asFailure(maskBeforeGraph(cfg, src.Close())))
+}
+
 // Opens what the run reads, before its graph exists: the project's values reach the configuration first.
 // The caller closes it.
 func (s runSource) open(ctx context.Context, cfg config.Configuration, target string, local openLocalFunc, git openGitFunc) (*service.ProjectSource, error) {
-	if local == nil {
-		local = projectservice.OpenLocal
-	}
-	if git == nil {
-		git = projectservice.OpenGit
-	}
 	if s.kind == sourceGit {
 		return git(ctx, cfg, target, s.ref, s.subPath)
 	}
 	return local(target, cfg)
-}
-
-// Looks at the authority without url.Parse: git hands a URI that fails to parse to curl, which still sends the credentials.
-func hasUserinfo(uri string) bool {
-	scheme, rest, ok := strings.Cut(uri, "://")
-	if !ok || !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https") {
-		return false
-	}
-	authority, _, _ := strings.Cut(rest, "/")
-	authority, _, _ = strings.Cut(authority, "?")
-	authority, _, _ = strings.Cut(authority, "#")
-	return strings.Contains(authority, "@")
 }

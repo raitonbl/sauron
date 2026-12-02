@@ -71,6 +71,11 @@ type EngineActivity struct {
 	Workflows       []WorkflowRun
 }
 
+func (a EngineActivity) IsZero() bool {
+	return a.Branch == "" && a.Commit == "" && a.CommitMessage == "" && a.CommitURL == "" && a.MergeRequestID == 0 &&
+		a.MergeRequestURL == "" && a.GitEvent == "" && a.GitEventAt.IsZero() && len(a.Workflows) == 0
+}
+
 type WorkflowRun struct {
 	ID  string
 	URL string
@@ -95,29 +100,6 @@ type RunFinishedEvent struct {
 	At  time.Time
 }
 
-// Group, here and on GroupFinishedEvent, is "" for the ungrouped rest.
-type GroupStartedEvent struct {
-	Group string
-	At    time.Time
-}
-
-type GroupFinishedEvent struct {
-	Group string
-	At    time.Time
-}
-
-// At is the first scenario's ScenarioStartedEvent's.
-type FeatureStartedEvent struct {
-	FeatureID string
-	At        time.Time
-}
-
-// At is the last scenario's ScenarioFinishedEvent's.
-type FeatureFinishedEvent struct {
-	FeatureID string
-	At        time.Time
-}
-
 func (RunStartedEvent) event()                    {}
 func (ScenarioStartedEvent) event()               {}
 func (StepStartedEvent) event()                   {}
@@ -128,7 +110,19 @@ func (ScenarioFinishedEvent) event()              {}
 func (RunDrainingEvent) event()                   {}
 func (RunCancellingEvent) event()                 {}
 func (RunFinishedEvent) event()                   {}
-func (GroupStartedEvent) event()                  {}
-func (GroupFinishedEvent) event()                 {}
-func (FeatureStartedEvent) event()                {}
-func (FeatureFinishedEvent) event()               {}
+
+// Gives f the error of each event that carries one; any other event comes back as it is.
+func MapErrors(e Event, f func(error) error) Event {
+	switch e := e.(type) {
+	case StepFinishedEvent:
+		e.Err = f(e.Err)
+		return e
+	case ScenarioFinishedEvent:
+		e.Result.Err = f(e.Result.Err)
+		return e
+	case RunFinishedEvent:
+		e.Err = f(e.Err)
+		return e
+	}
+	return e
+}

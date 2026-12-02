@@ -54,7 +54,7 @@ func TestNewRunCmd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newRunCmd(build, options{})
+			c := newRunCmd(build, newOptions(nil))
 			c.SilenceUsage = true
 
 			// Act
@@ -121,7 +121,7 @@ func TestNewRunCmdArguments(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newRunCmd(build, options{})
+			c := newRunCmd(build, newOptions(nil))
 			// As under the root command, which silences the usage.
 			c.SilenceUsage = true
 
@@ -153,7 +153,7 @@ func TestNewRunCmdArguments(t *testing.T) {
 
 func TestNewRunCmdFlags(t *testing.T) {
 	// Arrange
-	c := newRunCmd(build, options{})
+	c := newRunCmd(build, newOptions(nil))
 	var got []string
 
 	// Act
@@ -179,7 +179,7 @@ func TestNewRunCmdIgnoresUnusableMavenSettingsWithoutAMavenStep(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	// Act
-	_, err := executeCommand(t, newRunCmd(build, options{}), "--config", w.cfg, w.project, filepath.Join(t.TempDir(), "report"))
+	_, err := executeCommand(t, newRunCmd(build, newOptions(nil)), "--config", w.cfg, w.project, filepath.Join(t.TempDir(), "report"))
 
 	// Assert
 	assert.ErrorIs(t, err, errScenariosFailed)
@@ -201,7 +201,7 @@ func TestNewRunCmdConfiguration(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newRunCmd(build, options{})
+			c := newRunCmd(build, newOptions(nil))
 			c.SilenceUsage = true
 
 			// Act
@@ -218,7 +218,7 @@ func TestNewRunCmdNeedsAnEngine(t *testing.T) {
 	w := newWorkspace(t)
 	cfg := writeConfig(t, specGitLab+"    token: t\n")
 	report := filepath.Join(t.TempDir(), "report")
-	c := newRunCmd(build, options{})
+	c := newRunCmd(build, newOptions(nil))
 	c.SilenceUsage = true
 
 	// Act
@@ -233,9 +233,9 @@ func TestNewRunCmdRefusesAProjectsParametersBeforeAnyScenario(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
 	require.NoError(t, os.WriteFile(filepath.Join(w.project, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"{{ .Parameters.project }}-{{ .Parameters.stage }}\"\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(w.project, "index.yaml"), []byte("apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Project\nspec:\n  parameters:\n    stage: {type: string, enum: [dev, prod]}\n    project: {type: string, default: group/x}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(w.project, "index.yaml"), []byte("apiVersion: sauron.raitonbl.github.io/v1\nkind: Project\nspec:\n  parameters:\n    stage: {type: string, enum: [dev, prod]}\n    project: {type: string, default: group/x}\n"), 0o600))
 	report := filepath.Join(t.TempDir(), "report")
-	c := newRunCmd(build, options{})
+	c := newRunCmd(build, newOptions(nil))
 	c.SilenceUsage = true
 
 	// Act
@@ -253,7 +253,7 @@ func TestNewRunCmdRefusesAnInvalidProject(t *testing.T) {
 	w := newWorkspace(t)
 	require.NoError(t, os.WriteFile(filepath.Join(w.project, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given a sentence nobody wrote\n"), 0o600))
 	report := filepath.Join(t.TempDir(), "report")
-	c := newRunCmd(build, options{})
+	c := newRunCmd(build, newOptions(nil))
 	c.SilenceUsage = true
 
 	// Act
@@ -288,7 +288,7 @@ func TestNewRunCmdOutputChannels(t *testing.T) {
 			}
 			w := newWorkspace(t)
 			report := filepath.Join(t.TempDir(), "report")
-			c := newRunCmd(build, options{})
+			c := newRunCmd(build, newOptions(nil))
 			c.SilenceUsage = true
 
 			// Act
@@ -327,7 +327,7 @@ func TestNewRunCmdConcurrency(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			report := filepath.Join(t.TempDir(), "report")
-			c := newRunCmd(build, options{})
+			c := newRunCmd(build, newOptions(nil))
 			c.SilenceUsage = true
 			args := append([]string{"--config", w.cfg}, tt.flags...)
 
@@ -367,22 +367,7 @@ func TestRunWith(t *testing.T) {
 	}
 	const startLine = "sauron: RUNNING  1 scenario in 1 feature\n"
 	closed := make(chan struct{})
-	tests := []struct {
-		name        string
-		drain       *drain
-		wantDrain   <-chan struct{}
-		validation  *executionusecase.ValidateResult
-		validateErr error
-		events      func(publish func(model.Event))
-		result      executionusecase.RunResult
-		runErr      error
-		noRun       bool
-		writeErr    error
-		wantOut     string
-		wantErrOut  string
-		wantErr     error
-		wantMsg     string
-	}{
+	tests := []runWithCase{
 		{
 			name:       "every scenario passed",
 			validation: ok, events: finish(model.OutcomePassed), result: passed,
@@ -429,7 +414,7 @@ func TestRunWith(t *testing.T) {
 		},
 		{
 			name:       "the drain channel reaches the run use case",
-			drain:      &drain{drainRequested: closed},
+			drain:      &drain{drainRequested: closed, state: new(ProcessState)},
 			wantDrain:  closed,
 			validation: ok, events: finish(model.OutcomePassed), result: passed,
 			wantOut:    "sauron: COMPLETE  1 passed, 0 failed  48s\nExecution: 01JDZ8AAAAAAAAAAAAAAAAAAAA\nReport: out\n",
@@ -442,37 +427,60 @@ func TestRunWith(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				// Arrange
-				req := executionusecase.RunRequest{Path: "books/smoke", ReportDirectory: "out"}
-				validate := &usecasemock.MockBasedUseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]{}
-				validate.On("Execute", mock.Anything, executionusecase.ValidateRequest{}).Return(tt.validation, tt.validateErr).Once()
-				run := &usecasemock.MockBasedUseCase[executionusecase.RunRequest, executionusecase.RunResult]{}
-				if !tt.noRun {
-					expectRun(run, req, tt.wantDrain, tt.events).Return(tt.result, tt.runErr).Once()
-				}
-				deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(config.Configuration{})}
-				out, written := newWriter(t, tt.writeErr)
-				var errOut bytes.Buffer
-
-				// Act
-				err := runWith(t.Context(), out, &errOut, deps, req, time.Minute, tt.drain)
-
-				// Assert
-				validate.AssertExpectations(t)
-				run.AssertExpectations(t)
-				if tt.noRun {
-					run.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
-				}
-				assertErr(t, err, tt.wantErr, tt.wantMsg)
-				if tt.writeErr == nil {
-					assert.Equal(t, tt.wantOut, written.String())
-				}
-				assert.Equal(t, tt.wantErrOut, errOut.String())
-			})
-		})
+		t.Run(tt.name, tt.run)
 	}
+}
+
+type runWithCase struct {
+	name        string
+	drain       *drain
+	wantDrain   <-chan struct{}
+	validation  *executionusecase.ValidateResult
+	validateErr error
+	events      func(publish func(model.Event))
+	result      executionusecase.RunResult
+	runErr      error
+	noRun       bool
+	writeErr    error
+	wantOut     string
+	wantErrOut  string
+	wantErr     error
+	wantMsg     string
+}
+
+func (tt runWithCase) run(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		req := executionusecase.RunRequest{Path: "books/smoke", ReportDirectory: "out"}
+		validate := &usecasemock.MockBasedUseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]{}
+		validate.On("Execute", mock.Anything, executionusecase.ValidateRequest{}).Return(tt.validation, tt.validateErr).Once()
+		run := &usecasemock.MockBasedUseCase[executionusecase.RunRequest, executionusecase.RunResult]{}
+		if !tt.noRun {
+			expectRun(run, req, tt.wantDrain, tt.events).Return(tt.result, tt.runErr).Once()
+		}
+		deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(config.Configuration{})}
+		out, written := newWriter(t, tt.writeErr)
+		var errOut bytes.Buffer
+
+		// Act
+		d := tt.drain
+		if d == nil {
+			d = newOptions(nil).drain
+		}
+		err := runWith(t.Context(), out, &errOut, deps, req, time.Minute, d)
+
+		// Assert
+		validate.AssertExpectations(t)
+		run.AssertExpectations(t)
+		if tt.noRun {
+			run.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
+		}
+		assertErr(t, err, tt.wantErr, tt.wantMsg)
+		if tt.writeErr == nil {
+			assert.Equal(t, tt.wantOut, written.String())
+		}
+		assert.Equal(t, tt.wantErrOut, errOut.String())
+	})
 }
 
 // TMPDIR names the folder os.MkdirTemp uses, so the test sees every report folder runWith made.
@@ -542,7 +550,7 @@ func TestRunWithMakesATemporaryReportDirectory(t *testing.T) {
 				var out, errOut bytes.Buffer
 
 				// Act
-				err := runWith(t.Context(), &out, &errOut, deps, executionusecase.RunRequest{Path: "books/smoke"}, time.Minute, nil)
+				err := runWith(t.Context(), &out, &errOut, deps, executionusecase.RunRequest{Path: "books/smoke"}, time.Minute, newOptions(nil).drain)
 
 				// Assert
 				run.AssertExpectations(t)
@@ -613,7 +621,7 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 		var out, errOut lockedBuffer
 
 		// Act
-		err := runWith(t.Context(), &out, &errOut, deps, executionusecase.RunRequest{Path: "p", ReportDirectory: "out"}, time.Minute, nil)
+		err := runWith(t.Context(), &out, &errOut, deps, executionusecase.RunRequest{Path: "p", ReportDirectory: "out"}, time.Minute, newOptions(nil).drain)
 		time.Sleep(10 * time.Minute)
 
 		// Assert

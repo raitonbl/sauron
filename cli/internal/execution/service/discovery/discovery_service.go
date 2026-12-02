@@ -16,8 +16,6 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
-const featureExtension = ".feature"
-
 var errEmptyProject = errors.New("discovery: the project holds no feature file")
 
 type discoveryService struct {
@@ -47,7 +45,7 @@ func (d *discoveryService) discover(src *service.ProjectSource) ([]model.Feature
 	}
 	var sources []model.FeatureSource
 	for _, entry := range entries {
-		if !entry.IsDir() && filepath.Ext(entry.Name()) == featureExtension {
+		if !entry.IsDir() && filepath.Ext(entry.Name()) == model.FeatureExtension {
 			sources = append(sources, model.FeatureSource{Path: filepath.Join(src.Path, entry.Name()), Project: src.Name, Root: src.Root})
 		}
 	}

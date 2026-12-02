@@ -38,13 +38,14 @@ type listProjectTypesUseCaseParams struct {
 
 func newListProjectTypesUseCase(in listProjectTypesUseCaseParams) appusecase.UseCase[ListProjectTypesRequest, *ListProjectTypesResult] {
 	return appusecase.NewUseCase(func(ctx context.Context, req ListProjectTypesRequest) (*ListProjectTypesResult, error) {
-		src, refusal, err := openNamedProject(ctx, in.Resolver, req.Project, req.Commit)
+		opened, err := openNamedProject(ctx, in.Resolver, req.Project, req.Commit)
 		if err != nil {
 			return nil, err
 		}
-		if refusal != nil {
+		if opened.refusal != nil {
 			return nil, appusecase.NotFound("project", req.Project)
 		}
+		src := opened.source
 		defer func() { _ = src.Close() }()
 		all := make([]ProjectType, 0, len(src.Types))
 		for _, name := range slices.Sorted(maps.Keys(src.Types)) {

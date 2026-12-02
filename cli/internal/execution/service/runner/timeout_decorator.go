@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/cucumber/godog"
-
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 var errScenarioTimedOut = errors.New("runner: scenario timed out")
@@ -18,7 +16,7 @@ var errScenarioTimedOut = errors.New("runner: scenario timed out")
 type timeoutDecorator struct{ timeout time.Duration }
 
 func (d *timeoutDecorator) decorate(next scenarioHookRegistrar) scenarioHookRegistrar {
-	return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(s *scenarioHookState, sc *godog.ScenarioContext) {
 		bounded := context.Context(nil)
 		release := context.CancelFunc(func() {})
 		sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
@@ -33,6 +31,6 @@ func (d *timeoutDecorator) decorate(next scenarioHookRegistrar) scenarioHookRegi
 			release()
 			return context.WithoutCancel(ctx), nil
 		})
-		next(s, dir, report, sc)
+		next(s, sc)
 	}
 }

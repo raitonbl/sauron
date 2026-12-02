@@ -8,12 +8,12 @@ kind = "reference"
 audience = ["operator", "developer"]
 +++
 
-The document's JSON Schema is [vocabulary.schema.json](../../api/vocabulary/v1alpha1/vocabulary.schema.json) (draft 2020-12, no extra keys anywhere); the tests validate the command's output against it. A new format gets a new `apiVersion` and directory. Every key is always written, except a sentence's `block` and a plugin table's `columns`.
+The document's JSON Schema is [vocabulary.schema.json](../../api/vocabulary/v1/vocabulary.schema.json) (draft 2020-12, no extra keys anywhere). Every key is always written, except a sentence's `block` and a plugin table's `columns`.
 
 ## The document {#the-vocabulary-document}
 
 ```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Vocabulary
 metadata:
   cli: {version: 1.0.0, hash: 0123abc}

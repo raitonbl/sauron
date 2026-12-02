@@ -8,17 +8,19 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	execmodel "github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/internal/project/service/git"
+	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 const (
-	maxFileBytes     = 1 << 20
-	featureExtension = ".feature"
+	maxFileBytes = 1 << 20
+	DefaultRef   = "main"
 )
 
 // markerFile is slash separated, as the root takes it on every platform.
@@ -124,24 +126,37 @@ func readFile(root *os.Root, name string) ([]byte, error) {
 	return data, nil
 }
 
-// A name directly in the project, as a run reads it: no separator, no `..`, not absolute.
-func isDirectName(name string) bool {
-	return name != "" && filepath.Base(name) == name && filepath.IsLocal(name)
+// A file a run reads, directly in the project: a .feature file, the index or the values file.
+func IsProjectFile(name string) bool {
+	return pkgfs.IsName(name) && (filepath.Ext(name) == execmodel.FeatureExtension || slices.Contains(indexFiles, name) || slices.Contains(valuesFiles, name))
 }
 
-// The marker of a clone Sauron added; ok is false for a local project, whose folder holds no marker.
-func readMarker(dir *os.Root) (m git.Marker, ok bool, err error) {
+// Looks at the authority without url.Parse: git hands a URI that fails to parse to curl, which still sends the credentials.
+func HasUserinfo(uri string) bool {
+	scheme, rest, ok := strings.Cut(uri, "://")
+	if !ok || !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https") {
+		return false
+	}
+	authority, _, _ := strings.Cut(rest, "/")
+	authority, _, _ = strings.Cut(authority, "?")
+	authority, _, _ = strings.Cut(authority, "#")
+	return strings.Contains(authority, "@")
+}
+
+// The marker of a clone Sauron added; nil for a local project, whose folder holds no marker.
+func readMarker(dir *os.Root) (*git.Marker, error) {
 	data, err := readFile(dir, markerFile)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-		return m, false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return m, false, err
+		return nil, err
 	}
+	var m git.Marker
 	if err := json.Unmarshal(data, &m); err != nil {
-		return m, false, fmt.Errorf("project: %s: %w", markerFile, err)
+		return nil, fmt.Errorf("project: %s: %w", markerFile, err)
 	}
-	return m, true, nil
+	return &m, nil
 }
 
 // The *.feature files directly in root, which is what a run finds.
@@ -152,7 +167,7 @@ func countFeatures(root *os.Root) (int, error) {
 	}
 	n := 0
 	for _, e := range entries {
-		if !e.IsDir() && filepath.Ext(e.Name()) == featureExtension {
+		if !e.IsDir() && filepath.Ext(e.Name()) == execmodel.FeatureExtension {
 			n++
 		}
 	}

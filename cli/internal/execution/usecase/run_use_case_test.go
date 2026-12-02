@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"os"
@@ -21,6 +22,7 @@ import (
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/service/discovery"
 	servicemock "github.com/raitonbl/sauron/cli/internal/execution/service/mock"
 	"github.com/raitonbl/sauron/cli/internal/execution/service/scheduler"
 	"github.com/raitonbl/sauron/cli/pkg/event"
@@ -147,8 +149,8 @@ func TestRunUseCaseExecutionName(t *testing.T) {
 		req  RunRequest
 		want string
 	}{
-		{name: "the name given", req: RunRequest{Source: projectSource("smoke"), Path: "projects/smoke", Name: "nightly"}, want: "nightly"},
-		{name: "the project's", req: RunRequest{Source: projectSource("release"), Path: "https://example.com/r.git"}, want: "release"},
+		{name: "the name given", req: RunRequest{Source: projectSource("smoke", nil), Path: "projects/smoke", Name: "nightly"}, want: "nightly"},
+		{name: "the project's", req: RunRequest{Source: projectSource("release", nil), Path: "https://example.com/r.git"}, want: "release"},
 		{name: "a Git source's sub-path's last element", req: RunRequest{Source: gitSource("https://example.com/r.git", "suites/smoke"), Path: "https://example.com/r.git"}, want: "smoke"},
 		{name: "a Git source's URI's last element, without .git", req: RunRequest{Source: gitSource("https://example.com/org/r.git", ""), Path: "https://example.com/org/r.git"}, want: "r"},
 		{name: "a Git source's URI with a trailing slash", req: RunRequest{Source: gitSource("https://example.com/org/r/", ""), Path: "https://example.com/org/r/"}, want: "r"},
@@ -244,8 +246,7 @@ func TestRunUseCaseThroughTheScheduler(t *testing.T) {
 			var uc appusecase.UseCase[RunRequest, RunResult]
 			app := fxtest.New(t, baseGraph(config.Configuration{Concurrency: 1}), scheduler.NewFxOption(),
 				fx.Supply(fx.Annotate(runner, fx.As(new(service.Runner))), service.APIEventEncoder(encodeExecutionChange)),
-				fx.Supply(fx.Annotate(&parametersMock{}, fx.As(new(appusecase.UseCase[ListProjectParametersRequest, *ListProjectParametersResult])))),
-				fx.Provide(newRunUseCase), fx.Populate(&uc))
+				discovery.NewFxOption(), fx.Provide(newRunUseCase), fx.Populate(&uc))
 			app.RequireStart()
 			defer app.RequireStop()
 			req := RunRequest{Source: featureFileSource(), Path: "projects/smoke", ReportDirectory: filepath.Join(t.TempDir(), "report"), Drain: drain, Observers: []service.Observer{observer}}
@@ -280,21 +281,20 @@ func featureFileSource() *service.ProjectSource {
 	return service.NewProjectSource(model.Project{}, nil, nil)
 }
 
-func projectSource(name string) *service.ProjectSource {
-	return service.NewProjectSource(model.Project{Name: name, Commit: testCommit}, nil, nil)
+func projectSource(name string, parameters map[string]config.Parameter) *service.ProjectSource {
+	return service.NewProjectSource(model.Project{Name: name, Commit: testCommit, Parameters: parameters}, nil, nil)
 }
 
 func TestRunUseCaseSchedulesTheSource(t *testing.T) {
 	// Arrange
-	src := projectSource("smoke")
+	src := projectSource("smoke", nil)
 	executions := &servicemock.MockBasedExecutionService{}
 	var spec service.ExecutionSpec
 	executions.On("Schedule", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { spec = args.Get(1).(service.ExecutionSpec) }).
 		Return(model.ExecutionSnapshot{}, errBoom).Once()
-	parameters := &parametersMock{}
-	parameters.On("Execute", mock.Anything, ListProjectParametersRequest{Source: src, Scenario: []string{"a.feature:X"}, unmasked: true}).
-		Return(&ListProjectParametersResult{}, nil).Once()
-	uc := newRunUseCase(runUseCaseParams{Executions: executions, Parameters: parameters, AppPondPool: newAppPondPool()})
+	discovery := &servicemock.MockBasedDiscoveryService{}
+	discovery.On("Discover", mock.Anything, src).Return(nil, nil).Once()
+	uc := newRunUseCase(runUseCaseParams{Executions: executions, Discovery: discovery, AppPondPool: newAppPondPool()})
 
 	// Act
 	_, err := uc.Execute(t.Context(), RunRequest{Source: src, Path: "https://example.com/smoke.git", Scenario: []string{"a.feature:X"}})
@@ -302,7 +302,7 @@ func TestRunUseCaseSchedulesTheSource(t *testing.T) {
 
 	// Assert
 	require.ErrorIs(t, err, errBoom)
-	parameters.AssertExpectations(t)
+	discovery.AssertExpectations(t)
 	assert.Equal(t, "smoke", spec.Project)
 	assert.Equal(t, testCommit, spec.Commit)
 	assert.Equal(t, []string{"a.feature:X"}, spec.Scenarios)
@@ -324,13 +324,14 @@ func TestRunUseCaseRefusesARunWithNoSource(t *testing.T) {
 }
 
 func TestRunUseCaseChecksAProjectsParameters(t *testing.T) {
-	stages := ParameterSchema{Type: config.TypeString, Enum: []any{"dev", "prod"}}
+	stages := map[string]config.Parameter{"stage": {Type: config.Type{Type: config.TypeString, Enum: []any{"dev", "prod"}}}}
 	tests := []struct {
-		name    string
-		source  *service.ProjectSource
-		given   map[string]string
-		used    []ProjectParameter
-		wantMsg string
+		name     string
+		source   *service.ProjectSource
+		scenario []string
+		given    map[string]string
+		features []testFeature
+		wantMsg  string
 	}{
 		{
 			name:   "a feature file's run checks none",
@@ -338,33 +339,33 @@ func TestRunUseCaseChecksAProjectsParameters(t *testing.T) {
 			given:  map[string]string{"stage": "qa"},
 		},
 		{
-			name:  "values the schemas take",
-			given: map[string]string{"stage": "dev", "extra": "x"},
-			used:  []ProjectParameter{{Name: "stage", NumberOfScenarios: 1, Schema: stages}},
+			name:     "values the schemas take",
+			given:    map[string]string{"stage": "dev", "extra": "x"},
+			features: []testFeature{{file: "deploy.feature", steps: []string{"{{ .Parameters.stage }}"}}},
 		},
 		{
-			name:    "a refused value starts no execution",
-			given:   map[string]string{"stage": "qa"},
-			used:    []ProjectParameter{{Name: "stage", NumberOfScenarios: 1, Schema: stages}, {Name: "version", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeString}}},
-			wantMsg: "the run cannot start: parameters.stage: not one of dev, prod; parameters.version: needs a value",
+			name:     "a refused value starts no execution",
+			given:    map[string]string{"stage": "qa"},
+			features: []testFeature{{file: "deploy.feature", steps: []string{"{{ .Parameters.stage }} {{ .Parameters.version }}"}}},
+			wantMsg:  "the run cannot start: parameters.stage: not one of dev, prod; parameters.version: needs a value",
+		},
+		{
+			name:     "a selection that does not parse starts no execution",
+			scenario: []string{"a/b.feature"},
+			wantMsg:  `the run cannot start: scenario: "a/b.feature": a feature file's name directly in the project, not a path`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			req := RunRequest{Source: tt.source}
-			parameters := &parametersMock{}
-			if req.Source == nil {
-				req.Source = projectSource("smoke")
-				parameters.On("Execute", mock.Anything, ListProjectParametersRequest{Source: req.Source, unmasked: true}).Return(parametersPage(tt.used, len(tt.used)), nil).Once()
-			}
-			uc := &runUseCase{parameters: parameters, cfg: config.Configuration{Parameters: tt.given}}
+			req := RunRequest{Source: cmp.Or(tt.source, projectSource("smoke", stages)), Scenario: tt.scenario}
+			discovery, parser := featureMocks(tt.features, nil)
+			uc := &runUseCase{reader: projectReader{parser: parser, discovery: discovery}, cfg: config.Configuration{Parameters: tt.given}}
 
 			// Act
 			err := uc.checkParameters(t.Context(), req)
 
 			// Assert
-			parameters.AssertExpectations(t)
 			if tt.wantMsg != "" {
 				refused := requireRefusal(t, err, appusecase.ErrorKindInvalid)
 				assert.Equal(t, tt.wantMsg, refused.Error())

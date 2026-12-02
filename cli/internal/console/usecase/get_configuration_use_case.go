@@ -3,7 +3,6 @@ package usecase
 import (
 	"cmp"
 	"context"
-	"reflect"
 	"slices"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
@@ -64,9 +63,6 @@ func (u *getConfigurationUseCase) flatten(prefix string, m map[string]any, mask 
 			u.flatten(key+".", child, mask, out)
 			continue
 		}
-		if u.isEmpty(v) {
-			continue
-		}
 		*out = append(*out, appusecase.NewSettingEntry(key, u.maskValue(v, mask), false))
 	}
 }
@@ -81,31 +77,7 @@ func (u *getConfigurationUseCase) maskValue(v any, mask *config.SecretMask) any 
 			out[i] = mask.Mask(s)
 		}
 		return out
-	case []any:
-		out := make([]any, len(t))
-		for i, e := range t {
-			out[i] = u.maskValue(e, mask)
-		}
-		return out
-	case map[string]any:
-		out := make(map[string]any, len(t))
-		for k, e := range t {
-			out[k] = u.maskValue(e, mask)
-		}
-		return out
 	default:
 		return v
-	}
-}
-
-func (u *getConfigurationUseCase) isEmpty(v any) bool {
-	if v == nil || v == "" {
-		return true
-	}
-	switch r := reflect.ValueOf(v); r.Kind() {
-	case reflect.Slice, reflect.Map:
-		return r.Len() == 0
-	default:
-		return false
 	}
 }

@@ -179,15 +179,15 @@ func (r reportRun) deployEvents() map[string][]model.Event {
 	allPassed := passedSteps(s, 0, 6)
 	return map[string][]model.Event{
 		"passed": slices.Concat([]model.Event{r.started(), started}, allPassed, []model.Event{
-			finished(s, 13*sec, model.ScenarioResult{Outcome: model.OutcomePassed, LastStepNumber: 6, LastStepStatus: model.StepStatusPassed, Duration: 12 * sec}),
+			finished(s, 13*sec, model.ScenarioResult{Outcome: model.OutcomePassed, Duration: 12 * sec}),
 		}),
 		"failed": slices.Concat([]model.Event{r.started(), started}, passedSteps(s, 0, 4),
 			step(s, 4, 9*sec, sec, model.StepStatusFailed, errPipeline),
 			step(s, 5, 10*sec, 0, model.StepStatusSkipped, nil),
-			[]model.Event{finished(s, 13*sec, model.ScenarioResult{Outcome: model.OutcomeFailed, LastStepNumber: 5, LastStepStatus: model.StepStatusFailed, Duration: 12 * sec, Err: errPipeline})},
+			[]model.Event{finished(s, 13*sec, model.ScenarioResult{Outcome: model.OutcomeFailed, Duration: 12 * sec, Err: errPipeline})},
 		),
 		"cleanup failed": slices.Concat([]model.Event{r.started(), started}, allPassed, []model.Event{
-			finished(s, 13*sec, model.ScenarioResult{Outcome: model.OutcomeFailed, LastStepNumber: 6, LastStepStatus: model.StepStatusPassed, Duration: 12 * sec, Err: errUndo}),
+			finished(s, 13*sec, model.ScenarioResult{Outcome: model.OutcomeFailed, Duration: 12 * sec, Err: errUndo}),
 		}),
 		"setup failed": slices.Concat([]model.Event{r.started(), started},
 			step(s, 0, sec, 0, model.StepStatusSkipped, nil), step(s, 1, sec, 0, model.StepStatusSkipped, nil),
@@ -199,7 +199,7 @@ func (r reportRun) deployEvents() map[string][]model.Event {
 			finished(s, 0, model.ScenarioResult{Outcome: model.OutcomeErrored, Err: errFolder}),
 		},
 		"stopped after a step passed, before the last": slices.Concat([]model.Event{r.started(), started}, passedSteps(s, 0, 3), []model.Event{
-			finished(s, 7*sec, model.ScenarioResult{Outcome: model.OutcomeFailed, LastStepNumber: 3, LastStepStatus: model.StepStatusPassed, Duration: 6 * sec, Err: errUndo}),
+			finished(s, 7*sec, model.ScenarioResult{Outcome: model.OutcomeFailed, Duration: 6 * sec, Err: errUndo}),
 		}),
 		"drained": {r.started(), model.RunDrainingEvent{At: reportAt(10 * sec)},
 			finished(s, 10*sec, model.ScenarioResult{Outcome: model.OutcomeSkipped, Reason: model.OutcomeReasonDrained, Err: errDrained}),
@@ -209,7 +209,7 @@ func (r reportRun) deployEvents() map[string][]model.Event {
 			step(s, 4, 30*time.Minute+sec, 0, model.StepStatusSkipped, nil),
 			step(s, 5, 30*time.Minute+sec, 0, model.StepStatusSkipped, nil),
 			[]model.Event{finished(s, 30*time.Minute+2*sec, model.ScenarioResult{
-				Outcome: model.OutcomeFailed, Reason: model.OutcomeReasonTimedOut, LastStepNumber: 4, LastStepStatus: model.StepStatusFailed,
+				Outcome: model.OutcomeFailed, Reason: model.OutcomeReasonTimedOut,
 				Duration: 30*time.Minute + sec, Err: context.DeadlineExceeded,
 			})},
 		),
@@ -220,7 +220,7 @@ func (r reportRun) deployEvents() map[string][]model.Event {
 			step(s, 3, 6*sec, 0, model.StepStatusSkipped, nil), step(s, 4, 6*sec, 0, model.StepStatusSkipped, nil),
 			step(s, 5, 6*sec, 0, model.StepStatusSkipped, nil),
 			[]model.Event{finished(s, 7*sec, model.ScenarioResult{
-				Outcome: model.OutcomeCancelled, LastStepNumber: 3, LastStepStatus: model.StepStatusCancelled, Duration: 6 * sec, Err: context.Canceled,
+				Outcome: model.OutcomeCancelled, Duration: 6 * sec, Err: context.Canceled,
 			})},
 		),
 		"undefined": slices.Concat([]model.Event{r.started(), started},
@@ -229,7 +229,7 @@ func (r reportRun) deployEvents() map[string][]model.Event {
 			step(s, 3, sec, 0, model.StepStatusSkipped, nil), step(s, 4, sec, 0, model.StepStatusSkipped, nil),
 			step(s, 5, sec, 0, model.StepStatusSkipped, nil),
 			[]model.Event{finished(s, 2*sec, model.ScenarioResult{
-				Outcome: model.OutcomeErrored, Reason: model.OutcomeReasonUndefined, LastStepNumber: 1, LastStepStatus: model.StepStatusErrored,
+				Outcome: model.OutcomeErrored, Reason: model.OutcomeReasonUndefined,
 				Duration: sec, Err: errUndefinedStep,
 			})},
 		),
@@ -368,11 +368,6 @@ func assertIDsAreThePlans(t *testing.T, dir string, _ map[string]reportFile) {
 	}
 }
 
-func assertNothingRewritten(t *testing.T, dir string, before map[string]reportFile) {
-	t.Helper()
-	assert.Equal(t, before, reportFiles(t, dir))
-}
-
 func TestWriter(t *testing.T) {
 	r := newReportRun(t)
 	deploy := r.deployEvents()
@@ -381,11 +376,9 @@ func TestWriter(t *testing.T) {
 	outlineFeatures, outlinePlanned := featuresAndScenariosOf([]model.FeatureFile{outline})
 	runnerOutline := parseFeature(t, "rows.feature", reportOutlineFeature)
 	healthRunning := []model.Event{r.started(), model.ScenarioStartedEvent{Scenario: r.health, TraceID: reportTraceID, At: reportAt(sec)}}
-	failedDeploy := finished(r.deploy, 13*sec, model.ScenarioResult{Outcome: model.OutcomeFailed, LastStepNumber: 5, LastStepStatus: model.StepStatusFailed, Duration: 12 * sec, Err: errPipeline})
+	failedDeploy := finished(r.deploy, 13*sec, model.ScenarioResult{Outcome: model.OutcomeFailed, Duration: 12 * sec, Err: errPipeline})
 	tests := []struct {
 		name string
-		// The run's, r.features when nil.
-		features []model.FeatureFile
 		// Consumed in turn: before first, then the report's files are read, then when.
 		before, when []model.Event
 		mkdir        string
@@ -446,8 +439,7 @@ func TestWriter(t *testing.T) {
 			assert: assertIDsAreThePlans,
 		},
 		{
-			name:     "two outline rows with one name",
-			features: []model.FeatureFile{outline},
+			name: "two outline rows with one name",
 			when: []model.Event{
 				model.RunStartedEvent{RunID: reportRunID, At: reportEpoch, Features: outlineFeatures, Scenarios: outlinePlanned},
 				model.ScenarioStartedEvent{Scenario: model.SourcedPickle{Source: runnerOutline.Source, Pickle: runnerOutline.Pickles[1]}, At: reportAt(sec)},
@@ -463,15 +455,6 @@ func TestWriter(t *testing.T) {
 				assert.Contains(t, second, "line: 9, state: RUNNING")
 				assert.Contains(t, second, "directory: 'rows/Row[2]'}")
 			},
-		},
-		{
-			name:   "group and feature events rewrite nothing",
-			before: []model.Event{r.started()},
-			when: []model.Event{
-				model.GroupStartedEvent{At: reportAt(sec)}, model.FeatureStartedEvent{FeatureID: reportDeployID, At: reportAt(sec)},
-				model.FeatureFinishedEvent{FeatureID: reportDeployID, At: reportAt(2 * sec)}, model.GroupFinishedEvent{At: reportAt(2 * sec)},
-			},
-			assert: assertNothingRewritten,
 		},
 		{
 			name:   "cancel",
@@ -498,12 +481,8 @@ func TestWriter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			features := tt.features
-			if features == nil {
-				features = r.features
-			}
 			dir := filepath.Join(t.TempDir(), "out")
-			w, err := NewWriter(dir, plannedScenariosOf(features), reportPlugins, reportBuildInfo, reportConfig())
+			w, err := NewWriter(dir, reportPlugins, reportBuildInfo, reportConfig())
 			require.NoError(t, err)
 			require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(tt.mkdir)), 0o755))
 			w.Consume(envelopesOf(tt.before...))
@@ -564,7 +543,7 @@ func TestNewWriter(t *testing.T) {
 			path := tt.path(t)
 
 			// Act
-			w, err := NewWriter(path, nil, reportPlugins, reportBuildInfo, reportConfig())
+			w, err := NewWriter(path, reportPlugins, reportBuildInfo, reportConfig())
 
 			// Assert
 			if tt.wantErr != nil {
@@ -614,7 +593,7 @@ func TestWriterConsume(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := filepath.Join(t.TempDir(), "out")
-			w, err := NewWriter(dir, plannedScenariosOf(r.features), reportPlugins, reportBuildInfo, reportConfig())
+			w, err := NewWriter(dir, reportPlugins, reportBuildInfo, reportConfig())
 			require.NoError(t, err)
 			require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(tt.mkdir)), 0o755))
 
@@ -695,7 +674,7 @@ func TestWriterConsumeOverview(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			root := filepath.Join(t.TempDir(), "out")
-			w, err := NewWriter(root, plannedScenariosOf(r.features), reportPlugins, reportBuildInfo, reportConfig())
+			w, err := NewWriter(root, reportPlugins, reportBuildInfo, reportConfig())
 			require.NoError(t, err)
 
 			// Act and assert
@@ -739,7 +718,7 @@ func TestWriterPlugins(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			dir := filepath.Join(t.TempDir(), "out")
-			w, err := NewWriter(dir, plannedScenariosOf(r.features), tt.plugins, reportBuildInfo, reportConfig())
+			w, err := NewWriter(dir, tt.plugins, reportBuildInfo, reportConfig())
 			require.NoError(t, err)
 
 			// Act

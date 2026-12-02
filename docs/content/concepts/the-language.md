@@ -8,7 +8,7 @@ kind = "concept"
 audience = ["operator"]
 +++
 
-A scenario is written in Gherkin, and every step is one sentence of a closed vocabulary: the sentences Sauron declares and those of the plugins you declare, with no step code of yours ({{ <ref id="ADR-0001" /> }}). [Units of test](@/concepts/units-of-test.md) says what names the Git host and the engine ({{ <ref id="ADR-0003" /> }}), and **Engines and timing** under [The language](@/reference/language.md#the-language) how a scenario bounds the time a workflow or a job may take.
+A scenario is written in Gherkin, and every step is one sentence of a closed vocabulary: the sentences Sauron declares and those of the plugins you declare, with no step code of yours ({{ <ref id="ADR-0004" /> }}). [Units of test](@/concepts/units-of-test.md) says what names the Git host and the engine ({{ <ref id="ADR-0002" /> }}), and **Engines and timing** under [The language](@/reference/language.md#the-language) how a scenario bounds the time a workflow or a job may take.
 
 ## The sentences
 

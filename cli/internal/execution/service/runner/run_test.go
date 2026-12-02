@@ -79,7 +79,7 @@ func TestRunOpensTelemetryFilesOnlyWithAReport(t *testing.T) {
 			bus, _ := recordingBus()
 			plan := service.RunPlan{ReportDirectory: reportDir, Events: bus}
 			appPondPool := newAppPondPool()
-			r, err := newRun((&planRunner{}).planSuites(features), plan, nil, mockedSuiteRunner, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, appPondPool.NewSubpool(4), appPondPool.NewSubpool(0), appPondPool.Go)
+			r, err := (&planRunner{runner: mockedSuiteRunner, plugins: noPlugins(), build: reportBuildInfo, cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), traceFiles: router, scenarioPondPool: appPondPool.NewSubpool(4), suitePondPool: appPondPool.NewSubpool(0), submitToAppPondPool: appPondPool.Go}).newRun((&planRunner{}).planSuites(features), plan)
 			require.NoError(t, err)
 
 			// Act
@@ -142,7 +142,7 @@ func TestRunJoinsTheTelemetryFilesError(t *testing.T) {
 			bus, events := recordingBus()
 			plan := service.RunPlan{ReportDirectory: reportDir, Events: bus}
 			appPondPool := newAppPondPool()
-			r, err := newRun((&planRunner{}).planSuites(features), plan, nil, mockedSuiteRunner, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), router, appPondPool.NewSubpool(4), appPondPool.NewSubpool(0), appPondPool.Go)
+			r, err := (&planRunner{runner: mockedSuiteRunner, plugins: noPlugins(), build: reportBuildInfo, cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), traceFiles: router, scenarioPondPool: appPondPool.NewSubpool(4), suitePondPool: appPondPool.NewSubpool(0), submitToAppPondPool: appPondPool.Go}).newRun((&planRunner{}).planSuites(features), plan)
 			require.NoError(t, err)
 
 			// Act
@@ -169,7 +169,7 @@ func runEvents(t *testing.T, ctx context.Context, features []model.FeatureFile, 
 	bus, events := recordingBus()
 	plan.Events = bus
 	appPondPool := newAppPondPool()
-	r, err := newRun((&planRunner{}).planSuites(features), plan, nil, mockedSuiteRunner, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTraceFileRouter{}, appPondPool.NewSubpool(4), appPondPool.NewSubpool(0), appPondPool.Go)
+	r, err := (&planRunner{runner: mockedSuiteRunner, plugins: noPlugins(), build: reportBuildInfo, cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), traceFiles: &MockBasedTraceFileRouter{}, scenarioPondPool: appPondPool.NewSubpool(4), suitePondPool: appPondPool.NewSubpool(0), submitToAppPondPool: appPondPool.Go}).newRun((&planRunner{}).planSuites(features), plan)
 	require.NoError(t, err)
 	_ = r.execute(ctx)
 	require.NoError(t, r.close())
@@ -201,7 +201,6 @@ func TestRunSuitesCarryTheGroup(t *testing.T) {
 	for _, s := range suites {
 		groups = append(groups, s.Group)
 		assert.NotNil(t, s.Publish, "suite %q", s.Group)
-		assert.NotNil(t, s.FeaturePublisher, "suite %q", s.Group)
 	}
 	slices.Sort(groups)
 	assert.Equal(t, []string{"", "a", "b"}, groups)
@@ -235,7 +234,7 @@ func TestRunSuitesRecoverAPanic(t *testing.T) {
 				}).Return(nil).Twice()
 				bus, events := recordingBus()
 				plan := service.RunPlan{Events: bus}
-				r, err := newRun((&planRunner{}).planSuites(features), plan, nil, mockedSuiteRunner, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTraceFileRouter{}, appPondPool.NewSubpool(4), appPondPool.NewSubpool(0), appPondPool.Go)
+				r, err := (&planRunner{runner: mockedSuiteRunner, plugins: noPlugins(), build: reportBuildInfo, cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), traceFiles: &MockBasedTraceFileRouter{}, scenarioPondPool: appPondPool.NewSubpool(4), suitePondPool: appPondPool.NewSubpool(0), submitToAppPondPool: appPondPool.Go}).newRun((&planRunner{}).planSuites(features), plan)
 				require.NoError(t, err)
 
 				// Act
@@ -279,7 +278,7 @@ func TestRunSuitesStartTogether(t *testing.T) {
 		}).Return(nil).Times(n)
 		bus, _ := recordingBus()
 		plan := service.RunPlan{Events: bus}
-		r, err := newRun((&planRunner{}).planSuites(features), plan, nil, mockedSuiteRunner, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTraceFileRouter{}, appPondPool.NewSubpool(4), suitePool, appPondPool.Go)
+		r, err := (&planRunner{runner: mockedSuiteRunner, plugins: noPlugins(), build: reportBuildInfo, cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), traceFiles: &MockBasedTraceFileRouter{}, scenarioPondPool: appPondPool.NewSubpool(4), suitePondPool: suitePool, submitToAppPondPool: appPondPool.Go}).newRun((&planRunner{}).planSuites(features), plan)
 		require.NoError(t, err)
 		done := make(chan error, 1)
 
@@ -308,7 +307,7 @@ func TestRunAdmissionRefused(t *testing.T) {
 		mockedSuiteRunner := &MockBasedSuiteRunner{}
 		bus, events := recordingBus()
 		plan := service.RunPlan{Events: bus}
-		r, err := newRun((&planRunner{}).planSuites(features), plan, nil, mockedSuiteRunner, reportBuildInfo, reportConfig(), config.NewSecretMask(reportConfig()), &MockBasedTraceFileRouter{}, appPondPool.NewSubpool(4), appPondPool.NewSubpool(0), appPondPool.Go)
+		r, err := (&planRunner{runner: mockedSuiteRunner, plugins: noPlugins(), build: reportBuildInfo, cfg: reportConfig(), mask: config.NewSecretMask(reportConfig()), traceFiles: &MockBasedTraceFileRouter{}, scenarioPondPool: appPondPool.NewSubpool(4), suitePondPool: appPondPool.NewSubpool(0), submitToAppPondPool: appPondPool.Go}).newRun((&planRunner{}).planSuites(features), plan)
 		require.NoError(t, err)
 		r.admission.submitToAppPondPool = func(func()) error { return pond.ErrPoolStopped }
 
@@ -475,7 +474,7 @@ func TestNewRunSlots(t *testing.T) {
 			appPondPool := newAppPondPool()
 
 			// Act
-			r, err := newRun((&planRunner{}).planSuites(features), service.RunPlan{Events: event.New[model.Event]()}, nil, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTraceFileRouter{}, root, appPondPool.NewSubpool(0), appPondPool.Go)
+			r, err := (&planRunner{runner: &MockBasedSuiteRunner{}, plugins: noPlugins(), cfg: cfg, mask: config.NewSecretMask(cfg), traceFiles: &MockBasedTraceFileRouter{}, scenarioPondPool: root, suitePondPool: appPondPool.NewSubpool(0), submitToAppPondPool: appPondPool.Go}).newRun((&planRunner{}).planSuites(features), service.RunPlan{Events: event.New[model.Event]()})
 
 			// Assert
 			if tt.wantErr != nil {
@@ -507,7 +506,7 @@ func TestRunCloseEndsSlots(t *testing.T) {
 	root := pond.NewPool(2)
 	defer root.StopAndWait()
 	appPondPool := newAppPondPool()
-	r, err := newRun((&planRunner{}).planSuites([]model.FeatureFile{newFeature(t, "u.feature", minimal)}), service.RunPlan{Events: event.New[model.Event]()}, nil, &MockBasedSuiteRunner{}, config.BuildInfo{}, cfg, config.NewSecretMask(cfg), &MockBasedTraceFileRouter{}, root, appPondPool.NewSubpool(0), appPondPool.Go)
+	r, err := (&planRunner{runner: &MockBasedSuiteRunner{}, plugins: noPlugins(), cfg: cfg, mask: config.NewSecretMask(cfg), traceFiles: &MockBasedTraceFileRouter{}, scenarioPondPool: root, suitePondPool: appPondPool.NewSubpool(0), submitToAppPondPool: appPondPool.Go}).newRun((&planRunner{}).planSuites([]model.FeatureFile{newFeature(t, "u.feature", minimal)}), service.RunPlan{Events: event.New[model.Event]()})
 	require.NoError(t, err)
 	require.NoError(t, r.slots.Context().Err())
 

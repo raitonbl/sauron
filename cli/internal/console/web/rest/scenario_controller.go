@@ -1,8 +1,6 @@
 package rest
 
 import (
-	"net/http"
-
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
 	"go.uber.org/fx"
@@ -40,7 +38,7 @@ func (ctl *scenarioController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	}), respondList(identity[executionusecase.LogEntry])))
 	g.GET("/execution/:id/scenario/:sid/trace", handle(ctl.trace, func(c *gin.Context) (executionusecase.ReadScenarioTraceRequest, error) {
 		return executionusecase.ReadScenarioTraceRequest{ExecutionID: c.Param("id"), ScenarioID: c.Param("sid")}, nil
-	}, respondJSON[*executionusecase.ReadScenarioTraceResult](http.StatusOK, nil)))
+	}, respondJSON))
 }
 
 func (ctl *scenarioController) response(c *gin.Context, s executionusecase.Scenario) scenarioResponse {

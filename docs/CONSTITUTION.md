@@ -1,6 +1,6 @@
 # Docs constitution
 
-The rules of the documentation site under `docs/`. They add to the root [CONSTITUTION](../CONSTITUTION.md) and, within `docs/`, win on conflict. What the site is, its layout, commands, theme and front matter are in [README.md](README.md).
+The rules of the documentation site under `docs/`, by pillar X of the root [CONSTITUTION](../CONSTITUTION.md). What the site is, its layout, commands, theme and front matter are in [README.md](README.md). Each section ends with what enforces its rules: a rule of `scripts/check.py` (the table in [README.md](README.md#the-checker)), the build, or review.
 
 ## Which source wins
 
@@ -10,10 +10,14 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 - **On a rule the CONSTITUTION wins and the record is corrected.** An ADR states the rule it sets in its own words and never links the CONSTITUTION that holds it. This is the site's exception to the root's **A fact or a rule lives in exactly one file** ("link, never copy"): the site is self-sufficient, and where the record and the CONSTITUTION differ, the CONSTITUTION wins.
 - **The glossary is the page Glossary, and its terms are data** (`data/glossary.toml`). Pages use its words, one word per concept. A definition is never restated: a page that uses a term it does not define writes it with `term` or links the page that defines it.
 
+**Verification.** Review; `ref` and `term` fail the build on an unknown ID or term, and R1, R11 and R15 check the glossary's data.
+
 ## A release
 
 - **The site is release 1 of Sauron's documentation and reads as a release.** No page carries a draft banner, a notice that it was derived from the code or awaits review, or front matter that records either.
 - **The user reviews every requirement and ADR before it is published.** That review is a step of the process, never content of a page.
+
+**Verification.** R11 refuses the wording a release never carries; the rest is review.
 
 ## Facts only
 
@@ -24,6 +28,8 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 - **Code on Build a plugin, Plugin SDK and Plugin contract is the site's own.** A `proto` block holds only lines of the `.proto` contract; a `go` block names only identifiers the SDK exports.
 - **No `TODO`, `TBD` or `lorem`** in any page.
 
+**Verification.** R11 refuses `TODO`, `TBD` and `lorem`; R12 refuses a `go` or `proto` block off the three code pages; the claims are checked in review.
+
 ## No pointers to the repository
 
 - **Outside fenced blocks, a page links and names no README, CONSTITUTION, `ARCHITECTURE.md`, `DECISIONS.md` or `AGENTS.md`,** in its body, a `devlab.details` block or its front matter, in any case. It states the fact, or links the page of the site that holds it.
@@ -32,28 +38,36 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 - **A page names no line of Sauron's source and quotes none of its code.** No `<file>:<line>` or `#L<line>` reference, and no `go` or `proto` code block outside those three pages.
 - **Examples readers need stay:** Gherkin sentences, configuration snippets and CLI commands.
 
+**Verification.** R15 refuses the file names, the repository links but the two kept, and the Go file and test names; R12 refuses a source line reference; R10 a relative link that is not a file of `static/`.
+
 ## Sections and drafts
 
 - **A collection is a top-level section of `content/`,** registered in `config.toml` and linked once in the navigation after Home. Its sidebar lists its pages and sub-sections.
 - **A section is one of two shapes:** a cards page, which holds only the keys the [README](README.md#the-theme) lists, has no body and has no `[extra]`, and the theme draws it as one card per child; the cards pages are Concepts, Architecture, Tasks, Tutorials, Reference, Specification and Security; or a page of the site, with `[extra]` and a body as any page of its kind (Getting started, Requirements, Decisions, Sauron CLI and Sauron plugin).
 - **No page lists `aliases`; a moved page's old address is not redirected.**
 - **No page is published empty.** A page exists once its content is written, and a page that is not a draft has a body of 20 words or more.
-- **A page that waits for the user is `draft = true`** (the threat model until its assumptions are written). `make docs/build` leaves drafts out and `make docs/serve` shows them. A record is never a draft: an ADR joins its page once its alternatives are written.
+- **A page that waits for the user is `draft = true`.** `make docs/build` leaves drafts out and `make docs/serve` shows them. A record is never a draft: an ADR joins its page once its alternatives are written.
 - **Nothing published links a draft;** the build fails when it does.
+
+**Verification.** R13 checks the collections and the two section shapes, R1 refuses `aliases`, R14 a body under 20 words, and the build fails when a published page links a draft.
 
 ## IDs
 
-- **IDs are frozen from the first release.** Before it, a removed acceptance criterion's later siblings are renumbered in place, with no gap, and every reference follows; an outdated ADR is rewritten in place, or replaced under its number; no record is marked superseded or deprecated. From the first release, an ID is assigned once and never reused or renumbered, and a removed record leaves a gap. An ID never changes with the page its record sits on. Every ADR number, on the site or under `adr/`, is taken in `DECISIONS.md`: one sequence.
+- **IDs follow the release state of the root [CONSTITUTION](../CONSTITUTION.md#x-documentation-and-decision-traceability):** a removed acceptance criterion's later siblings are renumbered in place, with no gap, and every reference follows; an outdated record is rewritten in place. An ID never changes with the page its record sits on. Every ADR number, on the site or under `adr/`, is taken in `DECISIONS.md`: one sequence.
 - **IDs are flat** and follow the schemes in the [README](README.md#content); a requirement's area is a front matter field, so re-filing never renumbers.
 - **A record is a section of its page, its anchor is its ID in lower case, and its title is its heading** (`## <title> {#<id>}`). A feature is a record of Features: its heading is its title (`## Run a feature {#feat-01}`), its anchor is `#feat-nn`, and its section ends with the heading `### Acceptance {#feat-nn-acceptance}`, under which the templates list its acceptance criteria.
 - **An element is defined once,** in `[[extra.elements]]` of the view at its own level and as one procedure in `diagrams/model.puml`, with the same ID.
 - **An acceptance criterion is defined once,** in `[[extra.records.criteria]]` of its requirement's record; its ID is the requirement's ID and a number (`REQ-F-008.2`).
+
+**Verification.** R2 checks that IDs are unique, well-formed and defined where their scheme says, and that a record page's sections are its records; R16 checks the criteria, R6 the elements against `diagrams/model.puml`, R20 that a number has one record, and R21 that a record cites only records numbered before it.
 
 ## Names, not IDs
 
 - **A link shows a name.** A requirement, feature, ADR, threat or control by its title, a criterion as "<requirement title>, criterion <n>", an element by its name; `ref` prints them so. No link text is an ID.
 - **A record's ID shows in two places only:** the chip on the record's own section, and the ID column of the table of Requirements and of the threat table. A criterion's ID shows only as its chip on its requirement's page.
 - **A C4 element ID is never shown.** It stays a key (front matter, `ref`, `model.puml` aliases) and a hidden anchor; no title, description or body holds one outside `ref`, and no element table has an ID column.
+
+**Verification.** R17 refuses an element ID outside `ref`; the rest is review.
 
 ## Links
 
@@ -65,7 +79,6 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
   | ADR driven by requirement, shapes element | the ADR | the requirement, the element |
   | threat targets element | the threat | the element |
   | control mitigates threat, satisfies requirement, implemented in element | the control | the threat, the requirement, the element |
-  | ADR supersedes ADR | the new ADR | the old ADR |
   | feature accepts criterion | the feature (`acceptance`) | the feature's Acceptance section |
 
 - **A requirement links to nothing.** Its record has no hand-written link list.
@@ -73,10 +86,12 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 - **A link to the repository is one of the two kept kinds,** written with the repository's own address: on Plugin contract, a `.proto` file that exists on `main`, by `blob/main/` and its repository-relative path; on Reporting, the advisory form.
 - **A page links another page with `@/<path>`, optionally with `#<anchor>`, and a repository file with the repository URL,** never with a relative path; a relative link reaches only a file of `static/`. A README, CONSTITUTION, `ARCHITECTURE.md` or `DECISIONS.md` outside `docs/` links a page by its address under `base_url`.
 
+**Verification.** R3 checks that every ID a page names is defined, R15 the repository links, R10 the relative links, and R18 the links the files outside `docs/` make into the site.
+
 ## Writing
 
 - **Tone.** Plain, direct, present tense, second person in guides. Short sentences, one idea per paragraph. Say what something is before what it is made of; package and type names only in `devlab.details` blocks, C3 views, ADRs, reference pages and the glossary, and on Build a plugin, Plugin SDK and Plugin contract, whose readers code against the SDK's packages and types. No marketing adjectives: a claim is followed by its example or evidence. English only.
-- **A page names no framework or library Sauron is built with,** in its body, a `devlab.details` block, an ADR or its front matter: it states the behaviour as Sauron's, and a sentence that exists only to describe one goes. Sauron's own packages and the standards and tools a user meets are not such libraries.
+- **A page names no framework or library Sauron is built with,** in its body, a `devlab.details` block, a published ADR or its front matter: it states the behaviour as Sauron's, and a sentence that exists only to describe one goes. Sauron's own packages and the standards and tools a user meets are not such libraries.
 - **Content type, audience and lead live in the front matter,** never typed in the body. There are seven audiences, listed in the [README](README.md#front-matter); the operator audience includes whoever writes scenarios.
 - **Skeleton and length:**
 
@@ -97,6 +112,8 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 - **Weights are multiples of 10,** so a page slots between two without renumbering.
 - **Voice.** Active voice; "you", never "we" or "our", outside the requirement records; no Latin abbreviations; no "just", "simply", "easy", "currently" or "new"; italics introduce a term and bold names a UI element; a paragraph has fewer than six sentences.
 - **Callouts** Note, Caution and Warning are `devlab.callout` of type `info`, `warning` and `error`.
+
+**Verification** (this section and the ones below it). R1 checks the front matter of each kind, R5 an ADR's four headings, R8 the Takeaways callout, R17 a view page's shape, R4 (with `--complete`) that every requirement is delivered, and R7 that a threat with no control is a known gap; the skeletons, word ranges, voice and the choice of what is an ADR or a feature are checked in review.
 
 ### Views
 
@@ -129,11 +146,11 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 ### ADR or not
 
-**An ADR records a decision that changes a container, a component, a contract or a quality trade-off.** A convention inside packages stays in its module's CONSTITUTION and is not published.
+**An ADR records a decision that changes a container, a component, a contract or a quality trade-off.** A convention inside packages stays in its module's CONSTITUTION and gets no record.
 
-**`adr/` holds unpublished engineering records,** `NNNN-<slug>.md`: a convention inside packages, a framework choice, or a record still Proposed. The page rules of this file do not apply to them, but they state behaviour. They may name the frameworks and libraries Sauron is built with, never its code: no package, type, function, field, file, test, Make target or CI job, and no link into the repository. A record links only the site and names another record by its ID. A record under `adr/` of a decision already taken before it was written has `## Decision`, `## Reason` and `## Consequences` and no alternatives. Any other `adr/` record gets the four headings of the ADR template, at level 2, its alternatives supplied by the user. `## Consequences` lists what now holds and what enforces it, by kind, then `Published:` (site links) and `Related:` (record IDs), each only when it has content. `DECISIONS.md` indexes both homes. `adr/` holds only records never published: a number has one record, in one home. Rewriting a published record happens in place in its site home, its status `proposed` until the user accepts it, and never as a second file under `adr/` (`check.py` R20).
+**Where a record lives.** A record is published on the site unless it cannot be stated without naming a library, or it was recorded without alternatives; then it is the unpublished file `adr/NNNN-<slug>.md`. Its status never chooses its home. On the site, a decision that shapes the system (a product contract, a container boundary, a system-wide rule) is a record of Decisions; one that shapes how one container works inside is a record of that container's page under Decisions, `specification/decisions/<container>.md`, and a container gets that page with its first such decision. A number has one record, in one home, and `DECISIONS.md` indexes both homes.
 
-**Where a record lives.** A decision that shapes the system (a product contract, a container boundary, a system-wide rule) is a record of Decisions; one that shapes how one container works inside is a record of that container's page under Decisions, `specification/decisions/<container>.md`, and a container gets that page with its first such decision.
+**An `adr/` record states behaviour.** The page rules of this file do not apply to it, but it may name the frameworks and libraries Sauron is built with, never its code: no package, type, function, field, file, test, Make target or CI job, and no link into the repository. It links only the site and names another record by its ID. A record without alternatives has `## Decision`, `## Reason` and `## Consequences`; any other has the four headings of the ADR template, at level 2. `## Consequences` lists what holds and what enforces it, by kind, then `Published:` (site links) and `Related:` (record IDs), each only when it has content. A published record is rewritten in place in its site home, its status `proposed` until the user accepts it, and never as a second file under `adr/` (`check.py` R20).
 
 ### ADR template
 
@@ -145,7 +162,7 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 
 ### Features
 
-- **A feature is a capability of the user, and there are five,** the records of Features. Every functional requirement belongs to one of them; a requirement that fits none is raised with the user, never given a feature of its own.
+- **A feature is a capability of the user, and there are six,** the records of Features. Every functional requirement belongs to one of them; a requirement that fits none is raised with the user, never given a feature of its own.
 - **A feature record has a user story** (`**As a** …, **I want** …, **so that** …). **Its Acceptance lines are criteria of the requirements it lists,** named in `acceptance`; the templates render each as its sentence, linked to it.
 
 ### Threats
@@ -161,3 +178,5 @@ The rules of the documentation site under `docs/`. They add to the root [CONSTIT
 - **The smallest thing that works.** DevLab's components come first (`devlab.callout`, `devlab.details`, `devlab.cards`, `devlab.tabs`, `devlab.badge`); the site's own are `ref`, `diagram`, `vocabulary`, `commands`, `configuration`, `glossary`, `term` and those of `templates/macros.html`. A new one needs a page that cannot be written without it. No page calls `devlab.diagram`: diagrams are PlantUML.
 - **Content components escape what they print.** Zola 0.23 renders content with autoescape off, so a component in `templates/shortcodes/` passes every value it prints from an argument or a file through `escape_html` (except Markdown it renders, through `markdown | safe`).
 - **Diagrams are rendered only by `make docs/diagrams`,** and a `.puml` change is committed with its SVG. A view shows at most 13 elements.
+
+**Verification.** R19 checks the copied tokens, R11 refuses the components the site does not have, R9 a view or SVG with no page or source, and the `diagrams` job of `docs.yaml` a stale SVG; the rest is review.

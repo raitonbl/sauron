@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	configurationKeysSchemaPath = "../../api/configuration-keys/v1alpha1/configuration-keys.schema.json"
+	configurationKeysSchemaPath = "../../api/configuration-keys/v1/configuration-keys.schema.json"
 	configurationKeysSamplePath = "testdata/configuration-keys.yaml"
 )
 
@@ -112,7 +112,7 @@ func TestExportConfigurationWritesNoSecretValue(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, out, "canary-token-7f3")
 	assert.NotContains(t, out, "canary-password-7f3")
-	var doc configurationKeysDocument
+	var doc exportDocument[configurationKeysSpec]
 	require.NoError(t, json.Unmarshal([]byte(out), &doc))
 	assert.Contains(t, doc.Spec.Keys, config.Key{Path: "repository.token", Type: "string", Env: "SAURON_REPOSITORY_TOKEN", Secret: true})
 }
@@ -135,10 +135,10 @@ func TestConfigurationKeysSchemaRefusesADefaultOnASecret(t *testing.T) {
 		document string
 		wantMsg  string
 	}{
-		{name: "a default on a secret", wantMsg: "at '/spec/keys/0': 'not' failed", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"ConfigurationKeys","metadata":{"cli":{"version":"","hash":""}},"spec":{"keys":[{"path":"repository.token","type":"string","default":"t","secret":true}]}}`},
-		{name: "a secret that is false", wantMsg: "at '/spec/keys/0/secret': value must be true", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"ConfigurationKeys","metadata":{"cli":{"version":"","hash":""}},"spec":{"keys":[{"path":"log.level","type":"string","secret":false}]}}`},
-		{name: "an unknown type", wantMsg: "at '/spec/keys/0/type'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"ConfigurationKeys","metadata":{"cli":{"version":"","hash":""}},"spec":{"keys":[{"path":"log.level","type":"text"}]}}`},
-		{name: "another kind", wantMsg: "at '/kind': value must be 'ConfigurationKeys'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""}},"spec":{"keys":[]}}`},
+		{name: "a default on a secret", wantMsg: "at '/spec/keys/0': 'not' failed", document: `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"ConfigurationKeys","metadata":{"cli":{"version":"","hash":""}},"spec":{"keys":[{"path":"repository.token","type":"string","default":"t","secret":true}]}}`},
+		{name: "a secret that is false", wantMsg: "at '/spec/keys/0/secret': value must be true", document: `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"ConfigurationKeys","metadata":{"cli":{"version":"","hash":""}},"spec":{"keys":[{"path":"log.level","type":"string","secret":false}]}}`},
+		{name: "an unknown type", wantMsg: "at '/spec/keys/0/type'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"ConfigurationKeys","metadata":{"cli":{"version":"","hash":""}},"spec":{"keys":[{"path":"log.level","type":"text"}]}}`},
+		{name: "another kind", wantMsg: "at '/kind': value must be 'ConfigurationKeys'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""}},"spec":{"keys":[]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

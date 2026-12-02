@@ -51,7 +51,7 @@ func TestNewMaskedPublishMasks(t *testing.T) {
 		},
 		{
 			name:    "a scenario's error",
-			event:   model.ScenarioFinishedEvent{Result: model.ScenarioResult{Scenario: scenario, Outcome: model.OutcomeFailed, LastStepNumber: 3, Err: leaked}},
+			event:   model.ScenarioFinishedEvent{Result: model.ScenarioResult{Scenario: scenario, Outcome: model.OutcomeFailed, Err: leaked}},
 			wantErr: errBoom,
 			wantMsg: "gitlab: token *** refused, again ***: boom",
 		},

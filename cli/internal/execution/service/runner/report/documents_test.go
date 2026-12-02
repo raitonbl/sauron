@@ -39,7 +39,7 @@ func scenarioOf(t *testing.T, s *model.RunState, id string) *model.ScenarioState
 
 func reportSettingsOf(t *testing.T) reportSettings {
 	t.Helper()
-	w, err := NewWriter(t.TempDir(), nil, reportPlugins, reportBuildInfo, reportConfig())
+	w, err := NewWriter(t.TempDir(), reportPlugins, reportBuildInfo, reportConfig())
 	require.NoError(t, err)
 	return w.settings
 }
@@ -59,7 +59,7 @@ func (r reportRun) reportRunEvents() map[string][]model.Event {
 		[]model.Event{model.ScenarioStartedEvent{Scenario: r.health, TraceID: reportTraceID, At: reportAt(2 * sec)}},
 		step(r.health, 0, 2*sec, sec, model.StepStatusPassed, nil),
 		step(r.health, 1, 3*sec, sec, model.StepStatusPassed, nil),
-		[]model.Event{finished(r.health, 5*sec, model.ScenarioResult{Outcome: model.OutcomePassed, LastStepNumber: 2, LastStepStatus: model.StepStatusPassed, Duration: 3 * sec})},
+		[]model.Event{finished(r.health, 5*sec, model.ScenarioResult{Outcome: model.OutcomePassed, Duration: 3 * sec})},
 	)
 	noSteps := finished(r.stepless, 0, model.ScenarioResult{
 		Outcome: model.OutcomeErrored, Reason: model.OutcomeReasonNoSteps, Err: fmt.Errorf("%w: %q", errNoSteps, "Has no steps"),

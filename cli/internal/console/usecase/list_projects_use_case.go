@@ -1,15 +1,12 @@
 package usecase
 
 import (
-	"cmp"
 	"context"
-	"slices"
 
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	execmodel "github.com/raitonbl/sauron/cli/internal/execution/model"
 	execservice "github.com/raitonbl/sauron/cli/internal/execution/service"
 	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
-	projectmodel "github.com/raitonbl/sauron/cli/internal/project/model"
 	projectservice "github.com/raitonbl/sauron/cli/internal/project/service"
 	projectusecase "github.com/raitonbl/sauron/cli/internal/project/usecase"
 )
@@ -29,7 +26,7 @@ type ProjectItem struct {
 	NumberOfRunningExecutions int                         `json:"numberOfRunningExecutions"`
 }
 
-// Every project, by name, joined with its executions through the services only.
+// Every project, in the service's order (by name), joined with its executions through the services only.
 func newListProjectsUseCase(projects projectservice.ProjectService, executions execservice.ExecutionService) appusecase.UseCase[ListProjectsRequest, *ListProjectsResult] {
 	return appusecase.NewUseCase(func(ctx context.Context, req ListProjectsRequest) (*ListProjectsResult, error) {
 		summaries, err := projects.List(ctx)
@@ -38,7 +35,6 @@ func newListProjectsUseCase(projects projectservice.ProjectService, executions e
 		}
 		snapshots, eventID := executions.List()
 		latest, running := latestAndRunning(snapshots)
-		slices.SortFunc(summaries, func(a, b projectmodel.Summary) int { return cmp.Compare(a.Name, b.Name) })
 		all := make([]ProjectItem, len(summaries))
 		for i, p := range summaries {
 			all[i] = ProjectItem{Project: projectusecase.NewProject(p), NumberOfRunningExecutions: running[p.Name]}

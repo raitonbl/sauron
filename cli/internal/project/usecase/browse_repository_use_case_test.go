@@ -48,7 +48,7 @@ func TestBrowseRepositoryUseCase(t *testing.T) {
 			if tt.wantRef != "" {
 				projects.On("Browse", mock.Anything, tt.req.URI, tt.wantRef).Return(tree, tt.err)
 			}
-			uc := newBrowseRepositoryUseCase(projects, newTestMask())
+			uc := newBrowseRepositoryUseCase(projects)
 
 			// Act
 			got, err := uc.Execute(t.Context(), tt.req)

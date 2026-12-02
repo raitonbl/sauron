@@ -1,6 +1,6 @@
 +++
 title = "Features"
-description = "The five capabilities Sauron offers its users, each with its user story, an example, its behaviour and the criteria it is accepted by."
+description = "The six capabilities Sauron offers its users, each with its user story, an example, its behaviour and the criteria it is accepted by."
 weight = 10
 
 [extra]
@@ -36,9 +36,16 @@ id = "FEAT-05"
 acceptance = ["REQ-F-007.1", "REQ-F-007.3", "REQ-F-007.4", "REQ-F-007.5", "REQ-F-007.6"]
 requirements = ["REQ-F-007", "NFR-PRF-001", "NFR-MNT-001"]
 elements = ["ctr.plugin", "cmp.host.registry", "cmp.host.launcher", "cmp.host.client", "cmp.int.catalog", "cmp.sdk.extension", "cmp.sdk.protocol", "cmp.sdk.api"]
+
+[[extra.records]]
+id = "FEAT-06"
+acceptance = ["REQ-F-017.2", "REQ-F-017.4", "REQ-F-018.1", "REQ-F-018.6", "REQ-F-019.1", "REQ-F-019.2", "NFR-SEC-006.3"]
+requirements = ["REQ-F-017", "REQ-F-018", "REQ-F-019", "NFR-SEC-006"]
+elements = ["ctr.cli", "cmp.run.cmd", "ctr.webapp", "ctr.report"]
+
 +++
 
-Sauron offers its users five features. Each section below is one feature: its user story, an example, how it behaves and the acceptance criteria of the requirements it satisfies.
+Sauron offers its users six features. Each section below is one feature: its user story, an example, how it behaves and the acceptance criteria of the requirements it satisfies.
 
 ## Run a feature {#feat-01}
 
@@ -111,7 +118,7 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a run happens"> %}
-The run is the `Runner` of `cli/internal/execution/service/runner`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on the scenario runner. The integration's initializer binds each scenario's steps to the sentences. The closed vocabulary behind the sentences is {{ <ref id="ADR-0001" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0003" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0011" /> }}.
+The run is the `Runner` of `cli/internal/execution/service/runner`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on the scenario runner. The integration's initializer binds each scenario's steps to the sentences. The closed vocabulary behind the sentences is {{ <ref id="ADR-0004" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0002" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0010" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-01-acceptance}
@@ -214,7 +221,7 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a project runs"> %}
-The {{ <ref id="cmp.run.discovery" /> }} resolves the path into its feature files and parses each, recording each scenario's group. The {{ <ref id="cmp.run.execution" /> }} plans one suite for the scenarios in no group and one per group, starts the suites together, runs each scenario on the scenario runner once it holds one of the run's N slots, publishes the events of the run to the command and writes the {{ <ref id="ctr.report" /> }}. The {{ <ref id="cmp.run.main" /> }} turns the signals into a drain and a cancel for the {{ <ref id="ctr.cli" /> }}, and the {{ <ref id="cmp.run.cmd" /> }} drains a run only while its use case runs and cancels the command at any other time; `run` also prints its lines. The {{ <ref id="cmp.int.initializer" /> }} runs each scenario's cleanup, whatever its outcome. {{ <ref id="cmp.run.telemetry" /> }} records the spans and routes them and the log lines to the files of the scenario whose trace id they carry, and the {{ <ref id="cmp.host.logger" /> }} brings a plugin's log lines into Sauron's logger. The pipeline is on [Running a project](@/concepts/architecture/sauron-cli/running-a-project.md), and the signals are on [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md). How the scenarios share the run's slots is {{ <ref id="ADR-0010" /> }}; one trace per scenario is {{ <ref id="ADR-0013" /> }}; and the escalation of drain, cancel and kill is {{ <ref id="ADR-0016" /> }}.
+The {{ <ref id="cmp.run.discovery" /> }} resolves the path into its feature files and parses each, recording each scenario's group. The {{ <ref id="cmp.run.execution" /> }} plans one suite for the scenarios in no group and one per group, starts the suites together, runs each scenario on the scenario runner once it holds one of the run's N slots, publishes the events of the run to the command and writes the {{ <ref id="ctr.report" /> }}. The {{ <ref id="cmp.run.main" /> }} turns the signals into a drain and a cancel for the {{ <ref id="ctr.cli" /> }}, and the {{ <ref id="cmp.run.cmd" /> }} drains a run only while its use case runs and cancels the command at any other time; `run` also prints its lines. The {{ <ref id="cmp.int.initializer" /> }} runs each scenario's cleanup, whatever its outcome. {{ <ref id="cmp.run.telemetry" /> }} records the spans and routes them and the log lines to the files of the scenario whose trace id they carry, and the {{ <ref id="cmp.host.logger" /> }} brings a plugin's log lines into Sauron's logger. The pipeline is on [Running a project](@/concepts/architecture/sauron-cli/running-a-project.md), and the signals are on [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md). How the scenarios share the run's slots is {{ <ref id="ADR-0022" /> }}; one trace per scenario is {{ <ref id="ADR-0026" /> }}; and the escalation of drain, cancel and kill is {{ <ref id="ADR-0023" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-02-acceptance}
@@ -281,7 +288,7 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a check happens"> %}
-The {{ <ref id="cmp.run.cmd" /> }} runs `validate` and prints each file's verdict. The validate use case of the {{ <ref id="cmp.run.usecase" /> }} resolves and parses the feature files with the same discovery and parser as `run`, the {{ <ref id="cmp.run.discovery" /> }}, and passes every step to the {{ <ref id="cmp.int.catalog" /> }} (`SentenceCatalog.Check`), which reports a sentence the engine cannot carry out and a literal value its type refuses, without running the step. The {{ <ref id="cmp.host.registry" /> }} launches the plugins with the application and checks their settings against their schemas, without configuring them. The versioned, strictly decoded configuration, and the commands that declare which credentials they need, are {{ <ref id="ADR-0021" /> }}.
+The {{ <ref id="cmp.run.cmd" /> }} runs `validate` and prints each file's verdict. The validate use case of the {{ <ref id="cmp.run.usecase" /> }} resolves and parses the feature files with the same discovery and parser as `run`, the {{ <ref id="cmp.run.discovery" /> }}, and passes every step to the {{ <ref id="cmp.int.catalog" /> }} (`SentenceCatalog.Check`), which reports a sentence the engine cannot carry out and a literal value its type refuses, without running the step. The {{ <ref id="cmp.host.registry" /> }} launches the plugins with the application and checks their settings against their schemas, without configuring them. The versioned, strictly decoded configuration, and the commands that declare which credentials they need, are {{ <ref id="ADR-0003" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-03-acceptance}
@@ -337,7 +344,7 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where the vocabulary comes from"> %}
-Every built-in sentence is declared once in the {{ <ref id="cmp.int.vocabulary" /> }}, and the {{ <ref id="cmp.int.catalog" /> }} serves the vocabulary the same sentences that `run` binds (`SentenceCatalog.Definitions`), a plugin's read from the {{ <ref id="cmp.host.registry" /> }}, which launches the plugins and reads their sentences only. The vocabulary use case of the {{ <ref id="cmp.run.usecase" /> }} builds the vocabulary document, and the {{ <ref id="cmp.run.cmd" /> }} writes the document to a file or the standard output. The {{ <ref id="ctr.webapp" /> }} reads the same document and draws it on its Vocabulary pages. The vocabulary as a versioned document is {{ <ref id="ADR-0018" /> }}.
+Every built-in sentence is declared once in the {{ <ref id="cmp.int.vocabulary" /> }}, and the {{ <ref id="cmp.int.catalog" /> }} serves the vocabulary the same sentences that `run` binds (`SentenceCatalog.Definitions`), a plugin's read from the {{ <ref id="cmp.host.registry" /> }}, which launches the plugins and reads their sentences only. The vocabulary use case of the {{ <ref id="cmp.run.usecase" /> }} builds the vocabulary document, and the {{ <ref id="cmp.run.cmd" /> }} writes the document to a file or the standard output. The {{ <ref id="ctr.webapp" /> }} reads the same document and draws it on its Vocabulary pages. The vocabulary as a versioned document is {{ <ref id="ADR-0009" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-04-acceptance}
@@ -351,7 +358,7 @@ Where the configuration declares a plugin, Sauron adds the plugin's sentences to
 The operator declares the plugin in the configuration, with the settings it takes:
 
 ```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Configuration
 spec:
   plugins:
@@ -408,7 +415,50 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where plugins live"> %}
-The {{ <ref id="cmp.host.registry" /> }} launches the plugins, checks their settings and configures them; the {{ <ref id="cmp.host.launcher" /> }} starts each binary and the {{ <ref id="cmp.host.client" /> }} calls it. The {{ <ref id="cmp.int.catalog" /> }} reads the plugins' sentences with the rest. In the {{ <ref id="ctr.plugin" /> }}, {{ <ref id="cmp.sdk.extension" /> }} serves the operations, {{ <ref id="cmp.sdk.protocol" /> }} is what both sides agree on and {{ <ref id="cmp.sdk.api" /> }} holds the protobuf contract. The CLI's side is [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md), the plugin's [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md), and the plugin itself [Sauron plugin](@/concepts/architecture/sauron-plugin/_index.md). Plugins running out of process over gRPC are {{ <ref id="ADR-0004" /> }}, the settings schema and the rule that only a run configures a plugin are {{ <ref id="ADR-0005" /> }}, and custom types coming only from the configuration are {{ <ref id="ADR-0019" /> }}.
+The {{ <ref id="cmp.host.registry" /> }} launches the plugins, checks their settings and configures them; the {{ <ref id="cmp.host.launcher" /> }} starts each binary and the {{ <ref id="cmp.host.client" /> }} calls it. The {{ <ref id="cmp.int.catalog" /> }} reads the plugins' sentences with the rest. In the {{ <ref id="ctr.plugin" /> }}, {{ <ref id="cmp.sdk.extension" /> }} serves the operations, {{ <ref id="cmp.sdk.protocol" /> }} is what both sides agree on and {{ <ref id="cmp.sdk.api" /> }} holds the protobuf contract. The CLI's side is [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md), the plugin's [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md), and the plugin itself [Sauron plugin](@/concepts/architecture/sauron-plugin/_index.md). Plugins running out of process over gRPC are {{ <ref id="ADR-0005" /> }}, the settings schema and the rule that only a run configures a plugin are {{ <ref id="ADR-0007" /> }}, and custom types coming only from the configuration are {{ <ref id="ADR-0014" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-05-acceptance}
+
+## Use the web app {#feat-06}
+
+Sauron serves a web app on the loopback interface where you keep projects, start executions of them, watch each one live and read its report, and where it keeps a bounded history of what ran.
+
+**As an** operator, **I want** to keep my projects in one place and run and watch their executions in a browser, **so that** I see what ran, what failed and why without assembling a command line each time.
+
+```sh
+sauron --config sauron.yaml
+```
+
+```text
+http://127.0.0.1:7878/
+```
+
+Sauron prints the address and opens it in the default browser. A project is a local folder you place in Sauron's home or a Git repository you add; an execution is one run of its selected scenarios.
+
+{% <devlab.callout type="tip" title="Takeaways"> %}
+- Projects live in Sauron's home, local or cloned from Git, and an execution writes the same report a `run` does.
+- Each project keeps a bounded history of finished executions; a running one is never removed.
+- Only the computer that runs the web app can reach it, on loopback.
+{% </devlab.callout> %}
+
+### Behaviour
+
+**Projects live in Sauron's home.** A local project is a folder with an index file in `<home>/projects/`; a Git project is cloned there when you add it, with its URI, a ref and the folder of the repository that holds it ({{ <ref id="REQ-F-017.2" /> }}). Removing a project deletes its executions and its folder, and is refused while one of its executions runs ({{ <ref id="REQ-F-017.4" /> }}). [Projects](@/concepts/projects.md) says how each is added and removed.
+
+**An execution runs the selected scenarios.** You start one from a project's page in three steps: its name and the scenarios to run, its parameters, and a confirmation. It runs as `sauron run` does and shows its features, scenarios, steps, logs and traces as they happen ({{ <ref id="REQ-F-018.1" /> }}). An execution of a Git project runs at the commit it was opened on, so a later fetch never changes it ({{ <ref id="REQ-F-018.5" /> }}). One that had not ended when Sauron stopped is `ERRORED` after the restart and is not resumed ({{ <ref id="REQ-F-018.6" /> }}).
+
+**Each project keeps a bounded history.** A finished execution is kept until more recent ones fill the number the configuration allows, or until it is older than the duration it allows ({{ <ref id="REQ-F-019.1" /> }}, {{ <ref id="REQ-F-019.2" /> }}). One that runs is never removed. Removing an execution is whole: its record, its report directory and its checkout go.
+
+**Only its own computer can reach it.** The web app listens on `127.0.0.1`, answers only to its own host names and refuses a request that another site's page sends ({{ <ref id="NFR-SEC-006.3" /> }}). Any account or program on that computer can still use it, as {{ <ref id="THR-010" /> }} says.
+
+{% <devlab.details summary="Exact rules: keys, flags and pages"> %}
+The rules are on these pages:
+
+- [Web app](@/concepts/web-app.md): where it listens, who may reach it, its pages and the executions kept.
+- [Projects](@/concepts/projects.md): where projects live, how each is added and removed.
+- [`web`](@/reference/configuration.md#web) and [`home`](@/reference/configuration.md#home): the port, the history bounds and Sauron's home.
+- [The project's files](@/reference/configuration.md#project-files): the index file and the values file.
+{% </devlab.details> %}
+
+### Acceptance {#feat-06-acceptance}

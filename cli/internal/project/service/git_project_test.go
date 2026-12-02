@@ -243,6 +243,7 @@ func TestProjectServiceFetch(t *testing.T) {
 			name: "a Git project: fetched and reset to its ref under the lock", project: "gamma", want: commitA,
 			arrange: func(client *gitmock.MockBasedClient, j *journal, clone string) {
 				client.On("Fetch", mock.Anything, clone, "main").Run(func(mock.Arguments) { j.add("fetch") }).Return(commitA, nil)
+				client.On("ListFiles", mock.Anything, clone, commitA).Return([]string{"features/g.feature"}, nil)
 				client.On("Reset", mock.Anything, clone, commitA).Run(func(mock.Arguments) { j.add("reset") }).Return(nil)
 			},
 			wantEvents: []string{"lock gamma", "fetch", "reset", "unlock gamma"},
@@ -253,6 +254,14 @@ func TestProjectServiceFetch(t *testing.T) {
 				client.On("Fetch", mock.Anything, clone, "main").Return("", errGitFailed)
 			},
 			wantEvents: []string{"lock gamma", "unlock gamma"},
+		},
+		{
+			name: "a ref that no longer holds the sub-path: not reset", project: "gamma", wantErr: ErrSubPathNotFound,
+			arrange: func(client *gitmock.MockBasedClient, j *journal, clone string) {
+				client.On("Fetch", mock.Anything, clone, "main").Run(func(mock.Arguments) { j.add("fetch") }).Return(commitB, nil)
+				client.On("ListFiles", mock.Anything, clone, commitB).Return([]string{"other/g.feature"}, nil)
+			},
+			wantEvents: []string{"lock gamma", "fetch", "unlock gamma"},
 		},
 		{name: "a local project: nothing to fetch", project: "alpha"},
 		{name: "a clone the user made is local, never fetched", project: "plain"},

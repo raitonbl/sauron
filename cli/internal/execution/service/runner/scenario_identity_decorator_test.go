@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 func TestScenarioIdentityDecorator(t *testing.T) {
@@ -19,13 +18,13 @@ func TestScenarioIdentityDecorator(t *testing.T) {
 	in, err := newGodogSuiteInput(suiteOf(t, feature))
 	require.NoError(t, err)
 	var got []model.ScenarioIdentity
-	initializer := func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+	initializer := func(sc *godog.ScenarioContext) {
 		sc.Step(`^a step$`, func(ctx context.Context) { got = append(got, model.ScenarioIdentityOf(ctx)) })
 	}
 	decorator := newScenarioIdentityDecorator("01JDZ8AAAAAAAAAAAAAAAAAAAA", "nightly", []model.FeatureFile{feature})
 
 	// Act
-	runChained(t, t.Context(), in, (&godogSuiteRunner{}).decorateInitializer(initializer, decorator))
+	runChained(t, t.Context(), in, (&godogSuiteRunner{}).decorateInitializer(initializer, decorator.decorate))
 
 	// Assert
 	assert.Equal(t, []model.ScenarioIdentity{{

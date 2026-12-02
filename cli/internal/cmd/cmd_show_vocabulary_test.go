@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"encoding/json"
 	"path/filepath"
 	"testing"
@@ -18,9 +17,9 @@ import (
 )
 
 var sampleVocabulary = &executionusecase.GetVocabularyResult{
-	APIVersion: "sauron.raitonbl.github.io/v1alpha1",
+	APIVersion: "sauron.raitonbl.github.io/v1",
 	Kind:       "Vocabulary",
-	Metadata:   executionusecase.VocabularyMetadata{CLI: executionusecase.VocabularyCLI{Version: "0.0.1-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
+	Metadata:   executionusecase.VocabularyMetadata{CLI: executionusecase.VocabularyCLI{Version: "1.0.0-SNAPSHOT", Hash: "abc"}, Repository: "gitlab", Engine: "ci"},
 	Spec: executionusecase.VocabularySpec{
 		Types:         []executionusecase.VocabularyType{{Name: "string", Description: "Quoted text", Schema: map[string]any{"type": "string"}, Examples: []string{"main"}, Builtin: true}},
 		DynamicValues: []executionusecase.VocabularyDynamicValue{{Path: ".Git.Branch", Description: "the branch"}},
@@ -30,9 +29,9 @@ var sampleVocabulary = &executionusecase.GetVocabularyResult{
 
 func encodedSample(t *testing.T, format string) string {
 	t.Helper()
-	var b bytes.Buffer
-	require.NoError(t, sampleVocabulary.Encode(&b, format))
-	return b.String()
+	b, err := sampleVocabulary.Encode(format)
+	require.NoError(t, err)
+	return string(b)
 }
 
 func newVocabularyUseCase(err error) *usecasemock.MockBasedUseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult] {
@@ -62,7 +61,7 @@ func TestNewShowVocabularyCmd(t *testing.T) {
 				var doc map[string]any
 				require.NoError(t, json.Unmarshal([]byte(out), &doc))
 				assert.Equal(t, "Vocabulary", doc["kind"])
-				assert.Equal(t, map[string]any{"cli": map[string]any{"version": "0.0.1-SNAPSHOT", "hash": "abc"}, "repository": "gitlab", "engine": "ci"}, doc["metadata"])
+				assert.Equal(t, map[string]any{"cli": map[string]any{"version": "1.0.0-SNAPSHOT", "hash": "abc"}, "repository": "gitlab", "engine": "ci"}, doc["metadata"])
 			},
 		},
 		{
@@ -181,7 +180,7 @@ func TestShowVocabularyWith(t *testing.T) {
 		{name: "yaml is the encoded document", format: appusecase.DocumentFormatYAML, wantOut: true},
 		{name: "a use case error is returned unchanged", format: appusecase.DocumentFormatJSON, ucErr: errBoom, wantErr: errBoom, wantMsg: errBoom.Error()},
 		{name: "the output cannot be written", format: appusecase.DocumentFormatJSON, writeErr: errWrite, wantErr: errWrite, wantMsg: "print vocabulary: broken pipe"},
-		{name: "an unknown format", format: "html", wantErr: appusecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`},
+		{name: "an unknown format", format: "html", wantErr: appusecase.ErrUnknownDocumentFormat, wantMsg: `encode vocabulary: unknown format "html": use json or yaml`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

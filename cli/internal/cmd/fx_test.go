@@ -108,14 +108,14 @@ func TestCommandsTracing(t *testing.T) {
 		{
 			name: "run",
 			execute: func(ctx context.Context, probe fx.Option) error {
-				return run(ctx, io.Discard, io.Discard, build, cfg, executionusecase.RunRequest{}, time.Second, nil, probe)
+				return run(ctx, io.Discard, io.Discard, build, cfg, executionusecase.RunRequest{}, time.Second, newOptions(nil).drain, probe)
 			},
 			wantRouter: true,
 		},
 		{
 			name: "serve",
 			execute: func(ctx context.Context, probe fx.Option) error {
-				return serve(ctx, io.Discard, build, cfg, nil, nil, probe)
+				return serve(ctx, io.Discard, build, cfg, newOptions(nil).drain, nil, probe)
 			},
 		},
 		{
@@ -181,7 +181,7 @@ func TestCommandsPluginMode(t *testing.T) {
 			settings: refused,
 			execute: func(ctx context.Context, cfg config.Configuration, dir string) error {
 				req := executionusecase.RunRequest{Path: filepath.Join(dir, "a.feature"), ReportDirectory: filepath.Join(dir, "report")}
-				return run(ctx, io.Discard, io.Discard, build, cfg, req, time.Second, nil)
+				return run(ctx, io.Discard, io.Discard, build, cfg, req, time.Second, newOptions(nil).drain)
 			},
 			assertErr: func(t assert.TestingT, err error, msgAndArgs ...any) bool {
 				return assert.ErrorContains(t, err, `plugin "p": refused`, msgAndArgs...)
@@ -206,7 +206,7 @@ func TestCommandsPluginMode(t *testing.T) {
 			execute: func(ctx context.Context, cfg config.Configuration, _ string) error {
 				stop := make(chan struct{})
 				close(stop)
-				return serve(ctx, io.Discard, build, cfg, &drain{drainRequested: stop}, nil)
+				return serve(ctx, io.Discard, build, cfg, &drain{drainRequested: stop, state: new(ProcessState)}, nil)
 			},
 			assertErr: assert.NoError,
 		},

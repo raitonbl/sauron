@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,13 +15,11 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
-	usecasemock "github.com/raitonbl/sauron/cli/internal/app/usecase/mock"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration"
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/execution/service/mock"
 )
-
-var validOneFeature = &ValidateResult{State: validationOK, Feature: []ValidateFeature{{Path: "deploy.feature", Name: "Deploy", NumberOfScenarios: 1}}}
 
 func validCreate(name string) CreateExecutionRequest {
 	return CreateExecutionRequest{Name: name, Project: "features"}
@@ -28,15 +27,15 @@ func validCreate(name string) CreateExecutionRequest {
 
 const testCommit = "c0ffee"
 
-// A resolver of one project, features: a Git project at testCommit over an empty folder, whose values file gives
-// region. Any other name is not found.
-func newTestResolver(t *testing.T) (*servicemock.MockBasedProjectResolver, *service.ProjectSource) {
+// A resolver of one project, features: a Git project at testCommit over an empty folder, whose index declares
+// parameters and whose values file gives region. Any other name is not found.
+func newTestResolver(t *testing.T, parameters map[string]config.Parameter) (*servicemock.MockBasedProjectResolver, *service.ProjectSource) {
 	t.Helper()
 	root, err := os.OpenRoot(t.TempDir())
 	require.NoError(t, err)
 	src := service.NewProjectSource(model.Project{
 		Name: "features", Kind: model.ProjectKindGit, URI: "https://example.com/features.git", Commit: testCommit,
-		Values: map[string]string{"region": "eu"},
+		Parameters: parameters, Values: map[string]string{"region": "eu"},
 	}, root, nil)
 	t.Cleanup(func() { _ = src.Close() })
 	resolver := &servicemock.MockBasedProjectResolver{}
@@ -51,27 +50,59 @@ func closedSource(src *service.ProjectSource) bool {
 	return err != nil
 }
 
-type validateMock = usecasemock.MockBasedUseCase[ValidateRequest, *ValidateResult]
+// A feature file of the project features: one scenario at line 2, its steps from line 3.
+type testFeature struct {
+	file  string
+	steps []string
+}
 
-type parametersMock = usecasemock.MockBasedUseCase[ListProjectParametersRequest, *ListProjectParametersResult]
+var oneStep = []testFeature{{file: "deploy.feature", steps: []string{"a step"}}}
 
-func validates(validate *validateMock, result *ValidateResult, err error) {
-	validate.On("Execute", mock.Anything, mock.Anything).Return(result, err).Once()
+// A discovery of features, failing with discoverErr when set, and a parser of each.
+func featureMocks(features []testFeature, discoverErr error) (*servicemock.MockBasedDiscoveryService, *servicemock.MockBasedFeatureParser) {
+	discovery, parser := &servicemock.MockBasedDiscoveryService{}, &servicemock.MockBasedFeatureParser{}
+	sources := make([]model.FeatureSource, 0, len(features))
+	for _, f := range features {
+		src := model.FeatureSource{Path: "/work/features/" + f.file, Project: "features"}
+		sc := testScenario{line: 2}
+		for i, text := range f.steps {
+			sc.steps = append(sc.steps, testStep{text: text, line: int64(3 + i)})
+		}
+		parser.On("Parse", mock.Anything, src).Return(parsedFeature(src, f.file, sc), nil).Maybe()
+		sources = append(sources, src)
+	}
+	discovery.On("Discover", mock.Anything, mock.Anything).Return(sources, discoverErr).Maybe()
+	return discovery, parser
+}
+
+// A selected feature file of featureMocks, with its problems.
+func checkedFeature(file string, problem ...ValidateProblem) ValidateFeature {
+	return ValidateFeature{Path: file, Name: file, NumberOfScenarios: 1, Problem: problem, Selected: true, Scenario: []ValidateScenario{{Line: 2}}}
+}
+
+func undefinedStep(text string) ValidateProblem {
+	return ValidateProblem{Type: problemUndefinedStep, Line: 3, Reason: fmt.Sprintf("no sentence matches %q", text)}
+}
+
+func newTestCreateExecutionUseCase(executions service.ExecutionService, resolver service.ProjectResolver, features []testFeature, discoverErr error, catalog integration.SentenceCatalog) appusecase.UseCase[CreateExecutionRequest, *CreateExecutionResult] {
+	discovery, parser := featureMocks(features, discoverErr)
+	return newCreateExecutionUseCase(createExecutionUseCaseParams{
+		Executions: executions, Resolver: resolver, Parser: parser, Discovery: discovery, Catalog: catalog, Mask: new(config.SecretMask),
+	})
 }
 
 func TestCreateExecutionUseCase(t *testing.T) {
 	limit := config.MachineConcurrencyLimit()
 	aboveLimit := appusecase.FieldError{Field: "maximumConcurrency", Code: appusecase.CodeConcurrencyAboveLimit, Reason: "more than this machine's limit of " + strconv.Itoa(limit)}
-	invalidProject := &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{
-		{Path: "a.feature", Problem: []ValidateProblem{{Type: problemUndefinedStep, Reason: "x"}}, Selected: true},
-		{Path: "b.feature", Selected: true},
-	}}
+	undefined := map[string]error{"undefined a": integration.ErrUndefinedStep, "undefined c": integration.ErrUndefinedStep, "undefined d": integration.ErrUndefinedStep}
+	twoFiles := []testFeature{{file: "a.feature", steps: []string{"undefined a"}}, {file: "b.feature", steps: []string{"a step"}}}
+	invalidProject := &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{checkedFeature("a.feature", undefinedStep("undefined a")), checkedFeature("b.feature")}}
 	// A deselected file's problem is a notice: it is not counted.
+	fourFiles := append(slices.Clone(twoFiles), testFeature{file: "c.feature", steps: []string{"undefined c"}}, testFeature{file: "d.feature", steps: []string{"undefined d"}})
+	deselected := checkedFeature("d.feature", undefinedStep("undefined d"))
+	deselected.Selected = false
 	twoBadFiles := &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{
-		{Path: "a.feature", Problem: []ValidateProblem{{Type: problemUndefinedStep, Reason: "x"}}, Selected: true},
-		{Path: "b.feature", Selected: true},
-		{Path: "c.feature", Problem: []ValidateProblem{{Type: problemUndefinedStep, Reason: "y"}}, Selected: true},
-		{Path: "d.feature", Problem: []ValidateProblem{{Type: problemUndefinedStep, Reason: "z"}}},
+		checkedFeature("a.feature", undefinedStep("undefined a")), checkedFeature("b.feature"), checkedFeature("c.feature", undefinedStep("undefined c")), deselected,
 	}}
 	nameTaken := appusecase.FieldError{Field: "name", Code: appusecase.CodeExecutionNameTaken, Reason: "used by a live execution"}
 	started := model.ExecutionSnapshot{
@@ -80,27 +111,27 @@ func TestCreateExecutionUseCase(t *testing.T) {
 		State: model.ExecutionStateStarting, CreationDate: testNow, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 	}
 	created := NewExecution(started)
-	schedules := func(snapshot model.ExecutionSnapshot, err error) func(*testing.T, *service.ProjectSource, CreateExecutionRequest, *servicemock.MockBasedExecutionService, *validateMock) {
-		return func(_ *testing.T, _ *service.ProjectSource, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
-			validates(validate, validOneFeature, nil)
+	schedules := func(snapshot model.ExecutionSnapshot, err error) func(*testing.T, *service.ProjectSource, CreateExecutionRequest, *servicemock.MockBasedExecutionService) {
+		return func(_ *testing.T, _ *service.ProjectSource, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService) {
 			executions.On("Schedule", mock.Anything, mock.Anything).Return(snapshot, err).Once()
 		}
 	}
-	noConflict := func(result *ValidateResult, err error) func(*testing.T, *service.ProjectSource, CreateExecutionRequest, *servicemock.MockBasedExecutionService, *validateMock) {
-		return func(_ *testing.T, _ *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
-			validates(validate, result, err)
-			executions.On("Conflicts", mock.Anything, req.Name).Return(nil, nil).Once()
-		}
+	noConflict := func(_ *testing.T, _ *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService) {
+		executions.On("Conflicts", mock.Anything, req.Name).Return(nil, nil).Once()
 	}
 	valid := func(*testing.T) CreateExecutionRequest { return validCreate("Release check") }
-	text := ParameterSchema{Type: config.TypeString}
-	stages := ParameterSchema{Type: config.TypeString, Enum: []any{"dev", "staging", "prod"}}
-	replicas := ParameterSchema{Type: config.TypeInteger, Maximum: new(5.0)}
+	text := config.Type{Type: config.TypeString}
+	stages := config.Type{Type: config.TypeString, Enum: []any{"dev", "staging", "prod"}}
+	replicas := config.Type{Type: config.TypeInteger, Maximum: new(5.0)}
+	usesAll := []testFeature{{file: "deploy.feature", steps: []string{"{{ .Parameters.region }} {{ .Parameters.replicas }} {{ .Parameters.stage }} {{ .Parameters.version }}"}}}
+	usesEnvAndVersion := []testFeature{{file: "deploy.feature", steps: []string{"{{ .Parameters.env }} {{ .Parameters.version }}"}}}
 	tests := []struct {
 		name           string
 		req            func(t *testing.T) CreateExecutionRequest
-		setup          func(t *testing.T, src *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock)
-		used           []ProjectParameter
+		features       []testFeature
+		discoverErr    error
+		index          map[string]config.Parameter
+		setup          func(t *testing.T, src *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService)
 		neverCalled    []string
 		want           *Execution
 		wantKind       appusecase.ErrorKind
@@ -118,8 +149,8 @@ func TestCreateExecutionUseCase(t *testing.T) {
 					Tags: []string{" Release ", "smoke-1"}, Description: " Before the tag ",
 				}
 			},
-			setup: func(_ *testing.T, src *service.ProjectSource, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
-				validate.On("Execute", mock.Anything, ValidateRequest{Source: src, Scenario: []string{"deploy.feature"}, named: true}).Return(validOneFeature, nil).Once()
+			features: []testFeature{{file: "deploy.feature", steps: []string{"{{ .Parameters.version }}"}}},
+			setup: func(_ *testing.T, src *service.ProjectSource, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService) {
 				executions.On("Schedule", mock.Anything, mock.MatchedBy(func(spec service.ExecutionSpec) bool {
 					open := spec.Open
 					spec.Open = nil
@@ -136,14 +167,13 @@ func TestCreateExecutionUseCase(t *testing.T) {
 					}, spec)
 				})).Return(started, nil).Once()
 			},
-			used:        []ProjectParameter{{Name: "version", NumberOfScenarios: 1, Schema: text}},
 			neverCalled: []string{"Conflicts"},
 			want:        &created,
 		},
 		{
 			name: "everything empty",
 			req:  func(*testing.T) CreateExecutionRequest { return CreateExecutionRequest{} },
-			setup: func(_ *testing.T, _ *service.ProjectSource, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, _ *validateMock) {
+			setup: func(_ *testing.T, _ *service.ProjectSource, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService) {
 				executions.On("Conflicts", mock.Anything, "").Return(nil, nil).Once()
 			},
 			neverCalled: []string{"Schedule"},
@@ -161,9 +191,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.Project = ".."
 				return req
 			},
-			setup: func(_ *testing.T, _ *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, _ *validateMock) {
-				executions.On("Conflicts", mock.Anything, req.Name).Return(nil, nil).Once()
-			},
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: project: " + reasonProjectNotAName,
@@ -176,9 +204,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.Project = "smoke"
 				return req
 			},
-			setup: func(_ *testing.T, _ *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, _ *validateMock) {
-				executions.On("Conflicts", mock.Anything, req.Name).Return(nil, nil).Once()
-			},
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: project: " + reasonProjectNotFound,
@@ -191,7 +217,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.MaximumConcurrency = -1
 				return req
 			},
-			setup:       noConflict(validOneFeature, nil),
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: maximumConcurrency: must be at least 1",
@@ -204,7 +230,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.MaximumConcurrency = limit + 1
 				return req
 			},
-			setup:       noConflict(validOneFeature, nil),
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: maximumConcurrency: " + aboveLimit.Reason,
@@ -217,7 +243,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.Parameters = map[string]string{"a-b": "1", "9x": "2", "ok": "3"}
 				return req
 			},
-			setup:       noConflict(validOneFeature, nil),
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: parameters.9x: letters, digits and underscores only; parameters.a-b: letters, digits and underscores only",
@@ -233,7 +259,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.Tags = []string{"a", "b_c", "A", "d", "", strings.Repeat("e", 33)}
 				return req
 			},
-			setup:       noConflict(validOneFeature, nil),
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: tags: more than 5 tags; tags.1: 1 to 32 lowercase letters, digits and dashes; tags.2: appears more than once; tags.4: 1 to 32 lowercase letters, digits and dashes; tags.5: 1 to 32 lowercase letters, digits and dashes",
@@ -263,7 +289,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.Description = strings.Repeat("é", 281)
 				return req
 			},
-			setup:       noConflict(validOneFeature, nil),
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: description: more than 280 characters",
@@ -276,8 +302,8 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.Parameters = map[string]string{"env": "", "unused": "x"}
 				return req
 			},
-			setup:       noConflict(validOneFeature, nil),
-			used:        []ProjectParameter{{Name: "env", NumberOfScenarios: 2, Schema: text}, {Name: "version", NumberOfScenarios: 1, Schema: text}},
+			features:    usesEnvAndVersion,
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: parameters.env: needs a value; parameters.version: needs a value",
@@ -293,8 +319,8 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.Parameters = map[string]string{"env": " \t\n", "version": " 1.0 "}
 				return req
 			},
-			setup:       noConflict(validOneFeature, nil),
-			used:        []ProjectParameter{{Name: "env", NumberOfScenarios: 2, Schema: text}, {Name: "version", NumberOfScenarios: 1, Schema: text}},
+			features:    usesEnvAndVersion,
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: parameters.env: needs a value",
@@ -307,17 +333,16 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.Parameters = map[string]string{"stage": " ", "replicas": "4"}
 				return req
 			},
-			setup: func(_ *testing.T, _ *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
-				validates(validate, validOneFeature, nil)
+			features: usesAll,
+			index: map[string]config.Parameter{
+				"replicas": {Type: replicas, Default: 1.0},
+				"stage":    {Type: stages, Default: "dev"},
+				"version":  {Type: text, Default: "1.0"},
+			},
+			setup: func(_ *testing.T, _ *service.ProjectSource, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService) {
 				executions.On("Schedule", mock.Anything, mock.MatchedBy(func(spec service.ExecutionSpec) bool {
 					return assert.ObjectsAreEqual(map[string]string{"stage": "dev", "replicas": "4", "version": "1.0", "region": "eu"}, spec.Parameters)
 				})).Return(started, nil).Once()
-			},
-			used: []ProjectParameter{
-				{Name: "region", NumberOfScenarios: 1, Schema: text},
-				{Name: "replicas", NumberOfScenarios: 1, Schema: replicas, Default: new("1")},
-				{Name: "stage", NumberOfScenarios: 1, Schema: stages, Default: new("dev")},
-				{Name: "version", NumberOfScenarios: 1, Schema: text, Default: new("1.0")},
 			},
 			neverCalled: []string{"Conflicts"},
 			want:        &created,
@@ -329,12 +354,13 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.Parameters = map[string]string{"stage": "qa", "replicas": "6", "version": "1.0"}
 				return req
 			},
-			setup: noConflict(validOneFeature, nil),
-			used: []ProjectParameter{
-				{Name: "replicas", NumberOfScenarios: 1, Schema: replicas},
-				{Name: "stage", NumberOfScenarios: 1, Schema: stages, Default: new("dev")},
-				{Name: "version", NumberOfScenarios: 1, Schema: text},
+			features: []testFeature{{file: "deploy.feature", steps: []string{"{{ .Parameters.replicas }} {{ .Parameters.stage }} {{ .Parameters.version }}"}}},
+			index: map[string]config.Parameter{
+				"replicas": {Type: replicas},
+				"stage":    {Type: stages, Default: "dev"},
+				"version":  {Type: text},
 			},
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage: "the execution cannot be created: parameters.replicas: greater than 5; parameters.stage: not one of dev, staging, prod",
@@ -346,31 +372,37 @@ func TestCreateExecutionUseCase(t *testing.T) {
 		{
 			name:        "a project that cannot be read",
 			req:         valid,
-			setup:       noConflict(nil, &appusecase.Error{Kind: appusecase.ErrorKindInvalid, Code: appusecase.CodePathNotFound, Reason: "the path cannot be read", Message: "boom"}),
+			discoverErr: errBoom,
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
-			wantMessage: "the execution cannot be created: project: boom",
-			wantDetail:  []appusecase.FieldError{{Field: "project", Code: appusecase.CodePathNotFound, Reason: "boom"}},
+			wantMessage: "the execution cannot be created: project: validate: boom",
+			wantDetail:  []appusecase.FieldError{{Field: "project", Code: appusecase.CodePathNotFound, Reason: "validate: boom"}},
 		},
 		{
 			name: "a refused selection",
 			req: func(t *testing.T) CreateExecutionRequest {
 				req := valid(t)
-				req.Scenario = []string{"x"}
+				req.Scenario = []string{"deploy.feature:Upgrade"}
 				return req
 			},
-			setup:       noConflict(nil, invalidRequest(validateRefused, []appusecase.FieldError{{Field: "scenario", Code: appusecase.CodeInvalidRequest, Reason: "bad"}}, nil)),
+			setup:       noConflict,
 			neverCalled: []string{"Schedule"},
 			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
-			wantMessage: "the execution cannot be created: scenario: bad",
-			wantDetail:  []appusecase.FieldError{{Field: "scenario", Code: appusecase.CodeInvalidRequest, Reason: "bad"}},
+			wantMessage: `the execution cannot be created: scenario: "deploy.feature:Upgrade": no scenario named "Upgrade" in deploy.feature`,
+			wantDetail:  []appusecase.FieldError{{Field: "scenario", Code: appusecase.CodeInvalidRequest, Reason: `"deploy.feature:Upgrade": no scenario named "Upgrade" in deploy.feature`}},
 		},
 		{
-			name:        "invalid project",
-			req:         valid,
-			setup:       noConflict(twoBadFiles, nil),
-			neverCalled: []string{"Schedule"},
-			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
+			name: "invalid project",
+			req: func(t *testing.T) CreateExecutionRequest {
+				req := valid(t)
+				req.Scenario = []string{"a.feature", "b.feature", "c.feature"}
+				return req
+			},
+			features:       fourFiles,
+			setup:          noConflict,
+			neverCalled:    []string{"Schedule"},
+			wantKind:       appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage:    "the execution cannot be created: project: 2 files have problems",
 			wantDetail:     []appusecase.FieldError{{Field: "project", Code: appusecase.CodeInvalidProject, Reason: "2 files have problems"}},
 			wantValidation: twoBadFiles,
@@ -400,8 +432,8 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.MaximumConcurrency = limit + 1
 				return req
 			},
-			setup: func(_ *testing.T, _ *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
-				validates(validate, invalidProject, nil)
+			features: twoFiles,
+			setup: func(_ *testing.T, _ *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService) {
 				executions.On("Conflicts", mock.Anything, req.Name).Return([]error{service.ErrNameTaken}, nil).Once()
 			},
 			neverCalled: []string{"Schedule"},
@@ -425,8 +457,7 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.MaximumConcurrency = -1
 				return req
 			},
-			setup: func(_ *testing.T, _ *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService, validate *validateMock) {
-				validates(validate, validOneFeature, nil)
+			setup: func(_ *testing.T, _ *service.ProjectSource, req CreateExecutionRequest, executions *servicemock.MockBasedExecutionService) {
 				executions.On("Conflicts", mock.Anything, req.Name).Return(nil, service.ErrShuttingDown).Once()
 			},
 			neverCalled: []string{"Schedule"},
@@ -438,21 +469,20 @@ func TestCreateExecutionUseCase(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			executions := &servicemock.MockBasedExecutionService{}
-			validate := &validateMock{}
-			resolver, src := newTestResolver(t)
+			resolver, src := newTestResolver(t, tt.index)
 			req := tt.req(t)
-			tt.setup(t, src, req, executions, validate)
-			parameters := &parametersMock{}
-			parameters.On("Execute", mock.Anything, ListProjectParametersRequest{Source: src, Scenario: req.Scenario, unmasked: true}).
-				Return(parametersPage(tt.used, len(tt.used)), nil).Maybe()
-			uc := newCreateExecutionUseCase(executions, resolver, validate, parameters)
+			tt.setup(t, src, req, executions)
+			features := tt.features
+			if features == nil {
+				features = oneStep
+			}
+			uc := newTestCreateExecutionUseCase(executions, resolver, features, tt.discoverErr, catalogOf(undefined))
 
 			// Act
 			got, err := uc.Execute(t.Context(), req)
 
 			// Assert
 			executions.AssertExpectations(t)
-			validate.AssertExpectations(t)
 			for _, method := range tt.neverCalled {
 				executions.AssertNumberOfCalls(t, method, 0)
 			}
@@ -474,37 +504,21 @@ func TestCreateExecutionUseCase(t *testing.T) {
 }
 
 func TestCreateExecutionUseCaseReturnsAnyOtherErrorAsItIs(t *testing.T) {
-	refusal := appusecase.Invalid(appusecase.CodeInvalidRequest, "bad", nil)
 	tests := []struct {
-		name  string
-		setup func(executions *servicemock.MockBasedExecutionService, validate *validateMock)
-		want  error
+		name        string
+		discoverErr error
+		setup       func(executions *servicemock.MockBasedExecutionService)
+		want        error
 	}{
 		{
-			name: "the validation is cancelled",
-			setup: func(_ *servicemock.MockBasedExecutionService, validate *validateMock) {
-				validates(validate, nil, context.Canceled)
-			},
-			want: context.Canceled,
-		},
-		{
-			name: "the validation fails",
-			setup: func(_ *servicemock.MockBasedExecutionService, validate *validateMock) {
-				validates(validate, nil, errBoom)
-			},
-			want: errBoom,
-		},
-		{
-			name: "the validation refuses with another code",
-			setup: func(_ *servicemock.MockBasedExecutionService, validate *validateMock) {
-				validates(validate, nil, refusal)
-			},
-			want: refusal,
+			name:        "the validation is cancelled",
+			discoverErr: context.Canceled,
+			setup:       func(*servicemock.MockBasedExecutionService) {},
+			want:        context.Canceled,
 		},
 		{
 			name: "the schedule fails",
-			setup: func(executions *servicemock.MockBasedExecutionService, validate *validateMock) {
-				validates(validate, validOneFeature, nil)
+			setup: func(executions *servicemock.MockBasedExecutionService) {
 				executions.On("Schedule", mock.Anything, mock.Anything).Return(model.ExecutionSnapshot{}, errBoom).Once()
 			},
 			want: errBoom,
@@ -514,21 +528,17 @@ func TestCreateExecutionUseCaseReturnsAnyOtherErrorAsItIs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			executions := &servicemock.MockBasedExecutionService{}
-			validate := &validateMock{}
-			tt.setup(executions, validate)
-			parameters := &parametersMock{}
-			parameters.On("Execute", mock.Anything, mock.Anything).Return(&ListProjectParametersResult{}, nil).Maybe()
-			resolver, _ := newTestResolver(t)
-			uc := newCreateExecutionUseCase(executions, resolver, validate, parameters)
+			tt.setup(executions)
+			resolver, _ := newTestResolver(t, nil)
+			uc := newTestCreateExecutionUseCase(executions, resolver, oneStep, tt.discoverErr, catalogOf(nil))
 
 			// Act
 			got, err := uc.Execute(t.Context(), validCreate("Release check"))
 
 			// Assert
 			assert.Nil(t, got)
-			assert.Same(t, tt.want, err)
+			require.ErrorIs(t, err, tt.want)
 			executions.AssertExpectations(t)
-			validate.AssertExpectations(t)
 			executions.AssertNotCalled(t, "Conflicts", mock.Anything, mock.Anything)
 		})
 	}
@@ -537,18 +547,14 @@ func TestCreateExecutionUseCaseReturnsAnyOtherErrorAsItIs(t *testing.T) {
 func TestCreateExecutionUseCaseRunsACheckoutAtTheValidatedCommit(t *testing.T) {
 	// Arrange
 	executions := &servicemock.MockBasedExecutionService{}
-	validate := &validateMock{}
-	validates(validate, validOneFeature, nil)
-	parameters := &parametersMock{}
-	parameters.On("Execute", mock.Anything, mock.Anything).Return(&ListProjectParametersResult{}, nil).Once()
-	resolver, _ := newTestResolver(t)
+	resolver, _ := newTestResolver(t, nil)
 	checkout := &service.ProjectSource{}
 	resolver.On("Checkout", mock.Anything, "features", testCommit, "/home/x/executions/features/01").Return(checkout, nil).Once()
 	var spec service.ExecutionSpec
 	executions.On("Schedule", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		spec = args.Get(1).(service.ExecutionSpec)
 	}).Return(model.ExecutionSnapshot{}, nil).Once()
-	_, err := newCreateExecutionUseCase(executions, resolver, validate, parameters).Execute(t.Context(), validCreate("Release check"))
+	_, err := newTestCreateExecutionUseCase(executions, resolver, oneStep, nil, catalogOf(nil)).Execute(t.Context(), validCreate("Release check"))
 	require.NoError(t, err)
 
 	// Act
@@ -569,7 +575,7 @@ func TestCreateExecutionUseCaseRefusesAMovedClone(t *testing.T) {
 	req.Commit = "old"
 
 	// Act
-	got, err := newCreateExecutionUseCase(executions, resolver, &validateMock{}, &parametersMock{}).Execute(t.Context(), req)
+	got, err := newTestCreateExecutionUseCase(executions, resolver, oneStep, nil, catalogOf(nil)).Execute(t.Context(), req)
 
 	// Assert
 	assert.Nil(t, got)

@@ -24,7 +24,7 @@ In this tutorial you write a plugin with the plugin SDK, then declare, check and
 - A configuration that names a repository and an engine, to declare the plugin in.
 - A Go module for your plugin.
 
-## Write the plugin {#a-minimal-plugin}
+## Write the plugin
 
 {% raw %}
 One sentence, `the greeting "{string}" should be polite`, checked by one operation, with one required setting:
@@ -99,7 +99,7 @@ func main() {
 - Built with `go build`, the binary is declared in Sauron's configuration:
 
   ```yaml
-  apiVersion: sauron.raitonbl.github.io/v1alpha1
+  apiVersion: sauron.raitonbl.github.io/v1
   kind: Configuration
   spec:
     plugins:

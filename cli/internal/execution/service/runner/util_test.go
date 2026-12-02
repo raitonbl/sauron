@@ -314,19 +314,8 @@ func suiteOn(t testing.TB, publish func(model.Event), features ...model.FeatureF
 	t.Helper()
 	return suite{
 		Features: features, RunWorkDir: t.TempDir(), Concurrency: 1, Slots: pond.NewPool(4), Admission: t.Context(),
-		Publish: publish, FeaturePublisher: newFeatureEventPublisher(publish, plannedScenariosOf(features)),
+		Publish: publish,
 	}
-}
-
-func withoutGroupsAndFeatures(events []model.Event) []model.Event {
-	return slices.DeleteFunc(slices.Clone(events), func(e model.Event) bool {
-		switch e.(type) {
-		case model.GroupStartedEvent, model.GroupFinishedEvent, model.FeatureStartedEvent, model.FeatureFinishedEvent:
-			return true
-		default:
-			return false
-		}
-	})
 }
 
 func TestNewRecordingPlan(t *testing.T) {

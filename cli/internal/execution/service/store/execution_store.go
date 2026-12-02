@@ -8,10 +8,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 const (
@@ -51,19 +51,7 @@ func (s *Store) Save(r Record) error {
 	if err != nil {
 		return fmt.Errorf("store: execution %s: %w", r.Execution.ID, err)
 	}
-	f, err := os.CreateTemp(dir, "."+recordFile+".tmp-*")
-	if err != nil {
-		return fmt.Errorf("store: %w", err)
-	}
-	_, err = f.Write(content)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), filepath.Join(dir, recordFile))
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
+	if err := pkgfs.WriteFileAtomic(filepath.Join(dir, recordFile), content, 0o600); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
 	return nil
@@ -102,11 +90,11 @@ func (s *Store) loadProject(project string) ([]Record, error) {
 		if !id.IsDir() {
 			continue
 		}
-		r, found, err := s.read(project, id.Name())
+		r, err := s.read(project, id.Name())
 		switch {
 		case err != nil:
 			errs = append(errs, err)
-		case found:
+		case r.Execution.ID != "":
 			records = append(records, r)
 		default:
 			if err := os.RemoveAll(filepath.Join(s.dir, project, id.Name())); err != nil {
@@ -156,25 +144,25 @@ func (s *Store) DeleteProject(project string) error {
 	return nil
 }
 
-// Reads one execution's record; found is false when the folder holds none.
-func (s *Store) read(project, id string) (Record, bool, error) {
+// Reads one execution's record; the zero Record when the folder holds none.
+func (s *Store) read(project, id string) (Record, error) {
 	path := filepath.Join(s.dir, project, id, recordFile)
 	content, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Record{}, false, nil
+		return Record{}, nil
 	}
 	if err != nil {
-		return Record{}, false, fmt.Errorf("store: %w", err)
+		return Record{}, fmt.Errorf("store: %w", err)
 	}
 	var r Record
 	if err := json.Unmarshal(content, &r); err != nil {
-		return Record{}, false, fmt.Errorf("store: %s: %w", path, err)
+		return Record{}, fmt.Errorf("store: %s: %w", path, err)
 	}
 	// Deleting by the record's project and id must never reach another execution's folder.
 	if r.Execution.Project != project || r.Execution.ID != id {
-		return Record{}, false, fmt.Errorf("store: %s: holds execution %s of project %q", path, r.Execution.ID, r.Execution.Project)
+		return Record{}, fmt.Errorf("store: %s: holds execution %s of project %q", path, r.Execution.ID, r.Execution.Project)
 	}
-	return r, true, nil
+	return r, nil
 }
 
 func (s *Store) executionDir(project, id string) (string, error) {
@@ -186,7 +174,7 @@ func (s *Store) executionDir(project, id string) (string, error) {
 
 // A project or an id names one folder directly in its parent, so no path made from it leaves the store.
 func checkName(what, name string) error {
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) || !filepath.IsLocal(name) {
+	if !pkgfs.IsName(name) {
 		return fmt.Errorf("store: %s %q: not a folder name", what, name)
 	}
 	return nil

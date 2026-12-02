@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const featureSuffix = ".feature"
+const FeatureExtension = ".feature"
 
 // A run's scenarios by feature file name: a file with no names runs whole, else only its scenarios of those names
 // (every match). nil selects every scenario.
@@ -25,12 +25,12 @@ func ParseSelection(entries []string) (Selection, error) {
 	whole := map[string]bool{}
 	var errs []error
 	for _, entry := range entries {
-		file, name, named := strings.Cut(entry, featureSuffix+":")
+		file, name, named := strings.Cut(entry, FeatureExtension+":")
 		if named {
-			file += featureSuffix
+			file += FeatureExtension
 		}
 		switch {
-		case !named && !strings.HasSuffix(entry, featureSuffix):
+		case !named && !strings.HasSuffix(entry, FeatureExtension):
 			errs = append(errs, fmt.Errorf("%q: neither <file>.feature nor <file>.feature:<scenario name>", entry))
 		case strings.ContainsAny(file, `/\`):
 			errs = append(errs, fmt.Errorf("%q: a feature file's name directly in the project, not a path", entry))

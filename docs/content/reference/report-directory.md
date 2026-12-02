@@ -8,7 +8,7 @@ kind = "reference"
 audience = ["operator", "developer"]
 +++
 
-`sauron run` writes everything it knows about a run into a folder. What it prints is for people; the folder is for a script, and for you when a scenario did not pass and you want to know where it stopped. The [Containers overview](@/concepts/architecture/containers.md#report-directory) shows who writes the folder and who reads it.
+`sauron run` writes everything it knows about a run into a folder. What it prints is for people; the folder is for a script, and for you when a scenario did not pass and you want to know where it stopped. The [Containers](@/concepts/architecture/containers.md#report-directory) shows who writes the folder and who reads it.
 
 ## Where it is written {#report-directory}
 
@@ -28,7 +28,7 @@ audience = ["operator", "developer"]
 
 ## The run's overview.yaml {#run-overview}
 
-The run's `overview.yaml` (`apiVersion: sauron.raitonbl.github.io/v1alpha1`, `kind: ExecutionReport`) holds the run's id and `name` (the run's name, see [`sauron run`](@/reference/commands.md#sauron-run)), the CLI's version and commit, `status` (`running` until the run ends, then `finished`), `drained` and `drainedAt`, the `verdict` once it finished (`failed` when a scenario did not pass, the run failed or a report file could not be written, `passed` otherwise), the run's error (a report file that could not be written included), its times, the configuration without its secrets, the plugins (name and file), the totals, and every scenario in the order written with its feature file and line, group, folder, outcome and reason. This is what a script reads; the output is for people.
+The run's `overview.yaml` (`apiVersion: sauron.raitonbl.github.io/v1`, `kind: ExecutionReport`) holds the run's id and `name` (the run's name, see [`sauron run`](@/reference/commands.md#sauron-run)), the CLI's version and commit, `status` (`running` until the run ends, then `finished`), `drained` and `drainedAt`, the `verdict` once it finished (`failed` when a scenario did not pass, the run failed or a report file could not be written, `passed` otherwise), the run's error (a report file that could not be written included), its times, the configuration without its secrets, the plugins (name and file), the totals, and every scenario in the order written with its feature file and line, group, folder, outcome and reason. This is what a script reads; the output is for people.
 
 ## A scenario's overview.yaml {#scenario-overview}
 

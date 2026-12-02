@@ -1,7 +1,8 @@
 # The glossary's terms: the glossary component renders them as the table of the Glossary page, and the term component
 # links one from any page. `id` is the anchor of its row on the Glossary page; `short` is the meaning, inline
 # Markdown, and the plain-text title of a term link; `page`, when set, is the page that defines the term, which the
-# term component links instead of the row. check.py (R1, R11, R15) checks this file.
+# term component links instead of the row. A meaning states behaviour and names no identifier. check.py (R1, R11, R15)
+# checks this file.
 
 [[terms]]
 id = "feature"
@@ -16,24 +17,6 @@ short = "One test in a feature file."
 page = "@/concepts/units-of-test.md#units-of-test"
 
 [[terms]]
-id = "project"
-term = "Project"
-short = "A folder of tests: the feature files directly inside it, described by an index file. The web app keeps each in Sauron's home, local or cloned from Git."
-page = "@/concepts/units-of-test.md#units-of-test"
-
-[[terms]]
-id = "run"
-term = "Run"
-short = "One `sauron run` of a feature file or a project, and the report it writes. Not a *Workflow (run)*, which is the engine's."
-page = "@/reference/commands.md#sauron-run"
-
-[[terms]]
-id = "report"
-term = "Report"
-short = "What `run` writes to `<report-dir>`: an overview of the run and a folder for each scenario."
-page = "@/reference/report-directory.md#report-directory"
-
-[[terms]]
 id = "step"
 term = "Step"
 short = "One sentence of a scenario, with its block (a table or a doc string)."
@@ -46,19 +29,19 @@ short = "A step of the closed language, declared as an expression."
 [[terms]]
 id = "expression"
 term = "Expression"
-short = 'How a sentence is written: words and typed placeholders, such as `job "{string}" should take at most {duration}` (`step/expression`).'
+short = 'How a sentence is written: words and typed placeholders, such as `job "{string}" should take at most {duration}`.'
 page = "@/reference/plugin-sdk.md#packages"
 
 [[terms]]
 id = "parameter-type"
 term = "Parameter type"
-short = "A placeholder's type (`string`, `glob`, `regexp`, `status`, `duration`…), which names the one Go type its value delivers; `{table}` and `{docstring}` are blocks, not parameters."
+short = "A placeholder's type (`string`, `glob`, `regexp`, `status`, `duration`…), which fixes how its value is checked and what a plugin receives; `{table}` and `{docstring}` are blocks, not parameters."
 page = "@/reference/language.md#placeholder-types"
 
 [[terms]]
 id = "custom-type"
 term = "Custom type"
-short = "A placeholder type the configuration defines (`spec.types.<name>`), which a plugin's sentence names as `{<name>}`; Sauron resolves it (`runtime.ParameterTypes`)."
+short = "A placeholder type the configuration or a project defines, which a plugin's sentence names as `{<name>}`; Sauron checks a value against it."
 page = "@/reference/configuration.md#types"
 
 [[terms]]
@@ -68,14 +51,82 @@ short = "The sentences a scenario may use with the configured repository, engine
 page = "@/reference/commands.md#the-vocabulary"
 
 [[terms]]
-id = "runtime"
-term = "Runtime"
-short = "How a step runs: the binder, the dynamic values and the State (`integration/runtime`). Generic: what is service-specific is injected."
+id = "dynamic-value"
+term = "Dynamic value"
+short = "A `{{ … }}` template in a step, filled from the run context and the state before the step runs."
+page = "@/reference/language.md#the-language"
 
 [[terms]]
-id = "binder"
-term = "Binder"
-short = "What turns a step's text into a typed call: it captures each value, fills its dynamic values, decodes or converts it, and calls what the sentence is bound to, a Sauron method or a plugin's operation (`runtime.Binder`, `runtime.Invoker`)."
+id = "project"
+term = "Project"
+short = "A folder of tests: the feature files directly inside it, described by an index file. The web app keeps each in Sauron's home, local or cloned from Git."
+page = "@/concepts/units-of-test.md#units-of-test"
+
+[[terms]]
+id = "index-file"
+term = "Index file"
+short = "The `index.yaml` or `index.json` of a project: its name, description, tags, parameters and custom types."
+page = "@/reference/configuration.md#index-file"
+
+[[terms]]
+id = "values-file"
+term = "Values file"
+short = "The `values.yaml` or `values.json` of a project: the non-secret values that prefill its parameters."
+page = "@/reference/configuration.md#values-file"
+
+[[terms]]
+id = "home"
+term = "Home"
+short = "The folder where Sauron keeps the web app's projects and executions and the plugins' files: `SAURON_HOME`, `~/.sauron` unless set."
+page = "@/reference/configuration.md#home"
+
+[[terms]]
+id = "run"
+term = "Run"
+short = "One `sauron run` of a feature file or a project, and the report it writes. Not a *Workflow (run)*, which is the engine's."
+page = "@/reference/commands.md#sauron-run"
+
+[[terms]]
+id = "execution"
+term = "Execution"
+short = "A run started in the web app and kept with its parameter values, its report directory and, for a Git project, its commit, until its project's bounded history removes it."
+page = "@/concepts/web-app.md#executions-kept"
+
+[[terms]]
+id = "report"
+term = "Report"
+short = "What `run` writes to `<report-dir>`: an overview of the run and a folder for each scenario."
+page = "@/reference/report-directory.md#report-directory"
+
+[[terms]]
+id = "group"
+term = "Group"
+short = "The scenarios tagged `@sauron_group_<name>`, which run one at a time, in the order written."
+page = "@/concepts/units-of-test.md#units-of-test"
+
+[[terms]]
+id = "suite"
+term = "Suite"
+short = "The scenarios of one group, or those in no group, as a run plans them: every suite starts at once, and its scenarios share the run's slots."
+page = "@/concepts/architecture/sauron-cli/running-a-project.md"
+
+[[terms]]
+id = "slot"
+term = "Slot"
+short = "One of the places the run's concurrency allows: a scenario takes one when it starts and gives it back when it ends, and shows `PENDING` until it has one."
+page = "@/concepts/units-of-test.md#units-of-test"
+
+[[terms]]
+id = "drain"
+term = "Drain"
+short = "What the first SIGINT does to a run: no further scenario starts, and the running ones finish their steps and clean up."
+page = "@/reference/commands.md#signals"
+
+[[terms]]
+id = "secret-mask"
+term = "Secret mask"
+short = "What replaces each secret of a command with `***` in every output it writes."
+page = "@/reference/telemetry.md#what-is-masked"
 
 [[terms]]
 id = "repository"
@@ -93,24 +144,9 @@ term = "CI"
 short = "An engine that is the repository's own (GitLab CI, GitHub Actions); it reacts to Git events."
 
 [[terms]]
-id = "git-engine"
-term = "GitEngine"
-short = "The contract of an engine that follows Git events."
-
-[[terms]]
-id = "merge-request-starter"
-term = "MergeRequestStarter"
-short = "The contract of an engine that starts a workflow on a merge request: GitLab's CI has it, GitHub's does not."
-
-[[terms]]
 id = "service"
 term = "Service"
-short = "An outside system a scenario drives (GitLab, GitHub, Argo Workflows): its contracts in `integration/service`, with their building blocks `lifecycle`, `expect` and `workspace`, and the built-in implementations in `builtin/*` (`gitlab`, `github`, `argo`)."
-
-[[terms]]
-id = "lifecycle"
-term = "Lifecycle"
-short = "What a service keeps for one scenario: the worktree it edits, the runs it follows and what it must undo (`service/lifecycle`)."
+short = "An outside system a scenario drives (GitLab, GitHub, Argo Workflows)."
 
 [[terms]]
 id = "driver"
@@ -120,32 +156,22 @@ short = "One scenario's repository and engine combined, as the vocabulary binds 
 [[terms]]
 id = "state"
 term = "State"
-short = "One scenario's shared memory: values, files, the Git ref and the Workflow. Writable only while a step runs."
+short = "One scenario's shared memory: values, files, the Git ref and the workflow run. Writable only while a step runs."
 
 [[terms]]
 id = "scenario-file"
 term = "Scenario file"
-short = "A file a scenario's steps and plugins share by name (its alias), as its path (`GetFile`/`SetFile`); a built-in step's download is one, and so is a file a plugin makes. It lives in the scenario's folder, inside its feature file's folder, inside the run's, and is removed when the scenario ends."
+short = "A file a scenario's steps and plugins share by name (its alias), as its path; a built-in step's download is one, and so is a file a plugin makes. It lives in the scenario's folder, inside its feature file's folder, inside the run's, and is removed when the scenario ends."
 
 [[terms]]
 id = "toolkit"
 term = "Toolkit"
-short = "A scenario's built-in tool steps (downloads, checksums, archives, CI artifacts, files, packages, images, commands, containers), built on its Workspace, State and driver (`builtin.Toolkit`). They are not plugins."
-
-[[terms]]
-id = "workspace"
-term = "Workspace"
-short = "The building block that fetches a scenario's files into its folder: each source once, retried, size-capped (`integration/service/workspace`)."
-
-[[terms]]
-id = "role"
-term = "Role"
-short = "The part of the State a component may touch (`RepositoryState`, `EngineState`, `CIState`, `FileState`, `ValueState`)."
+short = "A scenario's built-in tool steps (downloads, checksums, archives, CI artifacts, files, packages, images, commands, containers). They are not plugins."
 
 [[terms]]
 id = "git-ref"
 term = "Git ref"
-short = "The `GitRef` type: what the repository last produced: branch, SHA, event, merge request."
+short = "What the repository last produced: branch, SHA, event, merge request."
 
 [[terms]]
 id = "workflow-run"
@@ -153,29 +179,18 @@ term = "Workflow (run)"
 short = "The pipeline or workflow execution the engine started or found."
 
 [[terms]]
-id = "dynamic-value"
-term = "Dynamic value"
-short = "A `{{ … }}` template in a step, filled from the run context and the State before the method runs."
-page = "@/reference/language.md#the-language"
-
-[[terms]]
 id = "run-context"
 term = "Run context"
 short = "Read-only facts of the run: parameters, public configuration, repository, engine."
 
 [[terms]]
-id = "extension"
-term = "Extension"
-short = "An out-of-process plugin adding sentences over gRPC, built with `plugin-sdk`."
-
-[[terms]]
 id = "plugin"
 term = "Plugin"
-short = "The process hosting an extension."
+short = "An out-of-process program, built with the plugin SDK, that adds sentences to the language over gRPC."
 page = "@/concepts/plugins.md"
 
 [[terms]]
 id = "protocol"
 term = "Protocol"
-short = "What Sauron and a plugin agree on: the handshake, the generated gRPC code, the codec and trace propagation (`plugin-sdk/protocol`)."
+short = "What Sauron and a plugin agree on: the handshake, the generated gRPC code, the codec and trace propagation."
 page = "@/reference/plugin-contract.md#protocol"

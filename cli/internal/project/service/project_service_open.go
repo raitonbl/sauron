@@ -54,14 +54,12 @@ func OpenGit(ctx context.Context, cfg config.Configuration, uri, ref, subPath st
 	return newProjectService(cfg, nil, git.New(), zap.NewNop()).openGit(ctx, uri, ref, subPath)
 }
 
-const defaultRef = "main"
-
 func (s *projectService) openGit(ctx context.Context, uri, ref, subPath string) (*service.ProjectSource, error) {
-	if p, marker, ok := s.added(uri, subPath); ok {
-		return s.openAdded(ctx, p, marker, ref)
+	if e, ok := s.added(uri, subPath); ok {
+		return s.openAdded(ctx, e, ref)
 	}
 	if ref == "" {
-		ref = defaultRef
+		ref = DefaultRef
 	}
 	dir, err := os.MkdirTemp("", "sauron-git-")
 	if err != nil {
@@ -73,19 +71,19 @@ func (s *projectService) openGit(ctx context.Context, uri, ref, subPath string) 
 		return nil, errors.Join(err, release())
 	}
 	p := model.Project{Name: nameOf(uri, subPath), Kind: model.ProjectKindGit, Path: dir, URI: uri, Ref: ref, SubPath: subPath, Commit: commit}
-	return s.sourceAt(p, git.Marker{SubPath: subPath}, dir, release)
+	return s.sourceAt(entry{Project: p}, dir, release)
 }
 
 // Fetched with no reset, so that the server's view of the clone does not move under it.
-func (s *projectService) openAdded(ctx context.Context, p model.Project, marker git.Marker, ref string) (*service.ProjectSource, error) {
+func (s *projectService) openAdded(ctx context.Context, e entry, ref string) (*service.ProjectSource, error) {
 	if ref == "" {
-		ref = marker.Ref
+		ref = e.Ref
 	}
 	dir, err := os.MkdirTemp("", "sauron-run-")
 	if err != nil {
 		return nil, fmt.Errorf("project: %w", err)
 	}
-	clone, worktree := p.Path, filepath.Join(dir, "worktree")
+	clone, worktree := e.Path, filepath.Join(dir, "worktree")
 	var commit string
 	err = s.underLock(ctx, clone, func() (err error) {
 		if commit, err = s.git.Fetch(ctx, clone, ref); err != nil {
@@ -102,29 +100,25 @@ func (s *projectService) openAdded(ctx context.Context, p model.Project, marker 
 		err := s.underLock(ctx, clone, func() error { return s.git.RemoveWorktree(ctx, clone, worktree) })
 		return errors.Join(err, os.RemoveAll(dir))
 	}
-	p.Path, p.Ref, p.Commit = worktree, ref, commit
-	return s.sourceAt(p, marker, worktree, release)
+	e.Path, e.Ref, e.Commit = worktree, ref, commit
+	return s.sourceAt(e, worktree, release)
 }
 
 // The added Git project of exactly this URI and sub-path; a folder that cannot be read is skipped.
-func (s *projectService) added(uri, subPath string) (model.Project, git.Marker, bool) {
+func (s *projectService) added(uri, subPath string) (entry, bool) {
 	projects, err := s.openProjects()
 	if err != nil {
-		return model.Project{}, git.Marker{}, false
+		return entry{}, false
 	}
 	defer func() { _ = projects.Close() }()
-	entries, _ := fs.ReadDir(projects.FS(), ".")
-	for _, entry := range entries {
-		dir, marker, isGit, err := identify(projects, entry.Name())
-		if err != nil {
-			continue
-		}
-		_ = dir.Close()
-		if isGit && marker.URI == uri && marker.SubPath == subPath {
-			return s.projectOf(entry.Name(), marker, true), marker, true
+	folders, _ := fs.ReadDir(projects.FS(), ".")
+	for _, folder := range folders {
+		e, err := s.entry(projects, folder.Name())
+		if err == nil && e.Kind == model.ProjectKindGit && e.URI == uri && e.SubPath == subPath {
+			return e, true
 		}
 	}
-	return model.Project{}, git.Marker{}, false
+	return entry{}, false
 }
 
 // The working tree of dir is the commit ref names.
@@ -132,11 +126,7 @@ func (s *projectService) cloneAt(ctx context.Context, uri, ref, dir string) (str
 	if err := s.git.Clone(ctx, uri, dir); err != nil {
 		return "", err
 	}
-	commit, err := s.git.Fetch(ctx, dir, ref)
-	if err != nil {
-		return "", err
-	}
-	return commit, s.git.Reset(ctx, dir, commit)
+	return s.resetTo(ctx, dir, ref, "")
 }
 
 // The sub-path's last element, else the URI's without .git.

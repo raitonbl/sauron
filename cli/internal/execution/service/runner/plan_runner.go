@@ -61,8 +61,7 @@ func (s *planRunner) Run(ctx context.Context, plan service.RunPlan) (err error) 
 	if err != nil {
 		return err
 	}
-	// The plugins are read on each run: they are listed only once they have started.
-	r, err := newRun(suites, plan, s.plugins.List(), s.runner, s.build, s.cfg, s.mask, s.traceFiles, s.scenarioPondPool, s.suitePondPool, s.submitToAppPondPool)
+	r, err := s.newRun(suites, plan)
 	if err != nil {
 		return err
 	}

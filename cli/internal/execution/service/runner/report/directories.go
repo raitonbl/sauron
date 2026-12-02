@@ -1,11 +1,11 @@
 package report
 
 import (
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 )
@@ -13,36 +13,21 @@ import (
 // The [n] suffix is not counted; a file system allows 255.
 const maxNameBytes = 100
 
-// [<project>/]<feature file name>/<scenario name>, fixed in the order written before any scenario runs. A folder whose
-// path is another's, letter case aside, gets [2], then [3]: a case-insensitive file system would merge them.
-type ScenarioDirectories struct {
-	root               string
-	relativeByLocation map[string]string
-}
-
-func NewScenarioDirectories(root string, planned []model.Scenario) ScenarioDirectories {
+// Sets each scenario's Directory, '/' separated: [<project>/]<feature file name>/<scenario name>, fixed in the order
+// written before any scenario runs. A folder whose path is another's, letter case aside, gets [2], then [3]: a
+// case-insensitive file system would merge them.
+func AssignDirectories(planned []model.Scenario) {
 	seen := map[string]int{}
-	rel := map[string]string{}
-	for _, p := range planned {
-		s := p.Pickle
-		dir := filepath.Join(s.Source.Project, FeatureFileBaseName(s.Source.Path), slug(s.Name))
+	for i := range planned {
+		s := planned[i].Pickle
+		dir := path.Join(s.Source.Project, FeatureFileBaseName(s.Source.Path), slug(s.Name))
 		folded := strings.ToLower(dir)
 		seen[folded]++
 		if n := seen[folded]; n > 1 {
 			dir += "[" + strconv.Itoa(n) + "]"
 		}
-		rel[s.Location()] = dir
+		planned[i].Directory = dir
 	}
-	return ScenarioDirectories{root: root, relativeByLocation: rel}
-}
-
-func (d ScenarioDirectories) Of(s model.SourcedPickle) string {
-	return filepath.Join(d.root, d.relativeByLocation[s.Location()])
-}
-
-// '/' separated, as the run's overview lists it.
-func (d ScenarioDirectories) RelativeOf(s model.SourcedPickle) string {
-	return filepath.ToSlash(d.relativeByLocation[s.Location()])
 }
 
 func FeatureFileBaseName(path string) string {
@@ -66,11 +51,7 @@ func slug(name string) string {
 	}
 	s := b.String()
 	if len(s) > maxNameBytes {
-		cut := maxNameBytes
-		for cut > 0 && !utf8.RuneStart(s[cut]) {
-			cut--
-		}
-		s = s[:cut]
+		s = strings.ToValidUTF8(s[:maxNameBytes], "")
 	}
 	s = strings.Trim(s, "-.")
 	if s == "" {

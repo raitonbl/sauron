@@ -11,19 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"time"
 
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
-
-func utc(t time.Time) time.Time {
-	if t.IsZero() {
-		return t
-	}
-	return t.UTC()
-}
 
 // The file is read after View returned; the state returned is a copy.
 func eachScenarioReportLine(ctx context.Context, executions service.ExecutionService, executionID, scenarioID, name string, yield func(line []byte)) (model.ScenarioState, error) {
@@ -88,5 +80,5 @@ func eachCompleteLine(ctx context.Context, path string, yield func(line []byte))
 }
 
 func invalidStateFilter(reason string) *appusecase.Error {
-	return invalidRequest(reason, []appusecase.FieldError{{Field: "state", Code: appusecase.CodeInvalidRequest, Reason: "not a state"}}, nil)
+	return invalidRequest(reason, []appusecase.FieldError{appusecase.InvalidField("state", "not a state")}, nil)
 }

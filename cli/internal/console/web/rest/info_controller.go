@@ -1,8 +1,6 @@
 package rest
 
 import (
-	"net/http"
-
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
 
@@ -10,14 +8,8 @@ import (
 	consoleusecase "github.com/raitonbl/sauron/cli/internal/console/usecase"
 )
 
-type infoController struct {
-	get appusecase.UseCase[consoleusecase.GetInfoRequest, *consoleusecase.GetInfoResult]
-}
-
-func newInfoController(get appusecase.UseCase[consoleusecase.GetInfoRequest, *consoleusecase.GetInfoResult]) *infoController {
-	return &infoController{get: get}
-}
-
-func (ctl *infoController) Bind(g *gin.RouterGroup, _ *validator.Validate) {
-	g.GET("/info", handle(ctl.get, emptyRequest[consoleusecase.GetInfoRequest], respondJSON[*consoleusecase.GetInfoResult](http.StatusOK, nil)))
+func newInfoController(get appusecase.UseCase[consoleusecase.GetInfoRequest, *consoleusecase.GetInfoResult]) controllerFunc {
+	return func(g *gin.RouterGroup, _ *validator.Validate) {
+		g.GET("/info", handle(get, emptyRequest[consoleusecase.GetInfoRequest], respondJSON))
+	}
 }

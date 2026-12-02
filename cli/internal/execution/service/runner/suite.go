@@ -33,10 +33,9 @@ type suite struct {
 	Slots       pond.Pool
 	// Ends when the run admits no further scenario: on a drain, or with the run's
 	// ctx. The steps and the cleanup run on the run's ctx, which a drain does not end.
-	Admission        context.Context
-	RunWorkDir       string
-	Publish          func(model.Event)
-	FeaturePublisher *featureEventPublisher
+	Admission  context.Context
+	RunWorkDir string
+	Publish    func(model.Event)
 	// The run's, nil when it writes no report.
 	TelemetryFiles *telemetryFiles
 	// Each scenario's ctx has this deadline from its start until its AfterScenario hooks, which run without it so that

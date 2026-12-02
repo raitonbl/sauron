@@ -265,7 +265,7 @@ func projectRouteCases(t *testing.T) []routeCase {
 		{
 			name: "a project's other member changed", method: http.MethodPatch, target: BasePath + "/project/features", body: `{"ref":"release","uri":"x"}`,
 			arrange:    func(*fixtureMocks) {},
-			wantStatus: http.StatusBadRequest, assertBody: invalidRequest(fieldError("uri", codeAttributeNotPatchable, "only ref can be changed")),
+			wantStatus: http.StatusBadRequest, assertBody: invalidRequest(fieldError("uri", appusecase.CodeAttributeNotPatchable, "only ref can be changed")),
 		},
 		{
 			name: "a project patched without a ref", method: http.MethodPatch, target: BasePath + "/project/features", body: `{"ref":1}`,

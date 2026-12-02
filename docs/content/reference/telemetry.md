@@ -10,25 +10,9 @@ audience = ["operator", "developer"]
 
 A run also tells you what it did in two ways, log lines and traces, and both go to the report folder and can be read as the run goes.
 
-## Logs and traces {#logs-and-traces}
-
-### The logs
-
-You choose the level with `log.level` (`info` by default), or with the environment variable `SAURON_LOG_LEVEL`. What a line holds, where it is written and how a plugin's lines join Sauron's are under [Logs](#logs).
-
-### The traces
-
-What `run` traces and where each span is written are under [Traces](#traces) and [Spans](#spans). To see the spans as the run goes, ask for the console exporter, which writes the same OTLP JSON Lines to the error output:
-
-```sh
-OTEL_TRACES_EXPORTER=console sauron run --config sauron.yaml --parameter project=group/x --parameter version=1.4.0 smoke report
-```
-
-Why a run has one trace per scenario, each span and log line filed by its trace id: {{ <ref id="ADR-0013" /> }}. Why no span leaves the host and Sauron ignores OpenTelemetry's exporter and sampler variables: {{ <ref id="ADR-0024" /> }}.
-
 ## Logs {#logs}
 
-- ECS JSON on stderr; stdout is the command's output.
+- ECS JSON on stderr; stdout is the command's output. The level is `log.level` (`info` by default) or `SAURON_LOG_LEVEL`.
 - Tagged with `service.name` and `service.version`.
 - `run` also writes the same lines, at `log.level` and masked, to the report's `logs.jsonl` files (see [Report directory](@/reference/report-directory.md)): a line with a `trace.id` to its scenario's, any other to the run's. The files open when the run starts, so a line written before, such as a plugin's start-up, reaches only the error output.
 - At debug, every HTTP request logs a line: `http.request.method`, `url.full` (without credentials or query), `http.response.status_code` (the error instead, when no response came), `event.duration`, and the trace.
@@ -45,6 +29,12 @@ The control that does it is {{ <ref id="CTL-001" /> }}; its Limits say what the 
 ## Traces {#traces}
 
 Traces are OpenTelemetry, and only `run` records them: `validate` and the vocabulary commands record none and read no `OTEL_*`. `run` writes every span to the report's `traces.jsonl` files (see [Report directory](@/reference/report-directory.md)), and also writes it to stderr when `OTEL_TRACES_EXPORTER` is `console`: OTLP JSON Lines, one span per line, masked as the files are, written as log lines are. Sauron exports no span over the network, so it reads none of OpenTelemetry's exporter endpoint, header or protocol variables. Any other value of `OTEL_TRACES_EXPORTER` (`otlp`, `none`, an unknown name) is ignored, with no error and no warning: the spans go to the files only. Every span is recorded: `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` are ignored.
+
+```sh
+OTEL_TRACES_EXPORTER=console sauron run --config sauron.yaml --parameter project=group/x --parameter version=1.4.0 smoke report
+```
+
+Why a run has one trace per scenario, each span and log line filed by its trace id: {{ <ref id="ADR-0026" /> }}. Why no span leaves the host and Sauron ignores OpenTelemetry's exporter and sampler variables: {{ <ref id="ADR-0028" /> }}.
 
 ## Spans {#spans}
 

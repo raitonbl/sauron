@@ -2,14 +2,13 @@ package usecase
 
 import (
 	"fmt"
-	"io"
 
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 )
 
 // cli/api/vocabulary/<version>/ holds the document's JSON Schema.
 const (
-	vocabularyAPIVersion = "sauron.raitonbl.github.io/v1alpha1"
+	vocabularyAPIVersion = "sauron.raitonbl.github.io/v1"
 	vocabularyKind       = "Vocabulary"
 )
 
@@ -86,13 +85,11 @@ type VocabularyColumn struct {
 	Type     string `json:"type" yaml:"type"`
 }
 
-// Writes the document indented by two; JSON leaves <, > and & as they are.
-func (v *Vocabulary) Encode(w io.Writer, format string) error {
-	if err := appusecase.CheckDocumentFormat(format); err != nil {
-		return err
+// Returns the document indented by two; JSON leaves <, > and & as they are.
+func (v *Vocabulary) Encode(format string) ([]byte, error) {
+	b, err := appusecase.EncodeDocument(v, format)
+	if err != nil {
+		return nil, fmt.Errorf("encode vocabulary: %w", err)
 	}
-	if err := appusecase.EncodeDocument(w, v, format); err != nil {
-		return fmt.Errorf("encode vocabulary: %w", err)
-	}
-	return nil
+	return b, nil
 }

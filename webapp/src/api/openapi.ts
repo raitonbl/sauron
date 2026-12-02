@@ -1081,7 +1081,7 @@ export interface components {
      */
     "vocabulary.schema": {
       /** @constant */
-      apiVersion: "sauron.raitonbl.github.io/v1alpha1";
+      apiVersion: "sauron.raitonbl.github.io/v1";
       /** @constant */
       kind: "Vocabulary";
       metadata: {

@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raitonbl.github.io/sauron/api/commands/v1alpha1/commands.schema.json",
+  "$id": "https://raitonbl.github.io/sauron/api/commands/v1/commands.schema.json",
   "title": "Commands",
   "description": "Every command the help lists, with its synopsis, help and flags, as sauron export commands writes them.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "metadata", "spec"],
   "properties": {
-    "apiVersion": {"const": "sauron.raitonbl.github.io/v1alpha1"},
+    "apiVersion": {"const": "sauron.raitonbl.github.io/v1"},
     "kind": {"const": "Commands"},
     "metadata": {
       "type": "object",

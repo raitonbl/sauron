@@ -99,10 +99,7 @@ func featuresAndScenariosOf(features []model.FeatureFile) ([]model.Feature, []mo
 			})
 		}
 	}
-	dirs := NewScenarioDirectories("", planned)
-	for i := range planned {
-		planned[i].Directory = dirs.RelativeOf(planned[i].Pickle)
-	}
+	AssignDirectories(planned)
 	return plannedFeatures, planned
 }
 

@@ -1,8 +1,8 @@
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Commands
 metadata:
   cli:
-    version: 0.0.1-SNAPSHOT
+    version: 1.0.0-SNAPSHOT
     hash: abc
 spec:
   commands:

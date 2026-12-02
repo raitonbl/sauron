@@ -48,9 +48,9 @@ func projectErrorOf(name string, err error) error {
 	case errors.Is(err, execservice.ErrProjectRunning):
 		return appusecase.Conflict(appusecase.CodeProjectRunning, "an execution of the project runs")
 	case errors.Is(err, execservice.ErrCommitChanged):
-		return appusecase.Conflict(appusecase.CodeCommitChanged, "the project was fetched again: fetch it again")
+		return appusecase.CommitChanged()
 	case errors.Is(err, execservice.ErrShuttingDown):
-		return &appusecase.Error{Kind: appusecase.ErrorKindUnavailable, Code: appusecase.CodeShuttingDown, Reason: "the server is shutting down"}
+		return appusecase.ShuttingDown()
 	}
 	return err
 }

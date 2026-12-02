@@ -24,7 +24,7 @@ The executions of a project live beside it, in `<home>/executions/<project>/<exe
 
 ## What describes a project {#what-describes-a-project}
 
-A project describes itself in an index file, which it needs, and a values file, which is optional. The index holds its name, description, tags, parameters and custom types; the values file holds the non-secret values that prefill a new execution. [The project's files](@/reference/configuration.md#project-files) gives both.
+A project describes itself in an index file and a values file. The index holds its name, description, tags, parameters and custom types; the values file holds the non-secret values that prefill a new execution. [The project's files](@/reference/configuration.md#project-files) gives both and says which a command needs.
 
 ## Adding a project {#adding-a-project}
 

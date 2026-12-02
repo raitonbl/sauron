@@ -37,16 +37,13 @@ Needs: the repository's token, an engine, and, when one is given, a `<report-dir
 - **The error output** carries one plain line per event that matters, with no colour and no table. The first line says the run started: `sauron: RUNNING  3 scenarios in 1 feature`. A line follows each finished scenario: its outcome in capitals, its name, its location (`<file>:<line>`), how many scenarios have finished out of how many there are, and how long it took (`PASSED     Open a merge request  merge_request.feature:3  1/3  12.4s`). A line follows when the run starts draining and when it is cancelled: `sauron: DRAINING  1 running, 2/3 finished, 31.2s`, and `sauron: CANCELLING` in the same form. After `--refresh` of silence, a heartbeat of the same form says how the run is doing, so a long wait never leaves the log silent; its first word is the run's state: `CANCELLING`, `DRAINING` while the run drains, and `RUNNING` otherwise.
 - **The output** carries, once the run has ended, the totals and how long it took: `sauron: FAILED  2 passed, 1 failed  1m5s`, where the first word is the run's state (`COMPLETE`, `FAILED`, `ERRORED` or `STOPPED`) and the counts of errored, skipped and cancelled scenarios follow when they are not zero. Then `Execution: <id>`, the run's id, and `Report: <report-dir>`. A run that fails as a whole prints what ran, then fails; it prints nothing on the output when the run never started.
 - A script reads the report's `overview.yaml`, never these lines. It exits with status 1 when a feature file did not pass.
-- `--type local|git` says what the first argument is: a path (`local`, the default) or a URI (`git`). Anything else is refused: `--type "x": local or git`.
 - `--ref <ref>` (with `--type git` only) is the branch, tag or commit to run: the ref of the added project when one is reused (below), else `main`. A ref that starts with `-` is refused.
 - `--path <sub-path>` (with `--type git` only) is the folder of the repository that holds the project, `/` separated and relative, with no `..`. Without it, the project is the repository's root.
 - `--scenario <entry>` (repeatable) selects what runs: `<file>.feature` runs that whole file, and `<file>.feature:<name>` runs the scenarios of that file called `<name>`, every match. The entry is split at its first `.feature:`, and the file is a name directly in the project. Without `--scenario`, every scenario runs. An entry that names no feature file or no scenario fails the command with status 1 (`--scenario "a.feature:X": no scenario named "X" in a.feature`); with a `.feature` path, an entry may name only that file.
 - **A Git project** is fetched with the git installed on the machine, so its credential helpers and SSH configuration apply: Sauron holds no credential, and a URI that starts with `-`, or an `http` or `https` URI with a user name or password in it, is refused. When a Git project with that URI and sub-path is already added in the web app, the command fetches its clone and runs in a worktree of its own, recording no execution in the web app. Otherwise it clones into a temporary folder, removed after the run. The command never adds a project, and a failure of git is reported as `git: <its error>`, masked.
-- `--refresh <duration>` is the longest silence on the error output before the heartbeat. It must be greater than zero: `--refresh must be greater than zero`.
 - `--concurrency <n>` is the most scenarios that run at once, at least 1 and at most the machine's logical CPUs. A value outside that range fails the command before anything starts: `config: invalid: concurrency 0: at least 1`, `config: invalid: concurrency 9999: at most 12 on this machine` (the number is the machine's). It is a flag of the run: no configuration key sets it.
-- `--parameter name=value` (repeatable) sets one of the run's [parameters](@/concepts/configuration.md#parameters).
-- `--name <name>` names the run, which a [commit message](@/reference/configuration.md#repository) may hold as `.Execution.Name`; without it, the name is the last element of `<path>`'s absolute path, so `sauron run .` takes the current folder's name. For a Git URI it is the reused project's name, else the last element of the sub-path, else of the URI's path without `.git`.
-- `<report-dir>` is optional. One that is given may not be empty: `<report-dir> is empty: every run writes a report`. Without it, once the project is checked, `run` makes a folder in the system's temporary folder, `sauron-report-` and random digits, readable by your user only, and prints `Report: <dir>` on the error output before the run starts, so a run that stops midway has still said where its report is. The error output carries it because the output holds only the result, once the run has ended. When the run never starts, the folder is removed.
+- `--name <name>` names the run, which a [commit message](@/reference/configuration.md#repository) may hold as `.Execution.Name`. Without it the name is the last element of `<path>`'s absolute path, so `sauron run .` takes the current folder's name; for a Git URI, the reused project's name, else the last element of the sub-path, else of the URI's path without `.git`. A bad `--type`, `--refresh` or `--concurrency` is refused before anything starts, naming the flag.
+- `<report-dir>` is optional: where the report goes, and what is refused, is in [Report directory](@/reference/report-directory.md#report-directory). Without it, `run` prints `Report: <dir>` on the error output before the run starts, so a run that stops midway has still said where its report is.
 
 ```sh
 sauron run --config sauron.yaml --parameter base=<server URL> --concurrency 4 download.feature <report-dir>
@@ -58,7 +55,7 @@ sauron run --config sauron.yaml --type git --ref v1.2 --path smoke --scenario me
 
 {{ <commands path="sauron validate" /> }}
 
-Needs: an engine (see [Which engine runs](@/concepts/configuration.md#which-engine-runs)). No credentials, no call to a Git host or engine. It launches every declared plugin, so their binaries must be there.
+Needs: an engine (see [engines](@/reference/configuration.md#engines)). No credentials, no call to a Git host or engine. It launches every declared plugin, so their binaries must be there.
 
 {% raw %}
 `sauron validate <path>` checks the feature files of one feature file or project, and the project's index and values files, before anything runs. It prints, on the output, the state word, `OK` or `INVALID`, then one line per problem: `<path>:<line> <TYPE> <reason>`, or `<path> <TYPE> <reason>` when the problem has no line. It calls no Git host or engine and needs no credentials, but it launches every declared plugin to read its sentences and the schema of its settings, and checks the settings against that schema as `run` does, without credentials: a required sensitive setting may be absent (see [`plugins`](@/reference/configuration.md#plugins)). It never calls `Configure`, and the plugin binaries must be there. The problem types are:
@@ -80,9 +77,9 @@ sauron validate --config sauron.yaml download.feature
 
 {{ <commands path="sauron show vocabulary" /> }}
 
-Needs: an engine: `--engine`, else the configuration's `default: true`, else the only engine configured. No credentials.
+Needs: an engine, chosen as [engines](@/reference/configuration.md#engines) says. No credentials.
 
-`sauron show vocabulary` prints what scenarios can be written with the configured repository, engine and plugins, on the standard output: see [The vocabulary](@/reference/commands.md#the-vocabulary). `sauron export vocabulary [path]` writes the same document to `path`, or to the standard output without one; a folder that does not exist is not created, and when the document cannot be encoded nothing is written. Neither needs credentials, and neither checks the plugins' settings nor sends them. `--format json|yaml` chooses the format; any other value is refused before anything starts: `unknown format "html": use json or yaml`.
+`sauron show vocabulary` prints what scenarios can be written with the configured repository, engine and plugins, on the standard output: see [The vocabulary](#the-vocabulary). `sauron export vocabulary [path]` writes the same document to `path`, or to the standard output without one; a folder that does not exist is not created, and when the document cannot be encoded nothing is written. Neither needs credentials, and neither checks the plugins' settings nor sends them. `--format json|yaml` chooses the format; any other value is refused before anything starts: `unknown format "html": use json or yaml`.
 
 ```sh
 sauron show vocabulary --config sauron.yaml --engine ci --format yaml
@@ -94,19 +91,19 @@ sauron show vocabulary --config sauron.yaml --engine ci --format yaml
 
 Needs: the same as `show vocabulary`.
 
-It writes the document of [The vocabulary](@/reference/commands.md#the-vocabulary).
+It writes the document of [The vocabulary](#the-vocabulary).
 
 ## sauron export commands {#sauron-export-commands}
 
 {{ <commands path="sauron export commands" /> }}
 
-Its document's JSON Schema is [commands.schema.json](../../api/commands/v1alpha1/commands.schema.json).
+Its document's JSON Schema is [commands.schema.json](../../api/commands/v1/commands.schema.json).
 
 ## sauron export configuration {#sauron-export-configuration}
 
 {{ <commands path="sauron export configuration" /> }}
 
-Its keys are the table of [Configuration](@/reference/configuration.md#configuration), and its document's JSON Schema is [configuration-keys.schema.json](../../api/configuration-keys/v1alpha1/configuration-keys.schema.json).
+Its keys are the table of [Configuration](@/reference/configuration.md#configuration), and its document's JSON Schema is [configuration-keys.schema.json](../../api/configuration-keys/v1/configuration-keys.schema.json).
 
 ## sauron version {#sauron-version}
 
@@ -114,7 +111,7 @@ Its keys are the table of [Configuration](@/reference/configuration.md#configura
 
 Needs: nothing: it loads no configuration.
 
-`sauron version` prints the name, version and commit: `sauron 0.0.1-SNAPSHOT (<commit>)`. A build without ldflags is `sauron dev (none)`.
+`sauron version` prints the name, version and commit: `sauron 1.0.0-SNAPSHOT (<commit>)`. A build without ldflags is `sauron dev (none)`.
 
 ## sauron completion {#sauron-completion}
 
@@ -122,7 +119,7 @@ Needs: nothing: it loads no configuration.
 
 Needs: nothing.
 
-Each shell's command is a row of [Commands](@/reference/commands.md#commands-and-flags).
+Each shell's command is a row of [Commands](#commands-and-flags).
 
 ## Exit status {#exit-status}
 
@@ -155,7 +152,7 @@ Whenever a signal ends the process, or Sauron exits while a step is still stoppi
   - the sentences usable with the configured repository and engine: the Git-only sentences are left out when the engine is not the repository's own CI, `the workflow is started on the merge request` also when it is GitHub's own CI, and every declared plugin's sentences are added;
   - every built-in placeholder type, used or not, and the configuration's custom types;
   - the dynamic values, listed under [Dynamic values](@/reference/language.md#dynamic-values).
-- **The engine:** it needs one, chosen, or refused when there is none, as [Which engine runs](@/concepts/configuration.md#which-engine-runs) says. `--repository-kind` overrides the repository's kind.
+- **The engine:** it needs one, chosen, or refused when there is none, as [engines](@/reference/configuration.md#engines) says. `--repository-kind` overrides the repository's kind.
 - **Credentials:** it calls no Git host or engine, needs none, and has no `--repository-url` or `--repository-token`: a repository in the configuration with no token loads all the same.
 - **Plugins:** it launches them and reads their sentences only: it neither checks their settings nor reads a `SAURON_PLUGIN_*` variable, and sends no settings, so a setting a plugin would refuse, or a stale variable, does not stop it.
 - **Outputs**, by `--format`: the [document](@/reference/vocabulary-document.md), in JSON or YAML, indented by two spaces, on the standard output or, with `export` and a path, written to that file. The file is written once the document is encoded, so a failure leaves none behind.

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -73,9 +72,5 @@ func encodeVocabulary(ctx context.Context, uc appusecase.UseCase[executionusecas
 	if err != nil {
 		return nil, err
 	}
-	var b bytes.Buffer
-	if err := doc.Encode(&b, format); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	return doc.Encode(format)
 }

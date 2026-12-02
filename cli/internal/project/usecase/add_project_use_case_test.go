@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/raitonbl/sauron/cli/internal/app/config"
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	execmodel "github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/internal/project/model"
@@ -21,12 +20,6 @@ import (
 )
 
 var errGitFailed = fmt.Errorf("%w: fatal: could not read from https://git.example/s3cr3t", git.ErrGit)
-
-func newTestMask() *config.SecretMask {
-	mask := &config.SecretMask{}
-	mask.Add("s3cr3t")
-	return mask
-}
 
 func invalid(field, reason string) appusecase.FieldError {
 	return appusecase.FieldError{Field: field, Code: appusecase.CodeInvalidRequest, Reason: reason}
@@ -123,12 +116,12 @@ func TestAddProjectUseCase(t *testing.T) {
 			wantDetail: []appusecase.FieldError{invalid("subPath", "not a folder at the ref")},
 		},
 		{
-			name:     "git fails: its error, masked",
+			name:     "git fails: its error as the message",
 			req:      AddProjectRequest{URI: "u", Name: "ci"},
 			wantAdd:  &service.AddRequest{URI: "u", Ref: "main", Name: "ci", Tags: []string{}},
 			addErr:   errGitFailed,
 			wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeGitFailed,
-			wantMsg: "git: fatal: could not read from https://git.example/***",
+			wantMsg: "git: fatal: could not read from https://git.example/s3cr3t",
 		},
 	}
 	for _, tt := range tests {
@@ -138,7 +131,7 @@ func TestAddProjectUseCase(t *testing.T) {
 			if tt.wantAdd != nil {
 				projects.On("Add", mock.Anything, *tt.wantAdd).Return(summary, tt.addErr)
 			}
-			uc := newAddProjectUseCase(projects, newTestMask())
+			uc := newAddProjectUseCase(projects)
 
 			// Act
 			got, err := uc.Execute(t.Context(), tt.req)
@@ -166,7 +159,7 @@ func TestAddProjectUseCaseReturnsAnyOtherFailure(t *testing.T) {
 	boom := errors.New("boom")
 	projects := &servicemock.MockBasedProjectService{}
 	projects.On("Add", mock.Anything, mock.Anything).Return(model.Summary{}, boom)
-	uc := newAddProjectUseCase(projects, newTestMask())
+	uc := newAddProjectUseCase(projects)
 
 	// Act
 	_, err := uc.Execute(t.Context(), AddProjectRequest{URI: "u", Name: "ci"})

@@ -8,10 +8,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 )
 
 // cli/api/<kind>/<version>/ holds each exported document's JSON Schema.
-const exportAPIVersion = "sauron.raitonbl.github.io/v1alpha1"
+const exportAPIVersion = "sauron.raitonbl.github.io/v1"
 
 func newExportCmd(build config.BuildInfo) *cobra.Command {
 	c := &cobra.Command{
@@ -20,6 +21,14 @@ func newExportCmd(build config.BuildInfo) *cobra.Command {
 	}
 	c.AddCommand(newExportVocabularyCmd(build), newExportCommandsCmd(build), newExportConfigurationCmd(build))
 	return c
+}
+
+// Every exported document's envelope; Spec is its kind's.
+type exportDocument[S any] struct {
+	APIVersion string         `json:"apiVersion" yaml:"apiVersion"`
+	Kind       string         `json:"kind"       yaml:"kind"`
+	Metadata   exportMetadata `json:"metadata"   yaml:"metadata"`
+	Spec       S              `json:"spec"       yaml:"spec"`
 }
 
 type exportMetadata struct {
@@ -33,6 +42,15 @@ type exportCLI struct {
 
 func newExportMetadata(build config.BuildInfo) exportMetadata {
 	return exportMetadata{CLI: exportCLI{Version: build.Version, Hash: build.Hash}}
+}
+
+// Encodes doc whole before writing it, so a failed encode writes nothing.
+func encodeExport(out io.Writer, name string, doc any, format, path string) error {
+	b, err := appusecase.EncodeDocument(doc, format)
+	if err != nil {
+		return asFailure(err)
+	}
+	return asFailure(writeExport(out, name, b, path))
 }
 
 // Writes doc to path, or to out without one. A missing folder is not created.

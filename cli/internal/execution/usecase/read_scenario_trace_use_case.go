@@ -95,7 +95,7 @@ func (u *readScenarioTraceUseCase) Execute(ctx context.Context, req ReadScenario
 
 // The map gives each step span's position in Trace.Step.
 func (u *readScenarioTraceUseCase) traceSkeletonOf(s model.ScenarioState) (*Trace, map[string]int) {
-	trace := &Trace{TraceID: s.TraceID, StartDate: utc(s.StartDate), DurationMillis: s.Duration.Milliseconds()}
+	trace := &Trace{TraceID: s.TraceID, StartDate: s.StartDate.UTC(), DurationMillis: s.Duration.Milliseconds()}
 	stepOfSpan := map[string]int{}
 	for _, step := range s.Steps {
 		if step.State == "" {
@@ -109,7 +109,7 @@ func (u *readScenarioTraceUseCase) traceSkeletonOf(s model.ScenarioState) (*Trac
 			Keyword:        step.Keyword,
 			Text:           step.Text,
 			State:          string(step.State),
-			StartDate:      utc(step.StartDate),
+			StartDate:      step.StartDate.UTC(),
 			DurationMillis: step.Duration.Milliseconds(),
 		})
 	}

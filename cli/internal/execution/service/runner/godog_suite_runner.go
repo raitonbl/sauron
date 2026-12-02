@@ -38,14 +38,15 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 	if err != nil {
 		return fmt.Errorf("runner: %w", err)
 	}
-	scenarios := &scenarioEventPublisher{featurePublisher: s.FeaturePublisher, sources: in.sources, runCtx: ctx}
-	group := &groupEventPublisher{publish: s.Publish, group: s.Group, finishSteplessScenarios: func() {
+	scenarios := &scenarioEventPublisher{publish: s.Publish, sources: in.sources, runCtx: ctx}
+	// godog never sees the stepless scenarios: they finish on BeforeSuite, or after godog when it ran no suite hook.
+	finishStepless := sync.OnceFunc(func() {
 		for _, scenario := range in.stepless {
 			scenarios.finishStepless(scenario, s.Admission)
 		}
-	}}
+	})
 	if in.scenariosWithSteps == 0 {
-		group.complete()
+		finishStepless()
 		return nil
 	}
 
@@ -53,20 +54,21 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 	defer func() { err = errors.Join(err, dirs.remove()) }()
 
 	activity := &engineActivityEventPublisher{publish: s.Publish, sources: in.sources}
-	decorators := []scenarioDecorator{scenarios.finishedDecorator(), &slotDecorator{admission: s.Admission, slots: s.Slots}}
+	decorators := []scenarioDecorator{scenarios.finishedDecorator(), (&slotDecorator{admission: s.Admission, slots: s.Slots}).decorate}
 	if s.TelemetryFiles != nil {
 		decorators = append(decorators, s.TelemetryFiles.closeDecorator())
 	}
-	decorators = append(decorators, &spanDecorator{tracer: g.tracer})
+	decorators = append(decorators, (&spanDecorator{tracer: g.tracer}).decorate)
 	if s.TelemetryFiles != nil {
 		decorators = append(decorators, s.TelemetryFiles.openDecorator())
 	}
-	decorators = append(decorators, scenarios.startedDecorator(), &stepEventPublisher{publish: s.Publish, runCtx: ctx}, &timeoutDecorator{timeout: s.Timeout}, newScenarioIdentityDecorator(s.ExecutionID, s.ExecutionName, s.Features))
-	initializer := g.decorateInitializer(g.initializer, decorators...)
+	decorators = append(decorators, scenarios.startedDecorator(), (&stepEventPublisher{publish: s.Publish, runCtx: ctx}).decorate,
+		(&timeoutDecorator{timeout: s.Timeout}).decorate, newScenarioIdentityDecorator(s.ExecutionID, s.ExecutionName, s.Features).decorate)
+	initializer := g.decorateInitializer(func(sc *godog.ScenarioContext) { g.initializer(dirs.dir, activity.report, sc) }, decorators...)
 	godogSuite := godog.TestSuite{
 		Name:                 "sauron",
-		TestSuiteInitializer: group.register,
-		ScenarioInitializer:  func(sc *godog.ScenarioContext) { initializer(dirs.dir, activity.report, sc) },
+		TestSuiteInitializer: func(sc *godog.TestSuiteContext) { sc.BeforeSuite(finishStepless) },
+		ScenarioInitializer:  initializer,
 		Options: &godog.Options{
 			DefaultContext:  ctx,
 			Strict:          true,
@@ -81,7 +83,7 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 	}
 
 	status := godogSuite.Run()
-	group.complete()
+	finishStepless()
 	ran := int(scenarios.finishedCount.Load())
 	telemetry.LoggerWithTrace(ctx, g.logger).Debug(
 		"suite finished",
@@ -96,16 +98,12 @@ func (g *godogSuiteRunner) Run(ctx context.Context, s suite) (err error) {
 }
 
 // The first decorator is the outermost.
-func (g *godogSuiteRunner) decorateInitializer(initializer service.ScenarioInitializer, decorators ...scenarioDecorator) service.ScenarioInitializer {
-	hooks := scenarioHookRegistrar(func(_ *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
-		initializer(dir, report, sc)
-	})
+func (g *godogSuiteRunner) decorateInitializer(initializer func(*godog.ScenarioContext), decorators ...scenarioDecorator) func(*godog.ScenarioContext) {
+	hooks := scenarioHookRegistrar(func(_ *scenarioHookState, sc *godog.ScenarioContext) { initializer(sc) })
 	for _, d := range slices.Backward(decorators) {
-		hooks = d.decorate(hooks)
+		hooks = d(hooks)
 	}
-	return func(dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
-		hooks(&scenarioHookState{}, dir, report, sc)
-	}
+	return func(sc *godog.ScenarioContext) { hooks(&scenarioHookState{}, sc) }
 }
 
 type godogSuiteInput struct {

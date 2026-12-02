@@ -36,7 +36,7 @@ func TestListProjectsUseCase(t *testing.T) {
 	}{
 		{
 			name:      "no executions",
-			projects:  []projectmodel.Summary{summary("b"), summary("a")},
+			projects:  []projectmodel.Summary{summary("a"), summary("b")},
 			wantNames: []string{"a", "b"}, wantTotal: 2,
 		},
 		{
@@ -60,7 +60,7 @@ func TestListProjectsUseCase(t *testing.T) {
 		},
 		{
 			name:      "paged",
-			projects:  []projectmodel.Summary{summary("c"), summary("a"), summary("b")},
+			projects:  []projectmodel.Summary{summary("a"), summary("b"), summary("c")},
 			req:       ListProjectsRequest{PageRequest: appusecase.PageRequest{Offset: 1, Limit: 1}},
 			wantNames: []string{"b"}, wantTotal: 3,
 		},

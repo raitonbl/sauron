@@ -31,7 +31,7 @@ type handleResult struct {
 
 func TestHandle(t *testing.T) {
 	decoded := func(c *gin.Context) (handleRequest, error) { return handleRequest{N: 1}, nil }
-	eventID := func(o *handleResult) string { return o.EventID }
+	eventID := func(o handleResult) string { return o.EventID }
 	mask := func(s string) string { return strings.ReplaceAll(s, "s3cret", "***") }
 	tests := []struct {
 		name        string
@@ -45,15 +45,15 @@ func TestHandle(t *testing.T) {
 		wantEventID []string
 	}{
 		{
-			name: "the result goes to the responder", decode: decoded, respond: respondJSON[*handleResult](http.StatusCreated, nil),
-			out: &handleResult{V: "a", EventID: "01JE"}, wantCalls: 1, wantStatus: http.StatusCreated, wantBody: `{"v":"a"}`,
+			name: "the result goes to the responder", decode: decoded, respond: respondJSON[*handleResult],
+			out: &handleResult{V: "a", EventID: "01JE"}, wantCalls: 1, wantStatus: http.StatusOK, wantBody: `{"v":"a"}`,
 		},
 		{
-			name: "the event id is a header", decode: decoded, respond: respondJSON(http.StatusOK, eventID),
+			name: "the event id is a header", decode: decoded, respond: respondView(func(_ *gin.Context, o handleResult) handleResult { return o }, eventID),
 			out: &handleResult{V: "a", EventID: "01JE"}, wantCalls: 1, wantStatus: http.StatusOK, wantBody: `{"v":"a"}`, wantEventID: []string{"01JE"},
 		},
 		{
-			name: "an empty event id is no header", decode: decoded, respond: respondJSON(http.StatusOK, eventID),
+			name: "an empty event id is no header", decode: decoded, respond: respondView(func(_ *gin.Context, o handleResult) handleResult { return o }, eventID),
 			out: &handleResult{V: "a"}, wantCalls: 1, wantStatus: http.StatusOK, wantBody: `{"v":"a"}`,
 		},
 		{
@@ -61,17 +61,17 @@ func TestHandle(t *testing.T) {
 			out: &handleResult{V: "a"}, wantCalls: 1, wantStatus: http.StatusNoContent,
 		},
 		{
-			name: "a decoder error never reaches the use case", respond: respondJSON[*handleResult](http.StatusOK, nil),
-			decode:     func(c *gin.Context) (handleRequest, error) { return handleRequest{}, InvalidBody("bad") },
+			name: "a decoder error never reaches the use case", respond: respondJSON[*handleResult],
+			decode:     func(c *gin.Context) (handleRequest, error) { return handleRequest{}, invalidBody("bad", "") },
 			wantStatus: http.StatusBadRequest, wantBody: `{"code":"INVALID_BODY","reason":"bad"}`,
 		},
 		{
-			name: "a use-case error keeps its status", decode: decoded, respond: respondJSON[*handleResult](http.StatusOK, nil),
+			name: "a use-case error keeps its status", decode: decoded, respond: respondJSON[*handleResult],
 			err:       &appusecase.Error{Kind: appusecase.ErrorKindNotFound, Code: appusecase.CodeNotFound, Reason: "no such execution"},
 			wantCalls: 1, wantStatus: http.StatusNotFound, wantBody: `{"code":"NOT_FOUND","reason":"no such execution"}`,
 		},
 		{
-			name: "a plain error is a masked 500", decode: decoded, respond: respondJSON[*handleResult](http.StatusOK, nil),
+			name: "a plain error is a masked 500", decode: decoded, respond: respondJSON[*handleResult],
 			err:       errors.New("boom s3cret"),
 			wantCalls: 1, wantStatus: http.StatusInternalServerError, wantBody: `{"code":"INTERNAL","reason":"an internal error occurred","message":"boom ***"}`,
 		},
@@ -115,7 +115,7 @@ func TestHandleEncodeError(t *testing.T) {
 	mask := func(s string) string { return strings.ReplaceAll(s, "s3cret", "***") }
 	engine := gin.New()
 	engine.Use(WriteErrors(mask))
-	engine.GET("/", handle(uc, decode, respondJSON(http.StatusCreated, func(o *handleResult) string { return o.EventID })))
+	engine.GET("/", handle(uc, decode, respondView(func(_ *gin.Context, o handleResult) handleResult { return o }, func(o handleResult) string { return o.EventID })))
 
 	// Act
 	engine.ServeHTTP(w, r)

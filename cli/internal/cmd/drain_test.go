@@ -22,10 +22,11 @@ func TestDrainWithActivity(t *testing.T) {
 		wantActivityIn Activity
 	}{
 		{
-			name:     "no drain hands a nil channel and stores nothing",
-			newDrain: func(<-chan struct{}, *ProcessState) *drain { return nil },
-			activity: Serving,
-			wantStop: func(<-chan struct{}) <-chan struct{} { return nil },
+			name:           "the default drain hands a nil channel",
+			newDrain:       func(_ <-chan struct{}, state *ProcessState) *drain { return &drain{state: state} },
+			activity:       Serving,
+			wantStop:       func(<-chan struct{}) <-chan struct{} { return nil },
+			wantActivityIn: Serving,
 		},
 		{
 			name:           "a run is Running while it runs",
@@ -40,12 +41,6 @@ func TestDrainWithActivity(t *testing.T) {
 			activity:       Serving,
 			wantStop:       closedStop,
 			wantActivityIn: Serving,
-		},
-		{
-			name:     "a nil state stores nothing",
-			newDrain: func(closed <-chan struct{}, _ *ProcessState) *drain { return &drain{drainRequested: closed} },
-			activity: Serving,
-			wantStop: closedStop,
 		},
 		{
 			name:           "the run's error is returned",
@@ -82,27 +77,14 @@ func TestDrainWithActivity(t *testing.T) {
 }
 
 func TestDrainStepGroups(t *testing.T) {
-	tests := []struct {
-		name      string
-		newDrain  func(state *ProcessState) *drain
-		wantState bool
-	}{
-		{name: "no drain hands a fresh value", newDrain: func(*ProcessState) *drain { return nil }},
-		{name: "a drain without a state hands a fresh value", newDrain: func(*ProcessState) *drain { return &drain{} }},
-		{name: "a drain hands its state's value", newDrain: func(state *ProcessState) *drain { return &drain{state: state} }, wantState: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
-			var state ProcessState
-			d := tt.newDrain(&state)
+	// Arrange
+	var state ProcessState
+	d := &drain{state: &state}
 
-			// Act
-			got := d.stepGroups()
+	// Act
+	got := d.stepGroups()
 
-			// Assert
-			require.NotNil(t, got)
-			assert.Equal(t, tt.wantState, got == state.StepGroups())
-		})
-	}
+	// Assert
+	require.NotNil(t, got)
+	assert.Same(t, state.StepGroups(), got)
 }

@@ -401,10 +401,10 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "../../vocabulary/v1alpha1/vocabulary.schema.json"
+                $ref: "../../vocabulary/v1/vocabulary.schema.json"
             application/yaml:
               schema:
-                $ref: "../../vocabulary/v1alpha1/vocabulary.schema.json"
+                $ref: "../../vocabulary/v1/vocabulary.schema.json"
         "403":
           $ref: "#/components/responses/ForbiddenOrigin"
         "500":

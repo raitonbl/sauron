@@ -8,11 +8,6 @@ type ScenarioResult struct {
 	Scenario SourcedPickle
 	Outcome  Outcome
 	Reason   OutcomeReason
-	// The 1-based number of the step the scenario stopped at: its step count when
-	// it passed, 0 when none ran (none started, or its setup failed).
-	LastStepNumber int
-	// Empty when no step started. A passed last step under a scenario that did not pass means its cleanup failed.
-	LastStepStatus StepStatus
 	// Runs from ScenarioStartedEvent, so it leaves out the wait for a slot.
 	Duration time.Duration
 	Err      error
@@ -56,6 +51,11 @@ func (s ExecutionState) Finished() bool {
 	default:
 		return false
 	}
+}
+
+// Whether a scenario or a step has ended: neither waiting nor running.
+func (s State) Finished() bool {
+	return s != "" && s != StatePending && s != StateRunning
 }
 
 func (s State) failedErroredOrCancelled() bool {

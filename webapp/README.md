@@ -9,7 +9,7 @@ The browser UI that `sauron` serves. It is a React app built by Bun into `cli/in
 | `package.json`, `bun.lock`, `bunfig.toml`, `tsconfig.json`, `biome.json` | exact-pinned dependencies; the test preload; compiler and linter settings |
 | `Makefile` | the targets below; Bun pinned |
 | `scripts/` | `bundle-check.ts`: `scanBundle`, the rules a built bundle must obey |
-| `tests/` | `setup.ts` registers happy-dom for component tests; `bundle.test.ts` runs `scanBundle` over the real `dist/` |
+| `tests/` | `setup.ts` registers happy-dom for component tests; `bundle.test.ts` runs `scanBundle` over the built bundle |
 | `dev/` | the dev server: a proxy to a running `sauron`, or a fixture API |
 | `src/` | `index.html` (entry page), `main.tsx` (mount), `app.tsx` (route → page), `fonts.ts` (registers the fonts), `assets/` (the logo) |
 | `src/api/` | the API's types, decoders, `fetch` client, `openProject` (fetch, then validate at the commit) and event stream |
@@ -26,7 +26,7 @@ Three layers, each testable without the one above:
 2. `src/state` and `src/lib` hold pure functions: the event reducers, formatters, the router, the theme choice and link checks.
 3. `src/pages` and `src/components` render what hooks hand them. `src/hooks` is the only code that touches `history`, `localStorage`, timers, `watch` and the client.
 
-`App` reads `GET /info` first. While it loads, the Loading page shows; a failure shows "Sauron is not answering." with Retry. Once it answers, `AppShell` (header, navigation, theme toggle) draws the page of the current route.
+`App` reads `GET /info` first and draws the loading page until it answers; then `AppShell` (header, navigation, theme toggle) draws the page of the current route.
 
 ### Routes
 
@@ -51,33 +51,10 @@ Three layers, each testable without the one above:
 
 ### Pages
 
-Every page reads `/api/v1`. "Live" means the page holds its state through `watch`: it opens the event stream, then the GETs, and applies the events after them.
+Each page has its file in `src/pages/`, named after it, with its cards and dialogs beside it (a project's tabs and the new execution's steps one file each, `project-<tab>.tsx` and `new-execution-<step>.tsx`); the endpoints are in the web API's contract, [`cli/api/web/v1/openapi.yaml`](../cli/api/web/v1/openapi.yaml). Every page reads `/api/v1`; a live page holds its state through `watch`. What each page shows is on the documentation site, under [Web app](https://raitonbl.github.io/sauron/concepts/web-app/).
 
-| Page | File | Endpoints |
-|---|---|---|
-| loading | `src/pages/loading.tsx` (drawn by `src/app.tsx`) | `GET /info` |
-| home | `src/pages/home.tsx` (cards: `project-card.tsx`, `execution-card.tsx`) | live: `GET /event`, `GET /project`, `GET /execution`; `PATCH /execution/{id}` (stop) |
-| stop dialog | `src/pages/stop-dialog.tsx` | `PATCH /execution/{id}` (`CANCELLING`) |
-| report dialog | `src/pages/report-dialog.tsx` | `GET /project/{name}` |
-| add project | `src/pages/add-project.tsx` | `POST /repository/tree`, `POST /project` |
-| project | `src/pages/project.tsx`, one file per tab: `project-executions.tsx`, `project-files.tsx` (with `project-file-viewer.tsx`, `problem-list.tsx`), `project-parameters.tsx`, `project-settings.tsx` | live: `GET /event`, `GET /execution?project=<name>`; `GET /project/{name}`; `GET /configuration` (the retention sentence); `POST /project/{name}/fetch`, `POST /validation`, `GET /project/{name}/file?path=<p>&commit=<c>`; `GET /project/{name}/parameter`, `GET /project/{name}/type`; `PATCH`, `DELETE /project/{name}`; `DELETE /execution/{id}` |
-| new execution | `src/pages/new-execution.tsx` (steps: `new-execution-scope.tsx`, `new-execution-parameters.tsx`, `new-execution-confirm.tsx`) | `GET /project/{name}`, `GET /execution?project=<name>`, `POST /project/{name}/fetch`, `POST /validation`, `GET /project/{name}/parameter?commit=<c>&scenario=<s>`, `GET /project/{name}/file`, `POST /execution` |
-| execution live | `src/pages/execution-live.tsx` | live: `GET /event?executionId=<id>`, `GET /execution/{id}`, `GET /execution/{id}/feature`, `GET /execution/{id}/scenario`; `PATCH /execution/{id}` |
-| feature | `src/pages/feature.tsx` | as execution live |
-| scenario | `src/pages/scenario.tsx` | as execution live, plus `GET /execution/{id}/scenario/{sid}` |
-| logs | `src/pages/logs.tsx` | as scenario, plus `GET /execution/{id}/scenario/{sid}/log?offset=<n>&limit=1000` every 2 s while the scenario is `PENDING` or `RUNNING`, then once more |
-| traces | `src/pages/traces.tsx` | as scenario, plus `GET /execution/{id}/scenario/{sid}/trace` every 5 s under the same condition |
-| vocabulary | `src/pages/vocabulary.tsx` (header and tabs: `vocabulary-frame.tsx`) | `GET /vocabulary` (JSON; the downloads ask `Accept: application/json` or `application/yaml`) |
-| vocabulary types | `src/pages/vocabulary-types.tsx` | as vocabulary |
-| configuration | `src/pages/configuration.tsx` | `GET /configuration`; the concurrency row and the home come from `GET /info` |
-| plugins | `src/pages/plugins.tsx` (one card: `plugin-card.tsx`) | `GET /plugin` |
-| not found | `src/pages/not-found.tsx` | none |
-
-Home lists the projects, each card read off the live executions (its latest, how many run, how many are kept), and a Running now section of the executions that run, from every project. A project's page holds one stream for its executions, which its Executions and Settings tabs read. The Parameters tab also lists the custom types of the project's index, read from their own route, and Settings shows when a Git project was added; Settings also refuses a removal while one runs, and a removal asks for the project's name typed. The Report dialog opens only for a finished execution and shows the project as its Git source at the commit the execution ran (or its folder) and the report directory.
-
-The new execution page keeps its choices in `src/state/wizard.ts`, a reducer over three steps: Scope (name and description; the project fetched at its ref, the commit shown and pinned; its files checked at that commit, and a tree of feature files and scenarios to tick, with a file's text, a feature file's with Gherkin highlighting from `src/lib/gherkin.ts`), Parameters (one value for each parameter the selected scenarios use, its input, default, hint and placeholder taken from its schema, prefilled from the values file, checked on leaving the input and on Next by `src/lib/parameter-schema.ts` in the server's words, and the maximum concurrency) and Confirm. `src/state/files.ts` holds what the validation says: the choice of files (`Selection`, which becomes the request's `scenario` entries), the problems of a selected file, which stop the run, and those of a deselected one, which are a notice. The name follows the project's until it is edited, with " 2", " 3"… when the project keeps that name already. Fetch again fetches and validates once more and keeps the choice where it still holds; Check again validates at the same commit. A refused field goes back to its step, and focus goes to the first field in error, or to the step's heading when the step changes; a refused parameter the scan did not list makes the page scan again, and one still missing is told as the step's error; a commit that changed sends the page back to Scope, to fetch again. A problem opens its file at its marked line. A create answered after the user left is dropped. While the page holds a choice, `useLeaveGuard` (`src/hooks/use-route.ts`) holds a reload or a closed tab with the browser's question and an in-app link with a dialog.
-
-`src/lib/configuration.ts` groups the configuration into sections by key prefix (repository, engine, scenarios, commands, package registries, storage) and puts any key it does not know under "Other", so no entry is hidden. The Storage section holds the home (from `GET /info`, read-only) and the retention (`web.execution_cache.*`). A sensitive entry or plugin setting is drawn `****` by `MaskedValue`.
+- The new execution page keeps its choices in `src/state/wizard.ts`, a reducer over its steps, and what the validation says of the chosen files in `src/state/files.ts`; `src/lib/parameter-schema.ts` checks a parameter's value against its schema, in the server's words, and `src/lib/gherkin.ts` highlights a feature file. `useLeaveGuard` (`src/hooks/use-route.ts`) holds a reload, a closed tab or an in-app link while a page holds a choice.
+- `src/lib/configuration.ts` groups the configuration's keys into sections by prefix and puts any key it does not know under "Other", so no entry is hidden.
 
 ### Look
 
@@ -88,11 +65,11 @@ The tokens of `src/styles/tokens.css` are the colours, one dark and one light va
 Tests sit beside the file they test (`x.ts` ⇒ `x.test.ts`) and run with `bun test`:
 
 - `make webapp/test` runs the unit tests (`src/api`, `src/state`, `src/lib`, `dev/`, `scripts/`) and the component tests (`src/components`, `src/pages`, `src/app.test.tsx`), which render into happy-dom (registered by `tests/setup.ts`). Page tests read the golden fixtures, through a stub client or the real client over a fake `fetch`.
-- `make webapp/build` runs `tests/bundle.test.ts` after the build: `scanBundle` over the real `dist/`.
+- `make webapp/build` runs `tests/bundle.test.ts` after the build: `scanBundle` over the built bundle.
 
 ## Commands
 
-Run them from the repo root (the root `Makefile` delegates to `webapp/Makefile`). Each target that runs Bun refuses a Bun other than 1.4.5, and `sbom` and `scan` refuse a trivy other than 0.76.2.
+Run them from the repo root (the root `Makefile` delegates to `webapp/Makefile`). Each target that runs Bun refuses a Bun other than `BUN_VERSION`, and `sbom` and `scan` refuse a trivy other than `TRIVY_VERSION` (both in `webapp/Makefile`).
 
 ```sh
 make webapp/install    # bun install --frozen-lockfile
@@ -101,7 +78,7 @@ make webapp/lint       # src/api/openapi.ts up to date, tsc --noEmit, then biome
 make webapp/test       # bun test src dev scripts
 make webapp/dev        # the dev server, proxying /api to a running sauron
 make webapp/fixtures   # the dev server, answering /api from the golden fixtures
-make webapp/preview    # build, then serve dist/ with the golden fixtures
+make webapp/preview    # build, then serve the bundle with the golden fixtures
 make webapp/sbom       # CycloneDX SBOM of the packages the bundle ships, read from bun.lock, in webapp/sbom/
 make webapp/scan       # that SBOM scanned by trivy; fails on a HIGH or CRITICAL vulnerability
 ```
@@ -157,11 +134,11 @@ bun build ./src/index.html --production --public-path / --sourcemap=none --outdi
 - `--public-path /` makes every asset URL absolute. The server answers `index.html` for client routes such as `/execution/<id>/…`, where a relative URL would not resolve.
 - `--sourcemap=none`: no source maps ship.
 
-Asset names carry a hash (`<name>-<hash>.<ext>`), so every file but `index.html` can be cached for ever. The build first empties `dist/` but keeps its `.gitkeep`.
+Asset names carry a hash (`<name>-<hash>.<ext>`), so every file but `index.html` can be cached for ever. The build first empties `cli/internal/console/web/app/static` but keeps its `.gitkeep`.
 
 Fonts (Space Grotesk, Inter, JetBrains Mono; `latin` and `latin-ext`; woff2) are imported from `src/fonts.ts` and registered with the `FontFace` API. A CSS `@font-face url()` would be inlined by Bun as a `data:` URL, which the server's content security policy (`default-src 'self'`) blocks.
 
-The licences of the runtime packages (the three font families, `react`, `react-dom`, `scheduler`) are copied into `dist/licenses/`. `tests/bundle.test.ts` then checks the bundle: no outside URL, no source map, hashed assets, absolute asset URLs, no inline script or style, no `data:` URL, no unexpected file, every licence present.
+The licences of the runtime packages (the three font families, `react`, `react-dom`, `scheduler`) are copied into the bundle's `licenses/`. `tests/bundle.test.ts` then checks the bundle: no outside URL, no source map, hashed assets, absolute asset URLs, no inline script or style, no `data:` URL, no unexpected file, every licence present.
 
 ## The API contract
 
@@ -171,4 +148,4 @@ The golden fixtures, one JSON body per shape, per event type and per error code,
 
 ## CI
 
-`ci.yaml` calls `.github/workflows/webapp.yaml`, in parallel with `plugin-sdk.yaml` and before `cli.yaml` (see the root [CI](../README.md#ci) for when); it also runs on its own from the Actions tab. It has four jobs, each one Make target, run in this order, each only once the one before it passes: `lint` (with `bun.lock` unchanged), `test`, `build` and `scan`. Each job that runs Bun installs the version `make -s print-BUN_VERSION` prints; `scan` installs only trivy. `build` runs `make webapp/build`, whose `tests/bundle.test.ts` owns the rules the bundle must obey, and uploads the bundle as `webapp-bundle`: `cli.yaml`'s build downloads it into the binaries and never rebuilds it. `scan` reads the SBOM `make webapp/sbom` writes from `bun.lock`, which leaves out dev dependencies and needs no install, and fails on a HIGH or CRITICAL vulnerability; the SBOM is kept as `webapp-sbom` either way. Exceptions to the gate are the root `.trivyignore.yaml`'s.
+`.github/workflows/webapp.yaml` (when it runs: the root [CI](../README.md#ci)); it also runs on its own from the Actions tab. It has four jobs, each one Make target, run in this order, each only once the one before it passes: `lint` (with `bun.lock` unchanged), `test`, `build` and `scan`. Each job that runs Bun installs the version `make -s print-BUN_VERSION` prints; `scan` installs only trivy. `build` runs `make webapp/build`, whose `tests/bundle.test.ts` owns the rules the bundle must obey, and uploads the bundle as `webapp-bundle`. `scan` reads the SBOM `make webapp/sbom` writes from `bun.lock`, which leaves out dev dependencies and needs no install, and fails on a HIGH or CRITICAL vulnerability; the SBOM is kept as `webapp-sbom` either way. Exceptions to the gate are the root `.trivyignore.yaml`'s.

@@ -7,8 +7,6 @@ import (
 
 	"github.com/alitto/pond/v2"
 	"github.com/cucumber/godog"
-
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 // Takes the slot in the initializer, not in a Before hook: godog runs every Before hook even after one failed, so only
@@ -20,7 +18,7 @@ type slotDecorator struct {
 }
 
 func (d *slotDecorator) decorate(next scenarioHookRegistrar) scenarioHookRegistrar {
-	return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(s *scenarioHookState, sc *godog.ScenarioContext) {
 		release, err := d.takeSlot()
 		if err != nil {
 			sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
@@ -28,7 +26,7 @@ func (d *slotDecorator) decorate(next scenarioHookRegistrar) scenarioHookRegistr
 			})
 			return
 		}
-		next(s, dir, report, sc)
+		next(s, sc)
 		sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 			release()
 			return ctx, nil

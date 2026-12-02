@@ -15,13 +15,12 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 // Binds `step <name>`, whose call opens the span "call <name>", and `fails`; its
 // cleanup opens the span "cleanup <scenario>". Both spans start from the ctx godog gives.
-func spanSteps(tracer trace.Tracer) service.ScenarioInitializer {
-	return func(_ service.FeatureWorkDirFunc, _ service.ActivityReporter, sc *godog.ScenarioContext) {
+func spanSteps(tracer trace.Tracer) func(*godog.ScenarioContext) {
+	return func(sc *godog.ScenarioContext) {
 		sc.Step(`^step (\w+)$`, func(ctx context.Context, name string) error {
 			_, span := tracer.Start(ctx, "call "+name)
 			span.End()
@@ -121,25 +120,22 @@ func runSpannedSuite(t *testing.T, ctx context.Context, tracer trace.Tracer, fea
 	in, err := newGodogSuiteInput(suiteOf(t, features...))
 	require.NoError(t, err)
 	scenarios := &scenarioEventPublisher{
-		featurePublisher: newFeatureEventPublisher(publish, plannedScenariosOf(features)),
-		sources:          in.sources,
-		runCtx:           t.Context(),
+		publish: publish,
+		sources: in.sources,
+		runCtx:  t.Context(),
 	}
 	runChained(t, ctx, in, (&godogSuiteRunner{}).decorateInitializer(spanSteps(tracer),
 		scenarios.finishedDecorator(),
-		&spanDecorator{tracer: tracer},
+		(&spanDecorator{tracer: tracer}).decorate,
 		scenarios.startedDecorator(),
-		&stepEventPublisher{publish: publish, runCtx: t.Context()}))
+		(&stepEventPublisher{publish: publish, runCtx: t.Context()}).decorate))
 }
 
-func runChained(t *testing.T, ctx context.Context, in godogSuiteInput, initializer service.ScenarioInitializer) {
+func runChained(t *testing.T, ctx context.Context, in godogSuiteInput, initializer func(*godog.ScenarioContext)) {
 	t.Helper()
-	dir := t.TempDir()
 	suite := godog.TestSuite{
-		Name: "sauron",
-		ScenarioInitializer: func(sc *godog.ScenarioContext) {
-			initializer(func(string) (string, error) { return dir, nil }, func(*godog.Scenario, model.EngineActivity) {}, sc)
-		},
+		Name:                "sauron",
+		ScenarioInitializer: initializer,
 		Options: &godog.Options{
 			DefaultContext:  ctx,
 			Strict:          true,
@@ -180,18 +176,18 @@ func TestSpanDecoratorWritesTheTraceID(t *testing.T) {
 			in, err := newGodogSuiteInput(suiteOf(t, newFeature(t, "f.feature", feature)))
 			require.NoError(t, err)
 			got := []string{}
-			following := scenarioDecoratorFunc(func(next scenarioHookRegistrar) scenarioHookRegistrar {
-				return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
+			following := func(next scenarioHookRegistrar) scenarioHookRegistrar {
+				return func(s *scenarioHookState, sc *godog.ScenarioContext) {
 					sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 						got = append(got, s.traceID)
 						return ctx, nil
 					})
-					next(s, dir, report, sc)
+					next(s, sc)
 				}
-			})
+			}
 
 			// Act
-			runChained(t, t.Context(), in, (&godogSuiteRunner{}).decorateInitializer(spanSteps(tt.tracer), &spanDecorator{tracer: tt.tracer}, following))
+			runChained(t, t.Context(), in, (&godogSuiteRunner{}).decorateInitializer(spanSteps(tt.tracer), (&spanDecorator{tracer: tt.tracer}).decorate, following))
 
 			// Assert
 			assert.Equal(t, []string{tt.want()}, got)

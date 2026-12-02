@@ -52,8 +52,6 @@ func TestExecutionConsume(t *testing.T) {
 			want: []model.ExecutionChangeKind{model.ScenarioStateChanged, model.ExecutionCountsChanged}},
 		{name: "RunCancellingEvent", before: upToA, given: model.RunCancellingEvent{At: atSecond(5)}},
 		{name: "RunFinishedEvent", before: upToA, given: model.RunFinishedEvent{At: atSecond(5)}},
-		{name: "GroupStartedEvent", before: []model.Event{started}, given: model.GroupStartedEvent{Group: "gitlab", At: atSecond(1)}},
-		{name: "FeatureFinishedEvent", before: upToA, given: model.FeatureFinishedEvent{FeatureID: testFeatureID, At: atSecond(4)}},
 		{name: "an event before the run started", given: scenarioStarted(a, 1)},
 	}
 	for _, tt := range tests {
@@ -167,19 +165,25 @@ func TestExecutionConsumeCutsErrors(t *testing.T) {
 	assert.True(t, utf8.ValidString(stepErr))
 	assert.NoError(t, state.Err, "the scenario's error repeats the step's and is not kept twice")
 	require.Error(t, e.runState.Err)
-	assert.Len(t, e.runState.Err.Error(), len(long), "RunFinishedEvent.Err is not cut")
+	assert.Len(t, e.runState.Err.Error(), maxErrorBytes-1, "the run's error is cut like the others")
 }
 
-func TestExecutionCurrentSnapshotClonesParameters(t *testing.T) {
+func TestExecutionCurrentSnapshotClonesItsCollections(t *testing.T) {
 	// Arrange
 	e, _ := newTestExecution(t)
+	e.snapshot.Scenarios = []string{"a.feature"}
+	e.snapshot.Tags = []string{"nightly"}
 
 	// Act
 	got := e.readSnapshot()
 	got.Parameters["version"] = "2"
+	got.Scenarios[0] = "b.feature"
+	got.Tags[0] = "weekly"
 
 	// Assert
 	assert.Equal(t, map[string]string{"version": "1"}, e.readSnapshot().Parameters)
+	assert.Equal(t, []string{"a.feature"}, e.readSnapshot().Scenarios)
+	assert.Equal(t, []string{"nightly"}, e.readSnapshot().Tags)
 	assert.Equal(t, "id-0", got.EventID)
 }
 

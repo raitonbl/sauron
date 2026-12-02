@@ -57,7 +57,7 @@ An operation is any RPC with the signature `rpc Name(sauron.extension.v1.Operati
 
 Sauron serves the OTLP trace service on a broker and sends its ID in `Configure`; the plugin sends each span there as it ends, with no retries, and Sauron ends it on its own span processors. A broker ID of 0 means Sauron records no traces.
 
-A plugin logs with `extension.Logger`, and Sauron's logger writes the lines, so a line carrying a trace id lands in its scenario's `logs.jsonl`. Why a plugin gets none of Sauron's environment is in {{ <ref id="ADR-0015" /> }}.
+A plugin logs with `extension.Logger`, and Sauron's logger writes the lines, so a line carrying a trace id lands in its scenario's `logs.jsonl`. Why a plugin gets none of Sauron's environment is in {{ <ref id="ADR-0008" /> }}.
 
 A line that carries a trace id and two attributes, `progress`, a sentence, and `attempt`, a number, is the progress of the step that is running in that trace's scenario. Sauron reads it at any level, whatever its `log.level`, and keeps the latest as that step's progress while it runs: the web app's API gives it on the step as `progress`, with `message`, such as `Waiting for gitlab: no workflow found yet`, and `attempt`, how many times it has checked. A line missing either attribute is an ordinary line; one that comes once the step finished is not shown. `extension.ProgressKey` and `extension.AttemptKey` name the two attributes, and `extension.WatchProgress` writes such a line, at debug, at each check of a wait that keeps waiting.
 
@@ -73,14 +73,13 @@ The plugin SDK has a version of its own, and a plugin chooses the version it bui
 
 - The SDK's version is the `version` in `plugin-sdk/package.json`.
 - A release is the Git tag `plugin-sdk/vX.Y.Z` of that version: Go finds a module in a subdirectory by tags prefixed with its path, so a plugin requires `github.com/raitonbl/sauron/plugin-sdk vX.Y.Z`.
-- A change of the protocol version (`protocol.Handshake`, version 1 today) is a new major version of the SDK; while the SDK is at 0.x, a new minor version. A plugin built with one SDK version speaks one protocol version.
-- No release workflow exists: tags are made by hand.
+- A change of the protocol version (`protocol.Handshake`) is a new major version of the SDK. A plugin built with one SDK version speaks one protocol version.
 
-The SDK's version and the protocol's are not the same number. The protocol is at version 1, and its version is in the handshake: when Sauron and your plugin speak different versions, the handshake fails before Sauron reads a sentence, with an error such as `incompatible API version … Plugin version: 1, Client versions: [2]`.
+The SDK's version and the protocol's are not the same number. The protocol is version 1, and its version is in the handshake: when Sauron and your plugin speak different versions, the handshake fails before Sauron reads a sentence, with an error such as `incompatible API version … Plugin version: 1, Client versions: [2]`.
 
 ## What's next
 
 - [Build a plugin](@/tutorials/build-a-plugin.md) writes a plugin with a `Factory`, as this page assumes.
-- {{ <ref id="ADR-0005" /> }} gives the reasons for reading the schema before any setting is sent.
+- {{ <ref id="ADR-0007" /> }} gives the reasons for reading the schema before any setting is sent.
 - [Plugin SDK](@/reference/plugin-sdk.md), the SDK's packages.
 - [Plugins](@/concepts/plugins.md), how Sauron starts a plugin and calls it.

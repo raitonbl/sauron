@@ -4,7 +4,6 @@ package model
 import (
 	"errors"
 	"iter"
-	"maps"
 	"slices"
 	"time"
 
@@ -21,19 +20,11 @@ type RunState struct {
 	Count                                ScenarioCount
 	// In the order written.
 	Features []*FeatureState
-	// By name, the ungrouped rest ("") last.
-	Groups []*GroupState
 
 	scenarios           []*ScenarioState
 	scenariosByLocation map[string]*ScenarioState
 	scenariosByID       map[string]*ScenarioState
 	featuresByID        map[string]*FeatureState
-	groupsByName        map[string]*GroupState
-}
-
-type GroupState struct {
-	Name                      string
-	StartDate, CompletionDate time.Time
 }
 
 type FeatureState struct {
@@ -79,6 +70,11 @@ type StepState struct {
 	Progress *StepProgress
 }
 
+// Whether its Duration is known: it finished, and was not skipped.
+func (s StepState) Ran() bool {
+	return s.State.Finished() && s.State != StateSkipped
+}
+
 // Its pointers are into the RunState and valid until the next Apply.
 type RunChange struct {
 	// Set when the run's state, dates or error changed.
@@ -89,9 +85,6 @@ type RunChange struct {
 	ScenarioStatesChanged bool
 	Step                  *StepState
 	ActivityChanged       bool
-	Group                 *GroupState
-	// The feature a feature event is about: the event changed nothing in it.
-	Feature *FeatureState
 }
 
 func (s *RunState) Apply(e Event) RunChange {
@@ -120,14 +113,6 @@ func (s *RunState) Apply(e Event) RunChange {
 		return s.runCancelling()
 	case RunFinishedEvent:
 		return s.runFinished(e)
-	case GroupStartedEvent:
-		return s.groupStarted(e)
-	case GroupFinishedEvent:
-		return s.groupFinished(e)
-	case FeatureStartedEvent:
-		return RunChange{Feature: s.featuresByID[e.FeatureID]}
-	case FeatureFinishedEvent:
-		return RunChange{Feature: s.featuresByID[e.FeatureID]}
 	}
 	return RunChange{}
 }
@@ -142,13 +127,7 @@ func (s *RunState) Scenario(id string) *ScenarioState {
 
 // In the order written.
 func (s *RunState) Scenarios() iter.Seq[*ScenarioState] {
-	return func(yield func(*ScenarioState) bool) {
-		for _, sc := range s.scenarios {
-			if !yield(sc) {
-				return
-			}
-		}
-	}
+	return slices.Values(s.scenarios)
 }
 
 func (s *RunState) Draining() bool {
@@ -162,44 +141,35 @@ func (s *RunState) runStarted(e RunStartedEvent) RunChange {
 	s.ID, s.Name, s.Path = e.RunID, e.Name, e.Path
 	s.State = ExecutionStateRunning
 	s.StartDate = e.At
-	s.featuresByID = make(map[string]*FeatureState, len(e.Features))
-	s.scenariosByLocation = make(map[string]*ScenarioState, len(e.Scenarios))
-	s.scenariosByID = make(map[string]*ScenarioState, len(e.Scenarios))
 	for _, f := range e.Features {
-		fs := &FeatureState{Feature: f, State: StatePending}
-		s.Features = append(s.Features, fs)
-		s.featuresByID[f.ID] = fs
+		s.Features = append(s.Features, &FeatureState{Feature: f, State: StatePending})
 	}
 	for _, p := range e.Scenarios {
-		sc := &ScenarioState{Scenario: p, FailedStepIndex: -1, PendingDate: e.At, Steps: p.plannedSteps()}
-		if f := s.featuresByID[p.FeatureID]; f != nil {
-			f.Scenarios = append(f.Scenarios, sc)
-		}
-		s.scenarios = append(s.scenarios, sc)
-		s.scenariosByLocation[p.Pickle.Location()] = sc
-		if p.Pickle.Pickle != nil {
-			s.scenariosByID[p.Pickle.Id] = sc
-		}
+		s.scenarios = append(s.scenarios, &ScenarioState{Scenario: p, FailedStepIndex: -1, PendingDate: e.At, Steps: p.plannedSteps()})
+	}
+	s.index()
+	for _, sc := range s.scenarios {
 		s.setScenarioState(sc, StatePending)
 	}
-	s.planGroups(e.Scenarios)
 	return RunChange{RunChanged: true, CountsChanged: true, ScenarioStatesChanged: true, Scenarios: s.scenarios}
 }
 
-func (s *RunState) planGroups(planned []Scenario) {
-	s.groupsByName = make(map[string]*GroupState)
-	for _, p := range planned {
-		if s.groupsByName[p.Group] == nil {
-			s.groupsByName[p.Group] = &GroupState{Name: p.Group}
+// Builds the lookups Apply finds by and gives each feature its scenarios, from Features and scenarios.
+func (s *RunState) index() {
+	s.featuresByID = make(map[string]*FeatureState, len(s.Features))
+	for _, f := range s.Features {
+		s.featuresByID[f.ID] = f
+	}
+	s.scenariosByLocation = make(map[string]*ScenarioState, len(s.scenarios))
+	s.scenariosByID = make(map[string]*ScenarioState, len(s.scenarios))
+	for _, sc := range s.scenarios {
+		if f := s.featuresByID[sc.FeatureID]; f != nil {
+			f.Scenarios = append(f.Scenarios, sc)
 		}
-	}
-	names := slices.Sorted(maps.Keys(s.groupsByName))
-	// "" sorts first: the ungrouped rest goes last.
-	if len(names) > 0 && names[0] == "" {
-		names = append(names[1:], "")
-	}
-	for _, name := range names {
-		s.Groups = append(s.Groups, s.groupsByName[name])
+		s.scenariosByLocation[sc.Pickle.Location()] = sc
+		if sc.Pickle.Pickle != nil {
+			s.scenariosByID[sc.Pickle.Id] = sc
+		}
 	}
 }
 
@@ -330,24 +300,6 @@ func (s *RunState) runFinished(e RunFinishedEvent) RunChange {
 	return RunChange{RunChanged: true}
 }
 
-func (s *RunState) groupStarted(e GroupStartedEvent) RunChange {
-	g := s.groupsByName[e.Group]
-	if g == nil {
-		return RunChange{}
-	}
-	g.StartDate = e.At
-	return RunChange{Group: g}
-}
-
-func (s *RunState) groupFinished(e GroupFinishedEvent) RunChange {
-	g := s.groupsByName[e.Group]
-	if g == nil {
-		return RunChange{}
-	}
-	g.CompletionDate = e.At
-	return RunChange{Group: g}
-}
-
 func (s *RunState) finished() bool {
 	return s.State != ExecutionStateRunning && s.State != ExecutionStateCancelling
 }
@@ -388,7 +340,7 @@ func (s *RunState) sameText(a, b error) bool {
 
 func (s *ScenarioState) hasNonPassedStep() bool {
 	for _, step := range s.Steps {
-		if step.State != "" && step.State != StateRunning && step.State != StatePassed {
+		if step.State.Finished() && step.State != StatePassed {
 			return true
 		}
 	}
@@ -419,7 +371,7 @@ func (s *ScenarioState) RunningStepIndex() int {
 func (s *ScenarioState) FinishedStepCount() int {
 	n := 0
 	for _, step := range s.Steps {
-		if step.State != "" && step.State != StateRunning {
+		if step.State.Finished() {
 			n++
 		}
 	}

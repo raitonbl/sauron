@@ -77,7 +77,7 @@ The web app is what `sauron` serves when it is given no command: pages that list
 
 {{ <diagram src="c2-web-app" alt="The operator starts sauron, the Sauron CLI. The CLI serves the web app, with its data, on loopback over HTTP. The operator uses the web app in a browser. The CLI writes the report directory of each execution." /> }}
 
-The operator starts `sauron` with no command. The CLI prints an address on the loopback interface, serves the web app and the data it shows there, and runs the executions the operator makes in it, each of which writes its report directory as a run does. The operator opens the address in a browser and uses the pages; the web app loads nothing from another host.
+The operator starts `sauron` with no command. The CLI serves the web app and its data on the loopback interface and runs the executions the operator makes in it, each of which writes its report directory as a run does.
 
 | Element | Type | Role | Details |
 |---|---|---|---|
@@ -94,7 +94,7 @@ The report directory is the run's machine output: what `sauron run` prints is fo
 
 {{ <diagram src="c2-report-directory" alt="The operator runs sauron run on the Sauron CLI. The CLI writes the report directory as the run goes. The operator reads overview.yaml in the report directory with a script." /> }}
 
-The operator runs `sauron run <path> [<report-dir>]` on the CLI. The CLI writes the report to `<report-dir>`, its second argument, or to a folder it makes in the system's temporary folder without one, rewriting each file as the run goes. The operator, or a script, reads the run's `overview.yaml` there, and each scenario's files beside it.
+The operator runs `sauron run` on the CLI, which writes the report as the run goes. The operator, or a script, reads the run's `overview.yaml` there, and each scenario's files beside it.
 
 | Element | Type | Role | Details |
 |---|---|---|---|
@@ -118,4 +118,4 @@ The CLI runs, starts, execs in and removes containers with the runtime's own CLI
 | {{ <ref id="ctr.containerruntime" /> }} | Container | Runs the containers a scenario names | Docker or Podman |
 | {{ <ref id="ctx.artifactory" /> }} | External system | Its container registry hosts the images | HTTP; the credentials are the host's |
 
-`registries.container.provider` names the CLI the containers run with: `docker`, the default, or `podman`, as [Configuration](@/reference/configuration.md#configuration) says. Docker and Podman take the same arguments, so the provider is only the binary's name. What each container sentence does, which engine variables the provider's CLI gets, and what a container gets and leaves behind are in [The language](@/reference/language.md#the-language).
+[Configuration](@/reference/configuration.md#registries) names the provider, and [The language](@/reference/language.md#the-language) says what each container sentence does.

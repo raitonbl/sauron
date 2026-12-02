@@ -33,7 +33,7 @@ func TestUpdateProjectUseCase(t *testing.T) {
 		{
 			name: "a local project has no ref", ref: "v2", wantCall: true, err: service.ErrNotGit,
 			wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest,
-			wantDetail: []appusecase.FieldError{{Field: "ref", Code: codeAttributeNotPatchable, Reason: "a local project has no ref"}},
+			wantDetail: []appusecase.FieldError{{Field: "ref", Code: appusecase.CodeAttributeNotPatchable, Reason: "a local project has no ref"}},
 		},
 		{
 			name: "a ref without the sub-path", ref: "v2", wantCall: true, err: service.ErrSubPathNotFound,
@@ -50,7 +50,7 @@ func TestUpdateProjectUseCase(t *testing.T) {
 			if tt.wantCall {
 				projects.On("UpdateRef", mock.Anything, "ci", tt.ref).Return(summary, tt.err)
 			}
-			uc := newUpdateProjectUseCase(projects, newTestMask())
+			uc := newUpdateProjectUseCase(projects)
 
 			// Act
 			got, err := uc.Execute(t.Context(), UpdateProjectRequest{Name: "ci", Ref: tt.ref})

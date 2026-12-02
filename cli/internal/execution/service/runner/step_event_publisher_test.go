@@ -23,7 +23,6 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 		name         string
 		feature      string
 		wantStatuses []model.StepStatus
-		wantStep     int
 		wantErr      error
 		wantMsg      string
 		// With wantStepMsg, the error of the first step's StepFinishedEvent.
@@ -34,13 +33,11 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 			name:         "every step passed",
 			feature:      "Feature: f\n  Scenario: s\n    Given passes\n    Then passes\n",
 			wantStatuses: []model.StepStatus{model.StepStatusPassed, model.StepStatusPassed},
-			wantStep:     2,
 		},
 		{
 			name:         "the steps after a failed step are skipped",
 			feature:      "Feature: f\n  Scenario: s\n    Given fails\n    Then fails\n    Then passes\n",
 			wantStatuses: []model.StepStatus{model.StepStatusFailed, model.StepStatusSkipped, model.StepStatusSkipped},
-			wantStep:     1,
 			wantErr:      errBoom,
 			wantMsg:      "boom",
 		},
@@ -48,7 +45,6 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 			name:         "the steps after an undefined step are skipped",
 			feature:      "Feature: f\n  Scenario: s\n    Given is not defined\n    Then passes\n",
 			wantStatuses: []model.StepStatus{model.StepStatusErrored, model.StepStatusSkipped},
-			wantStep:     1,
 			wantErr:      errNotImplemented,
 			wantMsg:      `runner: step not implemented: "is not defined"`,
 			wantStepErr:  errNotImplemented,
@@ -58,7 +54,6 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 			name:         "an undefined step is errored, its error naming its text",
 			feature:      "Feature: f\n  Scenario: s\n    Given the project \"group/x\"\n",
 			wantStatuses: []model.StepStatus{model.StepStatusErrored},
-			wantStep:     1,
 			wantErr:      errNotImplemented,
 			wantMsg:      `runner: step not implemented: "the project \"group/x\""`,
 			wantStepErr:  errNotImplemented,
@@ -68,7 +63,6 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 			name:         "a pending step is errored with godog's error",
 			feature:      "Feature: f\n  Scenario: s\n    Given is pending\n    Then passes\n",
 			wantStatuses: []model.StepStatus{model.StepStatusErrored, model.StepStatusSkipped},
-			wantStep:     1,
 			wantErr:      godog.ErrPending,
 			wantMsg:      "step implementation is pending",
 			wantStepErr:  godog.ErrPending,
@@ -99,7 +93,6 @@ func TestStepEventPublisherStepStatuses(t *testing.T) {
 			}
 			results := resultsOf(events())
 			require.Len(t, results, 1)
-			assert.Equal(t, tt.wantStep, results[0].LastStepNumber)
 			if tt.wantErr == nil {
 				assert.NoError(t, results[0].Err)
 				return

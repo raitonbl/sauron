@@ -61,7 +61,7 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 			if err != nil {
 				return asFailure(maskBeforeGraph(cfg, err))
 			}
-			defer func() { err = errors.Join(err, maskBeforeGraph(cfg, src.Close())) }()
+			defer func() { err = closeSource(cfg, src, err) }()
 			// Before the graph is built: the scenarios read the parameters.
 			cfg.Parameters = src.ParameterValues(cfg.Parameters)
 			req := executionusecase.RunRequest{Path: args[0], Source: src, Scenario: source.selection(args[0]), Name: name}

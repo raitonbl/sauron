@@ -1,7 +1,6 @@
 package rest
 
 import (
-	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"flag"
@@ -302,9 +301,9 @@ func requiredField(name string) appusecase.FieldError {
 
 func encodeVocabulary(t *testing.T, v *executionusecase.Vocabulary, format string) []byte {
 	t.Helper()
-	var buf bytes.Buffer
-	require.NoError(t, v.Encode(&buf, format))
-	return buf.Bytes()
+	b, err := v.Encode(format)
+	require.NoError(t, err)
+	return b
 }
 
 func sendRoute(t *testing.T, engine *gin.Engine, tt routeCase) *httptest.ResponseRecorder {

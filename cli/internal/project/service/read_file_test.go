@@ -26,6 +26,7 @@ func TestProjectServiceReadFile(t *testing.T) {
 		{name: "over 1 MiB", project: "big", file: "large.feature", wantErr: ErrFileTooLarge},
 		{name: "missing", project: "alpha", file: "missing.feature", wantErr: os.ErrNotExist},
 		{name: "a directory", project: "big", file: "folder.feature", wantErr: os.ErrNotExist},
+		{name: "a file a run does not read", project: "big", file: "notes.txt", wantErr: os.ErrNotExist},
 		{name: "a file of a subfolder", project: "alpha", file: "nested/d.feature", wantErr: os.ErrNotExist},
 		{name: "a parent", project: "alpha", file: "../beta/e.feature", wantErr: os.ErrNotExist},
 		{name: "an absolute path", project: "alpha", file: "/etc/passwd", wantErr: os.ErrNotExist},
@@ -42,6 +43,7 @@ func TestProjectServiceReadFile(t *testing.T) {
 				"big/index.yaml":    "description: big\n",
 				"big/limit.feature": strings.Repeat("a", 1<<20),
 				"big/large.feature": strings.Repeat("a", 1<<20+1),
+				"big/notes.txt":     "not a project file\n",
 				"alpha/../x/y.txt":  "unused",
 			})
 			require.NoError(t, os.Mkdir(filepath.Join(projects, "big", "folder.feature"), 0o750))

@@ -17,10 +17,15 @@ const (
 	CodeAlreadyFinished        = "ALREADY_FINISHED"
 	CodeShuttingDown           = "SHUTTING_DOWN"
 	CodeFileTooLarge           = "FILE_TOO_LARGE"
+	CodeAttributeNotPatchable  = "ATTRIBUTE_NOT_PATCHABLE"
 )
 
 type FieldError struct {
 	Field  string `json:"field"`
 	Code   string `json:"code"`
 	Reason string `json:"reason"`
+}
+
+func InvalidField(field, reason string) FieldError {
+	return FieldError{Field: field, Code: CodeInvalidRequest, Reason: reason}
 }

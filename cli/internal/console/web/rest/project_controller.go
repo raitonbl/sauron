@@ -56,7 +56,7 @@ func (ctl *projectController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	}), respondList(ctl.itemResponse)))
 	g.POST("/project", handle(ctl.add, bindBody(v, func(_ *gin.Context, b addProjectRequest) projectusecase.AddProjectRequest {
 		return projectusecase.AddProjectRequest(b)
-	}), ctl.respondCreated))
+	}), respondCreated(ctl.response, func(p projectResponse) string { return p.Href })))
 	g.GET("/project/:name", handle(ctl.get, func(c *gin.Context) (projectusecase.GetProjectRequest, error) {
 		return projectusecase.GetProjectRequest{Name: c.Param("name")}, nil
 	}, respondView(ctl.response, nil)))
@@ -66,7 +66,7 @@ func (ctl *projectController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	}, respondNoContent[*projectusecase.RemoveProjectResult]()))
 	g.POST("/project/:name/fetch", handle(ctl.fetch, func(c *gin.Context) (projectusecase.FetchProjectRequest, error) {
 		return projectusecase.FetchProjectRequest{Name: c.Param("name")}, nil
-	}, respondJSON[*projectusecase.FetchProjectResult](http.StatusOK, nil)))
+	}, respondJSON))
 	g.GET("/project/:name/parameter", handle(ctl.parameters, bindQuery(v, func(c *gin.Context, q listProjectParametersRequest) executionusecase.ListProjectParametersRequest {
 		return executionusecase.ListProjectParametersRequest{Project: c.Param("name"), Commit: q.Commit, Scenario: q.Scenario, PageRequest: q.asPageRequest()}
 	}), respondList(identity[executionusecase.ProjectParameter])))
@@ -93,17 +93,6 @@ func (ctl *projectController) itemResponse(_ *gin.Context, p consoleusecase.Proj
 	return projectItemResponse{ProjectItem: p, Href: ctl.href(p.Name)}
 }
 
-func (ctl *projectController) respondCreated(c *gin.Context, p *projectusecase.Project) error {
-	view := ctl.response(c, *p)
-	body, err := encode(view)
-	if err != nil {
-		return err
-	}
-	c.Header("Location", view.Href)
-	c.Data(http.StatusCreated, contentTypeJSON, body)
-	return nil
-}
-
 // Reports every member but ref, and a ref that is not a string, together.
 func (ctl *projectController) decodePatch(c *gin.Context) (projectusecase.UpdateProjectRequest, error) {
 	var members map[string]jsontext.Value
@@ -113,7 +102,7 @@ func (ctl *projectController) decodePatch(c *gin.Context) (projectusecase.Update
 	var detail []appusecase.FieldError
 	for _, key := range slices.Sorted(maps.Keys(members)) {
 		if key != "ref" {
-			detail = append(detail, appusecase.FieldError{Field: key, Code: codeAttributeNotPatchable, Reason: "only ref can be changed"})
+			detail = append(detail, appusecase.FieldError{Field: key, Code: appusecase.CodeAttributeNotPatchable, Reason: "only ref can be changed"})
 		}
 	}
 	var ref string

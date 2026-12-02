@@ -4,7 +4,7 @@ The rules every module of Sauron follows, in ten pillars. A Mandatory rule binds
 
 ## Precedence
 
-Each module has its own constitution. Its rules add to these and, within its module, win on conflict. The modules and their constitutions are listed once, in the [README](README.md#modules). A module's constitution lists only the pillars it adds to, under the same headings. A module rule that overrides a root rule is listed under that pillar's Exceptions in the module's file and names the root rule; without that entry the root rule holds.
+Each module has its own constitution. Its rules add to these and, within its module, win on conflict. The modules and their constitutions are listed once, in the [README](README.md#modules). A module's constitution lists only the pillars it adds to, under the same headings. A module rule that overrides a root rule is listed under that pillar's Exceptions in the module's file and names the root rule; without that entry the root rule holds. A rule that names a Go construct binds the Go modules only.
 
 ## I. Security
 
@@ -12,7 +12,6 @@ Each module has its own constitution. Its rules add to these and, within its mod
 
 - **A workflow's top level grants `contents: read`;** a job widens only what it needs (review).
 - **The web server binds loopback only,** checks Host and Origin, refuses a body that changes state unless it is JSON, and answers every response with the content security policy `default-src 'self'` (`TestSecurity`; `scanBundle`).
-- **A secret never leaves unmasked:** not in the output, the events, an error or a result (`TestNewMaskedPublishMasks`).
 
 ### Recommended
 
@@ -24,7 +23,7 @@ None.
 
 ### Verification
 
-`make cli/test` runs `TestSecurity` and `TestNewMaskedPublishMasks`; in CI, `cli.yaml`'s `test` job runs the same tests through `make cover`. `make webapp/build` runs `scanBundle`, in `webapp.yaml`'s `build` job. The workflows' permissions are checked in review.
+`make cli/test` runs `TestSecurity`; in CI, `cli.yaml`'s `test` job runs it through `make cover`. `make webapp/build` runs `scanBundle`, in `webapp.yaml`'s `build` job. The workflows' permissions are checked in review.
 
 ## II. Performance
 
@@ -68,7 +67,6 @@ None.
 
 - **A function returns at most two results:** `(T, error)`, `(error)`, or the comma-ok `(T, bool)` for a lookup or parse that cannot fail. Values that belong together become a type; an optional result is the zero value (or an invalid `reflect.Value`), not a flag (review).
 - **Comments are the exception.** Names, types and tests document the code. A comment, doc comment or package comment is written only for what they cannot say: (1) why complex logic is the way it is (an invariant, a limit, a security reason, a non-obvious algorithm); (2) a side effect (writes a file, starts a process, calls the network, changes shared state, blocks, cleans up); (3) a contract a reader would get wrong (ordering, units, concurrency, a surprising result). Never restate the name or signature, list parameters, narrate steps, name the interface or sentence implemented, or repeat the README. If a comment explains a name, rename it. Exported names under `internal/` need no doc comment. A package comment is one line; the rest is in the module's README (review; `make cli/lint` rejects a comment naming the interface it implements).
-- **Names say what the thing is:** an event's type ends in `Event`; `rest`'s types are `<Op>Request` and `<Op>Response`; a use case's are `<Op>Request` and `<Op>Result` (review).
 - **Nothing is called a "port":** no type, file, record or page (review; a whole-word grep).
 - **A flat package rather than a needless sub-package** (review).
 
@@ -95,7 +93,7 @@ None.
   3. Everything else → `cli/internal`. That includes turning step text into values (capture regexps, literals, converters, `Resolver`, `Format`, decoders), git ref rules and all provider machinery.
 
   When workflow-provider plugins come, their contracts move into `plugin-sdk` by the same rule (review).
-- **`cli/pkg` holds only libraries that import nothing of Sauron;** nothing outside the module is promised them, and a library a plugin author needs goes in `plugin-sdk/pkg` (depguard `pkgevent`, `pkgfs`).
+- **`cli/pkg` holds only libraries that import nothing of Sauron;** nothing outside the module is promised them, and a library a plugin author needs goes in `plugin-sdk/pkg` (depguard `pkgevent`, `pkgfs`, `pkgbrowser`, `pkgprocgroup`).
 - **Dependency direction:** `cli` → `plugin-sdk`, never the reverse (depguard `cli`, plugin-sdk).
 - **The web app and the Go modules share no source:** `cli` never imports the web app's source, and the web app imports nothing from the Go modules (review).
 - **No test dependency in any binary:** testify appears only in `_test.go` files and in mock packages (`**/mock/**`), so neither `sauron` nor a plugin binary links it (depguard `testonly`, both modules).
@@ -140,7 +138,6 @@ Review.
 ### Mandatory
 
 - **Every blocking call takes the caller's `ctx`;** code never makes its own with `context.Background` or `context.TODO` (forbidigo, both modules).
-- **One function maps an error to the exit status:** 0, 1, 2 or 130 (`TestExitStatus`, `TestSignalled`).
 
 ### Recommended
 
@@ -152,7 +149,7 @@ None.
 
 ### Verification
 
-`make cli/lint` and `make plugin-sdk/lint` run forbidigo, in the `lint` jobs of `cli.yaml` and `plugin-sdk.yaml`; `make cli/test` runs `TestExitStatus` and `TestSignalled`, in `cli.yaml`'s `test` job.
+`make cli/lint` and `make plugin-sdk/lint` run forbidigo, in the `lint` jobs of `cli.yaml` and `plugin-sdk.yaml`.
 
 ## VIII. Testing and quality
 
@@ -172,7 +169,7 @@ None.
 
 ### Exceptions
 
-- Against **File-based**: `util_test.go` holds the fixtures that more than one test file of its package uses, with one `errBoom`; `cli/internal/cmd/plugin_test.go` is the test plugin its package's tests share, and that package's one `TestMain` is in its `util_test.go`.
+- Against **File-based**: `util_test.go` holds the fixtures that more than one test file of its package uses, with one `errBoom`.
 
 ### Verification
 
@@ -212,8 +209,8 @@ The site's own rules (writing, IDs, links, sources, records) are this pillar for
 ### Mandatory
 
 - **A fact or a rule lives in exactly one file:** how to build and run a module in its README; how the system fits together in `ARCHITECTURE.md`, and how one module works inside in its README's Architecture section; why a decision was taken in the record `DECISIONS.md` indexes; a user-facing fact on its page of the site, which `docs/README.md` names; a rule in a CONSTITUTION, the root's when it concerns more than one module. When a change alters one, update that file and link it elsewhere; never copy it (review).
-- **A decision that changes a boundary, a contract or a CONSTITUTION rule has a record** indexed in [DECISIONS.md](DECISIONS.md) (review).
-- **Until the first release, nothing is superseded:** an outdated record is rewritten in place, the plugin protocol's version stays 1 and the SDK's `1.0.0`, and requirement IDs are renumbered in place (review).
+- **A decision that [docs/CONSTITUTION.md, "ADR or not"](docs/CONSTITUTION.md#adr-or-not) calls for has a record** indexed in [DECISIONS.md](DECISIONS.md) (review).
+- **Nothing is released yet, so nothing is superseded:** an outdated record is rewritten in place, the plugin protocol's version stays 1 and the SDK's `1.0.0`, every document and API Sauron versions stays at `v1`, and requirement IDs are renumbered in place. The rules for after the first release are written with it (review).
 - **Commits follow Conventional Commits 1.0.0:** `<type>(<scope>): <subject>`, and a body that says why (no check).
 
 ### Recommended

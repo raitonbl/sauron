@@ -12,20 +12,9 @@ func newMaskedPublish(mask *config.SecretMask, bus *event.Bus[model.Event]) func
 }
 
 func maskEvent(mask *config.SecretMask, e model.Event) model.Event {
-	switch e := e.(type) {
-	case model.StepFinishedEvent:
-		e.Err = mask.MaskError(e.Err)
-		return e
-	case model.StepProgressedEvent:
-		e.Progress.Message = mask.Mask(e.Progress.Message)
-		return e
-	case model.ScenarioFinishedEvent:
-		e.Result.Err = mask.MaskError(e.Result.Err)
-		return e
-	case model.RunFinishedEvent:
-		e.Err = mask.MaskError(e.Err)
-		return e
-	default:
-		return e
+	if progressed, ok := e.(model.StepProgressedEvent); ok {
+		progressed.Progress.Message = mask.Mask(progressed.Progress.Message)
+		return progressed
 	}
+	return model.MapErrors(e, mask.MaskError)
 }

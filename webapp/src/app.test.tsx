@@ -64,7 +64,7 @@ describe("TestApp", () => {
       "info answers: version pill and Home current",
       async () => decodeInfo(await golden("info.json")),
       async (page) => {
-        expect(await page.findByText("0.0.1-SNAPSHOT")).toBeDefined();
+        expect(await page.findByText("1.0.0-SNAPSHOT")).toBeDefined();
         const home = page.getByRole("link", { name: "Home" });
         expect(home.getAttribute("aria-current")).toBe("page");
       },

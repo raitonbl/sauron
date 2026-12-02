@@ -36,9 +36,8 @@ type run struct {
 	// A folder per feature file of each suite, holding a folder per scenario: the files scenarios share with their plugins.
 	workDir string
 	// The plan's: the run closes it once it has published its end.
-	bus              *event.Bus[model.Event]
-	publish          func(model.Event)
-	featurePublisher *featureEventPublisher
+	bus     *event.Bus[model.Event]
+	publish func(model.Event)
 	// Zero means no deadline.
 	scenarioTimeout time.Duration
 	// Nil when the plan asks for none.
@@ -49,12 +48,14 @@ type run struct {
 	admission      *runAdmission
 }
 
-func newRun(suites suitePlan, plan service.RunPlan, plugins []model.Plugin, runner suiteRunner, build config.BuildInfo, cfg config.Configuration, mask *config.SecretMask, traceFiles traceFileRouter, scenarioPondPool, suitePool pond.Pool, submitToAppPondPool func(task func()) error) (*run, error) {
+func (s *planRunner) newRun(suites suitePlan, plan service.RunPlan) (*run, error) {
+	// The plugins are read on each run: they are listed only once they have started.
+	plugins := s.plugins.List()
 	// A subpool of 0 would be the scenarios pool's whole size, and one above it panics: it was
 	// sized when the process started, and GOMAXPROCS may have grown since.
-	size := max(cfg.Concurrency, 1)
-	if size > scenarioPondPool.MaxConcurrency() {
-		return nil, fmt.Errorf("%w: concurrency %d: at most %d", config.ErrInvalid, size, scenarioPondPool.MaxConcurrency())
+	size := max(s.cfg.Concurrency, 1)
+	if size > s.scenarioPondPool.MaxConcurrency() {
+		return nil, fmt.Errorf("%w: concurrency %d: at most %d", config.ErrInvalid, size, s.scenarioPondPool.MaxConcurrency())
 	}
 	features, planned := featuresAndScenariosOf(suites.Features)
 	path, err := pathOf(plan)
@@ -62,36 +63,35 @@ func newRun(suites suitePlan, plan service.RunPlan, plugins []model.Plugin, runn
 		return nil, err
 	}
 	id := plan.ID
-	publish := newMaskedPublish(mask, plan.Events)
+	publish := newMaskedPublish(s.mask, plan.Events)
 	var (
 		writer *report.Writer
 		files  *telemetryFiles
 	)
 	if plan.ReportDirectory != "" {
 		var err error
-		if writer, err = report.NewWriter(plan.ReportDirectory, planned, plugins, build, cfg); err != nil {
+		if writer, err = report.NewWriter(plan.ReportDirectory, plugins, s.build, s.cfg); err != nil {
 			return nil, err
 		}
-		files = newTelemetryFiles(traceFiles, publish, plan.ReportDirectory, planned)
+		files = newTelemetryFiles(s.traceFiles, publish, plan.ReportDirectory, planned)
 	}
 	dir, err := os.MkdirTemp("", "sauron-*")
 	if err != nil {
 		return nil, fmt.Errorf("runner: run dir: %w", err)
 	}
-	slotsCtx, stopSlots := context.WithCancel(scenarioPondPool.Context())
 	// Nothing above may attach a subscriber: a run refused there leaves the bus as it found it.
 	bus := plan.Events
 	if writer != nil {
-		_, err = bus.Attach(submitToAppPondPool, writer.Consume)
+		_, err = bus.Attach(s.submitToAppPondPool, writer.Consume)
 	}
 	if err != nil {
-		stopSlots()
 		err = fmt.Errorf("runner: subscribe: %w", err)
 		if rmErr := os.RemoveAll(dir); rmErr != nil {
 			err = errors.Join(err, fmt.Errorf("runner: remove run dir: %w", rmErr))
 		}
 		return nil, err
 	}
+	slotsCtx, stopSlots := context.WithCancel(s.scenarioPondPool.Context())
 	return &run{
 		id:              id,
 		name:            plan.Name,
@@ -99,20 +99,18 @@ func newRun(suites suitePlan, plan service.RunPlan, plugins []model.Plugin, runn
 		suitePlan:       suites,
 		features:        features,
 		scenarios:       planned,
-		suiteRunner:     runner,
-		slots:           scenarioPondPool.NewSubpool(size, pond.WithContext(slotsCtx)),
-		suitePool:       suitePool,
+		suiteRunner:     s.runner,
+		slots:           s.scenarioPondPool.NewSubpool(size, pond.WithContext(slotsCtx)),
+		suitePool:       s.suitePondPool,
 		stopSlots:       stopSlots,
 		workDir:         dir,
 		bus:             bus,
 		publish:         publish,
-		scenarioTimeout: cfg.Execution.ScenarioTimeout,
+		scenarioTimeout: s.cfg.Execution.ScenarioTimeout,
 		reportWriter:    writer,
 		telemetryFiles:  files,
 		runPublisher:    &runEventPublisher{publish: publish, files: files},
-		admission:       &runAdmission{submitToAppPondPool: submitToAppPondPool, publish: publish, drain: plan.Drain},
-
-		featurePublisher: newFeatureEventPublisher(publish, planned),
+		admission:       &runAdmission{submitToAppPondPool: s.submitToAppPondPool, publish: publish, drain: plan.Drain},
 	}, nil
 }
 
@@ -140,7 +138,7 @@ func (r *run) suites(admission context.Context) []suite {
 		return suite{
 			ExecutionID: r.id, ExecutionName: r.name,
 			Group: spec.Group, Features: spec.Features, TagFilter: spec.TagFilter, Concurrency: concurrency, Slots: r.slots,
-			Admission: admission, RunWorkDir: r.workDir, Publish: r.publish, FeaturePublisher: r.featurePublisher, TelemetryFiles: r.telemetryFiles, Timeout: r.scenarioTimeout,
+			Admission: admission, RunWorkDir: r.workDir, Publish: r.publish, TelemetryFiles: r.telemetryFiles, Timeout: r.scenarioTimeout,
 		}
 	}
 	suites := make([]suite, 0, len(r.suitePlan.Groups)+1)
@@ -216,11 +214,7 @@ func featuresAndScenariosOf(features []model.FeatureFile) ([]model.Feature, []mo
 			})
 		}
 	}
-	// the report writer's folders are made by the same function, so they are these.
-	dirs := report.NewScenarioDirectories("", planned)
-	for i := range planned {
-		planned[i].Directory = dirs.RelativeOf(planned[i].Pickle)
-	}
+	report.AssignDirectories(planned)
 	return plannedFeatures, planned
 }
 

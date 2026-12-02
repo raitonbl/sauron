@@ -153,8 +153,8 @@ func featureOf(f *model.FeatureState) Feature {
 		Description:    f.Description,
 		Path:           filepath.Base(f.Source.Path),
 		State:          f.State,
-		StartDate:      utc(f.StartDate),
-		CompletionDate: utc(f.CompletionDate),
+		StartDate:      f.StartDate.UTC(),
+		CompletionDate: f.CompletionDate.UTC(),
 		ScenarioCount:  f.Count,
 	}
 }
@@ -166,10 +166,10 @@ func listedScenarioOf(s *model.ScenarioState) Scenario {
 		ExecutionGroup:    s.Group,
 		State:             s.State,
 		Reason:            s.Reason,
-		Error:             errorText(s.Err),
-		PendingDate:       utc(s.PendingDate),
-		StartDate:         utc(s.StartDate),
-		CompletionDate:    utc(s.CompletionDate),
+		Error:             model.ErrorText(s.Err),
+		PendingDate:       s.PendingDate.UTC(),
+		StartDate:         s.StartDate.UTC(),
+		CompletionDate:    s.CompletionDate.UTC(),
 		StepCount:         len(s.Steps),
 		FinishedStepCount: s.FinishedStepCount(),
 		CurrentStep:       currentStepOf(s),
@@ -207,15 +207,15 @@ func stepOf(s model.StepState) Step {
 		Keyword:   s.Keyword,
 		Text:      s.Text,
 		State:     s.State,
-		StartDate: utc(s.StartDate),
-		Error:     errorText(s.Err),
+		StartDate: s.StartDate.UTC(),
+		Error:     model.ErrorText(s.Err),
 		Expected:  s.Expected,
 		Actual:    s.Actual,
 	}
 	if s.Progress != nil {
 		out.Progress = &StepProgress{Message: s.Progress.Message, Attempt: s.Progress.Attempt}
 	}
-	if s.State != "" && s.State != model.StateRunning && s.State != model.StateSkipped {
+	if s.Ran() {
 		ms := s.Duration.Milliseconds()
 		out.DurationMillis = &ms
 	}
@@ -224,10 +224,10 @@ func stepOf(s model.StepState) Step {
 
 // Nil when no engine activity is known.
 func engineOf(a model.EngineActivity) *Engine {
-	if a.Branch == "" && a.Commit == "" && a.MergeRequestID == 0 && a.GitEvent == "" && len(a.Workflows) == 0 {
+	if a.IsZero() {
 		return nil
 	}
-	out := &Engine{Branch: a.Branch, Commit: a.Commit, CommitMessage: a.CommitMessage, CommitURL: a.CommitURL, GitEvent: a.GitEvent, GitEventDate: utc(a.GitEventAt)}
+	out := &Engine{Branch: a.Branch, Commit: a.Commit, CommitMessage: a.CommitMessage, CommitURL: a.CommitURL, GitEvent: a.GitEvent, GitEventDate: a.GitEventAt.UTC()}
 	if a.MergeRequestID != 0 {
 		out.MergeRequest = &MergeRequest{ID: a.MergeRequestID, URL: a.MergeRequestURL}
 	}
@@ -235,11 +235,4 @@ func engineOf(a model.EngineActivity) *Engine {
 		out.Workflow = append(out.Workflow, Workflow{ID: w.ID, URL: w.URL})
 	}
 	return out
-}
-
-func errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }

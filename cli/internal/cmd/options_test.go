@@ -27,9 +27,9 @@ func TestWithDrain(t *testing.T) {
 		wantDrain func(closed <-chan struct{}, state *ProcessState) *drain
 	}{
 		{
-			name:      "no option, no drain",
+			name:      "no option, a drain that never drains",
 			opts:      func(<-chan struct{}, *ProcessState) []Option { return nil },
-			wantDrain: func(<-chan struct{}, *ProcessState) *drain { return nil },
+			wantDrain: func(<-chan struct{}, *ProcessState) *drain { return &drain{state: new(ProcessState)} },
 		},
 		{
 			name: "the drain carries the channel and the state",
@@ -38,15 +38,6 @@ func TestWithDrain(t *testing.T) {
 			},
 			wantDrain: func(closed <-chan struct{}, state *ProcessState) *drain {
 				return &drain{drainRequested: closed, state: state}
-			},
-		},
-		{
-			name: "a nil state is kept nil",
-			opts: func(closed <-chan struct{}, _ *ProcessState) []Option {
-				return []Option{WithDrain(closed, nil)}
-			},
-			wantDrain: func(closed <-chan struct{}, _ *ProcessState) *drain {
-				return &drain{drainRequested: closed}
 			},
 		},
 	}
@@ -94,7 +85,6 @@ func TestProcessStateActivity(t *testing.T) {
 		state func() *ProcessState
 		want  Activity
 	}{
-		{name: "a nil state is Idle", state: func() *ProcessState { return nil }, want: Idle},
 		{name: "a new state is Idle", state: func() *ProcessState { return &ProcessState{} }, want: Idle},
 		{name: "a stored activity is loaded", state: func() *ProcessState {
 			var s ProcessState
@@ -122,7 +112,6 @@ func TestProcessStateStepGroups(t *testing.T) {
 		state    *ProcessState
 		wantSame bool
 	}{
-		{name: "a nil state hands a fresh value each time", state: nil, wantSame: false},
 		{name: "a state hands its one value", state: &ProcessState{}, wantSame: true},
 	}
 	for _, tt := range tests {
@@ -144,7 +133,6 @@ func TestProcessStateKillStepGroups(t *testing.T) {
 		state      *ProcessState
 		wantKilled bool
 	}{
-		{name: "a nil state kills nothing", state: nil, wantKilled: false},
 		{name: "a state kills the steps it runs", state: &ProcessState{}, wantKilled: true},
 	}
 	for _, tt := range tests {

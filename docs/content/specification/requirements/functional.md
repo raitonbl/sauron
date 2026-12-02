@@ -566,6 +566,118 @@ id = "REQ-F-016.4"
 given = "a plugin that records a span during a step"
 when = "the run ends"
 then = "the span is in the scenario's `traces.jsonl`, in the scenario's trace"
+
+[[extra.records]]
+id = "REQ-F-017"
+area = "projects"
+priority = "unset"
+
+[[extra.records.criteria]]
+id = "REQ-F-017.1"
+given = "a folder with an index file directly in `<home>/projects/`"
+when = "the web app lists the projects"
+then = "the folder is listed as a local project, named as the folder is"
+
+[[extra.records.criteria]]
+id = "REQ-F-017.2"
+given = "a Git URI, a ref and a folder of the repository"
+when = "the project is added in the web app"
+then = "it is cloned into `<home>/projects/` and listed with the feature files directly in that folder"
+
+[[extra.records.criteria]]
+id = "REQ-F-017.3"
+given = "a project name that holds `/` or `\\`, or is `.` or `..`"
+when = "a request names it"
+then = "the request is refused with the reason `a project's name, not a path`"
+
+[[extra.records.criteria]]
+id = "REQ-F-017.4"
+given = "a project with an execution that runs"
+when = "you remove it"
+then = "the removal is refused with `PROJECT_RUNNING` and the project stays"
+
+[[extra.records.criteria]]
+id = "REQ-F-017.5"
+given = "a project with no execution that runs"
+when = "you remove it"
+then = "its executions and then its folder are deleted"
+
+[[extra.records]]
+id = "REQ-F-018"
+area = "executions"
+priority = "unset"
+
+[[extra.records.criteria]]
+id = "REQ-F-018.1"
+given = "a project whose scenarios are all selected"
+when = "you start an execution"
+then = "the execution runs them and its page shows the outcome of each scenario once it ends"
+
+[[extra.records.criteria]]
+id = "REQ-F-018.2"
+given = "an execution named `nightly` kept in the project"
+when = "you start another execution named `nightly` in it"
+then = "the start is refused with `EXECUTION_NAME_TAKEN`"
+
+[[extra.records.criteria]]
+id = "REQ-F-018.3"
+given = "a parameter value that its type refuses"
+when = "you start the execution"
+then = "the request is refused, naming the parameter"
+
+[[extra.records.criteria]]
+id = "REQ-F-018.4"
+given = "an execution that runs"
+when = "you cancel it"
+then = "the execution ends and its scenarios clean up"
+
+[[extra.records.criteria]]
+id = "REQ-F-018.5"
+given = "an execution of a Git project opened on a commit"
+when = "the project's ref moves on the Git host and is fetched again"
+then = "the execution that runs keeps running at the commit it was opened on"
+
+[[extra.records.criteria]]
+id = "REQ-F-018.6"
+given = "an execution that had not ended"
+when = "Sauron stops and the web app starts again"
+then = "the execution is `ERRORED` with the reason `interrupted: Sauron stopped` and is not resumed"
+
+[[extra.records]]
+id = "REQ-F-019"
+area = "retention"
+priority = "unset"
+
+[[extra.records.criteria]]
+id = "REQ-F-019.1"
+given = "`web.execution_cache.number_of_records` of 2 and a project with three finished executions"
+when = "an execution finishes"
+then = "the oldest finished execution is removed and the two newest are kept"
+
+[[extra.records.criteria]]
+id = "REQ-F-019.2"
+given = "`web.execution_cache.maximum_duration` of `1h` and an execution that finished two hours ago"
+when = "the web app starts"
+then = "the execution is removed with its report directory"
+
+[[extra.records.criteria]]
+id = "REQ-F-019.3"
+given = "an execution that runs"
+when = "the history is checked"
+then = "the execution is kept, whatever its age or the number of finished ones"
+
+[[extra.records.criteria]]
+id = "REQ-F-019.4"
+given = "a project that has no folder and no execution that runs"
+when = "the web app starts"
+then = "its executions are deleted"
+
+[[extra.records.criteria]]
+id = "REQ-F-019.5"
+given = "`web.execution_cache.number_of_records` of 0"
+when = "the web app starts"
+then = "it fails with `config: invalid: web.execution_cache.number_of_records 0: must be at least 1`"
+
 +++
 
 Each section below is one functional requirement: its title, the requirement in one sentence, why it is one, and its acceptance criteria, each with an anchor of its own. [Requirements](@/specification/requirements/_index.md) lists every requirement in one table, with its area, its priority and the features that deliver it.
@@ -728,4 +840,34 @@ CI tests wait on outside systems; when one is slow or fails, the trace shows whi
 
 {% <devlab.details summary="Source"> %}
 The exact values are in [Telemetry](@/reference/telemetry.md) and [Report directory](@/reference/report-directory.md).
+{% </devlab.details> %}
+
+## Keep projects in Sauron's home {#req-f-017}
+
+The CLI shall keep the projects the web app runs in Sauron's home, a local folder placed there or a Git clone added from the web app, each described by its index file, and shall remove a project only while none of its executions runs.
+
+Operating safely: removing a project deletes its folder, which for a local project is the user's own files, so the removal is refused while an execution of the project runs.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Projects](@/concepts/projects.md) and [The project's files](@/reference/configuration.md#project-files).
+{% </devlab.details> %}
+
+## Run an execution and watch it live {#req-f-018}
+
+When the user starts an execution in the web app, the CLI shall run the selected scenarios as `sauron run` does and show their steps, logs and traces live.
+
+A verdict on CI behaviour needs the same evidence in the web app as on the command line: what ran, which step failed and why.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Web app](@/concepts/web-app.md) and [Report directory](@/reference/report-directory.md).
+{% </devlab.details> %}
+
+## Keep a bounded history of executions {#req-f-019}
+
+The CLI shall keep, for each project, only the finished executions that `web.execution_cache` allows, and remove an execution whole: its record, its report directory and its checkout.
+
+Operating safely: every execution keeps a report directory in Sauron's home, and a Git project's execution a checkout too, so what is kept has a bound.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [`web`](@/reference/configuration.md#web) and [Executions kept](@/concepts/web-app.md#executions-kept).
 {% </devlab.details> %}

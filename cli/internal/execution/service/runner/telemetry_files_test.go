@@ -11,21 +11,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
-	"github.com/raitonbl/sauron/cli/internal/execution/service/runner/report"
 )
 
 // Stands for the decorators that name the scenario and start its span.
 func tracedAs(sources featureSources, traceID string) scenarioDecorator {
-	return scenarioDecoratorFunc(func(next scenarioHookRegistrar) scenarioHookRegistrar {
-		return func(s *scenarioHookState, dir service.FeatureWorkDirFunc, report service.ActivityReporter, sc *godog.ScenarioContext) {
+	return func(next scenarioHookRegistrar) scenarioHookRegistrar {
+		return func(s *scenarioHookState, sc *godog.ScenarioContext) {
 			sc.Before(func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
 				s.pickle, s.sourcedPickle, s.traceID = p, sources.sourcedPickle(p), traceID
 				return ctx, nil
 			})
-			next(s, dir, report, sc)
+			next(s, sc)
 		}
-	})
+	}
 }
 
 func TestTelemetryFiles(t *testing.T) {
@@ -110,7 +108,7 @@ func TestTelemetryFiles(t *testing.T) {
 			in, err := newGodogSuiteInput(suiteOf(t, features...))
 			require.NoError(t, err)
 			scenario := func(traceID string) {
-				noHooks := func(service.FeatureWorkDirFunc, service.ActivityReporter, *godog.ScenarioContext) {}
+				noHooks := func(*godog.ScenarioContext) {}
 				runChained(t, t.Context(), in, (&godogSuiteRunner{}).decorateInitializer(noHooks, f.closeDecorator(), tracedAs(in.sources, traceID), f.openDecorator()))
 			}
 
@@ -140,7 +138,7 @@ func TestTelemetryFilesPublishTheScenarioProgress(t *testing.T) {
 	f := newTelemetryFiles(router, func(e model.Event) { published = append(published, e) }, t.TempDir(), plannedScenariosOf(features))
 	in, err := newGodogSuiteInput(suiteOf(t, features...))
 	require.NoError(t, err)
-	noHooks := func(service.FeatureWorkDirFunc, service.ActivityReporter, *godog.ScenarioContext) {}
+	noHooks := func(*godog.ScenarioContext) {}
 	runChained(t, t.Context(), in, (&godogSuiteRunner{}).decorateInitializer(noHooks, f.closeDecorator(), tracedAs(in.sources, reportTraceID), f.openDecorator()))
 
 	// Act
@@ -163,9 +161,8 @@ func TestTelemetryFilesDirectories(t *testing.T) {
 	planned := plannedScenariosOf(features)
 	root := t.TempDir()
 	want := map[string]string{}
-	dirs := report.NewScenarioDirectories(root, planned)
 	for _, p := range planned {
-		want[p.Pickle.Location()] = dirs.Of(p.Pickle)
+		want[p.Pickle.Location()] = filepath.Join(root, filepath.FromSlash(p.Directory))
 	}
 
 	// Act

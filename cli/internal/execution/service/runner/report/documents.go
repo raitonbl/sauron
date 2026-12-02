@@ -155,7 +155,7 @@ func (w *Writer) executionReportOf(s *model.RunState, settings reportSettings) e
 		ID:                 s.ID,
 		Name:               s.Name,
 		State:              s.State,
-		Error:              w.errorText(s.Err),
+		Error:              model.ErrorText(s.Err),
 		ScenarioCount:      s.Count,
 		StartDate:          w.reportTime(s.StartDate),
 		DrainDate:          w.reportTime(s.DrainDate),
@@ -198,7 +198,7 @@ func (w *Writer) scenarioReportOf(s *model.RunState, sc *model.ScenarioState) sc
 		ExecutionGroup: sc.Group,
 		State:          sc.State,
 		Reason:         sc.Reason,
-		Error:          w.errorText(sc.Err),
+		Error:          model.ErrorText(sc.Err),
 		PendingDate:    w.reportTime(sc.PendingDate),
 		StartDate:      w.reportTime(sc.StartDate),
 		CompletionDate: w.reportTime(sc.CompletionDate),
@@ -214,10 +214,10 @@ func (w *Writer) scenarioReportOf(s *model.RunState, sc *model.ScenarioState) sc
 	for _, step := range sc.Steps {
 		got := reportStep{
 			Index: step.Index, Line: step.Line, Keyword: step.Keyword, Text: step.Text, State: step.State,
-			StartDate: w.reportTime(step.StartDate), SpanID: step.SpanID, Error: w.errorText(step.Err),
+			StartDate: w.reportTime(step.StartDate), SpanID: step.SpanID, Error: model.ErrorText(step.Err),
 			Expected: step.Expected, Actual: step.Actual,
 		}
-		if step.State != "" && step.State != model.StateRunning && step.State != model.StateSkipped {
+		if step.Ran() {
 			got.Duration = w.milliseconds(step.Duration)
 		}
 		report.Step = append(report.Step, got)
@@ -226,7 +226,7 @@ func (w *Writer) scenarioReportOf(s *model.RunState, sc *model.ScenarioState) sc
 }
 
 func (w *Writer) engineOf(activity model.EngineActivity) *reportEngine {
-	if activity.Branch == "" && activity.Commit == "" && activity.MergeRequestID == 0 && activity.GitEvent == "" && activity.GitEventAt.IsZero() && len(activity.Workflows) == 0 {
+	if activity.IsZero() {
 		return nil
 	}
 	engine := &reportEngine{
@@ -244,7 +244,7 @@ func (w *Writer) engineOf(activity model.EngineActivity) *reportEngine {
 
 // Only then are its failed step and error written.
 func (w *Writer) finishedNotPassed(sc *model.ScenarioState) bool {
-	return sc.State != model.StatePassed && sc.State != model.StatePending && sc.State != model.StateRunning
+	return sc.State.Finished() && sc.State != model.StatePassed
 }
 
 func (w *Writer) failedStepOf(sc *model.ScenarioState) *int {
@@ -261,29 +261,15 @@ func (w *Writer) overviewErrorOf(sc *model.ScenarioState) string {
 	if sc.FailedStepIndex >= 0 && sc.FailedStepIndex < len(sc.Steps) && sc.Steps[sc.FailedStepIndex].Err != nil {
 		err = sc.Steps[sc.FailedStepIndex].Err
 	}
-	text, _, _ := strings.Cut(w.errorText(err), "\n")
+	text, _, _ := strings.Cut(model.ErrorText(err), "\n")
 	if len(text) <= maxOverviewErrorBytes {
 		return text
 	}
-	cut := maxOverviewErrorBytes
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut]
+	return strings.ToValidUTF8(text[:maxOverviewErrorBytes], "")
 }
 
-func (w *Writer) errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
-}
-
-// Returns t in UTC to the millisecond, the zero time left zero.
+// Returns t in UTC to the millisecond; the zero time stays zero.
 func (w *Writer) reportTime(t time.Time) time.Time {
-	if t.IsZero() {
-		return t
-	}
 	return t.UTC().Truncate(time.Millisecond)
 }
 
@@ -304,7 +290,7 @@ func (w *Writer) bddOf(sc *model.ScenarioState) string {
 		w.writeBDDError(&b, sc.Err)
 	}
 	for i, step := range sc.Steps {
-		if step.State == "" || step.State == model.StateRunning {
+		if !step.State.Finished() {
 			continue
 		}
 		fmt.Fprintf(&b, "  %s  # %s", sc.StepText(i), step.State)
@@ -319,7 +305,7 @@ func (w *Writer) bddOf(sc *model.ScenarioState) string {
 		b.WriteString("  Cleanup  # " + string(model.StateFailed) + "\n")
 		w.writeBDDError(&b, sc.Err)
 	}
-	if sc.State != model.StatePending && sc.State != model.StateRunning {
+	if sc.State.Finished() {
 		_, _ = b.WriteString("Outcome: " + string(sc.State))
 		if sc.Reason != "" {
 			_, _ = b.WriteString(" (" + string(sc.Reason) + ")")

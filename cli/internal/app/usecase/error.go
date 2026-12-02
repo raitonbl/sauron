@@ -43,6 +43,19 @@ func Conflict(code, reason string) *Error {
 	return &Error{Kind: ErrorKindConflict, Code: code, Reason: reason}
 }
 
+func TooLarge(code, reason string) *Error {
+	return &Error{Kind: ErrorKindTooLarge, Code: code, Reason: reason}
+}
+
+func ShuttingDown() *Error {
+	return &Error{Kind: ErrorKindUnavailable, Code: CodeShuttingDown, Reason: "the server is shutting down"}
+}
+
+// A clone fetched again since the commit the request read.
+func CommitChanged() *Error {
+	return Conflict(CodeCommitChanged, "the project was fetched again: fetch it again")
+}
+
 func Invalid(code, reason string, cause error) *Error {
 	e := &Error{Kind: ErrorKindInvalid, Code: code, Reason: reason, cause: cause}
 	if cause != nil {

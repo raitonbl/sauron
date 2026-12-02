@@ -44,26 +44,27 @@ type ParameterSchema struct {
 	Format           string   `json:"format,omitempty"`
 }
 
-// Source is the command line's, already open; Project and Commit are the API's, opened with the ProjectResolver and
-// closed by the use case.
+// Project and Commit are the API's, opened with the ProjectResolver and closed by the use case.
 type ListProjectParametersRequest struct {
 	Project, Commit string
-	Source          *service.ProjectSource
 	// Only the parameters the selected scenarios use; as model.ParseSelection takes them.
 	Scenario []string
 	appusecase.PageRequest
-	// Set by the checks of a run's values only: a value of the index or the values file is a secret's text when
-	// unmasked.
-	unmasked bool
 }
 
 type ListProjectParametersResult = appusecase.Page[ProjectParameter]
 
 type listProjectParametersUseCase struct {
+	reader   projectReader
+	mask     *config.SecretMask
+	resolver service.ProjectResolver
+}
+
+// Reads the parameters a project's selected scenarios use. A value of the index or the values file is a secret's text
+// when unmasked.
+type projectReader struct {
 	parser    service.FeatureParser
 	discovery service.DiscoveryService
-	mask      *config.SecretMask
-	resolver  service.ProjectResolver
 }
 
 type listProjectParametersUseCaseParams struct {
@@ -71,64 +72,65 @@ type listProjectParametersUseCaseParams struct {
 	Parser    service.FeatureParser
 	Discovery service.DiscoveryService
 	Mask      *config.SecretMask
-	// The server's: the command line lists the parameters of the Source it opened.
+	// The server's.
 	Resolver service.ProjectResolver `optional:"true"`
 }
 
 func newListProjectParametersUseCase(in listProjectParametersUseCaseParams) appusecase.UseCase[ListProjectParametersRequest, *ListProjectParametersResult] {
-	return &listProjectParametersUseCase{parser: in.Parser, discovery: in.Discovery, mask: in.Mask, resolver: in.Resolver}
+	return &listProjectParametersUseCase{reader: projectReader{parser: in.Parser, discovery: in.Discovery}, mask: in.Mask, resolver: in.Resolver}
 }
 
 const listParametersRefused = "the parameters cannot be listed"
 
-// The parameters the selected scenarios refer to, by name, after their outlines are expanded, each as the index
-// declares it, with the values file's value. A feature file or a template that
-// cannot be read is skipped: validation reports it.
+// The parameters the selected scenarios refer to, masked; see projectReader.usedParameters.
 func (u *listProjectParametersUseCase) Execute(ctx context.Context, req ListProjectParametersRequest) (*ListProjectParametersResult, error) {
-	src := req.Source
-	if src == nil {
-		var refusal *appusecase.FieldError
-		var err error
-		if src, refusal, err = openNamedProject(ctx, u.resolver, req.Project, req.Commit); err != nil {
-			return nil, err
-		}
-		if refusal != nil {
-			return nil, appusecase.NotFound("project", req.Project)
-		}
-		defer func() { _ = src.Close() }()
+	opened, err := openNamedProject(ctx, u.resolver, req.Project, req.Commit)
+	if err != nil {
+		return nil, err
 	}
+	if opened.refusal != nil {
+		return nil, appusecase.NotFound("project", req.Project)
+	}
+	defer func() { _ = opened.source.Close() }()
 	selection, err := model.ParseSelection(req.Scenario)
 	if err != nil {
 		return nil, invalidRequest(listParametersRefused, scenarioDetails(err), nil)
 	}
-	scenarios := u.scenarioCounts(ctx, src, selection)
+	used := u.reader.usedParameters(ctx, opened.source, selection)
+	for i := range used {
+		used[i] = u.masked(used[i])
+	}
+	return appusecase.NewPage(used, req.PageRequest, ""), nil
+}
+
+// The parameters the selected scenarios refer to, by name, after their outlines are expanded, each as the index
+// declares it, with the values file's value; unmasked. A feature file or a template that cannot be read is skipped:
+// validation reports it.
+func (r projectReader) usedParameters(ctx context.Context, src *service.ProjectSource, selection model.Selection) []ProjectParameter {
+	scenarios := r.scenarioCounts(ctx, src, selection)
 	all := make([]ProjectParameter, 0, len(scenarios))
 	for name, n := range scenarios {
-		p := u.parameterOf(name, n, src.Project)
-		if !req.unmasked {
-			p = u.masked(p)
-		}
-		all = append(all, p)
+		all = append(all, r.parameterOf(name, n, src.Project))
 	}
 	slices.SortFunc(all, func(a, b ProjectParameter) int { return cmp.Compare(a.Name, b.Name) })
-	return appusecase.NewPage(all, req.PageRequest, ""), nil
+	return all
 }
 
 // By parameter name, how many selected scenarios use it.
-func (u *listProjectParametersUseCase) scenarioCounts(ctx context.Context, src *service.ProjectSource, selection model.Selection) map[string]int {
-	sources, _ := u.discovery.Discover(ctx, src)
+func (r projectReader) scenarioCounts(ctx context.Context, src *service.ProjectSource, selection model.Selection) map[string]int {
+	sources, _ := r.discovery.Discover(ctx, src)
 	scenarios := map[string]int{}
 	for _, fs := range sources {
 		file := filepath.Base(fs.Path)
 		if !selection.SelectsFile(file) {
 			continue
 		}
-		feature, _ := u.parser.Parse(ctx, fs)
+		feature, _ := r.parser.Parse(ctx, fs)
 		for _, p := range feature.Pickles {
 			if !selection.Selects(file, p.Name) {
 				continue
 			}
-			for name := range u.namesOf(p) {
+			for name := range r.namesOf(p) {
 				scenarios[name]++
 			}
 		}
@@ -136,7 +138,7 @@ func (u *listProjectParametersUseCase) scenarioCounts(ctx context.Context, src *
 	return scenarios
 }
 
-func (u *listProjectParametersUseCase) parameterOf(name string, scenarios int, project model.Project) ProjectParameter {
+func (r projectReader) parameterOf(name string, scenarios int, project model.Project) ProjectParameter {
 	p := ProjectParameter{Name: name, NumberOfScenarios: scenarios, Schema: ParameterSchema{Type: config.TypeString}}
 	if v, ok := project.Values[name]; ok {
 		p.Value = &v
@@ -186,10 +188,10 @@ func maskedTexts(mask *config.SecretMask, texts []string) []string {
 	return out
 }
 
-func (u *listProjectParametersUseCase) namesOf(p *messages.Pickle) map[string]bool {
+func (r projectReader) namesOf(p *messages.Pickle) map[string]bool {
 	names := map[string]bool{}
 	for _, s := range p.Steps {
-		for _, text := range u.textsOf(s) {
+		for _, text := range r.textsOf(s) {
 			found, _ := runtime.ParameterNames(text)
 			for _, name := range found {
 				names[name] = true
@@ -199,7 +201,7 @@ func (u *listProjectParametersUseCase) namesOf(p *messages.Pickle) map[string]bo
 	return names
 }
 
-func (u *listProjectParametersUseCase) textsOf(s *messages.PickleStep) []string {
+func (r projectReader) textsOf(s *messages.PickleStep) []string {
 	texts := []string{s.Text}
 	if s.Argument == nil {
 		return texts
@@ -252,7 +254,7 @@ func parameterValues(used []ProjectParameter, given map[string]string) (map[stri
 			}
 			reason = err.Error()
 		}
-		details = append(details, appusecase.FieldError{Field: "parameters." + p.Name, Code: appusecase.CodeInvalidRequest, Reason: reason})
+		details = append(details, appusecase.InvalidField("parameters."+p.Name, reason))
 	}
 	return values, details
 }

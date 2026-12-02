@@ -116,13 +116,13 @@ func TestPlanRunnerRun(t *testing.T) {
 		"projects/smoke/b.feature":        minimal,
 		"projects/smoke/a.feature":        minimal,
 		"projects/smoke/team-a/c.feature": minimal,
-		"single/deploy.feature":              minimal,
+		"single/deploy.feature":           minimal,
 		"projects/broken/a.feature":       minimal,
 		"projects/broken/b.feature":       broken,
-		"single/two.feature":                 "Feature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n",
-		"groups/a.feature":                   "Feature: x\n  @sauron_group_g\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n",
-		"groups/b.feature":                   "@sauron_group_g\nFeature: x\n  Scenario: three\n    Given c\n",
-		"groups/c.feature":                   "@sauron_group_h\nFeature: x\n  Scenario: four\n    Given d\n",
+		"single/two.feature":              "Feature: x\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n",
+		"groups/a.feature":                "Feature: x\n  @sauron_group_g\n  Scenario: one\n    Given a\n  Scenario: two\n    Given b\n",
+		"groups/b.feature":                "@sauron_group_g\nFeature: x\n  Scenario: three\n    Given c\n",
+		"groups/c.feature":                "@sauron_group_h\nFeature: x\n  Scenario: four\n    Given d\n",
 	}
 	tests := []struct {
 		name         string
@@ -1433,7 +1433,7 @@ func finishAfter(before func(), result model.ScenarioResult) func(mock.Arguments
 }
 
 func TestPlanRunnerRefusesANonEmptyReportDirectory(t *testing.T) {
-	leaked := model.ScenarioResult{Outcome: model.OutcomeFailed, LastStepNumber: 1, LastStepStatus: model.StepStatusFailed, Err: fmt.Errorf("gitlab: 401 for %s", reportToken)}
+	leaked := model.ScenarioResult{Outcome: model.OutcomeFailed, Err: fmt.Errorf("gitlab: 401 for %s", reportToken)}
 	finishLeaking := func(mockedSuiteRunner *MockBasedSuiteRunner) {
 		mockedSuiteRunner.On("Run", mock.Anything, mock.Anything).Run(finishAfter(func() {}, leaked)).Return(nil).Once()
 	}
@@ -1497,7 +1497,7 @@ func TestPlanRunnerRefusesANonEmptyReportDirectory(t *testing.T) {
 
 func TestPlanRunnerFailsWhenTheReportCannotBeWritten(t *testing.T) {
 	requireUnremovable(t)
-	passed := model.ScenarioResult{Outcome: model.OutcomePassed, LastStepNumber: 6, LastStepStatus: model.StepStatusPassed}
+	passed := model.ScenarioResult{Outcome: model.OutcomePassed}
 	tests := []struct {
 		name   string
 		result model.ScenarioResult
@@ -1510,7 +1510,7 @@ func TestPlanRunnerFailsWhenTheReportCannotBeWritten(t *testing.T) {
 		{name: "a passed scenario stays passed", result: passed, wantErr: fs.ErrPermission, wantMsg: "report"},
 		{
 			name:    "a failed scenario stays failed, never errored",
-			result:  model.ScenarioResult{Outcome: model.OutcomeFailed, LastStepNumber: 5, LastStepStatus: model.StepStatusFailed, Err: errPipeline},
+			result:  model.ScenarioResult{Outcome: model.OutcomeFailed, Err: errPipeline},
 			wantErr: fs.ErrPermission, wantMsg: "report",
 		},
 		{

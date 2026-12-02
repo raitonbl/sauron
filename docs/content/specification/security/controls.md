@@ -84,7 +84,7 @@ A number whose digits, written in full, hold a secret is written as its masked t
 - `secretMaskingWriteSyncer` masks the lines of the error output, and `traceFileLogCore` those of `logs.jsonl`; both are part of {{ <ref id="cmp.run.telemetry" /> }}. Both mask each JSON string as it reads unescaped, so a secret the encoder escaped is still found. The log sink of {{ <ref id="cmp.host.logger" /> }} masks the numbers of a plugin's log lines.
 - `secretMaskingTraceClient`, of {{ <ref id="cmp.run.telemetry" /> }}, wraps the client of each span output: the files' and the console's.
 
-[Telemetry](@/reference/telemetry.md) and [The secret mask](@/concepts/architecture/sauron-cli/_index.md#the-secret-mask) describe the same paths. The single mask per command is {{ <ref id="ADR-0014" /> }}.
+[Telemetry](@/reference/telemetry.md) and [What is masked](@/reference/telemetry.md#what-is-masked) describe the same paths. The single mask per command is {{ <ref id="ADR-0024" /> }}.
 {% </devlab.details> %}
 
 ## Credentials refused out of place and kept to their host {#ctl-002}
@@ -162,7 +162,7 @@ A name in `execution.commands.environment` that starts with `SAURON_`, the binar
 - `builtin/container`, part of {{ <ref id="cmp.int.toolkit" /> }}, builds the CLI's arguments, `run --rm --pull=always --quiet`, `run -d` and `exec`, with no variable or volume for the container. It hands the engine variables to the same `process.Runner` in the command's own variables, so they reach the CLI and never a program.
 - The validation of `config.Commands`, in {{ <ref id="cmp.run.config" /> }}, refuses a listed name with the binary's prefix when the configuration loads.
 
-[Configuration](@/reference/configuration.md#configuration), [The language](@/reference/language.md#the-language) and [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) describe the same environments. The plugin's environment, spans and stderr are {{ <ref id="ADR-0015" /> }}.
+[Configuration](@/reference/configuration.md#configuration), [The language](@/reference/language.md#the-language) and [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) describe the same environments. The plugin's environment, spans and stderr are {{ <ref id="ADR-0008" /> }}.
 {% </devlab.details> %}
 
 ## Archive checks before any entry is read {#ctl-004}

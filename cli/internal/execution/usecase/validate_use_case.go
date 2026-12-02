@@ -42,8 +42,6 @@ type ValidateRequest struct {
 	Project, Commit string
 	// As model.ParseSelection takes them.
 	Scenario []string
-	// Set by a use case that opened the API's project itself and passes it as Source: paths are as for Project.
-	named bool
 }
 
 type ValidateResult struct {
@@ -101,40 +99,60 @@ func newValidateUseCase(in validateUseCaseParams) appusecase.UseCase[ValidateReq
 
 const validateRefused = "the project cannot be validated"
 
+// What a project's check found: its result, or the refusal that kept it from being checked, never both.
+type validation struct {
+	result *ValidateResult
+	// Masked: a field error "scenario" per refused selection entry, or the "project" PATH_NOT_FOUND of unreadable.
+	refusal []appusecase.FieldError
+	// Why the project's folder cannot be read.
+	unreadable error
+}
+
 // Fails when the project is refused or a selection entry is (field errors), when its folder cannot be read
 // (PATH_NOT_FOUND), or when its clone moved (COMMIT_CHANGED); an invalid file is reported in the result. The index
 // and the values file are always checked, a feature file only when the selection runs one of its scenarios: a
 // deselected file's problems are listed, but leave the state OK.
 // The error's message and each file's path and reasons are masked: they are printed or sent in a response.
 func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*ValidateResult, error) {
-	src, named := req.Source, req.named
+	src, named := req.Source, false
 	if src == nil {
-		opened, refusal, err := openNamedProject(ctx, u.resolver, req.Project, req.Commit)
+		opened, err := openNamedProject(ctx, u.resolver, req.Project, req.Commit)
 		if err != nil {
 			return nil, err
 		}
-		if refusal != nil {
-			return nil, invalidRequest(validateRefused, []appusecase.FieldError{*refusal}, nil)
+		if opened.refusal != nil {
+			return nil, invalidRequest(validateRefused, []appusecase.FieldError{*opened.refusal}, nil)
 		}
-		defer func() { _ = opened.Close() }()
-		src, named = opened, true
+		defer func() { _ = opened.source.Close() }()
+		src, named = opened.source, true
 	}
-	return u.validate(ctx, src, named, req.Scenario)
+	v, err := u.check(ctx, src, named, req.Scenario)
+	switch {
+	case err != nil:
+		return nil, err
+	case v.unreadable != nil:
+		e := appusecase.Invalid(appusecase.CodePathNotFound, "the path cannot be read", v.unreadable)
+		e.Message = u.mask.Mask(e.Message)
+		return nil, e
+	case v.refusal != nil:
+		return nil, invalidRequest(validateRefused, v.refusal, nil)
+	}
+	return v.result, nil
 }
 
-func (u *validateUseCase) validate(ctx context.Context, src *service.ProjectSource, named bool, scenario []string) (*ValidateResult, error) {
+// Paths are as for ValidateRequest.Project when named, else as for Source. Fails only when ctx ends.
+func (u *validateUseCase) check(ctx context.Context, src *service.ProjectSource, named bool, scenario []string) (validation, error) {
 	selection, err := model.ParseSelection(scenario)
 	if err != nil {
-		return nil, u.refusal(scenarioDetails(err))
+		return validation{refusal: u.masked(scenarioDetails(err))}, nil
 	}
 	sources, err := u.discovery.Discover(ctx, src)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return nil, fmt.Errorf("validate: %w", err)
+		return validation{}, fmt.Errorf("validate: %w", err)
 	}
 	if err != nil {
-		e := appusecase.Invalid(appusecase.CodePathNotFound, "the path cannot be read", fmt.Errorf("validate: %w", err))
-		e.Message = u.mask.Mask(e.Message)
-		return nil, e
+		err = fmt.Errorf("validate: %w", err)
+		return validation{unreadable: err, refusal: []appusecase.FieldError{{Field: "project", Code: appusecase.CodePathNotFound, Reason: u.mask.Mask(err.Error())}}}, nil
 	}
 	// The API's path is the one its file endpoint takes: the file's name inside the project.
 	pathOf := func(file string) string {
@@ -143,9 +161,9 @@ func (u *validateUseCase) validate(ctx context.Context, src *service.ProjectSour
 		}
 		return model.FeatureSource{Path: file, Project: src.Name}.DisplayPath()
 	}
-	result, names := u.features(ctx, src, sources, selection, pathOf)
+	result, names := u.features(ctx, sources, selection, pathOf)
 	if err := selection.Check(names); err != nil {
-		return nil, u.refusal(scenarioDetails(err))
+		return validation{refusal: u.masked(scenarioDetails(err))}, nil
 	}
 	for _, file := range u.projectFiles(src.Project) {
 		f := ValidateFeature{Path: u.mask.Mask(pathOf(file)), Selected: true, Problem: u.reportableProblems(u.projectFileProblems(src.Project, file))}
@@ -154,11 +172,11 @@ func (u *validateUseCase) validate(ctx context.Context, src *service.ProjectSour
 		}
 		result.Feature = append(result.Feature, f)
 	}
-	return result, nil
+	return validation{result: result}, nil
 }
 
 // Each feature file of sources, and each one's scenario names by file name for the selection's check.
-func (u *validateUseCase) features(ctx context.Context, src *service.ProjectSource, sources []model.FeatureSource, selection model.Selection, pathOf func(string) string) (*ValidateResult, map[string][]string) {
+func (u *validateUseCase) features(ctx context.Context, sources []model.FeatureSource, selection model.Selection, pathOf func(string) string) (*ValidateResult, map[string][]string) {
 	result := &ValidateResult{State: validationOK, Feature: make([]ValidateFeature, 0, len(sources))}
 	names := map[string][]string{}
 	for _, fs := range sources {
@@ -186,11 +204,11 @@ func (u *validateUseCase) features(ctx context.Context, src *service.ProjectSour
 }
 
 // Its reasons masked: an entry may quote a secret.
-func (u *validateUseCase) refusal(details []appusecase.FieldError) error {
+func (u *validateUseCase) masked(details []appusecase.FieldError) []appusecase.FieldError {
 	for i := range details {
 		details[i].Reason = u.mask.Mask(details[i].Reason)
 	}
-	return invalidRequest(validateRefused, details, nil)
+	return details
 }
 
 // A file that holds no scenario, as one that cannot be parsed, is selected when the selection names it.

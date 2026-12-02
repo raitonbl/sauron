@@ -32,18 +32,13 @@ func handle[R, O any](uc appusecase.UseCase[R, O], decode decoder[R], respond re
 	}
 }
 
-func respondJSON[O any](status int, eventID func(O) string) responder[O] {
-	return func(c *gin.Context, out O) error {
-		body, err := encode(out)
-		if err != nil {
-			return err
-		}
-		if eventID != nil {
-			setEventID(c, eventID(out))
-		}
-		c.Data(status, contentTypeJSON, body)
-		return nil
+func respondJSON[O any](c *gin.Context, out O) error {
+	body, err := encode(out)
+	if err != nil {
+		return err
 	}
+	c.Data(http.StatusOK, contentTypeJSON, body)
+	return nil
 }
 
 func respondNoContent[O any]() responder[O] {
@@ -96,6 +91,20 @@ func respondView[T, V any](view func(*gin.Context, T) V, eventID func(T) string)
 			setEventID(c, eventID(*out))
 		}
 		c.Data(http.StatusOK, contentTypeJSON, body)
+		return nil
+	}
+}
+
+// Answers 201 with the view and its Location.
+func respondCreated[T, V any](view func(*gin.Context, T) V, location func(V) string) responder[*T] {
+	return func(c *gin.Context, out *T) error {
+		v := view(c, *out)
+		body, err := encode(v)
+		if err != nil {
+			return err
+		}
+		c.Header("Location", location(v))
+		c.Data(http.StatusCreated, contentTypeJSON, body)
 		return nil
 	}
 }

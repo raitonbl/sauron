@@ -15,7 +15,6 @@ type runStateJSON struct {
 	StartDate, DrainDate, CompletionDate time.Time
 	Count                                ScenarioCount
 	Features                             []FeatureState
-	Groups                               []*GroupState
 	Scenarios                            []*ScenarioState
 }
 
@@ -31,16 +30,15 @@ func (s RunState) MarshalJSON() ([]byte, error) {
 	return json.Marshal(runStateJSON{
 		ID: s.ID, Name: s.Name, Path: s.Path,
 		State:     s.State,
-		Err:       errorText(s.Err),
+		Err:       ErrorText(s.Err),
 		StartDate: s.StartDate, DrainDate: s.DrainDate, CompletionDate: s.CompletionDate,
 		Count:     s.Count,
 		Features:  features,
-		Groups:    s.Groups,
 		Scenarios: s.scenarios,
 	})
 }
 
-// Rebuilds the indexes Apply finds scenarios, features and groups by.
+// Rebuilds the indexes Apply finds scenarios and features by.
 func (s *RunState) UnmarshalJSON(content []byte) error {
 	var v runStateJSON
 	if err := json.Unmarshal(content, &v); err != nil {
@@ -52,33 +50,15 @@ func (s *RunState) UnmarshalJSON(content []byte) error {
 		Err:       textError(v.Err),
 		StartDate: v.StartDate, DrainDate: v.DrainDate, CompletionDate: v.CompletionDate,
 		Count:     v.Count,
-		Groups:    v.Groups,
 		scenarios: v.Scenarios,
 	}
 	if s.State == "" {
 		return nil
 	}
-	s.featuresByID = make(map[string]*FeatureState, len(v.Features))
 	for i := range v.Features {
-		f := &v.Features[i]
-		s.Features = append(s.Features, f)
-		s.featuresByID[f.ID] = f
+		s.Features = append(s.Features, &v.Features[i])
 	}
-	s.scenariosByLocation = make(map[string]*ScenarioState, len(v.Scenarios))
-	s.scenariosByID = make(map[string]*ScenarioState, len(v.Scenarios))
-	for _, sc := range v.Scenarios {
-		if f := s.featuresByID[sc.FeatureID]; f != nil {
-			f.Scenarios = append(f.Scenarios, sc)
-		}
-		s.scenariosByLocation[sc.Pickle.Location()] = sc
-		if sc.Pickle.Pickle != nil {
-			s.scenariosByID[sc.Pickle.Id] = sc
-		}
-	}
-	s.groupsByName = make(map[string]*GroupState, len(v.Groups))
-	for _, g := range v.Groups {
-		s.groupsByName[g.Name] = g
-	}
+	s.index()
 	return nil
 }
 
@@ -92,7 +72,7 @@ type plainScenarioState ScenarioState
 func (s ScenarioState) MarshalJSON() ([]byte, error) {
 	s.Pickle.Source.Root = nil
 	//nolint:wrapcheck // called by encoding/json, which adds the context
-	return json.Marshal(scenarioStateJSON{plainScenarioState(s), errorText(s.Err)})
+	return json.Marshal(scenarioStateJSON{plainScenarioState(s), ErrorText(s.Err)})
 }
 
 func (s *ScenarioState) UnmarshalJSON(content []byte) error {
@@ -114,7 +94,7 @@ type plainStepState StepState
 
 func (s StepState) MarshalJSON() ([]byte, error) {
 	//nolint:wrapcheck // called by encoding/json, which adds the context
-	return json.Marshal(stepStateJSON{plainStepState(s), errorText(s.Err)})
+	return json.Marshal(stepStateJSON{plainStepState(s), ErrorText(s.Err)})
 }
 
 func (s *StepState) UnmarshalJSON(content []byte) error {
@@ -127,7 +107,7 @@ func (s *StepState) UnmarshalJSON(content []byte) error {
 	return nil
 }
 
-func errorText(err error) string {
+func ErrorText(err error) string {
 	if err == nil {
 		return ""
 	}

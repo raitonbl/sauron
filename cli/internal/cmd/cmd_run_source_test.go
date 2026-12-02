@@ -106,10 +106,12 @@ func TestNewRunCmdOpensTheSourceTheFlagsName(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
 	var gotURI, gotRef, gotSub string
-	c := newRunCmd(build, options{openGit: func(_ context.Context, _ config.Configuration, uri, ref, sub string) (*service.ProjectSource, error) {
-		gotURI, gotRef, gotSub = uri, ref, sub
-		return nil, errors.New("git: clone failed")
-	}})
+	c := newRunCmd(build, optionsWith(func(o *options) {
+		o.openGit = func(_ context.Context, _ config.Configuration, uri, ref, sub string) (*service.ProjectSource, error) {
+			gotURI, gotRef, gotSub = uri, ref, sub
+			return nil, errors.New("git: clone failed")
+		}
+	}))
 	c.SilenceUsage = true
 
 	// Act
@@ -125,10 +127,12 @@ func TestNewRunCmdRefusesTheSourceFlagsBeforeAnythingOpens(t *testing.T) {
 	// Arrange
 	w := newWorkspace(t)
 	opened := false
-	c := newRunCmd(build, options{openLocal: func(string, config.Configuration) (*service.ProjectSource, error) {
-		opened = true
-		return nil, errors.New("opened")
-	}})
+	c := newRunCmd(build, optionsWith(func(o *options) {
+		o.openLocal = func(string, config.Configuration) (*service.ProjectSource, error) {
+			opened = true
+			return nil, errors.New("opened")
+		}
+	}))
 	c.SilenceUsage = true
 
 	// Act

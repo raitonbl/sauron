@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
 // <dir>/.git/sauron.json: what makes a clone a Git project of Sauron's.
@@ -38,19 +40,7 @@ func WriteMarker(dir string, m Marker) error {
 	if err != nil {
 		return fmt.Errorf("git: marker: %w", err)
 	}
-	f, err := os.CreateTemp(filepath.Dir(markerPath(dir)), ".sauron.json.*")
-	if err != nil {
-		return fmt.Errorf("git: marker: %w", err)
-	}
-	_, err = f.Write(append(data, '\n'))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), markerPath(dir))
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
+	if err := pkgfs.WriteFileAtomic(markerPath(dir), append(data, '\n'), 0o600); err != nil {
 		return fmt.Errorf("git: marker: %w", err)
 	}
 	return nil

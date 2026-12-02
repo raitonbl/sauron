@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"io"
 
 	"github.com/spf13/cobra"
@@ -31,18 +30,7 @@ standard output when no path is given. A missing folder is not created.`,
 }
 
 func exportCommands(out io.Writer, root *cobra.Command, build config.BuildInfo, format, path string) error {
-	var b bytes.Buffer
-	if err := appusecase.EncodeDocument(&b, newCommandsDocument(root, build), format); err != nil {
-		return asFailure(err)
-	}
-	return asFailure(writeExport(out, "commands", b.Bytes(), path))
-}
-
-type commandsDocument struct {
-	APIVersion string         `json:"apiVersion" yaml:"apiVersion"`
-	Kind       string         `json:"kind"       yaml:"kind"`
-	Metadata   exportMetadata `json:"metadata"   yaml:"metadata"`
-	Spec       commandsSpec   `json:"spec"       yaml:"spec"`
+	return encodeExport(out, "commands", newCommandsDocument(root, build), format, path)
 }
 
 type commandsSpec struct {
@@ -67,8 +55,8 @@ type flagEntry struct {
 }
 
 // The root, then the commands its help lists, depth first, each one's children by name.
-func newCommandsDocument(root *cobra.Command, build config.BuildInfo) commandsDocument {
-	return commandsDocument{
+func newCommandsDocument(root *cobra.Command, build config.BuildInfo) exportDocument[commandsSpec] {
+	return exportDocument[commandsSpec]{
 		APIVersion: exportAPIVersion,
 		Kind:       "Commands",
 		Metadata:   newExportMetadata(build),

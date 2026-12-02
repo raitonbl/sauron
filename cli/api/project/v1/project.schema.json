@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raitonbl.github.io/sauron/api/project/v1alpha1/project.schema.json",
+  "$id": "https://raitonbl.github.io/sauron/api/project/v1/project.schema.json",
   "title": "Project",
   "description": "A project's index file, index.yaml or index.json: what the web app shows of the project, the parameters its scenarios use and its own placeholder types. A parameter it does not declare is a string with no default. What a schema cannot say is checked when the file is read: a type's name is no built-in placeholder, a $ref names a type of the project's or the configuration's types, the bounds leave a value, and the enum, the examples and the default are values of the type.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind"],
   "properties": {
-    "apiVersion": {"const": "sauron.raitonbl.github.io/v1alpha1"},
+    "apiVersion": {"const": "sauron.raitonbl.github.io/v1"},
     "kind": {"const": "Project"},
     "spec": {
       "type": "object",

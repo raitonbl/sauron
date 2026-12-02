@@ -33,7 +33,7 @@ var update = flag.Bool("update", false, "rewrite testdata/vocabulary.yaml and th
 
 const (
 	vocabularySamplePath = "testdata/vocabulary.yaml"
-	vocabularySchemaPath = "../../../api/vocabulary/v1alpha1/vocabulary.schema.json"
+	vocabularySchemaPath = "../../../api/vocabulary/v1/vocabulary.schema.json"
 )
 
 var testBuild = config.BuildInfo{Name: "sauron", Version: "1.0.0", Hash: "0123abc"}
@@ -323,9 +323,9 @@ func TestVocabularySchemaRefusesAnotherDocument(t *testing.T) {
 		document string
 		wantMsg  string
 	}{
-		{name: "another kind", wantMsg: "at '/kind': value must be 'Vocabulary'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]}}`},
-		{name: "an unknown key", wantMsg: "additional properties 'extra' not allowed", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]},"extra":1}`},
-		{name: "a sentence without a keyword", wantMsg: "at '/spec/sentences/0': missing property 'keyword'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1alpha1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[{"text":"a","description":"","example":"a","source":"core","parameters":[]}]}}`},
+		{name: "another kind", wantMsg: "at '/kind': value must be 'Vocabulary'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"Configuration","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]}}`},
+		{name: "an unknown key", wantMsg: "additional properties 'extra' not allowed", document: `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[]},"extra":1}`},
+		{name: "a sentence without a keyword", wantMsg: "at '/spec/sentences/0': missing property 'keyword'", document: `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"Vocabulary","metadata":{"cli":{"version":"","hash":""},"repository":"","engine":""},"spec":{"types":[],"dynamicValues":[],"sentences":[{"text":"a","description":"","example":"a","source":"core","parameters":[]}]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -378,9 +378,9 @@ func TestGetVocabularyUseCaseMatchesTheRESTSample(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	var out bytes.Buffer
-	require.NoError(t, got.Encode(&out, "json"))
-	v := jsontext.Value(out.Bytes())
+	out, err := got.Encode("json")
+	require.NoError(t, err)
+	v := jsontext.Value(out)
 	require.NoError(t, v.Indent(jsontext.WithIndent("  ")))
 	assertMatchesRESTSample(t, "vocabulary.json", append(v, '\n'))
 }

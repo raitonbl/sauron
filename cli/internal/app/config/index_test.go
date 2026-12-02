@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const indexHeader = "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Project\n"
+const indexHeader = "apiVersion: sauron.raitonbl.github.io/v1\nkind: Project\n"
 
 func TestReadIndex(t *testing.T) {
 	types := map[string]Type{"replicas": {Type: TypeInteger, Maximum: new(5.0), Description: "Pods."}}
@@ -37,7 +37,7 @@ func TestReadIndex(t *testing.T) {
 		{
 			name: "JSON, a $ref keeps its type's description",
 			file: "index.json",
-			data: `{"apiVersion": "sauron.raitonbl.github.io/v1alpha1", "kind": "Project", "spec": {"parameters": {"pods": {"$ref": "replicas"}}}}`,
+			data: `{"apiVersion": "sauron.raitonbl.github.io/v1", "kind": "Project", "spec": {"parameters": {"pods": {"$ref": "replicas"}}}}`,
 			want: Index{Parameters: map[string]Parameter{"pods": {Type: types["replicas"]}}},
 		},
 		{
@@ -56,7 +56,7 @@ func TestReadIndex(t *testing.T) {
 		{name: "no spec", file: "index.yaml", data: indexHeader, want: Index{}},
 		{name: "not YAML", file: "index.yaml", data: "spec: [unclosed", wantErr: "yaml: line 1: did not find expected ',' or ']'"},
 		{name: "two JSON values", file: "index.json", data: `{} {}`, wantErr: "more than one JSON value"},
-		{name: "another kind", file: "index.yaml", data: "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Parameters\n", wantErr: `kind "Parameters" is not Project`},
+		{name: "another kind", file: "index.yaml", data: "apiVersion: sauron.raitonbl.github.io/v1\nkind: Parameters\n", wantErr: `kind "Parameters" is not Project`},
 		{name: "an unknown member", file: "index.yaml", data: indexHeader + "spec:\n  owner: me\n", wantErr: "spec.owner is not name, description, tags, parameters or types"},
 		{name: "a member with no value", file: "index.yaml", data: indexHeader + "spec:\n  description:\n", wantErr: "description has no value"},
 		{
@@ -93,7 +93,7 @@ func TestReadIndex(t *testing.T) {
 		{
 			name:    "a JSON bound in plain decimal",
 			file:    "index.json",
-			data:    `{"apiVersion": "sauron.raitonbl.github.io/v1alpha1", "kind": "Project", "spec": {"parameters": {"n": {"type": "number", "maximum": 1000000, "default": 1000000.5}}}}`,
+			data:    `{"apiVersion": "sauron.raitonbl.github.io/v1", "kind": "Project", "spec": {"parameters": {"n": {"type": "number", "maximum": 1000000, "default": 1000000.5}}}}`,
 			wantErr: `parameter "n": default: 1000000.5: greater than 1000000`,
 		},
 		{name: "an empty definition", file: "index.yaml", data: indexHeader + "spec:\n  parameters:\n    pods: {}\n", wantErr: `parameter "pods": has no definition: a mapping of keywords`},
@@ -124,7 +124,7 @@ func TestReadIndexSyntaxError(t *testing.T) {
 }
 
 func TestReadValues(t *testing.T) {
-	header := "apiVersion: sauron.raitonbl.github.io/v1alpha1\nkind: Values\n"
+	header := "apiVersion: sauron.raitonbl.github.io/v1\nkind: Values\n"
 	tests := []struct {
 		name    string
 		file    string
@@ -141,7 +141,7 @@ func TestReadValues(t *testing.T) {
 		{
 			name: "JSON",
 			file: "values.json",
-			data: `{"apiVersion": "sauron.raitonbl.github.io/v1alpha1", "kind": "Values", "spec": {"env": "dev", "n": 1000000}}`,
+			data: `{"apiVersion": "sauron.raitonbl.github.io/v1", "kind": "Values", "spec": {"env": "dev", "n": 1000000}}`,
 			want: map[string]string{"env": "dev", "n": "1000000"},
 		},
 		{name: "no spec", file: "values.yaml", data: header, want: map[string]string{}},
@@ -182,7 +182,7 @@ func compileSchema(t *testing.T, path string) *jsonschema.Schema {
 // Every sample the reader takes follows the schema; each the schema refuses, the reader refuses too.
 func TestProjectSchema(t *testing.T) {
 	types := map[string]Type{"replicas": {Type: TypeInteger, Maximum: new(5.0)}}
-	header := `"apiVersion": "sauron.raitonbl.github.io/v1alpha1", "kind": "Project"`
+	header := `"apiVersion": "sauron.raitonbl.github.io/v1", "kind": "Project"`
 	tests := []struct {
 		name       string
 		document   string
@@ -204,7 +204,7 @@ func TestProjectSchema(t *testing.T) {
 				}
 			}}`,
 		},
-		{name: "another kind", document: `{"apiVersion": "sauron.raitonbl.github.io/v1alpha1", "kind": "Parameters"}`, wantSchema: "value must be 'Project'"},
+		{name: "another kind", document: `{"apiVersion": "sauron.raitonbl.github.io/v1", "kind": "Parameters"}`, wantSchema: "value must be 'Project'"},
 		{name: "a key beside the envelope", document: `{` + header + `, "metadata": {}}`, wantSchema: "additional properties 'metadata' not allowed"},
 		{name: "an unknown member", document: `{` + header + `, "spec": {"owner": "me"}}`, wantSchema: "additional properties 'owner' not allowed"},
 		{name: "a description that is no text", document: `{` + header + `, "spec": {"description": 3}}`, wantSchema: "got number, want string"},
@@ -216,7 +216,7 @@ func TestProjectSchema(t *testing.T) {
 		{name: "a type with a default", document: `{` + header + `, "spec": {"types": {"channel": {"type": "string", "default": "beta"}}}}`, wantSchema: "'oneOf' failed"},
 		{name: "a type with a $ref", document: `{` + header + `, "spec": {"types": {"channel": {"$ref": "replicas"}}}}`, wantSchema: "'oneOf' failed"},
 	}
-	schema := compileSchema(t, "../../../api/project/v1alpha1/project.schema.json")
+	schema := compileSchema(t, "../../../api/project/v1/project.schema.json")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
@@ -240,7 +240,7 @@ func TestProjectSchema(t *testing.T) {
 }
 
 func TestValuesSchema(t *testing.T) {
-	header := `"apiVersion": "sauron.raitonbl.github.io/v1alpha1", "kind": "Values"`
+	header := `"apiVersion": "sauron.raitonbl.github.io/v1", "kind": "Values"`
 	tests := []struct {
 		name       string
 		document   string
@@ -248,13 +248,13 @@ func TestValuesSchema(t *testing.T) {
 	}{
 		{name: "no spec", document: `{` + header + `}`},
 		{name: "a string, a number and a boolean", document: `{` + header + `, "spec": {"env": "dev", "pods": 2, "dry_run": false}}`},
-		{name: "another kind", document: `{"apiVersion": "sauron.raitonbl.github.io/v1alpha1", "kind": "Project"}`, wantSchema: "value must be 'Values'"},
+		{name: "another kind", document: `{"apiVersion": "sauron.raitonbl.github.io/v1", "kind": "Project"}`, wantSchema: "value must be 'Values'"},
 		{name: "a key beside the envelope", document: `{` + header + `, "metadata": {}}`, wantSchema: "additional properties 'metadata' not allowed"},
 		{name: "a name that is no parameter's", document: `{` + header + `, "spec": {"my-env": "dev"}}`, wantSchema: "does not match pattern"},
 		{name: "a list", document: `{` + header + `, "spec": {"env": ["dev"]}}`, wantSchema: "got array, want boolean or number or string"},
 		{name: "no value", document: `{` + header + `, "spec": {"env": null}}`, wantSchema: "got null, want boolean or number or string"},
 	}
-	schema := compileSchema(t, "../../../api/project/v1alpha1/values.schema.json")
+	schema := compileSchema(t, "../../../api/project/v1/values.schema.json")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
