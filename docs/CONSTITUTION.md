@@ -53,7 +53,7 @@ The rules of the documentation site under `docs/`, by pillar X of the root [CONS
 
 ## IDs
 
-- **IDs follow the release state of the root [CONSTITUTION](../CONSTITUTION.md#x-documentation-and-decision-traceability):** a removed acceptance criterion's later siblings are renumbered in place, with no gap, and every reference follows; an outdated record is rewritten in place. An ID never changes with the page its record sits on. Every ADR number, on the site or under `adr/`, is taken in `DECISIONS.md`: one sequence.
+- **IDs follow the release state of the root [CONSTITUTION](../CONSTITUTION.md#x-documentation-and-decision-traceability):** before the first release, a removed acceptance criterion's later siblings are renumbered in place, with no gap, and every reference follows, and an outdated record is rewritten in place; from it, an ID is never renumbered or reused and an outdated record is superseded. An ID never changes with the page its record sits on. Every ADR number, on the site or under `adr/`, is taken in `DECISIONS.md`: one sequence.
 - **IDs are flat** and follow the schemes in the [README](README.md#content); a requirement's area is a front matter field, so re-filing never renumbers.
 - **A record is a section of its page, its anchor is its ID in lower case, and its title is its heading** (`## <title> {#<id>}`). A feature is a record of Features: its heading is its title (`## Run a feature {#feat-01}`), its anchor is `#feat-nn`, and its section ends with the heading `### Acceptance {#feat-nn-acceptance}`, under which the templates list its acceptance criteria.
 - **An element is defined once,** in `[[extra.elements]]` of the view at its own level and as one procedure in `diagrams/model.puml`, with the same ID.

@@ -18,7 +18,7 @@ jobs:
   lint:
     runs-on: [Linux, X64]
     timeout-minutes: 15
-    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:5d3028927bef9225390f642db54121dc682fe73d0babfc8409e4d25413a9e912
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,12 +27,6 @@ jobs:
         with:
           name: plugin-sdk-lint
           go-sum: ${{ hashFiles('plugin-sdk/go.sum') }}
-      - id: tools
-        run: echo "golangci-lint=v$(make -s print-GOLANGCI_LINT_VERSION)" >> "$GITHUB_OUTPUT"
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: ${{ steps.tools.outputs.golangci-lint }}
-          install-only: true
       - run: make lint
       # go.mod and go.sum must already be tidy; -diff prints what tidy would change, without git.
       - run: go mod tidy -diff
@@ -40,7 +34,7 @@ jobs:
   test:
     runs-on: [Linux, X64]
     timeout-minutes: 15
-    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:5d3028927bef9225390f642db54121dc682fe73d0babfc8409e4d25413a9e912
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,7 +50,7 @@ jobs:
   proto:
     runs-on: [Linux, X64]
     timeout-minutes: 20
-    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:5d3028927bef9225390f642db54121dc682fe73d0babfc8409e4d25413a9e912
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -248,7 +248,7 @@ func TestToolkitContainers(t *testing.T) {
 				m.containers.On("Run", mock.Anything, appImage, []string{"--check"}).Return(result, nil).Once()
 			},
 			act: afterRunOf(func(ctx context.Context, tk *toolkit) (context.Context, error) {
-				return tk.ContainerIsRun(ctx, "app", appImage, []string{"--check"})
+				return tk.ContainerRunsToCompletion(ctx, "app", appImage, []string{"--check"})
 			}, func(ctx context.Context, tk *toolkit) error { return tk.ExitCodeShouldBe(ctx, 3) }),
 		},
 		{
@@ -257,7 +257,7 @@ func TestToolkitContainers(t *testing.T) {
 				m.containers.On("Run", mock.Anything, appImage, []string(nil)).Return(nil, errBoom).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				_, err := tk.ContainerIsRun(ctx, "app", appImage, nil)
+				_, err := tk.ContainerRunsToCompletion(ctx, "app", appImage, nil)
 				return err
 			},
 			wantErr: errBoom,
@@ -269,10 +269,10 @@ func TestToolkitContainers(t *testing.T) {
 				m.containers.On("Exec", mock.Anything, "db", []string{"pg_isready"}).Return(result, nil).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				if _, err := tk.ContainerIsStarted(ctx, "db", appImage); err != nil {
+				if _, err := tk.ContainerStartsInBackground(ctx, "db", appImage); err != nil {
 					return err
 				}
-				if _, err := tk.ContainerRuns(ctx, "db", []string{"pg_isready"}); err != nil {
+				if _, err := tk.CommandRunsInContainer(ctx, "db", []string{"pg_isready"}); err != nil {
 					return err
 				}
 				return tk.OutputShouldContain(ctx, "ready")
@@ -284,7 +284,7 @@ func TestToolkitContainers(t *testing.T) {
 				m.containers.On("Start", mock.Anything, "db", appImage).Return(errBoom).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				_, err := tk.ContainerIsStarted(ctx, "db", appImage)
+				_, err := tk.ContainerStartsInBackground(ctx, "db", appImage)
 				return err
 			},
 			wantErr: errBoom,
@@ -295,7 +295,7 @@ func TestToolkitContainers(t *testing.T) {
 				m.containers.On("Exec", mock.Anything, "db", []string{"pg_isready"}).Return(nil, errBoom).Once()
 			},
 			act: func(ctx context.Context, tk *toolkit) error {
-				_, err := tk.ContainerRuns(ctx, "db", []string{"pg_isready"})
+				_, err := tk.CommandRunsInContainer(ctx, "db", []string{"pg_isready"})
 				return err
 			},
 			wantErr: errBoom,

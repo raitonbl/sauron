@@ -6,7 +6,7 @@ import { decodeApiErrorBody } from "../api/decoders";
 import { ProjectFileViewer } from "./project-file-viewer";
 
 const text = await Bun.file(
-  `${import.meta.dir}/../../../cli/internal/console/web/rest/testdata/golden/project-file.txt`,
+  `${import.meta.dir}/../../../cli/internal/console/server/rest/testdata/golden/project-file.txt`,
 ).text();
 
 const failure = async (status: number, code: string): Promise<ApiError> =>

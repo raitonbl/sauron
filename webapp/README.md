@@ -1,6 +1,6 @@
 # Sauron web app
 
-The browser UI that `sauron` serves. It is a React app built by Bun into `cli/internal/console/web/app/static`, which the CLI embeds. Its rules are in [CONSTITUTION.md](CONSTITUTION.md).
+The browser UI that `sauron` serves. It is a React app built by Bun into `cli/internal/console/server/ui/static`, which the CLI embeds. Its rules are in [CONSTITUTION.md](CONSTITUTION.md).
 
 ## Layout
 
@@ -12,9 +12,9 @@ The browser UI that `sauron` serves. It is a React app built by Bun into `cli/in
 | `tests/` | `setup.ts` registers happy-dom for component tests; `bundle.test.ts` runs `scanBundle` over the built bundle |
 | `dev/` | the dev server: a proxy to a running `sauron`, or a fixture API |
 | `src/` | `index.html` (entry page), `main.tsx` (mount), `app.tsx` (route → page), `fonts.ts` (registers the fonts), `assets/` (the logo) |
-| `src/api/` | the API's types, decoders, `fetch` client, `openProject` (fetch, then validate at the commit) and event stream |
+| `src/api/` | the API's types, decoders, `fetch` client, `openProject` (fetch, then validate at the commit), the read of a project's feature files and event stream |
 | `src/state/`, `src/lib/` | pure functions: reducers, formatters, routing, grouping |
-| `src/hooks/` | the only code that touches `history`, `localStorage`, timers, the stream and the client |
+| `src/hooks/` | the only code that touches `history`, `localStorage`, timers and the stream, and that reads from the client as a page renders |
 | `src/components/`, `src/pages/` | function components that render what hooks hand them |
 | `src/styles/` | colour tokens for both themes, base styles, components, page layouts |
 
@@ -24,7 +24,7 @@ Three layers, each testable without the one above:
 
 1. `src/api` holds the API's types, the decoders that narrow `unknown` at the boundary, the `fetch` client and `watch`, which opens the event stream before the GET and drops the events the GET already holds.
 2. `src/state` and `src/lib` hold pure functions: the event reducers, formatters, the router, the theme choice and link checks.
-3. `src/pages` and `src/components` render what hooks hand them. `src/hooks` is the only code that touches `history`, `localStorage`, timers, `watch` and the client.
+3. `src/pages` and `src/components` render what hooks hand them. `src/hooks` is the only code that touches `history`, `localStorage`, timers and `watch`, and that reads from the client as a page renders; an event handler may call the client and hand the answer to state.
 
 `App` reads `GET /info` first and draws the loading page until it answers; then `AppShell` (header, navigation, theme toggle) draws the page of the current route.
 
@@ -73,7 +73,7 @@ Run them from the repo root (the root `Makefile` delegates to `webapp/Makefile`)
 
 ```sh
 make webapp/install    # bun install --frozen-lockfile
-make webapp/build      # the bundle into cli/internal/console/web/app/static, the licences, then tests/bundle.test.ts
+make webapp/build      # the bundle into cli/internal/console/server/ui/static, the licences, then tests/bundle.test.ts
 make webapp/lint       # src/api/openapi.ts up to date, tsc --noEmit, then biome ci
 make webapp/test       # bun test src dev scripts
 make webapp/dev        # the dev server, proxying /api to a running sauron
@@ -102,7 +102,7 @@ The server forwards every `/api` request to that sauron with the same method, pa
 make webapp/fixtures
 ```
 
-`dev/fixtures.ts` answers every `/api/v1` request from `cli/internal/console/web/rest/testdata/golden/`:
+`dev/fixtures.ts` answers every `/api/v1` request from `cli/internal/console/server/rest/testdata/golden/`:
 
 - Every GET answers its fixture with `X-Event-Id: 01JE0000000000000000000000`, which is below every event fixture's id. Lists honour `offset`, `limit`, `state` (executions and scenarios) and `featureId` (scenarios), and answer `X-Total-Count` (the items that match) and `X-Result-Count` (the items in the page).
 - `GET …/scenario/{sid}` answers `scenario-failed.json` when `sid` is that fixture's id, and `scenario.json` for any other id.
@@ -120,21 +120,21 @@ make webapp/fixtures
 make webapp/preview
 ```
 
-This builds the bundle, then serves `cli/internal/console/web/app/static` with the fixtures. A path that is no file answers `index.html`, as sauron does for client routes. Every answer carries `Content-Security-Policy: default-src 'self'`, so a font, script or style the policy would block fails here too.
+This builds the bundle, then serves `cli/internal/console/server/ui/static` with the fixtures. A path that is no file answers `index.html`, as sauron does for client routes. Every answer carries `Content-Security-Policy: default-src 'self'`, so a font, script or style the policy would block fails here too.
 
 ## The bundle
 
 `make webapp/build` runs:
 
 ```sh
-bun build ./src/index.html --production --public-path / --sourcemap=none --outdir ../cli/internal/console/web/app/static
+bun build ./src/index.html --production --public-path / --sourcemap=none --outdir ../cli/internal/console/server/ui/static
 ```
 
 - `--production` minifies and sets `NODE_ENV=production`; without it the bundle is React's development build.
 - `--public-path /` makes every asset URL absolute. The server answers `index.html` for client routes such as `/execution/<id>/…`, where a relative URL would not resolve.
 - `--sourcemap=none`: no source maps ship.
 
-Asset names carry a hash (`<name>-<hash>.<ext>`), so every file but `index.html` can be cached for ever. The build first empties `cli/internal/console/web/app/static` but keeps its `.gitkeep`.
+Asset names carry a hash (`<name>-<hash>.<ext>`), so every file but `index.html` can be cached for ever. The build first empties `cli/internal/console/server/ui/static` but keeps its `.gitkeep`.
 
 Fonts (Space Grotesk, Inter, JetBrains Mono; `latin` and `latin-ext`; woff2) are imported from `src/fonts.ts` and registered with the `FontFace` API. A CSS `@font-face url()` would be inlined by Bun as a `data:` URL, which the server's content security policy (`default-src 'self'`) blocks.
 
@@ -144,7 +144,7 @@ The licences of the runtime packages (the three font families, `react`, `react-d
 
 `src/api/openapi.ts` is generated from the web API's contract, `cli/api/web/v1/openapi.yaml`, by `bun run openapi` (openapi-typescript, which runs on TypeScript 5's compiler API through the `typescript5` alias, since TypeScript 7 has none); never edit it by hand. `make webapp/lint` fails when it is stale. `src/api/types.ts` gives its schemas the names the app uses; only the setting entry, whose value the contract leaves untyped, and the vocabulary document, which the contract takes from the vocabulary schema, stay written by hand. Every response passes a decoder of `src/api/decoders.ts` before the app reads it: a decoder narrows `unknown` into its type, drops keys the type does not name, and throws a `DecodeError` naming the path of a bad value (`execution.scenarioCount.PASSED: expected number`).
 
-The golden fixtures, one JSON body per shape, per event type and per error code, live in `cli/internal/console/web/rest/testdata/golden/`. `configuration.json` and `vocabulary.json` are written from the real use case output by the CLI's usecase tests (with `-update`); the rest are hand-written. `TestFixturesDecode` decodes every one and expects it back unchanged, so a key the types do not know fails it: it is the drift alarm between the server and the UI. `TestEveryFixtureIsCovered` fails when a fixture file has no row in its table.
+The golden fixtures, one JSON body per shape, per event type and per error code, live in `cli/internal/console/server/rest/testdata/golden/`. `configuration.json` and `vocabulary.json` are written from the real use case output by the CLI's usecase tests (with `-update`); the rest are hand-written. `TestFixturesDecode` decodes every one and expects it back unchanged, so a key the types do not know fails it: it is the drift alarm between the server and the UI. `TestEveryFixtureIsCovered` fails when a fixture file has no row in its table.
 
 ## CI
 

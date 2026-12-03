@@ -20,7 +20,7 @@ const maxErrorBytes = 8 << 10
 // Lock order: execution, then the API event bus's turn (inside publish).
 type execution struct {
 	mu sync.RWMutex
-	// Count and EventID are filled by currentSnapshot.
+	// Count and EventID are filled by snapshotLocked.
 	snapshot        model.ExecutionSnapshot
 	runState        model.RunState
 	runStarted      bool
@@ -55,20 +55,20 @@ func (e *execution) apply(ev model.Event) {
 		if e.snapshot.State != model.ExecutionStateCancelling {
 			e.snapshot.State = model.ExecutionStateRunning
 		}
-		e.publish(model.ExecutionChange{Kind: model.ExecutionStateChanged, Execution: e.currentSnapshot()})
+		e.publish(model.ExecutionChange{Kind: model.ExecutionStateChanged, Execution: e.snapshotLocked()})
 	}
 	if change.ScenarioStatesChanged {
 		for _, sc := range change.Scenarios {
-			e.publish(model.ExecutionChange{Kind: model.ScenarioStateChanged, Execution: e.currentSnapshot(), Run: &e.runState, Scenario: sc})
+			e.publish(model.ExecutionChange{Kind: model.ScenarioStateChanged, Execution: e.snapshotLocked(), Run: &e.runState, Scenario: sc})
 		}
 	}
 	if change.CountsChanged && !runStarted {
-		e.publish(model.ExecutionChange{Kind: model.ExecutionCountsChanged, Execution: e.currentSnapshot(), Run: &e.runState})
+		e.publish(model.ExecutionChange{Kind: model.ExecutionCountsChanged, Execution: e.snapshotLocked(), Run: &e.runState})
 	}
 	if (change.Step != nil || change.ActivityChanged) && len(change.Scenarios) > 0 {
 		e.publish(model.ExecutionChange{
 			Kind:            model.ScenarioAttributeChanged,
-			Execution:       e.currentSnapshot(),
+			Execution:       e.snapshotLocked(),
 			Scenario:        change.Scenarios[0],
 			Step:            change.Step,
 			ActivityChanged: change.ActivityChanged,
@@ -84,8 +84,8 @@ func (e *execution) cutError(err error) error {
 	return err
 }
 
-// The caller holds the lock. The snapshot is the caller's own copy.
-func (e *execution) currentSnapshot() model.ExecutionSnapshot {
+// The snapshot is the caller's own copy.
+func (e *execution) snapshotLocked() model.ExecutionSnapshot {
 	s := e.snapshot
 	s.Parameters = maps.Clone(s.Parameters)
 	s.Scenarios = slices.Clone(s.Scenarios)
@@ -99,14 +99,14 @@ func (e *execution) currentSnapshot() model.ExecutionSnapshot {
 func (e *execution) announceCreated() model.ExecutionSnapshot {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.publish(model.ExecutionChange{Kind: model.ExecutionCreated, Execution: e.currentSnapshot()})
-	return e.currentSnapshot()
+	e.publish(model.ExecutionChange{Kind: model.ExecutionCreated, Execution: e.snapshotLocked()})
+	return e.snapshotLocked()
 }
 
 func (e *execution) readSnapshot() model.ExecutionSnapshot {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	return e.currentSnapshot()
+	return e.snapshotLocked()
 }
 
 // Moves an unfinished execution to CANCELLING and cancels its run; a repeat changes nothing.
@@ -114,16 +114,16 @@ func (e *execution) requestCancel() (model.ExecutionSnapshot, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.snapshot.State.Finished() {
-		return e.currentSnapshot(), service.ErrExecutionAlreadyFinished
+		return e.snapshotLocked(), service.ErrExecutionAlreadyFinished
 	}
 	if e.cancelRequested {
-		return e.currentSnapshot(), nil
+		return e.snapshotLocked(), nil
 	}
 	e.cancelRequested = true
 	e.snapshot.State = model.ExecutionStateCancelling
 	e.cancel()
-	e.publish(model.ExecutionChange{Kind: model.ExecutionStateChanged, Execution: e.currentSnapshot()})
-	return e.currentSnapshot(), nil
+	e.publish(model.ExecutionChange{Kind: model.ExecutionStateChanged, Execution: e.snapshotLocked()})
+	return e.snapshotLocked(), nil
 }
 
 func (e *execution) requestDrain() {
@@ -154,7 +154,7 @@ func (e *execution) finish(err error) {
 	}
 	e.snapshot.CompletionDate = e.now().UTC()
 	e.err = err
-	e.publish(model.ExecutionChange{Kind: model.ExecutionStateChanged, Execution: e.currentSnapshot()})
+	e.publish(model.ExecutionChange{Kind: model.ExecutionStateChanged, Execution: e.snapshotLocked()})
 	close(e.done)
 }
 

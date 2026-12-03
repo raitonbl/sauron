@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Profiler, type ProfilerOnRenderCallback } from "react";
 import { FakeSource, golden, LOADED_AT, listed, preloadedClient, settle } from "../../tests/live";
 import type { ApiClient, Listed } from "../api/client";
 import { arr } from "../api/decode";
@@ -17,7 +18,10 @@ interface Opened {
 }
 
 // The first read answers the fixture's 12 lines; every later read finds nothing new.
-async function opened(name: string): Promise<Opened> {
+async function opened(
+  name: string,
+  onRender: ProfilerOnRenderCallback = () => {},
+): Promise<Opened> {
   const scenario = decodeScenario(await golden(name));
   const lines = arr(decodeLogEntry)(await golden("log.json"));
   const listLog = jest.fn<ListLog>(
@@ -30,7 +34,11 @@ async function opened(name: string): Promise<Opened> {
     getScenario: async () => ({ value: scenario, eventId: LOADED_AT }),
     listLog,
   });
-  render(<LogsPage client={client} executionId={EXECUTION_ID} scenarioId={scenario.id} />);
+  render(
+    <Profiler id="logs" onRender={onRender}>
+      <LogsPage client={client} executionId={EXECUTION_ID} scenarioId={scenario.id} />
+    </Profiler>,
+  );
   await act(settle);
   await act(settle);
   return { listLog, scenario };
@@ -74,6 +82,22 @@ describe("TestLogs", () => {
     expect(screen.getByText("Following new lines")).toBeDefined();
     expect(screen.getByRole("heading", { level: 1, name: "Logs" })).toBeDefined();
     expect(listLog).toHaveBeenLastCalledWith(EXECUTION_ID, scenario.id, 12, 1000);
+  });
+
+  test.each<[string]>([["following: no commit while no line arrives"]])("%s", async () => {
+    // Arrange
+    let commits = 0;
+    await opened("scenario.json", () => {
+      commits++;
+    });
+    const before = commits;
+    // Act
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+      await settle();
+    });
+    // Assert
+    expect(commits).toBe(before);
   });
 
   test.each<[string]>([["finished: one read and no following"]])("%s", async () => {

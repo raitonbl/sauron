@@ -67,7 +67,7 @@ export function LogView({
         {lines.length > 0 && (
           <ol className="log-lines">
             {lines.map((line, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: log lines only grow at the end.
+              // biome-ignore lint/suspicious/noArrayIndexKey: a line holds no state; a reused element is only redrawn.
               <li key={i} className="log-line">
                 <span className="log-time">
                   {line.time === undefined ? "" : timeOfDay(line.time)}

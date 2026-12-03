@@ -26,9 +26,8 @@ import (
 )
 
 const (
-	replaySize       = 4096
-	subscriberBuffer = 256
-	sweepInterval    = time.Hour
+	replaySize    = 4096
+	sweepInterval = time.Hour
 )
 
 type schedulerParams struct {
@@ -39,7 +38,7 @@ type schedulerParams struct {
 	// Runs each execution's run; it never queues, so the scheduler has no bound of its own.
 	AppPondPool pond.Pool `name:"appPondPool"`
 	Logger      *zap.Logger
-	// The server's only.
+	// Nil outside serve: only its graph keeps executions.
 	Store *store.Store `optional:"true"`
 }
 
@@ -194,6 +193,16 @@ func (s *scheduler) deleteFolder(project, id string) error {
 	return nil
 }
 
+// Frees the folders deleteFolder moved aside; it takes no lock, so it never holds up the scheduler.
+func (s *scheduler) purge() {
+	if s.store == nil {
+		return
+	}
+	if err := s.store.Purge(); err != nil {
+		s.logger.Warn("purge the deleted executions", zap.Error(err))
+	}
+}
+
 // Writes the execution's record as it now is.
 func (s *scheduler) save(e *execution) error {
 	if s.store == nil {
@@ -201,7 +210,7 @@ func (s *scheduler) save(e *execution) error {
 	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	if err := s.store.Save(store.Record{Execution: e.currentSnapshot(), Run: &e.runState}); err != nil {
+	if err := s.store.Save(store.Record{Execution: e.snapshotLocked(), Run: &e.runState}); err != nil {
 		return fmt.Errorf("scheduler: %w", err)
 	}
 	return nil
@@ -319,20 +328,26 @@ func (s *scheduler) Drain(id string) error {
 	return nil
 }
 
-// Deletes the execution's folder in the store first, so a failed delete leaves the execution listed and the delete can
-// be retried; a report directory the caller gave stays on disk.
+// Moves the execution's folder out of the store first, so a failed move leaves the execution listed and the delete
+// can be retried. The folder's bytes are purged after the unlock, before Remove returns; a failed purge is only logged
+// and the next one retries. A report directory the caller gave stays on disk.
 func (s *scheduler) Remove(id string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	e, ok := s.executions[id]
 	if !ok {
+		s.mu.Unlock()
 		return service.ErrExecutionNotFound
 	}
-	return s.remove(e)
+	err := s.removeLocked(e)
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	s.purge()
+	return nil
 }
 
-// The caller holds the lock.
-func (s *scheduler) remove(e *execution) error {
+func (s *scheduler) removeLocked(e *execution) error {
 	last := e.readSnapshot()
 	if !last.State.Finished() {
 		return service.ErrExecutionNotFinished
@@ -373,7 +388,7 @@ func (s *scheduler) View(id string, read func(model.ExecutionSnapshot, *model.Ru
 	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	read(e.currentSnapshot(), &e.runState)
+	read(e.snapshotLocked(), &e.runState)
 	return nil
 }
 
@@ -418,8 +433,10 @@ func (s *scheduler) Stop(ctx context.Context) error {
 	return nil
 }
 
+// Each subscription buffers as many events as the ring replays, so a burst such as a run's start never drops a client
+// before its reconnect could have recovered them.
 func (s *scheduler) Subscribe(from string, accept func(model.APIEvent) bool) *event.Subscription[model.APIEvent] {
-	opts := []event.SubscribeOption[model.APIEvent]{event.WithBuffer[model.APIEvent](subscriberBuffer)}
+	opts := []event.SubscribeOption[model.APIEvent]{event.WithBuffer[model.APIEvent](replaySize)}
 	if accept != nil {
 		opts = append(opts, event.WithFilter(accept))
 	}

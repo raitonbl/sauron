@@ -6,7 +6,7 @@ interface ScenarioSquaresProps {
   scenarios: readonly ScenarioSummary[];
   label: string;
   className?: string;
-  /** Set to make each square a link to its scenario. */
+  // Set to make each square a link to its scenario.
   executionId?: string;
 }
 
@@ -26,7 +26,12 @@ export function ScenarioSquares({
             {executionId === undefined ? (
               <span className="visually-hidden">{text}</span>
             ) : (
-              <Link to={{ page: "scenario", executionId, scenarioId: s.id }} className={square}>
+              // Out of the tab order: the feature link and its rows reach each scenario by keyboard.
+              <Link
+                to={{ page: "scenario", executionId, scenarioId: s.id }}
+                className={square}
+                tabIndex={-1}
+              >
                 <span className="visually-hidden">{text}</span>
               </Link>
             )}

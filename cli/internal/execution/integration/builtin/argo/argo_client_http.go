@@ -158,7 +158,8 @@ func (c *HTTPClient) stream(ctx context.Context, path string, q url.Values, each
 	}
 	defer func() { _ = res.Body.Close() }()
 	lines := bufio.NewScanner(res.Body)
-	lines.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	// A line is one JSON envelope and cannot be cut; the cap bounds the memory one line holds.
+	lines.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for lines.Scan() {
 		if len(bytes.TrimSpace(lines.Bytes())) == 0 {
 			continue

@@ -1,9 +1,12 @@
 import { isApiError } from "../api/client";
 import type { ExecutionCreate, ProjectParameter, Validation } from "../api/types";
 import { parameterValueError } from "../lib/parameter-schema";
+import { fieldErrorsOf } from "../lib/project";
 import {
+  fileCheck,
   reconcile,
   type Selection,
+  scenarioChecked,
   scopeProblems,
   selectEverything,
   selectionEntries,
@@ -43,6 +46,8 @@ export type WizardAction =
   | { type: "select-all"; on: boolean }
   | { type: "select-file"; path: string }
   | { type: "select-scenario"; path: string; name: string }
+  // Selects every scenario the filters show; a file shown whole is selected whole.
+  | { type: "select-shown"; shown: readonly { path: string; scenarios: readonly string[] }[] }
   | { type: "parameter"; name: string; value: string }
   | { type: "parameter-blur"; name: string }
   | { type: "concurrency"; value: number }
@@ -139,9 +144,7 @@ function errorsOf(error: unknown): Errors {
   if (detail.length === 0) {
     errors.form.push(message === undefined ? reason : `${reason}: ${message}`);
   }
-  for (const d of detail) {
-    errors.fields[d.field] = [...(errors.fields[d.field] ?? []), d.reason];
-  }
+  errors.fields = fieldErrorsOf(error);
   return errors;
 }
 
@@ -276,6 +279,31 @@ function featureOf(state: WizardState, path: string) {
   return state.validation?.feature?.find((f) => f.path === path);
 }
 
+function selectedShown(
+  state: WizardState,
+  shown: readonly { path: string; scenarios: readonly string[] }[],
+): WizardState {
+  let selection = state.selection;
+  for (const { path, scenarios } of shown) {
+    const f = featureOf(state, path);
+    if (f === undefined) {
+      continue;
+    }
+    if (scenarios.length === (f.scenario ?? []).length) {
+      if (fileCheck(selection, f) !== "all") {
+        selection = toggleFile(selection, f);
+      }
+      continue;
+    }
+    for (const name of scenarios) {
+      if (!scenarioChecked(selection, f, name)) {
+        selection = toggleScenario(selection, f, name);
+      }
+    }
+  }
+  return selection === state.selection ? state : selected(state, selection);
+}
+
 export function wizardReducer(state: WizardState, action: WizardAction): WizardState {
   switch (action.type) {
     case "name":
@@ -330,6 +358,8 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         ? state
         : selected(state, toggleScenario(state.selection, f, action.name));
     }
+    case "select-shown":
+      return state.busy ? state : selectedShown(state, action.shown);
     case "parameter":
       return {
         ...state,

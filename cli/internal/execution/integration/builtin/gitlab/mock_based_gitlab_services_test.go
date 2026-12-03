@@ -105,13 +105,6 @@ type MockBasedMergeRequestsService struct {
 	gl.MergeRequestsServiceInterface
 }
 
-func (m *MockBasedMergeRequestsService) ListMergeRequestPipelines(pid any, mergeRequest int64, options ...gl.RequestOptionFunc) ([]*gl.PipelineInfo, *gl.Response, error) {
-	args := m.Called(pid, mergeRequest, options)
-	v, _ := args.Get(0).([]*gl.PipelineInfo)
-	resp, _ := args.Get(1).(*gl.Response)
-	return v, resp, args.Error(2)
-}
-
 func (m *MockBasedMergeRequestsService) UpdateMergeRequest(pid any, mergeRequest int64, opt *gl.UpdateMergeRequestOptions, options ...gl.RequestOptionFunc) (*gl.MergeRequest, *gl.Response, error) {
 	args := m.Called(pid, mergeRequest, opt, options)
 	v, _ := args.Get(0).(*gl.MergeRequest)

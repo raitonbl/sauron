@@ -124,6 +124,7 @@ func TestConfigFlagsBindUsage(t *testing.T) {
 
 	// Assert
 	assert.Contains(t, set.Lookup("config").Usage, "SAURON_*")
+	assert.Contains(t, set.Lookup("config").Usage, "SAURON_HOME/configuration.yaml")
 	assert.Contains(t, set.Lookup("repository-token").Usage, "SAURON_REPOSITORY_TOKEN")
 	assert.Contains(t, set.Lookup("parameter").Usage, "SAURON_PARAMETER_<NAME>")
 }

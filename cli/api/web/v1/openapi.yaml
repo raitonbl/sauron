@@ -11,7 +11,7 @@ info:
     body is refused with `UNSUPPORTED_MEDIA_TYPE`, so another site cannot send one as a simple cross-origin request.
 
     A list is a JSON array. `offset` skips that many items and `limit` caps how many come back, all of them when it
-    is absent. `X-Total-Count` gives the number of items before paging and `X-Result-Count` the number returned.
+    is absent; a scenario's log is the exception, with a page of 1,000 lines by default and 10,000 at most. `X-Total-Count` gives the number of items before paging and `X-Result-Count` the number returned.
 
     A response that reflects the live state of the executions carries `X-Event-Id`, the last event it includes: a
     client that opens the event stream with that id as `Last-Event-ID` misses nothing and sees nothing twice.
@@ -734,7 +734,7 @@ paths:
       summary: A scenario's log lines, oldest first.
       parameters:
         - $ref: "#/components/parameters/offset"
-        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/logLimit"
       responses:
         "200":
           description: The log lines.
@@ -838,6 +838,15 @@ components:
       schema:
         type: integer
         minimum: 1
+    logLimit:
+      name: limit
+      in: query
+      description: How many lines to return at most; 1,000 when absent. A limit above 10,000 is refused.
+      schema:
+        type: integer
+        default: 1000
+        minimum: 1
+        maximum: 10000
     executionId:
       name: id
       in: path

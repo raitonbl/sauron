@@ -68,6 +68,7 @@ func TestGraphs(t *testing.T) {
 		{name: "validate", graph: newFxOption(), target: func() any { return new(validateUseCase) }, assertUntraced: assert.NoError},
 		{name: "vocabulary", graph: newFxOption(withPlugins(plugin.WithoutSettings())), target: func() any { return new(vocabularyUseCase) }, assertUntraced: assert.NoError},
 		{name: "server", graph: newFxOption(asServer(), withStepGroups(groups)), target: func() any { return new(serveDeps) }, assertUntraced: assert.NoError, wantGroups: true},
+		{name: "mcp", graph: newFxOption(asStdioServer(), withStepGroups(groups)), target: func() any { return new(mcpDeps) }, assertUntraced: assert.NoError, wantGroups: true},
 		{name: "execution", graph: execution.executionGraph("X"), opts: traced, target: func() any { return new(service.Runner) }, assertUntraced: needsTracing, wantGroups: true},
 	}
 	for _, tt := range tests {
@@ -94,6 +95,33 @@ func TestGraphs(t *testing.T) {
 			assert.NotNil(t, got.Encode)
 			assert.Equal(t, tt.wantGroups, got.Groups == groups, "the process's groups")
 		})
+	}
+}
+
+// sauron mcp keeps no execution, so its graph builds no store and no cleanup of kept executions, and no web server.
+func TestStdioServerGraph(t *testing.T) {
+	// Arrange
+	logger := &MockBasedLogger{}
+	logger.On("LogEvent", mock.Anything)
+
+	// Act
+	err := fx.New(app.NewFxOption(build, config.Configuration{Repository: repository}), newFxOption(asStdioServer(), withStepGroups(new(procgroup.Registry))),
+		fx.WithLogger(func() fxevent.Logger { return logger }), fx.Populate(new(mcpDeps))).Err()
+
+	// Assert
+	require.NoError(t, err)
+	var built []string
+	for _, call := range logger.Calls {
+		switch e := call.Arguments.Get(0).(type) {
+		case *fxevent.Run:
+			built = append(built, e.Name)
+		case *fxevent.Invoking:
+			built = append(built, e.FunctionName)
+		}
+	}
+	assert.True(t, slices.ContainsFunc(built, func(name string) bool { return strings.Contains(name, "mcp.newServer") }), "built: %v", built)
+	for _, part := range []string{"server.newHookedServer", "execution.newStore", "service.newHookedProjectService"} {
+		assert.False(t, slices.ContainsFunc(built, func(name string) bool { return strings.Contains(name, part) }), "%s was built: %v", part, built)
 	}
 }
 
@@ -862,7 +890,7 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 		return m
 	}
 	var executions service.ExecutionService
-	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository, Web: config.Web{ExecutionCache: config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: time.Hour}}}, fx.Options(
+	fxApp := fxtest.New(t, appGraph(config.Configuration{Home: t.TempDir(), Repository: repository, Web: config.Web{ExecutionCache: config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: time.Hour}}}, fx.Options(
 		newFxOption(asServer(), withStepGroups(new(procgroup.Registry))),
 		fx.Decorate(func(in struct {
 			fx.In
@@ -916,7 +944,7 @@ func TestServerGraphStopsThePluginsBeforeWaitingForTheRuns(t *testing.T) {
 	// Arrange
 	logger := &MockBasedLogger{}
 	logger.On("LogEvent", mock.Anything)
-	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(asServer(), withStepGroups(new(procgroup.Registry)))),
+	fxApp := fxtest.New(t, appGraph(config.Configuration{Home: t.TempDir(), Repository: repository}, newFxOption(asServer(), withStepGroups(new(procgroup.Registry)))),
 		fx.WithLogger(func() fxevent.Logger { return logger }), fx.Invoke(func(serveDeps) {}))
 	fxApp.RequireStart()
 

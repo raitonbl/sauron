@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path/filepath"
 	"strings"
 
@@ -32,7 +31,7 @@ type runSource struct {
 func (s *runSource) bind(flags *pflag.FlagSet) {
 	flags.StringVar(&s.kind, "type", sourceLocal, "what <path|uri> is: local (a folder or a .feature file) or git (a repository URI)")
 	flags.StringVar(&s.ref, "ref", "", "with --type git: the branch, tag or commit to run; the added project's ref when one is reused, else main")
-	flags.StringVar(&s.subPath, "path", "", "with --type git: the folder of the repository that holds the feature files, '/' separated")
+	flags.StringVar(&s.subPath, "sub-path", "", "with --type git: the folder of the repository that holds the feature files, '/' separated")
 	flags.StringArrayVar(&s.scenarios, "scenario", nil, "a <file>.feature, or <file>.feature:<name> for the scenarios of that name, repeatable; every scenario runs without it")
 }
 
@@ -48,14 +47,14 @@ func (s runSource) check(target string) error {
 			return errors.New("--ref takes --type git")
 		}
 		if s.subPath != "" {
-			return errors.New("--path takes --type git")
+			return errors.New("--sub-path takes --type git")
 		}
 	}
-	if strings.HasPrefix(s.ref, "-") {
-		return fmt.Errorf("--ref %q: must not start with -", s.ref)
+	if reasons := projectservice.RefProblems(s.ref); len(reasons) > 0 {
+		return fmt.Errorf("--ref %q: %s", s.ref, strings.Join(reasons, "; "))
 	}
-	if s.subPath != "" && !fs.ValidPath(s.subPath) {
-		return fmt.Errorf("--path %q: a relative path inside the repository", s.subPath)
+	if reasons := projectservice.SubPathProblems(s.subPath); len(reasons) > 0 {
+		return fmt.Errorf("--sub-path %q: %s", s.subPath, strings.Join(reasons, "; "))
 	}
 	if s.kind == sourceGit {
 		if err := checkURI(target); err != nil {
@@ -67,13 +66,14 @@ func (s runSource) check(target string) error {
 
 // The URI is never quoted when it holds credentials: nothing may echo them.
 func checkURI(uri string) error {
-	if strings.HasPrefix(uri, "-") {
-		return fmt.Errorf("<uri> %q: must not start with -", uri)
+	reasons := projectservice.URIProblems(uri)
+	switch {
+	case len(reasons) == 0:
+		return nil
+	case projectservice.HasUserinfo(uri):
+		return fmt.Errorf("<uri>: %s", strings.Join(reasons, "; "))
 	}
-	if projectservice.HasUserinfo(uri) {
-		return errors.New("<uri>: credentials go in git's credential helper, not in the URI")
-	}
-	return nil
+	return fmt.Errorf("<uri> %q: %s", uri, strings.Join(reasons, "; "))
 }
 
 func (s runSource) checkScenarios(target string) error {

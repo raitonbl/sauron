@@ -146,16 +146,16 @@ func (t *toolkit) ErrorOutputShouldNotMatch(_ context.Context, re *regexp.Regexp
 	return t.onErrorOutput(t.notMatches(re))
 }
 
-func (t *toolkit) ContainerIsRun(ctx context.Context, _, image string, args []string) (context.Context, error) {
+func (t *toolkit) ContainerRunsToCompletion(ctx context.Context, _, image string, args []string) (context.Context, error) {
 	res, err := t.containers.Run(ctx, image, args)
 	return t.recordCommandResult(ctx, res, err)
 }
 
-func (t *toolkit) ContainerIsStarted(ctx context.Context, alias, image string) (context.Context, error) {
+func (t *toolkit) ContainerStartsInBackground(ctx context.Context, alias, image string) (context.Context, error) {
 	return ctx, t.containers.Start(ctx, alias, image)
 }
 
-func (t *toolkit) ContainerRuns(ctx context.Context, alias string, args []string) (context.Context, error) {
+func (t *toolkit) CommandRunsInContainer(ctx context.Context, alias string, args []string) (context.Context, error) {
 	res, err := t.containers.Exec(ctx, alias, args)
 	return t.recordCommandResult(ctx, res, err)
 }

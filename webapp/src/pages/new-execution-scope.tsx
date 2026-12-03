@@ -1,6 +1,7 @@
 import { type JSX, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
-import type { Project, ValidationFeature } from "../api/types";
+import { readFeatureFiles } from "../api/open-project";
+import type { Project } from "../api/types";
 import { FilterInput } from "../components/filter-input";
 import { Icon } from "../components/icon";
 import { useResource } from "../hooks/use-resource";
@@ -167,7 +168,7 @@ function ScopeBody({
   // The files' text gives each scenario its tags and its lines.
   const texts = useResource(
     [project.name, state.commit ?? "", revision, ...features.map((f) => f.path)].join("\n"),
-    () => readAll(client, project.name, state.commit, features),
+    () => readFeatureFiles(client, project.name, state.commit, features),
   );
   const blocks = useMemo(() => {
     const out = new Map<string, readonly ScenarioBlock[]>();
@@ -211,25 +212,15 @@ function ScopeBody({
     });
   const toggleTag = (tag: string): void =>
     setTags((was) => (was.includes(tag) ? was.filter((t) => t !== tag) : [...was, tag]));
-  const selectShown = (): void => {
-    if (!filtering) {
-      dispatch({ type: "select-all", on: true });
-      return;
-    }
-    for (const { file, scenarios } of rows) {
-      if (scenarios.length === (file.scenario ?? []).length) {
-        if (fileCheck(selection, file) !== "all") {
-          dispatch({ type: "select-file", path: file.path });
-        }
-        continue;
-      }
-      for (const name of scenarios) {
-        if (!scenarioChecked(selection, file, name)) {
-          dispatch({ type: "select-scenario", path: file.path, name });
-        }
-      }
-    }
-  };
+  const selectShown = (): void =>
+    dispatch(
+      filtering
+        ? {
+            type: "select-shown",
+            shown: rows.map((r) => ({ path: r.file.path, scenarios: r.scenarios })),
+          }
+        : { type: "select-all", on: true },
+    );
   return (
     <>
       <div className="wizard-status" role="status">
@@ -455,24 +446,6 @@ function ScopeBody({
       />
     </>
   );
-}
-
-// Each feature file's text, by path; a file that does not read is left out.
-async function readAll(
-  client: ApiClient,
-  project: string,
-  commit: string | undefined,
-  features: readonly ValidationFeature[],
-): Promise<ReadonlyMap<string, string>> {
-  const read = await Promise.all(
-    features.map((f) =>
-      client.readProjectFile(project, f.path, commit).then(
-        (text): [string, string] | undefined => [f.path, text],
-        () => undefined,
-      ),
-    ),
-  );
-  return new Map(read.filter((r) => r !== undefined));
 }
 
 interface ScenarioReaderProps {

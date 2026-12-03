@@ -188,6 +188,7 @@ None.
 - **The binary embeds the bundle the web app's workflow built and scanned;** the Go job installs no Bun (review).
 - **GitHub Actions are pinned by SHA** (review).
 - **Container images are pinned by digest** (review).
+- **A release is a tag `v<version>` on `main`, `<version>` being `cli/package.json`'s,** published as `<version>-RELEASE` with the four binaries, their SBOMs and `SHA256SUMS`, after every module's checks, builds, scans and integration tests passed; a branch push runs only `ci.yaml`, such a tag only `release.yaml` (`make cli/release-check`, `make cli/release-assets`).
 - **Shared VS Code settings are versioned on purpose:** `.vscode/{settings,tasks,launch,extensions}.json` and `.vscode/*.code-snippets` are un-ignored. Everything else under `.vscode/`, and all of `.idea/`, is ignored (review).
 
 ### Recommended
@@ -200,7 +201,7 @@ None.
 
 ### Verification
 
-The Makefiles' `require` runs in every target that uses a pinned tool. `make cli/lint` and `make plugin-sdk/lint` run the linters, in the `lint` jobs of `cli.yaml` and `plugin-sdk.yaml`, which also check that `go.mod` and `go.sum` are tidy. `make cli/scan` runs in `cli.yaml`'s `scan` job, `make webapp/scan` in `webapp.yaml`'s. The workflows, the images and `.gitignore` are checked in review.
+The Makefiles' `require` runs in every target that uses a pinned tool. `make cli/lint` and `make plugin-sdk/lint` run the linters, in the `lint` jobs of `cli.yaml` and `plugin-sdk.yaml`, which also check that `go.mod` and `go.sum` are tidy. `make cli/scan` runs in `cli.yaml`'s `scan` job, `make webapp/scan` in `webapp.yaml`'s. `make cli/release-check` runs in `release.yaml`'s `guard` job, `make cli/release-assets` in its `publish` job. The workflows, the images and `.gitignore` are checked in review.
 
 ## X. Documentation and decision traceability
 
@@ -210,7 +211,8 @@ The site's own rules (writing, IDs, links, sources, records) are this pillar for
 
 - **A fact or a rule lives in exactly one file:** how to build and run a module in its README; how the system fits together in `ARCHITECTURE.md`, and how one module works inside in its README's Architecture section; why a decision was taken in the record `DECISIONS.md` indexes; a user-facing fact on its page of the site, which `docs/README.md` names; a rule in a CONSTITUTION, the root's when it concerns more than one module. When a change alters one, update that file and link it elsewhere; never copy it (review).
 - **A decision that [docs/CONSTITUTION.md, "ADR or not"](docs/CONSTITUTION.md#adr-or-not) calls for has a record** indexed in [DECISIONS.md](DECISIONS.md) (review).
-- **Nothing is released yet, so nothing is superseded:** an outdated record is rewritten in place, the plugin protocol's version stays 1 and the SDK's `1.0.0`, every document and API Sauron versions stays at `v1`, and requirement IDs are renumbered in place. The rules for after the first release are written with it (review).
+- **Before the first release, nothing is superseded:** until the first tag `v<version>` is published, an outdated record is rewritten in place, the plugin protocol's version stays 1 and the SDK's `1.0.0`, every document and API Sauron versions stays at `v1`, and requirement IDs are renumbered in place (review).
+- **From the first release, what was published stays:** an outdated record is superseded by a new one, which names it, and keeps its text with the status `superseded`; a requirement or acceptance criterion ID is never renumbered or reused, so a removed one leaves a gap; a breaking change to the plugin protocol is protocol version 2 and a new major version of the SDK, and to a document or API Sauron versions a new version beside the old one; `cli/package.json`'s version follows Semantic Versioning 2.0.0 (review; `check.py` R5 accepts the status).
 - **Commits follow Conventional Commits 1.0.0:** `<type>(<scope>): <subject>`, and a body that says why (no check).
 
 ### Recommended

@@ -11,7 +11,8 @@ type PendingBranch interface {
 	RequireBranchCreated() error
 }
 
-// The errors of a WorktreeHost carry the provider's prefix.
+// The errors of a WorktreeHost carry the provider's prefix, except Read's: the Worktree prefixes them with what it was
+// reading.
 type WorktreeHost interface {
 	RequireProject() error
 	BranchExists(ctx context.Context, name string) (bool, error)

@@ -1,11 +1,11 @@
 import type { ApiClient } from "./client";
-import type { Validation } from "./types";
+import type { Validation, ValidationFeature } from "./types";
 
 export interface OpenedProject {
   // The commit a Git project is pinned at; a local project has none.
   commit?: string;
   validation: Validation;
-  // When it was fetched.
+  // Date.now() when the fetch answered.
   fetchedAt: number;
 }
 
@@ -37,4 +37,22 @@ export function validate(
     ...(commit === undefined ? {} : { commit }),
     ...(scenario.length > 0 ? { scenario: [...scenario] } : {}),
   });
+}
+
+// Each feature file's text, by path; a file that does not read is left out.
+export async function readFeatureFiles(
+  client: ApiClient,
+  project: string,
+  commit: string | undefined,
+  features: readonly ValidationFeature[],
+): Promise<ReadonlyMap<string, string>> {
+  const read = await Promise.all(
+    features.map((f) =>
+      client.readProjectFile(project, f.path, commit).then(
+        (text): [string, string] | undefined => [f.path, text],
+        () => undefined,
+      ),
+    ),
+  );
+  return new Map(read.filter((r) => r !== undefined));
 }

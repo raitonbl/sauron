@@ -1,5 +1,6 @@
 import { type JSX, useState } from "react";
 import type { ApiClient } from "../api/client";
+import { stateOf } from "../api/stream";
 import type { ExecutionState } from "../api/types";
 import { Breadcrumb } from "../components/breadcrumb";
 import { Chip } from "../components/chip";
@@ -9,7 +10,7 @@ import { StateBadge } from "../components/state-badge";
 import { useExecution } from "../hooks/use-execution";
 import { useNow } from "../hooks/use-now";
 import { displayName, featureName } from "../lib/execution";
-import { clock, countsLabel, elapsed } from "../lib/format";
+import { countsLabel, elapsedClock } from "../lib/format";
 import { filterChips, filterScenarios, type ScenarioFilter } from "../lib/scenario";
 import { isFinished } from "../state/execution";
 import { ExecutionRemoved } from "./execution-removed";
@@ -28,7 +29,7 @@ const runs = (state: ExecutionState | undefined): boolean =>
 
 export function FeaturePage({ client, executionId, featureId }: FeaturePageProps): JSX.Element {
   const live = useExecution(client, executionId);
-  const view = "state" in live ? live.state : undefined;
+  const view = stateOf(live);
   const now = useNow(live.status === "live" && runs(view?.execution.state));
   const [filter, setFilter] = useState<ScenarioFilter>("ALL");
   const [query, setQuery] = useState("");
@@ -38,7 +39,7 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
   }
   if (view === undefined) {
     return (
-      <div className="home">
+      <div className="page">
         <ConnectionBanner live={live} />
       </div>
     );
@@ -49,9 +50,9 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
   }
   const scenarios = view.scenarios.filter((s) => s.featureId === feature.id);
   const rows = filterScenarios(scenarios, filter, query);
-  const took = elapsed(feature.startDate, feature.completionDate, now);
+  const took = elapsedClock(feature.startDate, feature.completionDate, now);
   return (
-    <div className="home">
+    <div className="page">
       <ConnectionBanner live={live} />
       <Breadcrumb
         items={[
@@ -74,7 +75,7 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
             className="squares-l"
           />
           <span className="muted">{countsLabel(feature.scenarioCount)}</span>
-          <span className="execution-clock">{took === undefined ? "" : clock(took, "ms")}</span>
+          <span className="execution-clock">{took}</span>
         </div>
       </section>
       <section className="live-section" aria-labelledby="feature-scenarios-title">

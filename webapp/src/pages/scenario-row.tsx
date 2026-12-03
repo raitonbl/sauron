@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import type { ScenarioSummary } from "../api/types";
 import { Link } from "../components/link";
 import { StateBadge } from "../components/state-badge";
-import { clock, elapsed } from "../lib/format";
+import { elapsedClock } from "../lib/format";
 import { visibleTags } from "../lib/scenario";
 import { ScenarioProgress } from "./scenario-progress";
 
@@ -14,7 +14,7 @@ interface ScenarioRowProps {
 
 export function ScenarioRow({ executionId, scenario, now }: ScenarioRowProps): JSX.Element {
   const { shown, more } = visibleTags(scenario.tag);
-  const took = elapsed(scenario.startDate, scenario.completionDate, now);
+  const took = elapsedClock(scenario.startDate, scenario.completionDate, now);
   return (
     <li className={`scenario-row scenario-row-${scenario.state.toLowerCase()}`}>
       <div className="scenario-row-main">
@@ -37,7 +37,7 @@ export function ScenarioRow({ executionId, scenario, now }: ScenarioRowProps): J
       </div>
       <div className="scenario-row-facts">
         <ScenarioProgress scenario={scenario} />
-        <span className="scenario-row-clock">{took === undefined ? "" : clock(took, "ms")}</span>
+        <span className="scenario-row-clock">{took}</span>
         <StateBadge state={scenario.state} />
       </div>
     </li>

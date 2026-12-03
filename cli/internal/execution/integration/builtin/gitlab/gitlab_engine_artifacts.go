@@ -31,17 +31,33 @@ func (e *CI) JobShouldHaveTheArtifacts(ctx context.Context, job string, paths []
 		var missing []error
 		for _, j := range jobs {
 			for _, p := range paths {
-				_, _, err := e.client.Jobs.DownloadSingleArtifactsFile(e.state.project.ID, j.ID, p, gl.WithContext(ctx))
-				switch {
-				case errors.Is(err, gl.ErrNotFound):
+				exists, err := e.artifactExists(ctx, j, p)
+				if err != nil {
+					return err
+				}
+				if !exists {
 					missing = append(missing, &step.MismatchError{Expected: fmt.Sprintf("artifact %q", p), Actual: "no such artifact", Err: fmt.Errorf("%w: job %s has no artifact %q", expect.ErrNotMet, j.Name, p)})
-				case err != nil:
-					return fmt.Errorf(providerName+": artifact %q of job %s: %w", p, j.Name, err)
 				}
 			}
 		}
 		return errors.Join(missing...)
 	})
+}
+
+// Reads the artifact to its end: client-go's Do discards a body it is given nowhere to put, so memory stays constant,
+// where DownloadSingleArtifactsFile buffers the whole file. A GET, since a HEAD may not survive an object-storage redirect.
+func (e *CI) artifactExists(ctx context.Context, j expect.Job, p string) (bool, error) {
+	req, err := e.client.NewRequest(http.MethodGet, fmt.Sprintf("projects/%d/jobs/%d/artifacts/%s", e.state.project.ID, j.ID, e.escapePath(p)), nil, []gl.RequestOptionFunc{gl.WithContext(ctx)})
+	if err == nil {
+		_, err = e.client.Do(req, nil)
+	}
+	switch {
+	case errors.Is(err, gl.ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf(providerName+": artifact %q of job %s: %w", p, j.Name, err)
+	}
+	return true, nil
 }
 
 func (*CI) WorkflowArtifact(context.Context, string) (service.Artifact, error) {

@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.yaml.in/yaml/v3"
@@ -14,6 +17,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	execservice "github.com/raitonbl/sauron/cli/internal/execution/service"
 	execmock "github.com/raitonbl/sauron/cli/internal/execution/service/mock"
+	"github.com/raitonbl/sauron/cli/internal/project/service/git"
 	gitmock "github.com/raitonbl/sauron/cli/internal/project/service/git/mock"
 )
 
@@ -104,4 +108,29 @@ type runsThen struct {
 func (r *runsThen) RemoveProject(project string, then func() error) error {
 	r.Called(project)
 	return then()
+}
+
+const (
+	commitA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	commitB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+var errGitFailed = fmt.Errorf("%w: fatal: repository not found", git.ErrGit)
+
+// A mock Run that writes files under the folder its argument at index names, as a clone or a checkout would.
+func writesUnder(t *testing.T, index int, files map[string]string) func(mock.Arguments) {
+	return func(args mock.Arguments) {
+		writeFiles(t, args.String(index), files)
+	}
+}
+
+func hiddenIn(dir string) any {
+	return mock.MatchedBy(func(path string) bool {
+		return filepath.Dir(path) == dir && strings.HasPrefix(filepath.Base(path), ".")
+	})
+}
+
+// Browse's two clone options, git.WithoutBlobs and git.WithoutMaintenance: a func value cannot be compared.
+func browseCloneOptions() any {
+	return mock.MatchedBy(func(opts []git.CloneOption) bool { return len(opts) == 2 })
 }

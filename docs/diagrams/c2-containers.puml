@@ -10,6 +10,7 @@ skinparam ranksep 60
 title Containers of Sauron, and the systems around it
 
 $ctx_operator()
+$ctx_agent()
 
 System_Boundary(sauron, "Sauron") {
   $ctr_cli()
@@ -26,6 +27,8 @@ $ctx_artifactory()
 Rel_D(ctx_operator, ctr_cli, "Runs")
 Rel(ctx_operator, ctr_webapp, "Uses in a browser")
 Rel(ctx_operator, ctr_report, "Reads")
+Rel(ctx_operator, ctx_agent, "Runs")
+Rel(ctx_agent, ctr_cli, "Calls the tools of", "MCP")
 Rel_R(ctr_cli, ctr_plugin, "Starts, calls", "gRPC")
 Rel(ctr_cli, ctr_webapp, "Serves on loopback", "HTTP")
 Rel(ctr_cli, ctr_report, "Writes")

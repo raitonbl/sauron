@@ -122,14 +122,8 @@ export interface SelectionQuery {
   scenario?: readonly string[];
 }
 
-function project(name: string, ...rest: string[]): string {
-  return [`${BASE}/project`, name, ...rest]
-    .map((s, i) => (i === 0 ? s : encodeURIComponent(s)))
-    .join("/");
-}
-
-function execution(id: string, ...rest: string[]): string {
-  return [`${BASE}/execution`, id, ...rest]
+function resourcePath(kind: "project" | "execution", id: string, ...rest: string[]): string {
+  return [`${BASE}/${kind}`, id, ...rest]
     .map((s, i) => (i === 0 ? s : encodeURIComponent(s)))
     .join("/");
 }
@@ -228,27 +222,33 @@ export function createApiClient(fetchFn: FetchFn = fetch): ApiClient {
       return response.text();
     },
     listProjects: () => list(`${BASE}/project`, decodeProjectItem),
-    getProject: (name) => get(project(name), decodeProject),
+    getProject: (name) => get(resourcePath("project", name), decodeProject),
     addProject: (body) =>
       get(`${BASE}/project`, decodeProject, { method: "POST", ...jsonBody(body) }),
     updateProject: (name, ref) =>
-      get(project(name), decodeProject, { method: "PATCH", ...jsonBody({ ref }) }),
+      get(resourcePath("project", name), decodeProject, { method: "PATCH", ...jsonBody({ ref }) }),
     removeProject: async (name) => {
-      await send(project(name), { method: "DELETE" });
+      await send(resourcePath("project", name), { method: "DELETE" });
     },
-    fetchProject: (name) => get(project(name, "fetch"), decodeFetchResult, { method: "POST" }),
+    fetchProject: (name) =>
+      get(resourcePath("project", name, "fetch"), decodeFetchResult, { method: "POST" }),
     listProjectParameters: (name, query = {}) =>
       list(
-        withQuery(project(name, "parameter"), { commit: query.commit, scenario: query.scenario }),
+        withQuery(resourcePath("project", name, "parameter"), {
+          commit: query.commit,
+          scenario: query.scenario,
+        }),
         decodeProjectParameter,
       ),
     listProjectTypes: (name, commit) =>
-      list(withQuery(project(name, "type"), { commit }), decodeProjectType),
+      list(withQuery(resourcePath("project", name, "type"), { commit }), decodeProjectType),
     saveProjectValues: async (name, values) => {
-      await send(project(name, "value"), { method: "PATCH", ...jsonBody(values) });
+      await send(resourcePath("project", name, "value"), { method: "PATCH", ...jsonBody(values) });
     },
     readProjectFile: async (name, path, commit) => {
-      const response = await send(withQuery(project(name, "file"), { path, commit }));
+      const response = await send(
+        withQuery(resourcePath("project", name, "file"), { path, commit }),
+      );
       return response.text();
     },
     browseRepository: (uri, ref) =>
@@ -265,28 +265,32 @@ export function createApiClient(fetchFn: FetchFn = fetch): ApiClient {
       ),
     createExecution: (body) =>
       get(`${BASE}/execution`, decodeExecution, { method: "POST", ...jsonBody(body) }),
-    getExecution: (id) => snapshot(execution(id), decodeExecution),
+    getExecution: (id) => snapshot(resourcePath("execution", id), decodeExecution),
     cancelExecution: (id) =>
-      get(execution(id), decodeExecution, {
+      get(resourcePath("execution", id), decodeExecution, {
         method: "PATCH",
         ...jsonBody({ state: "CANCELLING" }),
       }),
     deleteExecution: async (id) => {
-      await send(execution(id), { method: "DELETE" });
+      await send(resourcePath("execution", id), { method: "DELETE" });
     },
-    listFeatures: (id) => list(execution(id, "feature"), decodeFeature),
+    listFeatures: (id) => list(resourcePath("execution", id, "feature"), decodeFeature),
     listScenarios: (id, query = {}) =>
       list(
-        withQuery(execution(id, "scenario"), { featureId: query.featureId, state: query.state }),
+        withQuery(resourcePath("execution", id, "scenario"), {
+          featureId: query.featureId,
+          state: query.state,
+        }),
         decodeScenarioSummary,
       ),
     getScenario: (id, scenarioId) =>
-      snapshot(execution(id, "scenario", scenarioId), decodeScenario),
+      snapshot(resourcePath("execution", id, "scenario", scenarioId), decodeScenario),
     listLog: (id, scenarioId, offset, limit) =>
       list(
-        withQuery(execution(id, "scenario", scenarioId, "log"), { offset, limit }),
+        withQuery(resourcePath("execution", id, "scenario", scenarioId, "log"), { offset, limit }),
         decodeLogEntry,
       ),
-    getTrace: (id, scenarioId) => get(execution(id, "scenario", scenarioId, "trace"), decodeTrace),
+    getTrace: (id, scenarioId) =>
+      get(resourcePath("execution", id, "scenario", scenarioId, "trace"), decodeTrace),
   };
 }

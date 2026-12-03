@@ -15,7 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/console/web"
+	"github.com/raitonbl/sauron/cli/internal/console/server"
 	"github.com/raitonbl/sauron/cli/internal/execution/integration/runtime"
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	"github.com/raitonbl/sauron/cli/pkg/browser"
@@ -56,7 +56,7 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 	flags.bindRepository(c.Flags(), build)
 	flags.bindEngine(c.Flags())
 	c.AddCommand(
-		newRunCmd(build, o), newValidateCmd(build, o), newShowCmd(build), newExportCmd(build), newVersionCmd(build),
+		newRunCmd(build, o), newValidateCmd(build, o), newMCPCmd(build, o), newShowCmd(build), newExportCmd(build), newVersionCmd(build),
 	)
 	return c
 }
@@ -79,7 +79,7 @@ func serverConfig(build config.BuildInfo, f configFlags) (config.Configuration, 
 
 type serveDeps struct {
 	fx.In
-	Server     *web.Server
+	Server     *server.Server
 	Executions service.ExecutionService
 	Logger     *zap.Logger
 }

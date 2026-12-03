@@ -3,11 +3,19 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
+)
+
+// A log can hold millions of lines and a page is held in memory, so a page is never the whole file; the default is the
+// web app's page.
+const (
+	defaultLogLimit = 1000
+	maxLogLimit     = 10000
 )
 
 type ReadScenarioLogRequest struct {
@@ -35,11 +43,18 @@ func newReadScenarioLogUseCase(executions service.ExecutionService) appusecase.U
 }
 
 func (u *readScenarioLogUseCase) Execute(ctx context.Context, req ReadScenarioLogRequest) (*ReadScenarioLogResult, error) {
+	if req.Limit > maxLogLimit {
+		return nil, appusecase.InvalidRequest("the log cannot be read", []appusecase.FieldError{appusecase.InvalidField("limit", fmt.Sprintf("must be at most %d", maxLogLimit))})
+	}
+	limit := req.Limit
+	if limit <= 0 {
+		limit = defaultLogLimit
+	}
 	start := max(req.Offset, 0)
 	items := []LogEntry{}
 	total := 0
 	_, err := eachScenarioReportLine(ctx, u.executions, req.ExecutionID, req.ScenarioID, "logs.jsonl", func(line []byte) {
-		if total >= start && (req.Limit <= 0 || total < start+req.Limit) {
+		if total >= start && total < start+limit {
 			items = append(items, u.logEntryOf(line))
 		}
 		total++

@@ -15,11 +15,10 @@ import (
 	execmodel "github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/internal/project/model"
 	"github.com/raitonbl/sauron/cli/internal/project/service"
-	"github.com/raitonbl/sauron/cli/internal/project/service/git"
 	servicemock "github.com/raitonbl/sauron/cli/internal/project/service/mock"
 )
 
-var errGitFailed = fmt.Errorf("%w: fatal: could not read from https://git.example/s3cr3t", git.ErrGit)
+var errGitFailed = fmt.Errorf("%w: fatal: could not read from https://git.example/s3cr3t", service.ErrGit)
 
 func invalid(field, reason string) appusecase.FieldError {
 	return appusecase.FieldError{Field: field, Code: appusecase.CodeInvalidRequest, Reason: reason}

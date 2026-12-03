@@ -68,7 +68,7 @@ func (r runRecorder) Record(name string) {
 		if err != nil {
 			return err
 		}
-		if st, err := toStatus(w.Status.Phase, false); err == nil && st.IsFinal() {
+		if st, ok := phases[w.Status.Phase]; ok && st.IsFinal() {
 			return nil
 		}
 		return r.e.client.Stop(ctx, name)

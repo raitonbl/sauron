@@ -1,10 +1,11 @@
 import { type JSX, useEffect, useState } from "react";
-import { type ApiClient, isApiError } from "../api/client";
+import type { ApiClient } from "../api/client";
 import type { Project, ProjectParameter } from "../api/types";
 import { ErrorNotice } from "../components/error-notice";
 import { useResource } from "../hooks/use-resource";
 import { plural } from "../lib/format";
 import { parameterText } from "../lib/parameter-schema";
+import { fieldErrorsOf, valueChanges } from "../lib/project";
 
 interface ProjectParametersProps {
   client: ApiClient;
@@ -71,22 +72,9 @@ function SharedValues({ client, project, parameters, onSaved }: SharedValuesProp
   useEffect(() => {
     setDrafts(Object.fromEntries(parameters.map((p) => [p.name, saved(p)])));
   }, [parameters]);
-  const changes = Object.fromEntries(
-    parameters
-      .filter((p) => (drafts[p.name] ?? saved(p)).trim() !== saved(p))
-      .map((p) => {
-        const draft = (drafts[p.name] ?? "").trim();
-        return [p.name, draft === "" ? null : draft];
-      }),
-  );
+  const changes = valueChanges(parameters, drafts);
   const changed = Object.keys(changes).length > 0;
-  const fieldErrors = new Map(
-    isApiError(error)
-      ? (error.body.detail ?? [])
-          .filter((d) => d.field.startsWith("values."))
-          .map((d) => [d.field.slice("values.".length), d.reason])
-      : [],
-  );
+  const errors = fieldErrorsOf(error, "values.");
 
   const save = (): void => {
     setSaving(true);
@@ -122,7 +110,7 @@ function SharedValues({ client, project, parameters, onSaved }: SharedValuesProp
         <tbody>
           {parameters.map((p) => {
             const id = `shared-${p.name}`;
-            const reason = fieldErrors.get(p.name);
+            const reason = errors[p.name]?.at(-1);
             return (
               <tr key={p.name}>
                 <th scope="row" className="project-cell project-cell-name wizard-mono">
@@ -175,7 +163,7 @@ function SharedValues({ client, project, parameters, onSaved }: SharedValuesProp
           Discard changes
         </button>
       </div>
-      {error !== undefined && fieldErrors.size === 0 && <ErrorNotice error={error} />}
+      {error !== undefined && Object.keys(errors).length === 0 && <ErrorNotice error={error} />}
     </>
   );
 }

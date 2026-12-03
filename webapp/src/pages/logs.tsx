@@ -1,4 +1,4 @@
-import { type JSX, useState } from "react";
+import { type JSX, useMemo, useState } from "react";
 import type { ApiClient } from "../api/client";
 import { useLogTail } from "../hooks/use-log-tail";
 import { useScenario } from "../hooks/use-scenario";
@@ -17,6 +17,8 @@ export function LogsPage({ client, executionId, scenarioId }: LogsPageProps): JS
   const tail = useLogTail(client, executionId, scenarioId, live.following);
   const [level, setLevel] = useState<LogLevel | undefined>(undefined);
   const [query, setQuery] = useState("");
+  const chips = useMemo(() => levelChips(tail.lines), [tail.lines]);
+  const lines = useMemo(() => filterLog(tail.lines, level, query), [tail.lines, level, query]);
   return (
     <ScenarioFrame
       live={live}
@@ -25,14 +27,14 @@ export function LogsPage({ client, executionId, scenarioId }: LogsPageProps): JS
       render={(scenario) => (
         <LogView
           scenarioName={scenario.name}
-          chips={levelChips(tail.lines)}
+          chips={chips}
           level={level}
           onLevel={setLevel}
           query={query}
           onQuery={setQuery}
           following={live.following}
           held={tail.lines.length}
-          lines={filterLog(tail.lines, level, query)}
+          lines={lines}
         />
       )}
     />

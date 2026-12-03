@@ -140,10 +140,10 @@ The top bar shows Home and the collections in that order (Home, Getting started,
 
 | Collection | Its sidebar, in order |
 |---|---|
-| Concepts | Overview, Units of test, The language, Configuration, Plugins, Projects, Web app, Threat model, then the group Architecture (System context, Containers, and the groups Sauron CLI and Sauron plugin with their pages) |
-| Tasks | Run a project, Run scenarios in order, Find a scenario's outcome, Set a plugin's settings |
+| Concepts | Overview, Units of test, The language, Configuration, Plugins, Projects, Web app, AI agents, Threat model, then the group Architecture (System context, Containers, and the groups Sauron CLI and Sauron plugin with their pages) |
+| Tasks | Run a project, Run scenarios in order, Find a scenario's outcome, Set a plugin's settings, Connect an MCP client |
 | Tutorials | First run, Build a plugin |
-| Reference | Glossary, Commands, Configuration, Language, Vocabulary document, Report directory, Telemetry, Plugin SDK, Plugin contract |
+| Reference | Glossary, Commands, Configuration, Language, Vocabulary document, Report directory, Telemetry, Plugin SDK, Plugin contract, Permissions |
 | Specification | Features, then the groups Requirements (Functional requirements, Quality attributes, Constraints), Decisions (the system decisions, Sauron CLI) and Security (Threats, Controls, Known gaps, Reporting a vulnerability) |
 
 A record has no entry: it is a section of its page, and the on-page contents lists it by its title, its `###` headings beneath it. A page shows breadcrumbs and previous and next within its collection, across its sub-sections (the breadcrumbs of a page of a sub-section have three levels: Concepts, Architecture, the page); a section's page shows neither. The home page has no sidebar. `check.py` (R13) refuses a top-level directory that is not registered and linked once, and a registered collection with no directory.
@@ -176,7 +176,7 @@ content/
 ├── getting-started/     _index.md (a task page: build and check the binary, and per audience where to start)
 ├── concepts/            _index.md (cards); overview.md (the problem, what Sauron does, one run end to end),
 │                        units-of-test.md (one diagram: projects, feature files, groups), the-language.md,
-│                        configuration.md, plugins.md, projects.md, web-app.md, threat-model.md (assumptions and scope, the
+│                        configuration.md, plugins.md, projects.md, web-app.md, ai-agents.md (the MCP tools), threat-model.md (assumptions and scope, the
 │                        trust boundaries, every threat in one table);
 │                        architecture/ _index.md (cards), system-context.md (System context, C1), containers.md
 │                        (C2: the table of the operator and the foreign systems with the roles each provides, then
@@ -186,13 +186,13 @@ content/
 │                        architecture/sauron-plugin/ _index.md (the container page), its workflow (C3):
 │                        serving-a-plugin-call.md
 ├── tasks/               _index.md (cards); run-a-project.md, run-scenarios-in-order.md,
-│                        find-a-scenarios-outcome.md, set-a-plugins-settings.md
+│                        find-a-scenarios-outcome.md, set-a-plugins-settings.md, connect-an-mcp-client.md
 ├── tutorials/           _index.md (cards); first-run.md, build-a-plugin.md
 ├── reference/           _index.md (cards); glossary.md (its terms from data/glossary.toml), commands.md and
 │                        configuration.md (their generated parts from the binary, see Commands and
 │                        configuration), language.md (generated from the
 │                        vocabulary documents, see Vocabulary), vocabulary-document.md, report-directory.md,
-│                        telemetry.md, plugin-sdk.md, plugin-contract.md
+│                        telemetry.md, plugin-sdk.md, plugin-contract.md, permissions.md
 └── specification/       _index.md (cards); features.md (a record page: the features);
                          requirements/ _index.md (Requirements: every requirement in one table), then the record
                          pages: functional.md, quality-attributes.md, constraints.md;
@@ -227,6 +227,8 @@ The page that holds each user-facing fact ([CONSTITUTION.md](CONSTITUTION.md#whi
 | The `show vocabulary` and `export vocabulary` commands | [Commands](https://raitonbl.github.io/sauron/reference/commands/#the-vocabulary) | `content/reference/commands.md` |
 | Exit statuses | [Commands](https://raitonbl.github.io/sauron/reference/commands/#exit-status) | `content/reference/commands.md` |
 | The web app the root command serves | [Web app](https://raitonbl.github.io/sauron/concepts/web-app/) | `content/concepts/web-app.md` |
+| The MCP tools and how an AI agent reaches them | [AI agents](https://raitonbl.github.io/sauron/concepts/ai-agents/) | `content/concepts/ai-agents.md` |
+| How to connect an MCP client | [Connect an MCP client](https://raitonbl.github.io/sauron/tasks/connect-an-mcp-client/) | `content/tasks/connect-an-mcp-client.md` |
 | Units of test | [Units of test](https://raitonbl.github.io/sauron/concepts/units-of-test/) | `content/concepts/units-of-test.md` |
 | The language, with custom placeholders | [The language](https://raitonbl.github.io/sauron/reference/language/#the-language) | `content/reference/language.md` |
 | The sentences, placeholder types and dynamic values | [Language](https://raitonbl.github.io/sauron/reference/language/) | `content/reference/language.md`, generated from the vocabulary documents |
@@ -238,6 +240,7 @@ The page that holds each user-facing fact ([CONSTITUTION.md](CONSTITUTION.md#whi
 | What the SDK's packages offer a plugin author, describing a sentence, quoting | [Plugin SDK](https://raitonbl.github.io/sauron/reference/plugin-sdk/#packages) | `content/reference/plugin-sdk.md` |
 | A minimal plugin | [Build a plugin](https://raitonbl.github.io/sauron/tutorials/build-a-plugin/) | `content/tutorials/build-a-plugin.md` |
 | The plugin contract: settings schema, protocol, versioning and releases | [The plugin contract](https://raitonbl.github.io/sauron/reference/plugin-contract/#settings-schema) | `content/reference/plugin-contract.md` |
+| The permissions each credential needs | [Permissions](https://raitonbl.github.io/sauron/reference/permissions/) | `content/reference/permissions.md` |
 
 ## Front matter
 
@@ -396,4 +399,4 @@ Zola builds `content/reference/commands.md` and `content/reference/configuration
 
 1. Change pages, templates or views; render the diagrams after a `.puml` change and commit the SVGs with it.
 2. `make docs/serve` to read the result, drafts included; `make docs/check` before committing.
-3. CI: when `ci.yaml` calls `docs.yaml` is in the root README's [CI](../README.md#ci). Its jobs, `site` and `diagrams` in parallel: `site` (installs Zola in the Go container, then `make -C docs check build`, one Make call that compiles the CLI and generates the vocabulary and reference documents once for both, and on `main` uploads `docs/public` as the Pages artifact) and `diagrams` (in the pinned PlantUML image, `make docs/diagrams` with `PLANTUML` set to the image's own command, then `git status --porcelain docs/static/diagrams` must print nothing, so a stale or uncommitted SVG fails; an SVG with no `.puml` fails R9 of `check`). `.github/workflows/pages.yaml` deploys the artifact to the `github-pages` environment, on `main` only, one deployment at a time (concurrency group `pages`), which needs GitHub Pages enabled (see the top of this file): `ci.yaml` calls it after `docs.yaml` and the CLI's build, and `docs.yaml` calls it itself when run from the Actions tab with `deploy` ticked.
+3. CI: when `ci.yaml` calls `docs.yaml` is in the root README's [CI](../README.md#ci). Its jobs, `site` and `diagrams` in parallel: `site` (in the build image, which ships Zola, `make -C docs check build`, one Make call that compiles the CLI and generates the vocabulary and reference documents once for both, and on `main` uploads `docs/public` as the Pages artifact) and `diagrams` (in the pinned PlantUML image, `make docs/diagrams` with `PLANTUML` set to the image's own command, then `git status --porcelain docs/static/diagrams` must print nothing, so a stale or uncommitted SVG fails; an SVG with no `.puml` fails R9 of `check`). `.github/workflows/pages.yaml` deploys the artifact to the `github-pages` environment, on `main` only, one deployment at a time (concurrency group `pages`), which needs GitHub Pages enabled (see the top of this file): `ci.yaml` calls it after `docs.yaml` and the CLI's build, and `docs.yaml` calls it itself when run from the Actions tab with `deploy` ticked.

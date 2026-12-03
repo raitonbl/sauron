@@ -12,7 +12,6 @@ import (
 
 type RepositoryState interface {
 	SetGitRef(ref step.GitRef) error
-	// The message of the commit the scenario pushes.
 	CommitMessage() string
 	// The commit the scenario pushed, recorded before the Git ref that names it.
 	SetCommit(sha, url string) error
@@ -103,7 +102,7 @@ type Engine interface {
 type GitEngine interface {
 	Engine
 
-	// On the last Git event.
+	// A workflow appears on the last Git event before ctx is done.
 	WorkflowShouldBeTriggered(ctx context.Context) error
 	// No workflow appears on the last Git event before ctx is done.
 	NoWorkflowShouldBeTriggered(ctx context.Context) error
@@ -154,7 +153,6 @@ const (
 // scenario ends; its exit code is for the assertions, which fail when nothing has run yet.
 type Commands interface {
 	FileIsRun(ctx context.Context, file string, args []string) (context.Context, error)
-	// With java -jar.
 	JarIsRun(ctx context.Context, jar string, args []string) (context.Context, error)
 	ExitCodeShouldBe(ctx context.Context, code int) error
 	OutputShouldContain(ctx context.Context, text string) error
@@ -170,12 +168,9 @@ type Commands interface {
 // Each run pulls the image and passes none of the host's environment; every container
 // started is removed when the scenario ends.
 type Containers interface {
-	// To completion.
-	ContainerIsRun(ctx context.Context, alias, image string, args []string) (context.Context, error)
-	// In the background.
-	ContainerIsStarted(ctx context.Context, alias, image string) (context.Context, error)
-	// In a container the scenario started.
-	ContainerRuns(ctx context.Context, alias string, args []string) (context.Context, error)
+	ContainerRunsToCompletion(ctx context.Context, alias, image string, args []string) (context.Context, error)
+	ContainerStartsInBackground(ctx context.Context, alias, image string) (context.Context, error)
+	CommandRunsInContainer(ctx context.Context, alias string, args []string) (context.Context, error)
 }
 
 // Env of a Command is NAME=value pairs added to the host's allowlisted variables.

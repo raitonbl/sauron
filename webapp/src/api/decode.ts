@@ -29,6 +29,9 @@ export const bool: Decoder<boolean> = (value, path = ROOT) =>
 // For values the UI shows as they are (JSON Schemas, log fields).
 export const raw: Decoder<unknown> = (value) => value;
 
+// Keyed by the union, so the compiler rejects a missing or an unknown member, which a list would not.
+export const members = <T extends string>(set: Record<T, true>): T[] => Object.keys(set) as T[]; // the keys of set, typed by its parameter
+
 export function oneOf<T extends string>(...values: readonly T[]): Decoder<T> {
   const words: readonly string[] = values;
   return (value, path = ROOT) =>

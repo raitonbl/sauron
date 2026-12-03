@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { golden } from "../../tests/live";
+import { decodeScenario } from "../api/decoders";
 import type { Scenario, ScenarioState, ScenarioSummary, Step } from "../api/types";
 import {
   type Detail,
@@ -13,8 +15,11 @@ import {
   stepPosition,
   stepProgress,
   stepStatus,
+  stepSummary,
   visibleTags,
 } from "./scenario";
+
+const fixture = async (name: string): Promise<Scenario> => decodeScenario(await golden(name));
 
 function scenario(
   name: string,
@@ -271,5 +276,42 @@ describe("TestScenarioDetails", () => {
     const got = scenarioDetails(given, "gitlab");
     // Assert
     expect(got).toEqual(want);
+  });
+});
+
+describe("TestStepSummary", () => {
+  test.each<[string, (s: Scenario, f: Scenario) => Scenario, string]>([
+    [
+      "scenario.json: running",
+      (s) => s,
+      "Step 4 of 5 is running. This page updates as each step finishes.",
+    ],
+    // The fixture fails at its fourth step and skips the two after it.
+    ["scenario-failed.json", (_, f) => f, "Step 4 of 6 failed. The last 2 steps were skipped."],
+    [
+      "failed with one step skipped",
+      (_, f) => ({ ...f, step: f.step?.slice(0, 5) }),
+      "Step 4 of 6 failed. The last step was skipped.",
+    ],
+    [
+      "all passed",
+      (s) => ({ ...s, state: "PASSED", step: s.step?.map((x) => ({ ...x, state: "PASSED" })) }),
+      "All 5 steps passed.",
+    ],
+    [
+      "failed with no step failed",
+      (_, f) => ({ ...f, step: f.step?.map((x) => ({ ...x, state: "PASSED" })) }),
+      "Failed outside its steps.",
+    ],
+    ["pending", (s) => ({ ...s, state: "PENDING" }), "Pending."],
+    ["cancelled", (s) => ({ ...s, state: "CANCELLED" }), "Cancelled."],
+    ["skipped", (s) => ({ ...s, state: "SKIPPED" }), "Skipped."],
+  ])("%s", async (_, given, want) => {
+    // Arrange
+    const s = given(await fixture("scenario.json"), await fixture("scenario-failed.json"));
+    // Act
+    const got = stepSummary(s);
+    // Assert
+    expect(got).toBe(want);
   });
 });

@@ -9,7 +9,7 @@ audience = ["operator"]
 +++
 
 
-The operator writes the configuration file. How a value reaches a key, which keys each command needs and how a value's type is checked are in [Configuration](@/concepts/configuration.md).
+The operator writes the configuration file. It is the file `--config` names, else `configuration.yaml` or `configuration.json` in [home](#home). How a value reaches a key, which keys each command needs and how a value's type is checked are in [Configuration](@/concepts/configuration.md).
 
 ## Configuration {#configuration}
 
@@ -60,7 +60,7 @@ Every key the file can set, with its type, its default and the environment varia
 
 ## repository {#repository}
 
-Exactly one, with `kind` (`gitlab` or `github`), `url` and `token`; only `run` requires the token ([What a command needs](@/concepts/configuration.md#what-a-command-needs)).
+Exactly one, with `kind` (`gitlab` or `github`), `url` and `token`; only `run` requires the token ([What a command needs](@/concepts/configuration.md#what-a-command-needs)). What the token must be allowed to do: [Permissions](@/reference/permissions.md#github) for GitHub, [Permissions](@/reference/permissions.md#gitlab) for GitLab.
 
 - Overridden by `--repository-{kind,url,token}`.
 - GitLab with no `url` is gitlab.com.
@@ -77,7 +77,7 @@ Exactly one, with `kind` (`gitlab` or `github`), `url` and `token`; only `run` r
 
 Named. The scenarios of a command run on one engine: the one `--engine <name>` names (it must be configured), else the one marked `default: true` (any engine may, at most one), else the only engine configured. With none of these, `run` and `validate` fail (`config: invalid: engine: argo, gitlab-ci are configured and none is default: pass --engine or mark one default: true`, for two engines), and `show vocabulary` and `export vocabulary` fail with `vocabulary: the vocabulary depends on the engine; set --engine`. Each engine is either:
 - `$ref: repository`, the repository's own CI; or
-- `kind: argo-workflows`, with a required `url`, `namespace` and `refParameter` (the template parameter that receives the branch or commit SHA), and an optional `token`. The `url` carries no credentials, as the repository's (`engine "<name>": url: holds credentials: set token`, `engine "<name>": url: not a URL`, the URL never quoted); its scheme and host are not checked.
+- `kind: argo-workflows`, with a required `url`, `namespace` and `refParameter` (the template parameter that receives the branch or commit SHA), and an optional `token`. The `url` carries no credentials, as the repository's (`engine "<name>": url: holds credentials: set token`, `engine "<name>": url: not a URL`, the URL never quoted); its scheme and host are not checked; its RBAC: [Permissions](@/reference/permissions.md#argo-workflows).
 
 ## execution {#execution}
 
@@ -202,7 +202,7 @@ spec:
   - `connect_timeout` and `read_timeout` are stall timeouts of one attempt: the first bounds the connection, the second the idle time between two reads of the body. They are not a total deadline; the scenario's own timeout always wins. Sizes are written `512MiB`, `1GiB`.
 - **Servers:** a named URL prefix and the credential its requests carry.
   - A request matches a server when the scheme and host are equal and the path prefix ends on a `/` boundary; the longest prefix wins. With no match the request carries no credential.
-  - The `security.type` and the fields it requires: `basic` (`username`, `password`), `bearer` (`token`), `header` (`header`, `value`), `repository` (the repository's token sent as `Authorization: Bearer`; the repository must be GitLab or GitHub) and `netrc` (the login and password of the server's host, from `$NETRC` or else `~/.netrc`, read once when the run starts: a missing file or machine fails the start), and `maven` (`server`, the `<id>` of a `<server>` in `$MAVEN_SETTINGS` or else `~/.m2/settings.xml`, read once when the run starts, `${env.X}` expanded; a missing file or server, an unset variable or an encrypted `{…}` password fails the start, and the load requires `server`). The load checks the type, the repository and the `header` name; the secrets (`username`, `password`, `token`, `value`) are credentials, required only by `run` (see [What a command needs](@/concepts/configuration.md#what-a-command-needs)).
+  - The `security.type` and the fields it requires: `basic` (`username`, `password`), `bearer` (`token`), `header` (`header`, `value`), `repository` (the repository's token sent as `Authorization: Bearer`; the repository must be GitLab or GitHub; GitHub Packages refuse a fine-grained token: [Permissions](@/reference/permissions.md#registries)) and `netrc` (the login and password of the server's host, from `$NETRC` or else `~/.netrc`, read once when the run starts: a missing file or machine fails the start), and `maven` (`server`, the `<id>` of a `<server>` in `$MAVEN_SETTINGS` or else `~/.m2/settings.xml`, read once when the run starts, `${env.X}` expanded; a missing file or server, an unset variable or an encrypted `{…}` password fails the start, and the load requires `server`). The load checks the type, the repository and the `header` name; the secrets (`username`, `password`, `token`, `value`) are credentials, required only by `run` (see [What a command needs](@/concepts/configuration.md#what-a-command-needs)).
   - A URL with `user:pass@` is refused, here and in a step. Errors name the server, never the secret.
   - The credential is set on the request, so a redirect to another domain drops it.
   - A server must be declared in the file before the environment can fill its secret: `SAURON_HTTP_SERVERS_<NAME>_SECURITY_TOKEN` sets the `token` of a declared server, written or not; it does not create the server.
@@ -241,7 +241,7 @@ spec:
     - The registry is the `@scope:registry=` (Yarn: `npmScopes.<scope>.npmRegistryServer`), then `registry=`, else `registry.npmjs.org`. The credentials are the registry's `//host/path/:_authToken`, `_auth`, or `username` with `_password` (Yarn: `npmAuthToken`, `npmAuthIdent`), and `${ENV}` is expanded when the value is used (an unset variable is an error).
     - With several files, the first that sets a scope's registry, the default registry or a host's credential wins, each on its own. A debug log names the file that gave the registry (never the secret).
 - **`container.provider`** is the CLI containers run with, `docker` or `podman`; any other value fails the load. **`platform`** is the os/arch whose image config the labels are read from.
-- **Image credentials** are the host's: Docker's `config.json` and credential helpers, Podman's `auth.json`. `http.tls` and `http.proxy` apply; `http.servers` does not.
+- **Image credentials** are the host's: Docker's `config.json` and credential helpers, Podman's `auth.json`. `http.tls` and `http.proxy` apply; `http.servers` does not. What each registry's login needs: [Permissions](@/reference/permissions.md#registries).
 - **Maven passwords** that are encrypted (`{…}`) are refused with an error saying so; Maven profiles are not read.
 
 ## execution.commands {#execution-commands}
@@ -255,6 +255,7 @@ The programs and containers a scenario runs.
 Sauron's home is the one directory that holds its projects, its executions and its plugins. It is not a key of the file: `SAURON_HOME` sets it, `~/.sauron` when unset, and a leading `~` is expanded.
 - The path must then be absolute, or the start fails with `SAURON_HOME "<value>": not an absolute path or one under ~/`.
 - `<home>/projects/` holds every [project](@/concepts/projects.md), `<home>/executions/` the web app's executions with their reports, and `<home>/plugin/` the plugins' files.
+- `<home>/configuration.yaml`, else `<home>/configuration.json`, is the configuration file when `--config` is not given; with both, the YAML one is read. Unlike a project's index and values files, which must not exist as both, both here is not an error.
 - The web app shows it, read-only, on its configuration page.
 
 ## The project's files {#project-files}

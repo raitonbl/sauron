@@ -16,7 +16,7 @@ spec:
       flags:
         - name: config
           type: string
-          usage: configuration file (YAML); environment variables SAURON_* override it
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
@@ -189,7 +189,7 @@ spec:
       flags:
         - name: config
           type: string
-          usage: configuration file (YAML); environment variables SAURON_* override it
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
@@ -204,6 +204,37 @@ spec:
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
       inheritedFlags: []
+    - path: sauron mcp
+      synopsis: sauron mcp [flags]
+      short: Serve Sauron's tools to an AI agent over MCP on stdin and stdout
+      long: |-
+        Serve Sauron's tools to an AI agent over MCP on stdin and stdout.
+
+        Refuses to start while a Sauron server answers on the port, whose address the agent connects to instead. Ends when the agent closes stdin; the executions it started end with it and are not kept.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: port
+          type: int
+          default: "7878"
+          usage: the port of 127.0.0.1 the web app listens on, over web.port
+        - name: repository-kind
+          type: string
+          usage: repository kind (gitlab or github), over the configuration
+        - name: repository-token
+          type: string
+          usage: repository token, over the configuration; prefer SAURON_REPOSITORY_TOKEN, which stays out of shell history
+        - name: repository-url
+          type: string
+          usage: repository URL, over the configuration
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+      inheritedFlags: []
     - path: sauron run
       synopsis: sauron run [--type local|git] <path|uri> [<report-dir>] [flags]
       short: Run the scenarios of a feature file (.feature), of the feature files of a project (a folder) or of a Git repository, and write their report to <report-dir>, or to a new temporary folder without one
@@ -214,7 +245,7 @@ spec:
           usage: the most scenarios that run at once, at most the machine's logical CPUs
         - name: config
           type: string
-          usage: configuration file (YAML); environment variables SAURON_* override it
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
@@ -224,9 +255,6 @@ spec:
         - name: parameter
           type: stringArray
           usage: test parameter name=value, repeatable, read as {{ .Parameters.name }}; over SAURON_PARAMETER_<NAME>
-        - name: path
-          type: string
-          usage: 'with --type git: the folder of the repository that holds the feature files, ''/'' separated'
         - name: ref
           type: string
           usage: 'with --type git: the branch, tag or commit to run; the added project''s ref when one is reused, else main'
@@ -249,6 +277,9 @@ spec:
         - name: set
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: sub-path
+          type: string
+          usage: 'with --type git: the folder of the repository that holds the feature files, ''/'' separated'
         - name: type
           type: string
           default: local
@@ -265,7 +296,7 @@ spec:
       flags:
         - name: config
           type: string
-          usage: configuration file (YAML); environment variables SAURON_* override it
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
@@ -286,7 +317,7 @@ spec:
       flags:
         - name: config
           type: string
-          usage: configuration file (YAML); environment variables SAURON_* override it
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default

@@ -1,5 +1,5 @@
-import { type FormEvent, type JSX, useState } from "react";
-import { type ApiClient, isApiError } from "../api/client";
+import { type FormEvent, type JSX, useRef, useState } from "react";
+import type { ApiClient } from "../api/client";
 import type { RepositoryFolder, RepositoryTree } from "../api/types";
 import { Breadcrumb } from "../components/breadcrumb";
 import { ErrorNotice } from "../components/error-notice";
@@ -7,7 +7,7 @@ import { Icon } from "../components/icon";
 import { Link } from "../components/link";
 import { useRoute } from "../hooks/use-route";
 import { plural } from "../lib/format";
-import { folderLabel, projectFolders, tagsOf } from "../lib/project";
+import { fieldErrorsOf, folderLabel, projectFolders, tagsOf } from "../lib/project";
 import { NewExecutionField } from "./new-execution-field";
 
 interface AddProjectPageProps {
@@ -22,17 +22,6 @@ type Fetched =
 
 const MAIN = "main";
 
-// The refusals of the API that name a field, so each shows beside its input.
-function fieldErrors(error: unknown): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  if (isApiError(error)) {
-    for (const d of error.body.detail ?? []) {
-      out[d.field] = [...(out[d.field] ?? []), d.reason];
-    }
-  }
-  return out;
-}
-
 export function AddProjectPage({ client }: AddProjectPageProps): JSX.Element {
   const { navigate } = useRoute();
   const [uri, setUri] = useState("");
@@ -44,15 +33,24 @@ export function AddProjectPage({ client }: AddProjectPageProps): JSX.Element {
   const [tags, setTags] = useState("");
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<unknown>();
+  // Bumped on each Fetch and each edit of the URI or the Ref, so an answer for older input is dropped.
+  const request = useRef(0);
+
+  const edited = (): void => {
+    request.current++;
+    setFetched({ status: "idle" });
+    setFolder(undefined);
+  };
 
   const fetchRepository = (e: FormEvent): void => {
     e.preventDefault();
     const at = ref.trim() === "" ? MAIN : ref.trim();
+    const mine = ++request.current;
     setFetched({ status: "busy" });
     setFolder(undefined);
     client.browseRepository(uri.trim(), at).then(
-      (tree) => setFetched({ status: "ready", tree, ref: at }),
-      (error: unknown) => setFetched({ status: "failed", error }),
+      (tree) => mine === request.current && setFetched({ status: "ready", tree, ref: at }),
+      (error: unknown) => mine === request.current && setFetched({ status: "failed", error }),
     );
   };
 
@@ -91,7 +89,7 @@ export function AddProjectPage({ client }: AddProjectPageProps): JSX.Element {
   };
 
   const folders = fetched.status === "ready" ? projectFolders(fetched.tree) : [];
-  const errors = fieldErrors(addError);
+  const errors = fieldErrorsOf(addError);
   // A refusal with no field to show it beside is told as a notice.
   const unplaced = addError !== undefined && Object.keys(errors).length === 0;
   return (
@@ -117,7 +115,7 @@ export function AddProjectPage({ client }: AddProjectPageProps): JSX.Element {
             label="URI"
             required
             hint="Any address git accepts. Credentials come from this machine's git, never from here."
-            errors={fetched.status === "failed" ? fieldErrors(fetched.error).uri : undefined}
+            errors={fetched.status === "failed" ? fieldErrorsOf(fetched.error).uri : undefined}
             input={(props) => (
               <input
                 {...props}
@@ -128,8 +126,7 @@ export function AddProjectPage({ client }: AddProjectPageProps): JSX.Element {
                 value={uri}
                 onChange={(e) => {
                   setUri(e.target.value);
-                  setFetched({ status: "idle" });
-                  setFolder(undefined);
+                  edited();
                 }}
               />
             )}
@@ -146,8 +143,7 @@ export function AddProjectPage({ client }: AddProjectPageProps): JSX.Element {
                 value={ref}
                 onChange={(e) => {
                   setRef(e.target.value);
-                  setFetched({ status: "idle" });
-                  setFolder(undefined);
+                  edited();
                 }}
               />
             )}

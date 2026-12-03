@@ -13,7 +13,7 @@ export interface EventSourceLike {
 export type Live<S> =
   | { status: "loading" }
   | { status: "live"; state: S }
-  // The last known state while the stream is being reopened.
+  // The last known state while the stream or the GET is retried.
   | { status: "disconnected"; state: S }
   | { status: "failed"; error: unknown };
 
@@ -27,6 +27,9 @@ export interface WatchOptions<S> {
   open?: (url: string) => EventSourceLike;
   retryDelay?: number;
 }
+
+export const stateOf = <S>(live: Live<S>): S | undefined =>
+  "state" in live ? live.state : undefined;
 
 export function smallestEventId(...ids: ReadonlyArray<string | undefined>): string | undefined {
   let smallest: string | undefined;
@@ -88,12 +91,17 @@ export function watch<S>(options: WatchOptions<S>): () => void {
         if (stopped || mine !== generation) {
           return;
         }
-        publish({ status: "failed", error });
         if (error instanceof ApiError && error.status === 404) {
+          publish({ status: "failed", error });
           source?.close();
           source = undefined;
           return;
         }
+        publish(
+          current === undefined
+            ? { status: "failed", error }
+            : { status: "disconnected", state: current.state },
+        );
         schedule(reload);
       },
     );
@@ -119,6 +127,9 @@ export function watch<S>(options: WatchOptions<S>): () => void {
       return;
     }
     const state = apply(current.state, envelope);
+    if (state === current.state) {
+      return;
+    }
     current = { state };
     publish({ status: "live", state });
   };

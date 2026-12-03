@@ -1,7 +1,7 @@
 +++
 title = "Threat model"
 description = "Every threat to Sauron in one table: the trust boundary its flow crosses, its STRIDE category and how far the controls answer it."
-weight = 80
+weight = 90
 
 [extra]
 kind = "concept"
@@ -27,7 +27,7 @@ These are trusted:
 - **The container engine the host names** with `DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST` or `CONTAINER_CONNECTION`: it is the operator's choice.
 - **The registry a scenario names**, and the token service that registry's challenge names, with the host's image credential: {{ <ref id="THR-008" /> }}, an accepted gap.
 - **What is piped into a `sauron` command**, which holds no secret: {{ <ref id="THR-009" /> }}, an accepted gap.
-- **Every account and program on the computer that runs the web app**, which can use its API as the user who started it: {{ <ref id="THR-010" /> }}, an accepted gap.
+- **Every account and program on the computer that runs the web app, and every AI agent the user connects to it**, which can use its API and its tools as the user who started it: {{ <ref id="THR-010" /> }}, an accepted gap.
 
 Out of scope:
 
@@ -91,7 +91,7 @@ Threats: {{ <ref id="THR-005" /> }}, {{ <ref id="THR-006" /> }}, {{ <ref id="THR
 
 ### TB-5: the outputs {#tb-5}
 
-Outward: the report directory; on the error output, the log lines, a run's progress, a command's error and, when `OTEL_TRACES_EXPORTER` is `console`, the spans; on the standard output, `run`'s result, `validate`'s lines and the vocabulary document; the {{ <ref id="ctr.webapp" /> }}, which the CLI serves on the loopback interface to the address it prints, with no credential.
+Outward: the report directory; on the error output, the log lines, a run's progress, a command's error and, when `OTEL_TRACES_EXPORTER` is `console`, the spans; on the standard output, `run`'s result, `validate`'s lines and the vocabulary document; the {{ <ref id="ctr.webapp" /> }}, which the CLI serves on the loopback interface to the address it prints, with no credential; and Sauron's tools, at `/mcp` of the same listener and on the standard output of `sauron mcp`.
 
 Threats: {{ <ref id="THR-001" /> }}, {{ <ref id="THR-010" /> }}.
 

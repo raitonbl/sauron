@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Glob } from "bun";
-import { arr, type Decoder, obj, opt, rec, str } from "./decode";
+import { arr, type Decoder, num, obj, opt, rec, str } from "./decode";
 import {
   decodeApiErrorBody,
   decodeEntry,
   decodeEventEnvelope,
   decodeExecution,
-  decodeExecutionCreate,
   decodeFeature,
   decodeFetchResult,
   decodeInfo,
@@ -24,33 +23,16 @@ import {
   decodeValidation,
   decodeVocabulary,
 } from "./decoders";
-import { type AddProject, EVENT_TYPES, type ValidateRequest, type Validation } from "./types";
+import {
+  type AddProject,
+  ERROR_CODES,
+  EVENT_TYPES,
+  type ExecutionCreate,
+  type ValidateRequest,
+  type Validation,
+} from "./types";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
-
-const ERROR_CODES = [
-  "INVALID_REQUEST",
-  "INVALID_BODY",
-  "PATH_NOT_FOUND",
-  "INVALID_PROJECT",
-  "CONCURRENCY_ABOVE_LIMIT",
-  "INVALID_PARAMETER_NAME",
-  "ATTRIBUTE_NOT_PATCHABLE",
-  "INVALID_STATE_TRANSITION",
-  "UNSUPPORTED_MEDIA_TYPE",
-  "FORBIDDEN_ORIGIN",
-  "NOT_FOUND",
-  "FILE_TOO_LARGE",
-  "EXECUTION_NAME_TAKEN",
-  "PROJECT_NAME_TAKEN",
-  "PROJECT_RUNNING",
-  "COMMIT_CHANGED",
-  "GIT_FAILED",
-  "NOT_FINISHED",
-  "ALREADY_FINISHED",
-  "SHUTTING_DOWN",
-  "INTERNAL",
-];
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/server/rest/testdata/golden");
 
 const FIXTURES: [string, Decoder<unknown>][] = [
   ["info.json", decodeInfo],
@@ -83,7 +65,19 @@ const FIXTURES: [string, Decoder<unknown>][] = [
   ["project-update.json", obj<{ ref: string }>({ ref: str })],
   ["project-value-request.json", rec<string | null>((v) => (v === null ? null : str(v)))],
   ["repository-tree-request.json", obj<{ uri: string; ref: string }>({ uri: str, ref: str })],
-  ["execution-create.json", decodeExecutionCreate],
+  [
+    "execution-create.json",
+    obj<ExecutionCreate>({
+      name: str,
+      project: str,
+      commit: opt(str),
+      scenario: opt(arr(str)),
+      parameters: opt(rec(str)),
+      maximumConcurrency: opt(num),
+      tags: opt(arr(str)),
+      description: opt(str),
+    }),
+  ],
   ["execution.json", decodeExecution],
   ["execution-patch.json", obj<{ state: string }>({ state: str })],
   ["execution-cancelled.json", decodeExecution],

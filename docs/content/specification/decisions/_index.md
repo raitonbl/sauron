@@ -125,6 +125,13 @@ status = "accepted"
 date = "2026-12-02"
 requirements = ["REQ-F-020"]
 elements = ["ctr.webapp", "cmp.run.usecase"]
+
+[[extra.records]]
+id = "ADR-0032"
+status = "accepted"
+date = "2026-12-03"
+requirements = ["REQ-F-021", "NFR-SEC-006"]
+elements = ["ctx.agent", "ctr.cli", "ctr.webapp"]
 +++
 
 This page holds the system decisions. Each section below is one decision record: its status and date, its context, the decision, the alternatives considered and its consequences. The decisions that shape how the Sauron CLI works inside are on [the Sauron CLI decisions](@/specification/decisions/sauron-cli.md).
@@ -201,7 +208,7 @@ The configuration file declares its version and is decoded strictly, so a typo f
 
 ### Context
 
-The operator writes the configuration file. `sauron`, `run`, `validate` and the vocabulary commands each load the configuration once, before anything else starts, from that file (`--config`), the `SAURON_` environment variables and `--set`; `version` loads none.
+The operator writes the configuration file. `sauron`, `run`, `validate` and the vocabulary commands each load the configuration once, before anything else starts, from that file (`--config`, else `configuration.yaml` or `configuration.json` in Sauron's home), the `SAURON_` environment variables and `--set`; `version` loads none.
 
 Environment variables and `--set` values are text by nature, while the file is YAML, whose values have types of their own.
 
@@ -544,7 +551,7 @@ A run must be repeatable and match what was checked: the commit validated, the s
 - **The clone is the project's folder in the home.** A marker file in its `.git` folder holds the source (URI, ref, sub-path) and the description and tag overrides, and marks the clone as Sauron's. A folder with `.git` and no marker is a local project, never fetched or reset.
 - **Opening an execution fetches the ref** and hard-resets the clone to it. Validation, the scope offered for selection and the run all use that pinned commit, which the execution records with its parameter values.
 - **Each execution runs in its own git worktree** at its pinned commit, in its folder, removed with it, so a later fetch never changes a running execution's files.
-- **The command line runs Git projects too.** `sauron run` takes `--type local|git`, local by default, with `--ref` and `--path` for the sub-path. It runs in a worktree of the home's clone of that URI and sub-path when there is one, recording no execution, and otherwise in a temporary clone removed after the run. It never adds a project.
+- **The command line runs Git projects too.** `sauron run` takes `--type local|git`, local by default, with `--ref` and `--sub-path`. It runs in a worktree of the home's clone of that URI and sub-path when there is one, recording no execution, and otherwise in a temporary clone removed after the run. It never adds a project.
 - **A lock on the clone guards the fetch and the worktree's creation.**
 - **Any URI git accepts is passed as given,** with no scheme allowlist.
 
@@ -727,7 +734,7 @@ The build is pinned, static and scanned, and one check gates it:
 
 - **Pinned tools and actions.** golangci-lint is pinned to 2.14.0 and trivy to 0.76.2, and the targets that use them refuse another version. GitHub Actions are pinned by SHA and container images by digest.
 - **The web app is built once, upstream.** Its bundle is linted, tested, built and scanned first, and the binaries embed it without building it again.
-- **Static binaries.** Every binary is built with no cgo, for macOS and Linux on amd64 and arm64, cross-compiled in Debian containers on Linux.
+- **Static binaries.** Every binary is built with no cgo, for macOS and Linux on amd64 and arm64, cross-compiled in Ubuntu containers on Linux.
 - **Two SBOMs under one gate.** Each binary gets a CycloneDX SBOM made by trivy, and the packages the web app's bundle ships get a second one, read from the web app's lock file with its development packages left out. trivy scans both and fails on a known HIGH or CRITICAL vulnerability, fixed or not, and on an SBOM that lists nothing. An exception is an entry with the advisory's ID, a statement and an expiry at most 90 days away. No SBOM is merged or attested.
 - **One check gates the main branch.** It fails when any check it needs failed or was cancelled, and it is the only one the branch requires.
 - **A stamped version.** The build sets the binary's name, version and commit, which `sauron version` prints.
@@ -749,7 +756,7 @@ The build is pinned, static and scanned, and one check gates it:
 ### Consequences
 
 - There is one static binary for each of macOS and Linux on amd64 and arm64 ({{ <ref id="NFR-PRT-001.1" /> }}); a Linux binary runs on any distribution of its architecture.
-- The tests run on Linux, in Debian containers; the macOS binaries are built and scanned, never run by CI ({{ <ref id="NFR-PRT-001.2" /> }}), and only code that passed lint and the tests is built.
+- The tests run on Linux, in Ubuntu containers; the macOS binaries are built and scanned, never run by CI ({{ <ref id="NFR-PRT-001.2" /> }}), and only code that passed lint and the tests is built.
 - Each binary has its SBOM ({{ <ref id="NFR-SUP-001.1" /> }}): the Go modules compiled into it, read from the build information Go embeds. The SBOM is kept whether the scan passes or not.
 - A dependency with a known HIGH or CRITICAL vulnerability fails the build ({{ <ref id="NFR-SUP-001.2" /> }}), in a binary or in the web app's packages, unless an entry that has not expired excepts it.
 - Nothing merges into the main branch unless the gating check passes; that the branch requires only it is a repository setting, outside the source tree.
@@ -788,3 +795,43 @@ A project's values file holds the non-secret values that prefill every new execu
 - A value set in the web app is invisible to the repository and to another machine's clone of it.
 - A local project's values file may be created or rewritten by the web app; a JSON file is rewritten indented.
 - Nothing guards against two web apps on one home writing values at once, as for the rest of the home.
+
+## AI agents reach Sauron's operations as tools, on its local listener or through a command of their own {#adr-0032}
+
+An AI agent calls Sauron's operations as MCP tools, on the web app's loopback listener under the browser's rules or through `sauron mcp`, and waits for long work through bounded calls.
+
+### Context
+
+An operator can ask an AI agent to write feature files and run them. Without a tool interface, the agent sees Sauron only through the web API's OpenAPI document, which it must read and call by hand ({{ <ref id="ADR-0015" /> }}). The web app listens on loopback only, answers only to its own host names with its port, refuses another site's page and asks for no credential ({{ <ref id="NFR-SEC-006" /> }}, {{ <ref id="THR-010" /> }}). Executions run for minutes, and an agent's call to a tool is cut off by its client after a while. Projects live in Sauron's home; a Git project's clone is reset by a fetch ({{ <ref id="ADR-0011" /> }}, {{ <ref id="ADR-0012" /> }}).
+
+### Decision
+
+- **The web app's listener serves MCP at `/mcp`,** always, over Streamable HTTP with no session, behind the same checks as every other path: loopback only, the exact host name and port, the Origin, a JSON body. It asks for no credential, as the API does.
+- **The tools are the web API's operations an agent needs, and the vocabulary,** each the same operation the API calls, so a tool and its endpoint never differ. A tool's error is a tool result, masked as every output is ({{ <ref id="ADR-0024" /> }}).
+- **Long work is waited on, not polled:** a wait tool blocks until the execution's state changes, it ends, or a timeout of at most 50 seconds, and reports progress while it waits.
+- **`sauron mcp` serves the same tools on its standard input and output,** without the web app, running its executions itself and keeping none. It refuses to start while a Sauron server answers on the configured port, and names the address to use.
+- **Sauron writes no feature file.** The agent writes a local project's folder, or pushes a Git project from its own checkout and fetches it.
+- **A removal asks for no confirmation:** a server with no session cannot ask the user, so those tools are marked destructive, and a client may ask its user before calling them.
+
+[AI agents](@/concepts/ai-agents.md), [Connect an MCP client](@/tasks/connect-an-mcp-client.md), [Web app](@/concepts/web-app.md#how-it-is-reached) and [Commands](@/reference/commands.md#sauron-mcp) state the outcome.
+
+### Alternatives considered
+
+**A stdio command that maps each tool onto the REST API:** every tool is written twice, and it needs the server running.
+
+**A stdio command that bridges to the HTTP endpoint:** an extra hop, and it still needs the server.
+
+**No MCP, agents read the OpenAPI document:** less discoverable; every agent learns the API by hand.
+
+**Resource subscriptions with sessions:** stateful, adds concurrency, weak client support.
+
+**MCP Tasks:** too new, little client support.
+
+**One blocking call that runs an execution to its end:** clients cut a tool call off before an execution ends.
+
+### Consequences
+
+- Any account, program or AI agent on the computer can call the tools while Sauron runs, as with the API; {{ <ref id="THR-010" /> }} carries it.
+- A tool added to the web API is a decision to add it here too; the tool list is pinned by a test.
+- `sauron mcp` refuses to start while a server answers on the port; a server started afterwards runs alongside it, sharing the home's projects but no executions. Executions made through `sauron mcp` end with it.
+- Removing a project or an execution through an agent has no confirmation from Sauron, as [Known gaps](@/specification/security/known-gaps.md) lists.

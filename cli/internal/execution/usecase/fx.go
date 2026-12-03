@@ -16,6 +16,7 @@ func NewFxOption() fx.Option {
 		newDeleteExecutionUseCase,
 		newListExecutionsUseCase,
 		newGetExecutionUseCase,
+		newWaitExecutionUseCase,
 		newListFeaturesUseCase,
 		newListScenariosUseCase,
 		newGetScenarioUseCase,

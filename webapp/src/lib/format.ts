@@ -24,6 +24,16 @@ export function elapsed(
   return (end === undefined ? now : Date.parse(end)) - Date.parse(start);
 }
 
+// "" until it starts.
+export function elapsedClock(
+  start: string | undefined,
+  end: string | undefined,
+  now: number,
+): string {
+  const took = elapsed(start, end, now);
+  return took === undefined ? "" : clock(took, "ms");
+}
+
 export function span(ms: number): string {
   if (ms < 1000) {
     return `${Math.round(ms)} ms`;

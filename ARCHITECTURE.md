@@ -16,7 +16,7 @@ How the parts of the repository fit together. How one module works inside is in 
      │ runs the built binary (black box)
   integration-test
 
-  webapp ──builds into──► cli/internal/console/web/app/static ──go:embed──► cli
+  webapp ──builds into──► cli/internal/console/server/ui/static ──go:embed──► cli
 
   docs ──runs the built cli (sauron export vocabulary, commands, configuration)──► cli
 ```
@@ -44,8 +44,8 @@ cmd ──────────► execution ◄──── project
 - **`app`** is the core every command shares: the configuration (`app/config`), telemetry (`app/telemetry`), the one HTTP client, the secret mask, the pool tree and the base graph. It also holds the one use-case contract the adapters call (`app/usecase`). It imports no module.
 - **`execution`** parses, validates and runs scenarios and keeps the executions. Its layers, from the top: `usecase` (what the adapters call), `service` (the contracts, implemented by `service/discovery`, `service/runner` with its `report`, `service/scheduler` and `service/store`), `integration` (the sentences, the built-in providers and tools, and the plugins) and `model` (the data its services and use cases share). The scheduler runs each execution through the `service.Runner` contract, so it and the runner stay apart ([ADR-0029](DECISIONS.md)); the store keeps the web app's executions in Sauron's home, and only the scheduler uses it.
 - **`project`** holds the projects: the local folders and the Git clones of Sauron's home. Its layers are `usecase`, `service` (the project service and `service/git`, the host's `git`) and `model`. It depends on `execution`, never the reverse, and reaches it only through `execution/service`'s contracts: `execution` declares what it needs of a project, and `project` implements it.
-- **`console`** is the web app: the HTTP server (`console/web`, with the REST adapter `web/rest` and the embedded bundle `web/app`) and the use cases that join the other modules for the browser (`console/usecase`). It reaches the modules only through their services and use cases.
-- **`cmd`** is the only composition root: each module has one entry point, `NewFxOption`, which composes its own packages, and `cmd` composes the modules into a command's graph ([ADR-0017](DECISIONS.md)). `cmd` and `console/web/rest` are the two adapters of the use cases.
+- **`console`** is the web app: the HTTP server (`console/server`, with the REST adapter `server/rest`, the MCP adapter `server/mcp` and the embedded bundle `server/ui`) and the use cases that join the other modules for the browser (`console/usecase`). It reaches the modules only through their services and use cases.
+- **`cmd`** is the only composition root: each module has one entry point, `NewFxOption`, which composes its own packages, and `cmd` composes the modules into a command's graph ([ADR-0017](DECISIONS.md)). `cmd`, `console/server/rest` and `console/server/mcp` are the three adapters of the use cases.
 
 Inside each module a `model` imports no service or use case, a service calls no use case, and a module never reaches below another module's contracts; the rules and their linters are in [cli/CONSTITUTION.md, pillar V](cli/CONSTITUTION.md#v-architecture-and-dependency-management). The packages: [cli/README.md, Architecture](cli/README.md#architecture).
 
@@ -56,6 +56,7 @@ Inside each module a `model` imports no service or use case, a service calls no 
 - **One masking stage.** A run's events are masked once, before they reach its bus; every other output is masked by its graph's one mask ([ADR-0024](DECISIONS.md)). A plugin never receives Sauron's secrets ([ADR-0008](DECISIONS.md)).
 - **`sauron run`:** `cmd` opens the project through the project service (a folder, or a Git checkout in a temporary folder, from the home's clone when the project is added there), then the run use case schedules one execution on the command's scheduler and waits for it; the scheduler runs the plan on the graph's runner, and the run's final state decides the exit status. `sauron run` keeps no execution and adds no project to Sauron's home.
 - **The web server:** a create request goes through `rest` to the create use case, which checks it and schedules it; the scheduler runs it on a task of its own, through a runner that builds the execution its own graph; its events reach level 2, and the subscribe use case streams them to the browser as server-sent events. The store writes each execution under Sauron's home, so the history outlives the server, and the scheduler prunes it to the configured retention.
+- **AI agents:** an agent calls the same use cases as MCP tools, at `/mcp` of the running web server, behind the same security chain, or through `sauron mcp` on its standard input and output. `sauron mcp` builds the server's graph without the store, so its executions end with it, and it refuses while a Sauron server answers on the port. The wait tool blocks on the server's bus, bounded by a timeout.
 - **Projects in the web app:** the project use cases add a Git project (a clone under Sauron's home), fetch it, read its files and remove it; a removal goes through the execution service, which refuses it while one of the project's executions runs and deletes its executions with it.
 
 The site's sequences: [Running a project](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/running-a-project/).
@@ -83,7 +84,7 @@ The site's sequences: [Running a project](https://raitonbl.github.io/sauron/conc
 | Area | What it owns | Detail |
 | --- | --- | --- |
 | `cli/cmd`, `internal/app`, `internal/cmd` | The entry point, the signals, the base graph, the mask, telemetry, the pool tree; the commands and their graphs | [cli/README.md#entry-point-and-wiring](cli/README.md#entry-point-and-wiring) |
-| `internal/app/usecase`, `internal/*/usecase`, `internal/console/web` | The use cases, the HTTP server and its API | [cli/README.md#commands-and-use-cases](cli/README.md#commands-and-use-cases) |
+| `internal/app/usecase`, `internal/*/usecase`, `internal/console/server` | The use cases, the HTTP server, its API and its MCP tools | [cli/README.md#commands-and-use-cases](cli/README.md#commands-and-use-cases) |
 | `internal/execution/model`, `internal/execution/service` | The shared data types, the events and their fold; the contracts, discovery, the runner, the report, the scheduler, the store | [cli/README.md#service-layer-internalexecutionservice](cli/README.md#service-layer-internalexecutionservice) |
 | `internal/project` | The project service, the host's `git`, the project use cases | [cli/README.md#projects-internalproject](cli/README.md#projects-internalproject) |
 | `pkg/event` | The ordered in-memory bus | [cli/README.md#events-pkgevent](cli/README.md#events-pkgevent) |

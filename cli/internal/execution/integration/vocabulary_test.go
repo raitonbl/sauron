@@ -194,10 +194,10 @@ var sentenceCases = []sentenceCase{
 	{sentenceErrorOutputShouldNotContain, typeOfRuns, "ErrorOutputShouldNotContain", []any{"v1"}, nil},
 	{sentenceErrorOutputShouldMatch, typeOfRuns, "ErrorOutputShouldMatch", []any{regexp.MustCompile("v1")}, nil},
 	{sentenceErrorOutputShouldNotMatch, typeOfRuns, "ErrorOutputShouldNotMatch", []any{regexp.MustCompile("v1")}, nil},
-	{sentenceContainerIsRun, typeOfContainers, "ContainerIsRun", []any{"v1", "v2", []string(nil)}, nil},
-	{sentenceContainerIsRunWithArguments, typeOfContainers, "ContainerIsRun", []any{"v1", "v2", []string{"v3"}}, nil},
-	{sentenceContainerIsStarted, typeOfContainers, "ContainerIsStarted", []any{"v1", "v2"}, nil},
-	{sentenceContainerRuns, typeOfContainers, "ContainerRuns", []any{"v1", []string{"v2"}}, nil},
+	{sentenceContainerIsRun, typeOfContainers, "ContainerRunsToCompletion", []any{"v1", "v2", []string(nil)}, nil},
+	{sentenceContainerIsRunWithArguments, typeOfContainers, "ContainerRunsToCompletion", []any{"v1", "v2", []string{"v3"}}, nil},
+	{sentenceContainerIsStarted, typeOfContainers, "ContainerStartsInBackground", []any{"v1", "v2"}, nil},
+	{sentenceContainerRuns, typeOfContainers, "CommandRunsInContainer", []any{"v1", []string{"v2"}}, nil},
 }
 
 func urlSample(n int) string {

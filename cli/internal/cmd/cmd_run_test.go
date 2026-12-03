@@ -160,7 +160,7 @@ func TestNewRunCmdFlags(t *testing.T) {
 	c.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
 
 	// Assert
-	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "name", "refresh", "concurrency", "type", "ref", "path", "scenario"}, got)
+	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "name", "refresh", "concurrency", "type", "ref", "sub-path", "scenario"}, got)
 	assert.Equal(t, "1m0s", c.Flags().Lookup("refresh").DefValue)
 	assert.Equal(t, "1", c.Flags().Lookup("concurrency").DefValue)
 	assert.Equal(t, "local", c.Flags().Lookup("type").DefValue)

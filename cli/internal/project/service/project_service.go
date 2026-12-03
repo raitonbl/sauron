@@ -61,10 +61,11 @@ func (s *projectService) List(ctx context.Context) ([]model.Summary, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("project: list: %w", err)
 		}
-		if isHidden(entry.Name()) {
-			continue
+		e, err := s.listedEntry(projects, entry.Name())
+		var summary model.Summary
+		if err == nil {
+			summary, err = s.summary(projects, e)
 		}
-		summary, err := s.summary(projects, entry.Name())
 		switch {
 		case errors.Is(err, execservice.ErrProjectNotFound):
 		case err != nil:
@@ -83,7 +84,11 @@ func (s *projectService) Get(_ context.Context, name string) (model.Summary, err
 		return model.Summary{}, err
 	}
 	defer func() { _ = projects.Close() }()
-	return s.summary(projects, name)
+	e, err := s.entry(projects, name)
+	if err != nil {
+		return model.Summary{}, err
+	}
+	return s.summary(projects, e)
 }
 
 // The name is reserved by making its empty folder; the clone lands in a hidden sibling, gets its marker and replaces
@@ -224,7 +229,7 @@ func (s *projectService) Browse(ctx context.Context, uri, ref string) (model.Tre
 		return model.Tree{}, fmt.Errorf("project: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	if err := s.git.Clone(ctx, uri, dir); err != nil {
+	if err := s.git.Clone(ctx, uri, dir, git.WithoutBlobs(), git.WithoutMaintenance()); err != nil {
 		return model.Tree{}, err
 	}
 	commit, err := s.git.Fetch(ctx, dir, ref)
@@ -260,13 +265,21 @@ func (s *projectService) folders(ctx context.Context, dir, commit string, files 
 			indexes[folder] = append(indexes[folder], name)
 		}
 	}
-	all := make([]model.Folder, 0, len(byPath))
+	prefilled := map[string]*model.Folder{}
 	for p, f := range byPath {
 		f.Index = len(indexes[p]) > 0
 		// Two index files leave the prefill empty: neither is the project's.
 		if len(indexes[p]) == 1 {
-			s.prefill(ctx, dir, commit, path.Join(p, indexes[p][0]), f)
+			prefilled[path.Join(p, indexes[p][0])] = f
 		}
+	}
+	// Not fatal: Show fetches a missing blob itself, one round trip each.
+	_ = s.git.FetchBlobs(ctx, dir, commit, slices.Sorted(maps.Keys(prefilled)))
+	for file, f := range prefilled {
+		s.prefill(ctx, dir, commit, file, f)
+	}
+	all := make([]model.Folder, 0, len(byPath))
+	for _, f := range byPath {
 		all = append(all, *f)
 	}
 	slices.SortFunc(all, func(a, b model.Folder) int { return strings.Compare(a.Path, b.Path) })
@@ -485,11 +498,7 @@ func (s *projectService) describe(e entry, base *os.Root, release func() error) 
 	return execservice.NewProjectSource(p, content, release), nil
 }
 
-func (s *projectService) summary(projects *os.Root, name string) (model.Summary, error) {
-	e, err := s.entry(projects, name)
-	if err != nil {
-		return model.Summary{}, err
-	}
+func (s *projectService) summary(projects *os.Root, e entry) (model.Summary, error) {
 	src, err := s.sourceIn(projects, e)
 	if err != nil {
 		return model.Summary{}, err
@@ -505,11 +514,16 @@ func (s *projectService) summary(projects *os.Root, name string) (model.Summary,
 // A name that is not a project is execservice.ErrProjectNotFound: a path, a hidden folder, a file, a link out, a
 // folder with neither a marker nor an index.
 func (s *projectService) entry(projects *os.Root, name string) (entry, error) {
-	if !pkgfs.IsName(name) || isHidden(name) {
-		return entry{}, execservice.ErrProjectNotFound
-	}
 	// The exact entry: a case-insensitive filesystem opens "ALPHA" as alpha, which the scheduler and the store key apart.
 	if entries, _ := fs.ReadDir(projects.FS(), "."); !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == name }) {
+		return entry{}, execservice.ErrProjectNotFound
+	}
+	return s.listedEntry(projects, name)
+}
+
+// entry for a name read from the projects root's listing, which is already the exact on-disk name.
+func (s *projectService) listedEntry(projects *os.Root, name string) (entry, error) {
+	if !pkgfs.IsName(name) || isHidden(name) {
 		return entry{}, execservice.ErrProjectNotFound
 	}
 	dir, err := projects.OpenRoot(name)

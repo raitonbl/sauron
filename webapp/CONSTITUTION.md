@@ -39,7 +39,7 @@ The rules of `webapp/`, by the pillars of the root [CONSTITUTION](../CONSTITUTIO
 ### Mandatory
 
 - **Live state comes only through `watch`: the stream opens before the GET and events at or below the GET's `X-Event-Id` are dropped.** No page opens an `EventSource` or polls state (review).
-- **A component renders.** Fetching, timers, `history` and `localStorage` are in `src/hooks`; decisions are in `src/lib` and `src/state` (review).
+- **A component renders.** Fetching on render, timers, `history` and `localStorage` are in `src/hooks`; an event handler may call the client and hand the answer to state. Decisions are in `src/lib` and `src/state` (review).
 
 ### Verification
 
@@ -75,7 +75,7 @@ Review.
 - **Fonts are imported from TypeScript, never from CSS** (review).
 - **Dependencies are exact versions** (review).
 - **`bun.lock` is committed and matches `package.json`** (`make webapp/install`, `bun install --frozen-lockfile`, which fails on a stale lockfile; `webapp.yaml`'s lint, test and build jobs run it).
-- **A runtime dependency is added only with its licence copied into the bundle's `licenses/` (`cli/internal/console/web/app/static/licenses/`)** (`scripts/bundle-check.test.ts`, the licence list; review).
+- **A runtime dependency is added only with its licence copied into the bundle's `licenses/` (`cli/internal/console/server/ui/static/licenses/`)** (`scripts/bundle-check.test.ts`, the licence list; review).
 
 ### Verification
 

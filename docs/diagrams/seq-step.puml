@@ -26,7 +26,7 @@ else every value converts
   note right of cmp_int_providers: calls the API of the Git host or the engine\nwith the scenario's ctx, as it is
   opt the step changes the engine facts
     Rel(cmp_int_initializer, cmp_run_execution, "as soon as the State is written: report the facts, ScenarioEngineActivityChangedEvent")
-    Rel(cmp_run_execution, ctr_report, "rewrite the scenario's overview.yaml")
+    Rel(cmp_run_execution, ctr_report, "rewrite the scenario's scenario.yaml")
   end
   opt an expectation
     Rel(cmp_int_providers, cmp_int_lifecycle, "expect: wait until it holds or the ctx is done")

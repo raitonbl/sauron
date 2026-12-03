@@ -72,7 +72,7 @@ type listProjectParametersUseCaseParams struct {
 	Parser    service.FeatureParser
 	Discovery service.DiscoveryService
 	Mask      *config.SecretMask
-	// The server's.
+	// Nil outside the server graphs: only they compose the project module.
 	Resolver service.ProjectResolver `optional:"true"`
 }
 

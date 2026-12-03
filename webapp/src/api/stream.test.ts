@@ -4,11 +4,12 @@ import { ApiError } from "./client";
 import { decodeApiErrorBody } from "./decoders";
 import { type EventSourceLike, type Live, smallestEventId, watch } from "./stream";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/server/rest/testdata/golden");
 
 type State = string[];
 type Loaded = { state: State; eventId?: string };
 
+const NOOP = 99;
 const id = (n: number): string => `01JE00000000000000000000${String(n).padStart(2, "0")}`;
 
 class FakeSource implements EventSourceLike {
@@ -70,7 +71,8 @@ class Harness {
           this.calls.push("load");
           this.loads.push({ resolve, reject });
         }),
-      apply: (s, e) => [...s, e.eventId],
+      // The event NOOP is not this state's, so apply returns the same state.
+      apply: (s, e) => (e.eventId === id(NOOP) ? s : [...s, e.eventId]),
       onChange: (live) => this.changes.push(live),
       open: () => {
         this.calls.push("open");
@@ -202,6 +204,14 @@ describe("TestWatch", () => {
       assert: (h) => expect(h.changes.at(-1)).toEqual(live([id(4), id(5)])),
     },
     {
+      name: "an event that changes nothing publishes nothing",
+      act: async (h) => {
+        await h.resolve({ state: [], eventId: id(1) });
+        h.emit(NOOP);
+      },
+      assert: (h) => expect(h.changes).toEqual([loading, live([])]),
+    },
+    {
       name: "the stream is opened before the GET",
       act: async () => {},
       assert: (h) => expect(h.calls.indexOf("open")).toBeLessThan(h.calls.indexOf("load")),
@@ -305,6 +315,19 @@ describe("TestWatch", () => {
         expect(h.changes.at(-1)?.status).toBe("failed");
         expect(h.loadCount()).toBe(2);
         expect(h.source.closed).toBe(false);
+      },
+    },
+    {
+      name: "GET fails after live: disconnected with the last state, then retried",
+      act: async (h) => {
+        await h.resolve({ state: ["a"], eventId: id(1) });
+        h.reset(2);
+        await h.reject(await apiError(500));
+        jest.advanceTimersByTime(2000);
+      },
+      assert: (h) => {
+        expect(h.changes).toEqual([loading, live(["a"]), { status: "disconnected", state: ["a"] }]);
+        expect(h.loadCount()).toBe(3);
       },
     },
     {

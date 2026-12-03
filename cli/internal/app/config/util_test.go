@@ -34,10 +34,13 @@ func validConfiguration() Configuration {
 }
 
 // Empties the variables that name the host's files, so a machine that sets
-// one (a CI runner's XDG_CONFIG_HOME) does not change what Load resolves.
+// one (a CI runner's XDG_CONFIG_HOME) does not change what Load resolves, and points HOME and SAURON_HOME at
+// empty folders, so no test reads the developer's home or its configuration file.
 func clearHostEnv(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{"NETRC", "MAVEN_SETTINGS", "NPM_CONFIG_USERCONFIG", "XDG_CONFIG_HOME"} {
 		t.Setenv(name, "")
 	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SAURON_HOME", t.TempDir())
 }

@@ -70,7 +70,7 @@ func TestEventPayloadsMatchTheGoldenFixtures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.eventType, func(t *testing.T) {
 			// Arrange
-			golden, err := os.ReadFile(filepath.Join("..", "..", "console", "web", "rest", "testdata", "golden", "event", tt.eventType+".json"))
+			golden, err := os.ReadFile(filepath.Join("..", "..", "console", "server", "rest", "testdata", "golden", "event", tt.eventType+".json"))
 			require.NoError(t, err)
 			var env streamEnvelope
 			require.NoError(t, json.Unmarshal(golden, &env))
@@ -396,7 +396,7 @@ func TestEncodeExecutionChangeMatchesTheGoldenFixtures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.eventType, func(t *testing.T) {
 			// Arrange
-			golden, err := os.ReadFile(filepath.Join("..", "..", "console", "web", "rest", "testdata", "golden", "event", tt.eventType+".json"))
+			golden, err := os.ReadFile(filepath.Join("..", "..", "console", "server", "rest", "testdata", "golden", "event", tt.eventType+".json"))
 			require.NoError(t, err)
 			var env streamEnvelope
 			require.NoError(t, json.Unmarshal(golden, &env))

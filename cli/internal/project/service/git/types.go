@@ -7,9 +7,12 @@ import "context"
 // ErrGit and carry git's standard error, cut to 8 KiB. A commit argument must be a full commit id.
 type Client interface {
 	// git clone --no-checkout -- <uri> <dir>
-	Clone(ctx context.Context, uri, dir string) error
+	Clone(ctx context.Context, uri, dir string, opts ...CloneOption) error
 	// git fetch -- origin <ref>; the commit FETCH_HEAD names. A commit id as ref works where the server allows it.
 	Fetch(ctx context.Context, dir, ref string) (string, error)
+	// git fetch -- origin <oid>... of the blob at each path in commit, in one round trip, so a clone without blobs then
+	// reads them locally. FETCH_HEAD is left as it was.
+	FetchBlobs(ctx context.Context, dir, commit string, paths []string) error
 	// git reset --hard <commit>, git clean -ffdx, git worktree prune: the working tree is the commit, nothing else.
 	Reset(ctx context.Context, dir, commit string) error
 	Head(ctx context.Context, dir string) (string, error)
@@ -22,3 +25,5 @@ type Client interface {
 	// The bytes of the file at path in commit, as stored: git cat-file blob <commit>:<path>.
 	Show(ctx context.Context, dir, commit, path string) ([]byte, error)
 }
+
+type CloneOption func(*cloneOptions)

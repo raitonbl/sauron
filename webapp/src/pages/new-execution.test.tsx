@@ -250,6 +250,31 @@ describe("TestNewExecutionPage", () => {
     },
   );
 
+  test.each<{ name: string; kind: "git" | "local"; again: boolean }>([
+    { name: "Check on a Git project reads no file again", kind: "git", again: false },
+    { name: "Check on a local project reads every file again", kind: "local", again: true },
+  ])("$name", async ({ kind, again }) => {
+    // Arrange
+    let reads = 0;
+    const fake = fakeClient({
+      getProject: async () => ({ ...project, kind }),
+      readProjectFile: async () => {
+        reads++;
+        return "";
+      },
+    });
+    await renderPage(fake.client);
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+    const before = reads;
+
+    // Act
+    await click("Check again");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    // Assert
+    expect(reads).toBe(again ? before * 2 : before);
+  });
+
   test.each<[string]>([
     ["the whole run: name, scan, parameters, confirm, start with the commit and the selection"],
   ])("%s", async () => {

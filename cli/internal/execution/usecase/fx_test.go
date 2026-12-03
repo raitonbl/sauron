@@ -32,6 +32,7 @@ func TestNewFxOption(t *testing.T) {
 		Create     appusecase.UseCase[CreateExecutionRequest, *CreateExecutionResult]
 		List       appusecase.UseCase[ListExecutionsRequest, *ListExecutionsResult]
 		Get        appusecase.UseCase[GetExecutionRequest, *GetExecutionResult]
+		Wait       appusecase.UseCase[WaitExecutionRequest, *WaitExecutionResult]
 		Cancel     appusecase.UseCase[CancelExecutionRequest, *CancelExecutionResult]
 		Delete     appusecase.UseCase[DeleteExecutionRequest, *DeleteExecutionResult]
 		Features   appusecase.UseCase[ListFeaturesRequest, *ListFeaturesResult]

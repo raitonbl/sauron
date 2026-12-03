@@ -13,7 +13,7 @@ type ProjectService interface {
 	// execservice.ErrProjectNotFound when name is not a project.
 	Get(ctx context.Context, name string) (model.Summary, error)
 	// Clones req.URI into <home>/projects/<req.Name>, fetches and resets to req.Ref, checks req.SubPath is a folder
-	// of it, writes the marker. ErrNameTaken when the folder exists; git's error wrapped in git.ErrGit.
+	// of it, writes the marker. ErrNameTaken when the folder exists; git's error wrapped in ErrGit.
 	Add(ctx context.Context, req AddRequest) (model.Summary, error)
 	// Fetches ref, resets the clone to it, then records it in the marker; a failed fetch keeps the old ref.
 	// ErrNotGit for a local project.

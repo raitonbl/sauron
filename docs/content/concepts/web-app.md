@@ -21,6 +21,7 @@ Once the server listens, it opens that address in the default browser, unless `-
 
 - **Where it listens.** On the loopback interface only, on port 7878 unless [`--port`](@/reference/commands.md#sauron) or [`web.port`](@/reference/configuration.md#web) names another, from 1 to 65535; the flag wins over the key. When another program uses the port, the web app fails to start and never tries another.
 - **Who may reach it.** Only the computer it runs on, and any account or program on it. The server answers only to the names `127.0.0.1` and `localhost` with its port, refuses a request that comes from another site's page, and refuses with 415 a request that changes state with a body that is not `application/json`. The pages load nothing from another host.
+- **Who else it serves.** The same listener serves Sauron's tools to [AI agents](@/concepts/ai-agents.md) at `/mcp`, under the same rules.
 - **What it needs.** As `run`: the repository's token and an engine. An execution's parameters come from its own request, never the environment. It stops on a signal, as [Signals](@/reference/commands.md#signals) says.
 
 ## Projects {#projects}
@@ -69,3 +70,4 @@ The pages read and change everything through the web app's API, under `/api/v1`.
 - [The web app's container](@/concepts/architecture/containers.md#web-app)
 - [Configuration](@/concepts/configuration.md#what-a-command-needs), for what the web app and each command need
 - [Signals](@/reference/commands.md#signals)
+- [AI agents](@/concepts/ai-agents.md), for the tools an AI agent calls

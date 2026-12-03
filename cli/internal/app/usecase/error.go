@@ -1,6 +1,9 @@
 package usecase
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 type ErrorKind int
 
@@ -33,6 +36,17 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error {
 	return e.cause
+}
+
+// Returns a copy with Message and each detail's reason masked; e is left as is, and Reason is fixed text.
+func (e *Error) Masked(mask func(string) string) *Error {
+	masked := *e
+	masked.Message = mask(e.Message)
+	masked.Detail = slices.Clone(e.Detail)
+	for i := range masked.Detail {
+		masked.Detail[i].Reason = mask(masked.Detail[i].Reason)
+	}
+	return &masked
 }
 
 func NotFound(what, id string) *Error {

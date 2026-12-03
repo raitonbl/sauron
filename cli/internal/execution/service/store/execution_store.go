@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
@@ -16,6 +17,7 @@ import (
 
 const (
 	recordFile        = "execution.json"
+	deletedSuffix     = ".deleted"
 	interruptedReason = "interrupted: Sauron stopped"
 )
 
@@ -87,7 +89,8 @@ func (s *Store) loadProject(project string) ([]Record, error) {
 	var records []Record
 	var errs []error
 	for _, id := range ids {
-		if !id.IsDir() {
+		// A dot-folder is a deleted execution waiting for Purge.
+		if !id.IsDir() || strings.HasPrefix(id.Name(), ".") {
 			continue
 		}
 		r, err := s.read(project, id.Name())
@@ -121,16 +124,56 @@ func (s *Store) Recover(now time.Time) ([]Record, error) {
 	return records, errors.Join(errs...)
 }
 
-// Deletes the execution's folder, worktree included; the clone's stale worktree entry is pruned by its next fetch.
+// Renames the execution's folder to <project>/.<id>.deleted: it leaves the store at once, in O(1), and Purge frees
+// its bytes, worktree included; the clone's stale worktree entry is pruned by its next fetch.
 func (s *Store) Delete(project, id string) error {
 	dir, err := s.executionDir(project, id)
 	if err != nil {
 		return err
 	}
-	if err := os.RemoveAll(dir); err != nil {
+	if err := os.Rename(dir, filepath.Join(filepath.Dir(dir), "."+id+deletedSuffix)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("store: %w", err)
 	}
 	return nil
+}
+
+// Removes every folder Delete renamed, in every project. It takes no lock: it runs beside Make, Save and
+// DeleteProject, and a trash folder that is already gone is no error.
+func (s *Store) Purge() error {
+	projects, err := os.ReadDir(s.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	var errs []error
+	for _, p := range projects {
+		if p.IsDir() {
+			errs = append(errs, s.purgeProject(p.Name()))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Store) purgeProject(project string) error {
+	entries, err := os.ReadDir(filepath.Join(s.dir, project))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	var errs []error
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), ".") || !strings.HasSuffix(e.Name(), deletedSuffix) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(s.dir, project, e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("store: %w", err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Deletes <home>/executions/<project>.

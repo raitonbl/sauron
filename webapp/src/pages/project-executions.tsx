@@ -7,7 +7,7 @@ import { Link } from "../components/link";
 import { useResource } from "../hooks/use-resource";
 import { durationText, plural } from "../lib/format";
 import { retention } from "../lib/project";
-import type { HomeState } from "../state/home";
+import type { ExecutionList } from "../state/home";
 import { ExecutionCard } from "./execution-card";
 import { ReportDialog } from "./report-dialog";
 import { StopDialog } from "./stop-dialog";
@@ -15,7 +15,7 @@ import { StopDialog } from "./stop-dialog";
 interface ProjectExecutionsProps {
   client: ApiClient;
   project: Project;
-  executions: HomeState;
+  executions: ExecutionList;
   now: number;
 }
 

@@ -13,9 +13,9 @@ import (
 )
 
 // A bare repository with two commits on main: first (tagged v1, and annotated v1a) holds index.yaml, a.feature
-// and sub/b.feature; second changes a.feature.
+// and sub/b.feature; second changes a.feature. It serves a clone without blobs through fileURI.
 type remote struct {
-	uri, first, second string
+	uri, fileURI, first, second string
 }
 
 func newRemote(t *testing.T) remote {
@@ -36,7 +36,8 @@ func newRemote(t *testing.T) remote {
 	gitIn(t, work, "commit", "-q", "-am", "second")
 	second := gitIn(t, work, "rev-parse", "HEAD")
 	gitIn(t, "", "clone", "-q", "--bare", work, uri)
-	return remote{uri: uri, first: first, second: second}
+	gitIn(t, uri, "config", "uploadpack.allowFilter", "true")
+	return remote{uri: uri, fileURI: "file://" + filepath.ToSlash(uri), first: first, second: second}
 }
 
 // A clone of r with no working tree, fetched at ref when ref is not "".
@@ -52,14 +53,31 @@ func (r remote) clone(t *testing.T, ref string) string {
 	return dir
 }
 
+// A clone of r without blobs, fetched at ref.
+func (r remote) bloblessClone(t *testing.T, ref string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "clone")
+	c := New()
+	require.NoError(t, c.Clone(t.Context(), r.fileURI, dir, WithoutBlobs()))
+	_, err := c.Fetch(t.Context(), dir, ref)
+	require.NoError(t, err)
+	return dir
+}
+
 func TestClientClone(t *testing.T) {
 	r := newRemote(t)
 	tests := []struct {
-		name    string
-		uri     func(string) string
-		wantErr string
+		name          string
+		uri           func(string) string
+		opts          []CloneOption
+		blobless      bool
+		noMaintenance bool
+		wantErr       string
 	}{
 		{name: "clones with no working tree", uri: func(string) string { return r.uri }},
+		{name: "without blobs, through a server that filters", uri: func(string) string { return r.fileURI }, opts: []CloneOption{WithoutBlobs()}, blobless: true},
+		{name: "a local path ignores the blob filter", uri: func(string) string { return r.uri }, opts: []CloneOption{WithoutBlobs()}},
+		{name: "without maintenance, in the clone's configuration", uri: func(string) string { return r.uri }, opts: []CloneOption{WithoutMaintenance()}, noMaintenance: true},
 		{name: "refuses a missing repository", uri: func(tmp string) string { return filepath.Join(tmp, "none") }, wantErr: "git: "},
 		{name: "never reads the URI as an option", uri: func(tmp string) string { return "--upload-pack=touch " + filepath.Join(tmp, "pwned") }, wantErr: "git: "},
 	}
@@ -70,7 +88,7 @@ func TestClientClone(t *testing.T) {
 			dir := filepath.Join(tmp, "clone")
 
 			// Act
-			err := New().Clone(t.Context(), tt.uri(tmp), dir)
+			err := New().Clone(t.Context(), tt.uri(tmp), dir, tt.opts...)
 
 			// Assert
 			assert.NoFileExists(t, filepath.Join(tmp, "pwned"))
@@ -82,8 +100,34 @@ func TestClientClone(t *testing.T) {
 			require.NoError(t, err)
 			assert.DirExists(t, filepath.Join(dir, ".git"))
 			assert.NoFileExists(t, filepath.Join(dir, "index.yaml"))
+			assert.Equal(t, tt.blobless, missingObjects(t, dir) > 0)
+			if tt.noMaintenance {
+				assert.Equal(t, "false", gitIn(t, dir, "config", "--local", "maintenance.auto"))
+				assert.Equal(t, "0", gitIn(t, dir, "config", "--local", "gc.auto"))
+			}
 		})
 	}
+}
+
+func TestClientCloneWithoutBlobsFetchesLazily(t *testing.T) {
+	// Arrange
+	r := newRemote(t)
+	dir := filepath.Join(t.TempDir(), "clone")
+	c := New()
+	require.NoError(t, c.Clone(t.Context(), r.fileURI, dir, WithoutBlobs()))
+
+	// Act
+	commit, fetchErr := c.Fetch(t.Context(), dir, "v1")
+	got, showErr := c.Show(t.Context(), dir, r.first, "a.feature")
+
+	// Assert
+	require.NoError(t, fetchErr)
+	require.NoError(t, showErr)
+	assert.Equal(t, r.first, commit)
+	assert.Equal(t, "first\n", string(got))
+	assert.Equal(t, "true", gitIn(t, dir, "config", "remote.origin.promisor"))
+	assert.Equal(t, "blob:none", gitIn(t, dir, "config", "remote.origin.partialclonefilter"))
+	assert.Positive(t, missingObjects(t, dir), "the blobs not read stay on the server")
 }
 
 func TestClientFetch(t *testing.T) {
@@ -136,6 +180,49 @@ func TestClientFetchCancelled(t *testing.T) {
 	// Assert
 	require.ErrorIs(t, err, ErrGit)
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestClientFetchBlobs(t *testing.T) {
+	r := newRemote(t)
+	tests := []struct {
+		name    string
+		commit  string
+		paths   []string
+		want    map[string]string
+		wantErr bool
+	}{
+		{
+			name: "each blob in one fetch", commit: r.second, paths: []string{"index.yaml", "a.feature", "sub/b.feature"},
+			want: map[string]string{"index.yaml": "name: x\n", "a.feature": "second\n", "sub/b.feature": "b\n"},
+		},
+		{name: "no path fetches nothing", commit: r.second},
+		{name: "a missing path carries git's error", commit: r.second, paths: []string{"none"}, wantErr: true},
+		{name: "refuses what is not a commit id", commit: "main", paths: []string{"a.feature"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := r.bloblessClone(t, "main")
+			// Show then reads only what is local.
+			t.Setenv("GIT_NO_LAZY_FETCH", "1")
+
+			// Act
+			err := New().FetchBlobs(t.Context(), dir, tt.commit, tt.paths)
+
+			// Assert
+			if tt.wantErr {
+				assert.ErrorIs(t, err, ErrGit)
+				return
+			}
+			require.NoError(t, err)
+			for file, want := range tt.want {
+				got, err := New().Show(t.Context(), dir, tt.commit, file)
+				require.NoError(t, err)
+				assert.Equal(t, want, string(got))
+			}
+			assert.Equal(t, r.second, gitIn(t, dir, "rev-parse", "FETCH_HEAD"), "FETCH_HEAD is left as it was")
+		})
+	}
 }
 
 func TestClientReset(t *testing.T) {
@@ -364,8 +451,14 @@ func TestClientIgnoresRepositoryEnvironment(t *testing.T) {
 	assert.Equal(t, r.second, head)
 }
 
+// The objects the clone lacks, which a clone without blobs fetches when it reads them.
+func missingObjects(t *testing.T, dir string) int {
+	t.Helper()
+	return strings.Count(gitIn(t, dir, "rev-list", "--objects", "--missing=print", "--all"), "\n?")
+}
+
 // Runs git for a fixture, with an identity and no signing whatever the host's configuration says.
-func gitIn(t *testing.T, dir string, args ...string) string {
+func gitIn(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	args = append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...)
 	cmd := exec.CommandContext(t.Context(), "git", args...)
@@ -375,7 +468,7 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func writeFile(t *testing.T, path, content string) {
+func writeFile(t testing.TB, path, content string) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))

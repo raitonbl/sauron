@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -318,6 +319,10 @@ func TestEngineJobShouldHaveArtifacts(t *testing.T) {
 	table := func(api *CI, ctx context.Context) error {
 		return api.JobShouldHaveTheArtifacts(ctx, "build", []string{"dist/app.tgz", "report.xml"})
 	}
+	spaced := func(api *CI, ctx context.Context) error {
+		return api.JobShouldHaveTheArtifacts(ctx, "build", []string{"dist/app #1.zip"})
+	}
+	// stored holds the escaped paths the server has, under /api/v4/projects/7/jobs/1/artifacts/.
 	tests := []struct {
 		name     string
 		sentence func(*CI, context.Context) error
@@ -329,6 +334,7 @@ func TestEngineJobShouldHaveArtifacts(t *testing.T) {
 		{name: "an artifact the job did not store", sentence: one, polls: [][]*gl.Job{done}, stored: map[string]bool{}, wantErr: expect.ErrNotMet},
 		{name: "every artifact of a table", sentence: table, polls: [][]*gl.Job{done}, stored: map[string]bool{"dist/app.tgz": true, "report.xml": true}},
 		{name: "one artifact of a table missing", sentence: table, polls: [][]*gl.Job{done}, stored: map[string]bool{"dist/app.tgz": true}, wantErr: expect.ErrNotMet},
+		{name: "a path checked escaped, as it is fetched", sentence: spaced, polls: [][]*gl.Job{done}, stored: map[string]bool{"dist/app%20%231.zip": true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -336,14 +342,12 @@ func TestEngineJobShouldHaveArtifacts(t *testing.T) {
 				// Arrange
 				api, tc := newWorkflowEngine(t)
 				expectJobs(tc, tt.polls...)
-				for path := range tt.stored {
-					tc.jobs.On("DownloadSingleArtifactsFile", testProject.ID, int64(1), path, mock.Anything).
-						Return(bytes.NewReader(nil), &gl.Response{}, nil).
-						Maybe()
-				}
-				tc.jobs.On("DownloadSingleArtifactsFile", testProject.ID, int64(1), mock.Anything, mock.Anything).
-					Return(nil, &gl.Response{}, gl.ErrNotFound).
-					Maybe()
+				tc.rt.On("RoundTrip", mock.Anything).Return(func(r *http.Request) (*http.Response, error) {
+					if tt.stored[strings.TrimPrefix(r.URL.EscapedPath(), "/api/v4/projects/7/jobs/1/artifacts/")] {
+						return response(http.StatusOK, nil, "PK-app")(r)
+					}
+					return response(http.StatusNotFound, nil, `{"message":"404 Not Found"}`)(r)
+				})
 
 				// Act
 				err := tt.sentence(api, ctx)

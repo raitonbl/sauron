@@ -194,3 +194,15 @@ id = "protocol"
 term = "Protocol"
 short = "What Sauron and a plugin agree on: the handshake, the generated gRPC code, the codec and trace propagation."
 page = "@/reference/plugin-contract.md#protocol"
+
+[[terms]]
+id = "ai-agent"
+term = "AI agent"
+short = "A program driven by a language model that calls Sauron's tools over MCP."
+page = "@/concepts/ai-agents.md"
+
+[[terms]]
+id = "mcp"
+term = "MCP"
+short = "The Model Context Protocol, the open protocol over which an AI agent lists and calls Sauron's tools."
+page = "@/concepts/ai-agents.md"

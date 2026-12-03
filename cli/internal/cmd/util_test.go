@@ -70,8 +70,8 @@ const (
 `
 )
 
-// Gives the tests an empty home, so no command reads the developer's host files (~/.m2/settings.xml,
-// ~/.npmrc, ...), and a free web port, so a server the tests start does not meet one on the default. The test binary
+// Gives the tests an empty home, and SAURON_HOME unset so Sauron's home is under it, so no command reads the
+// developer's host files (~/.m2/settings.xml, ~/.npmrc, ...) or configuration file, and a free web port, so a server the tests start does not meet one on the default. The test binary
 // is also its own plugin: started by Sauron, it finds the handshake's cookie and runs only TestServePlugin.
 func TestMain(m *testing.M) {
 	if servingPlugin() {
@@ -84,7 +84,7 @@ func TestMain(m *testing.M) {
 	}
 	defer func() { _ = os.RemoveAll(home) }()
 	_ = os.Setenv("HOME", home)
-	for _, name := range []string{"NETRC", "MAVEN_SETTINGS", "NPM_CONFIG_USERCONFIG", "XDG_CONFIG_HOME"} {
+	for _, name := range []string{"NETRC", "MAVEN_SETTINGS", "NPM_CONFIG_USERCONFIG", "XDG_CONFIG_HOME", "SAURON_HOME"} {
 		_ = os.Unsetenv(name)
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

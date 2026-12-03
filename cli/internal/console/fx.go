@@ -5,22 +5,28 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	"github.com/raitonbl/sauron/cli/internal/console/server"
+	"github.com/raitonbl/sauron/cli/internal/console/server/mcp"
 	"github.com/raitonbl/sauron/cli/internal/console/usecase"
-	"github.com/raitonbl/sauron/cli/internal/console/web"
 )
 
 func NewFxOption() fx.Option {
 	return fx.Options(
 		usecase.NewFxOption(),
-		web.NewFxOption(),
-		fx.Provide(newWebMask, newWebConfig),
+		server.NewFxOption(),
+		mcp.NewFxOption(),
+		fx.Provide(newWebMask, newWebConfig, newMCPConfig),
 	)
 }
 
-func newWebMask(m *config.SecretMask) web.MaskSecrets {
+func newWebMask(m *config.SecretMask) server.MaskSecrets {
 	return m.Mask
 }
 
-func newWebConfig(cfg config.Configuration) web.Config {
-	return web.Config{Port: cfg.Web.Port}
+func newWebConfig(cfg config.Configuration) server.Config {
+	return server.Config{Port: cfg.Web.Port}
+}
+
+func newMCPConfig(build config.BuildInfo, m *config.SecretMask) mcp.Config {
+	return mcp.Config{Name: build.Name, Version: build.Version, Mask: m.Mask}
 }

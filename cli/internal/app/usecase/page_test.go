@@ -22,7 +22,7 @@ func TestPaginate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			got := Paginate(items, tt.offset, tt.limit)
+			got := paginate(items, tt.offset, tt.limit)
 
 			// Assert
 			require.NotNil(t, got)

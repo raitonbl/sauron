@@ -337,6 +337,7 @@ func TestLoad(t *testing.T) {
 		{name: "two defaults", opts: []Option{WithFile(configFile), WithOverrides("engines.argo-prod.default=true")}, wantMsg: "config: invalid: engines argo-prod, gitlab-ci are all default"},
 		{
 			name: "home defaults under the user's home",
+			env:  map[string]string{"SAURON_HOME": ""},
 			want: func(t *testing.T, cfg Configuration) {
 				user, err := os.UserHomeDir()
 				require.NoError(t, err)
@@ -804,6 +805,96 @@ func TestLoadConcurrency(t *testing.T) {
 			assert.Equal(t, tt.want, cfg.Concurrency)
 		})
 	}
+}
+
+func TestLoadReadsTheFileInHome(t *testing.T) {
+	const (
+		yamlFile = "configuration.yaml"
+		jsonFile = "configuration.json"
+		yaml45m  = header + "spec:\n  execution:\n    scenario_timeout: 45m\n"
+		json20m  = `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"Configuration","spec":{"execution":{"scenario_timeout":"20m"}}}`
+	)
+	tests := []struct {
+		name    string
+		files   map[string]string
+		dirs    []string
+		env     map[string]string
+		opts    []Option
+		want    time.Duration
+		wantMsg string
+	}{
+		{name: "no file in home: the defaults", want: 30 * time.Minute},
+		{name: "configuration.yaml", files: map[string]string{yamlFile: yaml45m}, want: 45 * time.Minute},
+		{name: "configuration.json", files: map[string]string{jsonFile: json20m}, want: 20 * time.Minute},
+		{name: "both: the YAML, the JSON never read", files: map[string]string{yamlFile: yaml45m, jsonFile: "{not json"}, want: 45 * time.Minute},
+		{
+			name:  "--config wins and home's file is never read",
+			files: map[string]string{yamlFile: "{not yaml", "other.yaml": header + "spec:\n  execution:\n    scenario_timeout: 10m\n"},
+			opts:  []Option{WithFile("other.yaml")},
+			want:  10 * time.Minute,
+		},
+		{name: "no header", files: map[string]string{yamlFile: "spec: {}\n"}, wantMsg: `apiVersion "" is not sauron.raitonbl.github.io/v1`},
+		{name: "unparseable", files: map[string]string{yamlFile: "spec: [\n"}, wantMsg: "config: read "},
+		{name: "a directory", dirs: []string{yamlFile}, wantMsg: "config: read "},
+		{
+			name:  "the environment over home's file",
+			files: map[string]string{yamlFile: yaml45m},
+			env:   map[string]string{"SAURON_EXECUTION_SCENARIO_TIMEOUT": "1h"},
+			want:  time.Hour,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			clearHostEnv(t)
+			home := writeFiles(t, tt.files)
+			for _, dir := range tt.dirs {
+				require.NoError(t, os.Mkdir(filepath.Join(home, dir), 0o755))
+			}
+			t.Setenv("SAURON_HOME", home)
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			t.Chdir(home)
+
+			// Act
+			cfg, err := Load("SAURON", tt.opts...)
+
+			// Assert
+			if tt.wantMsg != "" {
+				require.ErrorContains(t, err, tt.wantMsg)
+				assert.ErrorContains(t, err, filepath.Join(home, yamlFile))
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, cfg.Execution.ScenarioTimeout)
+		})
+	}
+}
+
+func TestLoadLeavesTheFileInHomeAsItIs(t *testing.T) {
+	// Arrange
+	clearHostEnv(t)
+	home := writeFiles(t, map[string]string{"configuration.yaml": header + "spec:\n  execution:\n    scenario_timeout: 45m\n"})
+	t.Setenv("SAURON_HOME", home)
+	path := filepath.Join(home, "configuration.yaml")
+	before, err := os.Stat(path)
+	require.NoError(t, err)
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	// Act
+	_, err = Load("SAURON")
+
+	// Assert
+	require.NoError(t, err)
+	after, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, before.ModTime(), after.ModTime())
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, content, got)
+	assert.NoFileExists(t, filepath.Join(home, "configuration.json"))
 }
 
 func TestLoadRefusesWrongTypes(t *testing.T) {

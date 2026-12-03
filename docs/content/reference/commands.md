@@ -37,10 +37,10 @@ Needs: the repository's token, an engine, and, when one is given, a `<report-dir
 - **The error output** carries one plain line per event that matters, with no colour and no table. The first line says the run started: `sauron: RUNNING  3 scenarios in 1 feature`. A line follows each finished scenario: its outcome in capitals, its name, its location (`<file>:<line>`), how many scenarios have finished out of how many there are, and how long it took (`PASSED     Open a merge request  merge_request.feature:3  1/3  12.4s`). A line follows when the run starts draining and when it is cancelled: `sauron: DRAINING  1 running, 2/3 finished, 31.2s`, and `sauron: CANCELLING` in the same form. After `--refresh` of silence, a heartbeat of the same form says how the run is doing, so a long wait never leaves the log silent; its first word is the run's state: `CANCELLING`, `DRAINING` while the run drains, and `RUNNING` otherwise.
 - **The output** carries, once the run has ended, the totals and how long it took: `sauron: FAILED  2 passed, 1 failed  1m5s`, where the first word is the run's state (`COMPLETE`, `FAILED`, `ERRORED` or `STOPPED`) and the counts of errored, skipped and cancelled scenarios follow when they are not zero. Then `Execution: <id>`, the run's id, and `Report: <report-dir>`. A run that fails as a whole prints what ran, then fails; it prints nothing on the output when the run never started.
 - A script reads the report's `overview.yaml`, never these lines. It exits with status 1 when a feature file did not pass.
-- `--ref <ref>` (with `--type git` only) is the branch, tag or commit to run: the ref of the added project when one is reused (below), else `main`. A ref that starts with `-` is refused.
-- `--path <sub-path>` (with `--type git` only) is the folder of the repository that holds the project, `/` separated and relative, with no `..`. Without it, the project is the repository's root.
+- `--ref <ref>` (with `--type git` only) is the branch, tag or commit to run: the ref of the added project when one is reused (below), else `main`. What a ref may not hold is in [Adding a project](@/concepts/projects.md#adding-a-project).
+- `--sub-path <sub-path>` (with `--type git` only) is the folder of the repository that holds the project, `/` separated and relative ([Adding a project](@/concepts/projects.md#adding-a-project) says what is refused). Without it, the project is the repository's root.
 - `--scenario <entry>` (repeatable) selects what runs: `<file>.feature` runs that whole file, and `<file>.feature:<name>` runs the scenarios of that file called `<name>`, every match. The entry is split at its first `.feature:`, and the file is a name directly in the project. Without `--scenario`, every scenario runs. An entry that names no feature file or no scenario fails the command with status 1 (`--scenario "a.feature:X": no scenario named "X" in a.feature`); with a `.feature` path, an entry may name only that file.
-- **A Git project** is fetched with the git installed on the machine, so its credential helpers and SSH configuration apply: Sauron holds no credential, and a URI that starts with `-`, or an `http` or `https` URI with a user name or password in it, is refused. When a Git project with that URI and sub-path is already added in the web app, the command fetches its clone and runs in a worktree of its own, recording no execution in the web app. Otherwise it clones into a temporary folder, removed after the run. The command never adds a project, and a failure of git is reported as `git: <its error>`, masked.
+- **A Git project** is fetched with the git installed on the machine, so its credential helpers and SSH configuration apply: Sauron holds no credential, and the URI is refused by the rules of [Adding a project](@/concepts/projects.md#adding-a-project). When a Git project with that URI and sub-path is already added in the web app, the command fetches its clone and runs in a worktree of its own, recording no execution in the web app. Otherwise it clones into a temporary folder, removed after the run. The command never adds a project, and a failure of git is reported as `git: <its error>`, masked.
 - `--concurrency <n>` is the most scenarios that run at once, at least 1 and at most the machine's logical CPUs. A value outside that range fails the command before anything starts: `config: invalid: concurrency 0: at least 1`, `config: invalid: concurrency 9999: at most 12 on this machine` (the number is the machine's). It is a flag of the run: no configuration key sets it.
 - `--name <name>` names the run, which a [commit message](@/reference/configuration.md#repository) may hold as `.Execution.Name`. Without it the name is the last element of `<path>`'s absolute path, so `sauron run .` takes the current folder's name; for a Git URI, the reused project's name, else the last element of the sub-path, else of the URI's path without `.git`. A bad `--type`, `--refresh` or `--concurrency` is refused before anything starts, naming the flag.
 - `<report-dir>` is optional: where the report goes, and what is refused, is in [Report directory](@/reference/report-directory.md#report-directory). Without it, `run` prints `Report: <dir>` on the error output before the run starts, so a run that stops midway has still said where its report is.
@@ -48,7 +48,7 @@ Needs: the repository's token, an engine, and, when one is given, a `<report-dir
 ```sh
 sauron run --config sauron.yaml --parameter base=<server URL> --concurrency 4 download.feature <report-dir>
 sauron run --config sauron.yaml download.feature
-sauron run --config sauron.yaml --type git --ref v1.2 --path smoke --scenario merge_request.feature:Open https://git.example.com/team/specs.git
+sauron run --config sauron.yaml --type git --ref v1.2 --sub-path smoke --scenario merge_request.feature:Open https://git.example.com/team/specs.git
 ```
 
 ## sauron validate {#sauron-validate}
@@ -71,6 +71,18 @@ Each file's path and reason are masked as the error output is (see [What is mask
 
 ```sh
 sauron validate --config sauron.yaml download.feature
+```
+
+## sauron mcp {#sauron-mcp}
+
+{{ <commands path="sauron mcp" /> }}
+
+Needs: the repository's token, and an engine, as `sauron` does.
+
+`sauron mcp` serves Sauron's tools to an [AI agent](@/concepts/ai-agents.md) over MCP, on its standard input and output, without the web app; the agent starts it. Its standard output carries only the protocol, and its logs go to the error output. It refuses to start while a Sauron server answers on the port `--port` or [`web.port`](@/reference/configuration.md#web) names, and exits with status 1: `a Sauron server is running; connect your agent to http://127.0.0.1:7878/mcp`. It ends with status 0 when its agent closes its standard input. The executions started through it end with it and are not kept, and it takes no argument.
+
+```sh
+sauron mcp --config sauron.yaml
 ```
 
 ## sauron show vocabulary {#sauron-show-vocabulary}
@@ -140,7 +152,7 @@ A first signal does one of three things, by what the command is doing.
 
 - **`run`, while its scenarios run.** The first SIGINT drains the run: no further scenario starts, those waiting or not yet started are skipped (outcome `SKIPPED`, reason drained), and those running finish their steps and clean up. A SIGTERM, or a second SIGINT, cancels the run: scenarios that have not started are skipped (reason cancelled, or drained when a drain reached them first), and the step running in each scenario fails, which still cleans up. The next signal ends the process.
 - **The web app, while it serves.** The first SIGINT or SIGTERM refuses new executions and cancels every unfinished execution, with no drain: its running step fails and its cleanup runs. The web app waits for them and exits. A second signal ends the wait, and the command prints `Error: serve: context canceled`. A third signal ends the process at once. After the first signal the web app waits as long as the executions take to clean up; after the second it stops within 15 seconds.
-- **Anywhere else:** `validate`, the vocabulary commands, and `run` or the web app while they start or stop. The first signal cancels the command, and the second ends the process.
+- **Anywhere else:** `validate`, `mcp`, the vocabulary commands, and `run` or the web app while they start or stop. The first signal cancels the command, and the second ends the process.
 
 Whenever a signal ends the process, or Sauron exits while a step is still stopping, every step's program still running, and every program it started, is killed first: none outlives Sauron. A plugin's process is not covered by this. Every exit caused by a signal has status 130, SIGTERM included.
 

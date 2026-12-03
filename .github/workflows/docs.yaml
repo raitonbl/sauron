@@ -29,14 +29,11 @@ jobs:
   site:
     runs-on: [Linux, X64]
     timeout-minutes: 15
-    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:5d3028927bef9225390f642db54121dc682fe73d0babfc8409e4d25413a9e912
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
-        with:
-          tool: zola@0.23.6
       # The container runs as another user than the one owning the checkout, which git refuses
       # as a repository unless it is marked safe; go build needs it for VCS stamping.
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"

@@ -3,7 +3,7 @@ import type { Scenario } from "../api/types";
 import { Icon } from "../components/icon";
 import { Link } from "../components/link";
 import { StateBadge } from "../components/state-badge";
-import { clock, elapsed } from "../lib/format";
+import { elapsedClock } from "../lib/format";
 import { scenarioDetails, visibleTags } from "../lib/scenario";
 import { StepTimeline } from "./step-timeline";
 
@@ -22,7 +22,7 @@ export function ScenarioBody({
   executionId,
   now,
 }: ScenarioBodyProps): JSX.Element {
-  const took = elapsed(scenario.startDate, scenario.completionDate, now);
+  const took = elapsedClock(scenario.startDate, scenario.completionDate, now);
   const details = scenarioDetails(scenario, engineName);
   const sub = { executionId, scenarioId: scenario.id };
   const tags = visibleTags(scenario.tag);
@@ -37,7 +37,7 @@ export function ScenarioBody({
             {scenario.reason !== undefined && (
               <span className="scenario-reason">{scenario.reason}</span>
             )}
-            {took !== undefined && <span className="scenario-clock">{clock(took, "ms")}</span>}
+            {took !== "" && <span className="scenario-clock">{took}</span>}
             {tags.shown.map((tag) => (
               <span key={tag} className="pill">
                 {tag}

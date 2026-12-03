@@ -1255,6 +1255,8 @@ export interface components {
     offset: number;
     /** @description How many items to return at most; all of them when absent. */
     limit: number;
+    /** @description How many lines to return at most; 1,000 when absent. A limit above 10,000 is refused. */
+    logLimit: number;
     /** @description The execution's id. */
     executionId: string;
     /** @description The project's name in home, URL-escaped. */
@@ -2040,8 +2042,8 @@ export interface operations {
       query?: {
         /** @description How many items to skip. */
         offset?: components["parameters"]["offset"];
-        /** @description How many items to return at most; all of them when absent. */
-        limit?: components["parameters"]["limit"];
+        /** @description How many lines to return at most; 1,000 when absent. A limit above 10,000 is refused. */
+        limit?: components["parameters"]["logLimit"];
       };
       header?: never;
       path: {

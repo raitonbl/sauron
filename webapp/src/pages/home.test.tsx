@@ -321,7 +321,9 @@ describe("TestHomeLive", () => {
     render(<Home client={client} />);
 
     // Assert
-    expect((await screen.findByRole("status")).textContent).toContain("Connection to Sauron lost");
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "Sauron is not answering; retrying.",
+    );
   });
 });
 

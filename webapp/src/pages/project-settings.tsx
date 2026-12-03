@@ -7,12 +7,12 @@ import { Link } from "../components/link";
 import { useRoute } from "../hooks/use-route";
 import { dateOf, plural } from "../lib/format";
 import { isFinished } from "../state/execution";
-import type { HomeState } from "../state/home";
+import type { ExecutionList } from "../state/home";
 
 interface ProjectSettingsProps {
   client: ApiClient;
   project: Project;
-  executions: HomeState;
+  executions: ExecutionList;
   // The project changed: read it again.
   onSaved: () => void;
 }

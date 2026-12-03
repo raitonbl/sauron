@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { golden } from "../../tests/live";
+import { ApiError } from "../api/client";
 import { arr } from "../api/decode";
-import { decodeProject, decodeProjectItem } from "../api/decoders";
+import { decodeProject, decodeProjectItem, decodeProjectParameter } from "../api/decoders";
 import type { Entry } from "../api/types";
 import {
+  fieldErrorsOf,
   filterProjects,
   folderLabel,
   homeHeading,
@@ -12,10 +14,12 @@ import {
   retention,
   sourceText,
   tagsOf,
+  valueChanges,
 } from "./project";
 
 const GIT_PROJECT = decodeProject(await golden("project.json"));
 const PROJECT_LIST = arr(decodeProjectItem)(await golden("project-list.json"));
+const PARAMETERS = arr(decodeProjectParameter)(await golden("project-parameter-list.json"));
 const LOCAL_PROJECT = PROJECT_LIST.filter((p) => p.kind === "local")[0] ?? GIT_PROJECT;
 
 describe("TestProjectLocation", () => {
@@ -215,5 +219,66 @@ describe("TestProjectFolders", () => {
 
     // Assert
     expect(got).toBe(want);
+  });
+});
+
+describe("TestFieldErrorsOf", () => {
+  const refused = new ApiError(400, {
+    code: "INVALID_REQUEST",
+    reason: "the values cannot be saved",
+    detail: [
+      { field: "name", code: "INVALID_REQUEST", reason: "is required" },
+      { field: "name", code: "INVALID_REQUEST", reason: "is too long" },
+      { field: "values.replicas", code: "INVALID_REQUEST", reason: "is at most 5" },
+    ],
+  });
+  test.each<{ name: string; error: unknown; prefix?: string; want: Record<string, string[]> }>([
+    { name: "not an API error: none", error: new Error("offline"), want: {} },
+    {
+      name: "every reason kept, by the field named",
+      error: refused,
+      want: { name: ["is required", "is too long"], "values.replicas": ["is at most 5"] },
+    },
+    {
+      name: "with a prefix: only the fields under it, the prefix stripped",
+      error: refused,
+      prefix: "values.",
+      want: { replicas: ["is at most 5"] },
+    },
+  ])("$name", ({ error, prefix, want }) => {
+    // Arrange (in the row)
+
+    // Act
+    const got = fieldErrorsOf(error, prefix);
+
+    // Assert
+    expect({ ...got }).toEqual(want);
+    expect(got.constructor).toBeUndefined();
+  });
+});
+
+describe("TestValueChanges", () => {
+  const saved = PARAMETERS.map((p) => (p.name === "environment" ? { ...p, value: "staging" } : p));
+  test.each<{ name: string; drafts: Record<string, string>; want: Record<string, string | null> }>([
+    { name: "nothing edited: nothing sent", drafts: {}, want: {} },
+    {
+      name: "the saved value typed again: nothing sent",
+      drafts: { environment: " staging " },
+      want: {},
+    },
+    { name: "a value typed is sent trimmed", drafts: { replicas: " 3 " }, want: { replicas: "3" } },
+    {
+      name: "a saved value emptied is null",
+      drafts: { environment: "" },
+      want: { environment: null },
+    },
+  ])("$name", ({ drafts, want }) => {
+    // Arrange (in the row)
+
+    // Act
+    const got = valueChanges(saved, drafts);
+
+    // Assert
+    expect(got).toEqual(want);
   });
 });

@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { executionClient, FakeSource, golden, LOADED_AT, source } from "../../tests/live";
 import { decodeInfo, decodeScenario } from "../api/decoders";
 import type { Info, Scenario } from "../api/types";
-import { ScenarioPage, stepSummary } from "./scenario";
+import { ScenarioPage } from "./scenario";
 
 const EXECUTION_ID = "01M8GP3TQRW088ZJQAN1ZWNZ86";
 
@@ -34,43 +34,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   globalThis.EventSource = original;
-});
-
-describe("TestStepSummary", () => {
-  test.each<[string, (s: Scenario, f: Scenario) => Scenario, string]>([
-    [
-      "scenario.json: running",
-      (s) => s,
-      "Step 4 of 5 is running. This page updates as each step finishes.",
-    ],
-    // The fixture fails at its fourth step and skips the two after it.
-    ["scenario-failed.json", (_, f) => f, "Step 4 of 6 failed. The last 2 steps were skipped."],
-    [
-      "failed with one step skipped",
-      (_, f) => ({ ...f, step: f.step?.slice(0, 5) }),
-      "Step 4 of 6 failed. The last step was skipped.",
-    ],
-    [
-      "all passed",
-      (s) => ({ ...s, state: "PASSED", step: s.step?.map((x) => ({ ...x, state: "PASSED" })) }),
-      "All 5 steps passed.",
-    ],
-    [
-      "failed with no step failed",
-      (_, f) => ({ ...f, step: f.step?.map((x) => ({ ...x, state: "PASSED" })) }),
-      "Failed outside its steps.",
-    ],
-    ["pending", (s) => ({ ...s, state: "PENDING" }), "Pending."],
-    ["cancelled", (s) => ({ ...s, state: "CANCELLED" }), "Cancelled."],
-    ["skipped", (s) => ({ ...s, state: "SKIPPED" }), "Skipped."],
-  ])("%s", async (_, given, want) => {
-    // Arrange
-    const s = given(await scenario("scenario.json"), await scenario("scenario-failed.json"));
-    // Act
-    const got = stepSummary(s);
-    // Assert
-    expect(got).toBe(want);
-  });
 });
 
 describe("TestScenario", () => {
