@@ -164,7 +164,7 @@ Sauron's side of the extensions, which run over HashiCorp go-plugin; the plugin'
 
 ## CI
 
-`.github/workflows/cli.yaml` (when it runs: the root [CI](../README.md#ci)) has no manual trigger, since its build needs the bundle `webapp.yaml` uploads to the same run. Every job runs in a Debian container and is one Make target, so a failure reproduces with `make cli/<target>`:
+`.github/workflows/cli.yaml` (when it runs: the root [CI](../README.md#ci)) has no manual trigger, since its build needs the bundle `webapp.yaml` uploads to the same run. Every job runs in an Ubuntu container and is one Make target, so a failure reproduces with `make cli/<target>`:
 
 - The check stage: `lint` runs `make cli/lint` and checks that `go.mod` and `go.sum` are tidy; `test`, in parallel, runs `make cli/cover` and prints the coverage. Neither needs the bundle.
 - The build stage: `build`, once both pass and the web app's bundle is built, builds `darwin_arm64`, `darwin_amd64`, `linux_amd64` and `linux_arm64` with the downloaded bundle (`make -o webapp dist`), so the bundle is never rebuilt and an empty one fails. The commit stamped into each binary is the pushed commit.

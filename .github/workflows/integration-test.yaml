@@ -34,7 +34,7 @@ jobs:
   test:
     runs-on: [Linux, X64]
     timeout-minutes: 15
-    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:7c3d4452e17eb5e3514857d0a59d17f5d786d06f68538228a210ae8255d822cd
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

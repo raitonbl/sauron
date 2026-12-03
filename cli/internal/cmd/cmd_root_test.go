@@ -88,60 +88,89 @@ func TestNewHasNoVocabularyCommand(t *testing.T) {
 	}
 }
 
-// Makes path a named pipe that gives content to reads readers in turn, and runs opened
-// once the last one has opened it, so opened runs while that reader is reading. The function
-// returned waits for the writer, first releasing it when nothing opened the pipe.
+// Makes path a named pipe that gives content to reads readers in turn, and runs opened once the last one has its
+// content, so opened runs while that reader waits for the end. The function returned waits for the feeder, first
+// standing in as a reader when nothing read the pipe.
 func feedOnOpen(t *testing.T, path, content string, reads int, opened func()) func() {
 	t.Helper()
-	require.NoError(t, syscall.Mkfifo(path, 0o600))
+	w, err := newPipe(path)
+	require.NoError(t, err)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		feedPipe(path, content, reads, opened)
+		feedPipe(w, path, content, reads, opened)
 	}()
 	return func() {
 		for {
+			fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NONBLOCK, 0)
+			finished := false
 			select {
 			case <-done:
-				return
+				finished = true
 			case <-time.After(10 * time.Millisecond):
 			}
-			if r, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
-				_ = r.Close()
+			if err == nil {
+				_ = syscall.Close(fd)
+			}
+			if finished {
+				return
 			}
 		}
 	}
 }
 
-// A reader that read to the end still holds the pipe open until it closes it, and a writer's open
-// would pair with it again. So a fresh pipe replaces path before the writer closes, and the next
-// reader, which opens only after the previous one ended, opens the fresh one.
-func feedPipe(path, content string, reads int, opened func()) {
-	for i := range reads {
-		f, err := os.OpenFile(path, os.O_WRONLY, 0)
-		if err != nil {
-			return
+// The parser opens a pipe without waiting for a writer and reads one that has none as empty, so a writer holds every
+// pipe before it is at path, and writes once a reader opened it: before, the write fails. A reader that has its content
+// still holds the pipe until it sees the end, so the next pipe replaces path before the writer closes.
+func feedPipe(w *os.File, path, content string, reads int, opened func()) {
+	for i := 0; ; i++ {
+		if err := writeOnceRead(w, content); err != nil {
+			break
 		}
 		if i == reads-1 {
 			opened()
+			break
 		}
-		_, _ = f.WriteString(content)
-		if i < reads-1 {
-			err = replacePipe(path)
-		}
-		_ = f.Close()
+		next, err := newPipe(path)
 		if err != nil {
-			return
+			break
 		}
+		_ = w.Close()
+		w = next
+	}
+	_ = w.Close()
+}
+
+func writeOnceRead(w *os.File, content string) error {
+	for {
+		_, err := w.WriteString(content)
+		if !errors.Is(err, syscall.EPIPE) {
+			return err
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
-func replacePipe(path string) error {
+// A writer's open waits for a reader, so a reader opens the pipe for it and leaves.
+func newPipe(path string) (*os.File, error) {
 	next := path + ".next"
 	if err := syscall.Mkfifo(next, 0o600); err != nil {
-		return err
+		return nil, err
 	}
-	return os.Rename(next, path)
+	r, err := os.OpenFile(next, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	w, err := os.OpenFile(next, os.O_WRONLY, 0)
+	_ = r.Close()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Rename(next, path); err != nil {
+		_ = w.Close()
+		return nil, err
+	}
+	return w, nil
 }
 
 // The feature file is a named pipe, read by the validation and then by the run: the drain closes

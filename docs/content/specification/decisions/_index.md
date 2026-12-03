@@ -128,7 +128,7 @@ elements = ["ctr.webapp", "cmp.run.usecase"]
 
 [[extra.records]]
 id = "ADR-0032"
-status = "proposed"
+status = "accepted"
 date = "2026-12-03"
 requirements = ["REQ-F-021", "NFR-SEC-006"]
 elements = ["ctx.agent", "ctr.cli", "ctr.webapp"]
@@ -734,7 +734,7 @@ The build is pinned, static and scanned, and one check gates it:
 
 - **Pinned tools and actions.** golangci-lint is pinned to 2.14.0 and trivy to 0.76.2, and the targets that use them refuse another version. GitHub Actions are pinned by SHA and container images by digest.
 - **The web app is built once, upstream.** Its bundle is linted, tested, built and scanned first, and the binaries embed it without building it again.
-- **Static binaries.** Every binary is built with no cgo, for macOS and Linux on amd64 and arm64, cross-compiled in Debian containers on Linux.
+- **Static binaries.** Every binary is built with no cgo, for macOS and Linux on amd64 and arm64, cross-compiled in Ubuntu containers on Linux.
 - **Two SBOMs under one gate.** Each binary gets a CycloneDX SBOM made by trivy, and the packages the web app's bundle ships get a second one, read from the web app's lock file with its development packages left out. trivy scans both and fails on a known HIGH or CRITICAL vulnerability, fixed or not, and on an SBOM that lists nothing. An exception is an entry with the advisory's ID, a statement and an expiry at most 90 days away. No SBOM is merged or attested.
 - **One check gates the main branch.** It fails when any check it needs failed or was cancelled, and it is the only one the branch requires.
 - **A stamped version.** The build sets the binary's name, version and commit, which `sauron version` prints.
@@ -756,7 +756,7 @@ The build is pinned, static and scanned, and one check gates it:
 ### Consequences
 
 - There is one static binary for each of macOS and Linux on amd64 and arm64 ({{ <ref id="NFR-PRT-001.1" /> }}); a Linux binary runs on any distribution of its architecture.
-- The tests run on Linux, in Debian containers; the macOS binaries are built and scanned, never run by CI ({{ <ref id="NFR-PRT-001.2" /> }}), and only code that passed lint and the tests is built.
+- The tests run on Linux, in Ubuntu containers; the macOS binaries are built and scanned, never run by CI ({{ <ref id="NFR-PRT-001.2" /> }}), and only code that passed lint and the tests is built.
 - Each binary has its SBOM ({{ <ref id="NFR-SUP-001.1" /> }}): the Go modules compiled into it, read from the build information Go embeds. The SBOM is kept whether the scan passes or not.
 - A dependency with a known HIGH or CRITICAL vulnerability fails the build ({{ <ref id="NFR-SUP-001.2" /> }}), in a binary or in the web app's packages, unless an entry that has not expired excepts it.
 - Nothing merges into the main branch unless the gating check passes; that the branch requires only it is a repository setting, outside the source tree.

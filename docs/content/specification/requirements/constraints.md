@@ -22,7 +22,7 @@ then = "there is one static binary for each of macOS and Linux on amd64 and arm6
 id = "NFR-PRT-001.2"
 given = "a change to the CLI"
 when = "its CI runs"
-then = "the tests run on Linux, in a Debian container"
+then = "the tests run on Linux, in an Ubuntu container"
 
 [[extra.records]]
 id = "NFR-SUP-001"
@@ -52,7 +52,7 @@ Each section below is one constraint: its title, the requirement in one sentence
 
 ## Static binaries for macOS and Linux {#nfr-prt-001}
 
-The CLI shall ship as static binaries for macOS and Linux on amd64 and arm64, tested on Linux in Debian containers; the macOS binaries are built and not tested.
+The CLI shall ship as static binaries for macOS and Linux on amd64 and arm64, tested on Linux in Ubuntu containers; the macOS binaries are built and not tested.
 
 Operating it: Sauron runs where CI runs, on a developer machine or a runner, by copying one file.
 

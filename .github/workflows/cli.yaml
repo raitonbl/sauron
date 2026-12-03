@@ -1,4 +1,4 @@
-# The CLI's checks and binaries. The check stage runs lint and the unit tests on Linux (Debian
+# The CLI's checks and binaries. The check stage runs lint and the unit tests on Linux (Ubuntu
 # containers), in parallel; neither needs the web bundle. The build stage, once every check passed,
 # builds static binaries for macOS and Linux on amd64 and arm64, cross-compiled on Linux (the macOS
 # ones are built, never run), then scans one SBOM per binary for vulnerabilities. ci.yaml calls
@@ -38,7 +38,7 @@ jobs:
     if: inputs.stage != 'build'
     runs-on: [Linux, X64]
     timeout-minutes: 30
-    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:7c3d4452e17eb5e3514857d0a59d17f5d786d06f68538228a210ae8255d822cd
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,12 +47,6 @@ jobs:
         with:
           name: cli-lint
           go-sum: ${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
-      - id: tools
-        run: echo "golangci-lint=v$(make -s print-GOLANGCI_LINT_VERSION)" >> "$GITHUB_OUTPUT"
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: ${{ steps.tools.outputs.golangci-lint }}
-          install-only: true
       - run: make lint
       # go.mod and go.sum must already be tidy; -diff prints what tidy would change, without git.
       - run: go mod tidy -diff
@@ -64,7 +58,7 @@ jobs:
     # --init: an init as PID 1 reaps the orphans the process tests kill; the default PID 1 never
     # does, so they stay zombies and the tests read them as still alive.
     container:
-      image: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+      image: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:7c3d4452e17eb5e3514857d0a59d17f5d786d06f68538228a210ae8255d822cd
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,7 +84,7 @@ jobs:
         target: [darwin_arm64, darwin_amd64, linux_amd64, linux_arm64]
     runs-on: [Linux, X64]
     timeout-minutes: 30
-    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:7c3d4452e17eb5e3514857d0a59d17f5d786d06f68538228a210ae8255d822cd
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,13 +122,11 @@ jobs:
     if: ${{ !cancelled() && !failure() && inputs.stage != 'check' }}
     runs-on: [Linux, X64]
     timeout-minutes: 15
-    container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:7c3d4452e17eb5e3514857d0a59d17f5d786d06f68538228a210ae8255d822cd
     env:
       # the build matrix's targets
       TARGETS: darwin_arm64 darwin_amd64 linux_amd64 linux_arm64
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git make curl
-        working-directory: /  # the default directory exists only after checkout
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -147,20 +139,14 @@ jobs:
       # file that is not executable.
       - run: for t in $TARGETS; do mv "bin/cli-binary-$t" "bin/$t" && chmod +x "bin/$t/sauron"; done
       - id: tools
-        run: |
-          echo "trivy=v$(make -s print-TRIVY_VERSION)" >> "$GITHUB_OUTPUT"
-          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       # The vulnerability database, downloaded once a day for both scans; trivy still fetches a
       # newer one when the restored one is stale.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: /root/.cache/trivy
+          path: ~/.cache/trivy
           key: trivy-db-${{ steps.tools.outputs.day }}
           restore-keys: trivy-db-
-      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
-        with:
-          version: ${{ steps.tools.outputs.trivy }}
-          cache: true
       # -o dist tells Make the binary exists, so nothing is compiled again.
       # Every target is scanned, and given its SBOM, before the step fails.
       - run: rc=0; for t in $TARGETS; do make -o dist scan GOOS="${t%_*}" GOARCH="${t#*_}" || rc=1; done; exit $rc

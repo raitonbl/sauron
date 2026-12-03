@@ -1,6 +1,7 @@
-# The Go module, build and golangci-lint caches of one job. A run on main saves them under its
-# commit, so the build cache follows the code instead of staying as the first run after a go.sum
-# change left it; any other branch only restores main's newest, and never fills the store.
+# The Go module, build and golangci-lint caches of one job, under the container's HOME, where the
+# build image's Go and golangci-lint keep them. A run on main saves them under its commit, so the
+# build cache follows the code instead of staying as the first run after a go.sum change left it;
+# any other branch only restores main's newest, and never fills the store.
 name: go-cache
 description: Restores the Go caches of a job; a run on main also saves them.
 
@@ -19,9 +20,9 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
-          /go/pkg/mod
-          /root/.cache/go-build
-          /root/.cache/golangci-lint
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
         key: go-${{ inputs.name }}-${{ inputs.go-sum }}-${{ github.sha }}
         restore-keys: |
           go-${{ inputs.name }}-${{ inputs.go-sum }}-
@@ -30,9 +31,9 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
-          /go/pkg/mod
-          /root/.cache/go-build
-          /root/.cache/golangci-lint
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
         key: go-${{ inputs.name }}-${{ inputs.go-sum }}-${{ github.sha }}
         restore-keys: |
           go-${{ inputs.name }}-${{ inputs.go-sum }}-
