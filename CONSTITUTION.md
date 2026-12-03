@@ -223,4 +223,4 @@ None.
 
 ### Verification
 
-`make docs/check` checks the site's pages, and the links to the site from the READMEs, the constitutions, `AGENTS.md`, `ARCHITECTURE.md` and `DECISIONS.md`, in `docs.yaml`'s `check` job. The rest is checked in review.
+`make docs/check` checks the site's pages, and the links to the site from the READMEs, the constitutions, `AGENTS.md`, `ARCHITECTURE.md` and `DECISIONS.md`, in `docs.yaml`'s `site` job. The rest is checked in review.

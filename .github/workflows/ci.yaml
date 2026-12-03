@@ -19,7 +19,6 @@ jobs:
       version-suffix: ${{ steps.version.outputs.suffix }}
       cli: ${{ steps.changes.outputs.cli }}
       plugin-sdk: ${{ steps.changes.outputs.plugin-sdk }}
-      docs: ${{ steps.changes.outputs.docs }}
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
       - id: version
@@ -45,7 +44,7 @@ jobs:
       # checks plugin-sdk and the CLI. .trivyignore.yaml is the policy the CLI and web app
       # scans read, so editing it runs them.
       # A file counts when it matches a pattern and no negated one, so documentation
-      # (**/*.md) checks no component. The site is the exception: its pages link to files
+      # (**/*.md) checks no component. The site needs no filter: its pages link to files
       # anywhere in the tree (the READMEs, the code, the tests), so every change checks it.
       - id: changes
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -66,16 +65,14 @@ jobs:
               - '.github/**'
               - 'Makefile'
               - '!**/*.md'
-            docs:
-              - '**'
 
   # Each call's concurrency group holds one run per branch: a newer push cancels the older run,
   # except on main, where every run has its own group and finishes.
   #
   # The checks of every component start at once; a build waits only for what it reads or must
-  # not outrun. plugin-sdk, webapp-check, cli-check and docs-check run in parallel; webapp-build
+  # not outrun. plugin-sdk, webapp-check, cli-check and docs run in parallel; webapp-build
   # follows webapp-check, cli-build follows plugin-sdk, webapp-build and cli-check, and
-  # integration-test and docs-build follow cli-build.
+  # integration-test and docs-deploy follow cli-build.
   plugin-sdk:
     needs: guard
     if: needs.guard.outputs['plugin-sdk'] == 'true'
@@ -147,14 +144,13 @@ jobs:
       version-suffix: ${{ needs.guard.outputs.version-suffix }}
       binary-artifact: cli-binary-linux_amd64
 
-  # The site's checks and diagrams, which read the tree but no binary, from the start. The
-  # permissions are docs.yaml's: a called workflow may ask only for what its caller grants, even
-  # for a job this stage skips.
-  docs-check:
-    needs: guard
-    if: needs.guard.outputs.docs == 'true'
+  # The site's checks, its build and its diagrams, from the start: it compiles the CLI it
+  # generates its documents with, so it needs neither guard nor a binary. On main it uploads the
+  # built site for docs-deploy. The permissions are pages.yaml's: a called workflow may ask only
+  # for what its caller grants, even for a job this run skips.
+  docs:
     concurrency:
-      group: ci-docs-check-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
+      group: ci-docs-${{ github.ref_name == 'main' && github.run_id || github.ref_name }}
       cancel-in-progress: ${{ github.ref_name != 'main' }}
     permissions:
       contents: read
@@ -162,35 +158,31 @@ jobs:
       id-token: write
     uses: ./.github/workflows/docs.yaml
     with:
-      stage: check
+      upload: ${{ github.ref_name == 'main' }}
 
-  # Builds the site and publishes it to GitHub Pages from main only. On main, runs share one
-  # group and are never cancelled once started: a newer push waits, replacing any run still
-  # waiting, so the last deploy is always the newest commit's. It waits for cli-build, because
-  # the site's vocabulary documents come from the CLI built from this tree: a red CLI skips it,
-  # so no site is built or deployed from one; a skipped CLI (documentation-only change) runs it
-  # once docs-check passed. !failure() for the same reason as cli-build.
-  docs-build:
-    needs: [guard, docs-check, cli-build]
-    if: ${{ !cancelled() && !failure() && needs.guard.outputs.docs == 'true' }}
+  # Publishes the site docs uploaded, from main only. Runs share one group and are never cancelled
+  # once started: a newer push waits, replacing any run still waiting, so the last deploy is always
+  # the newest commit's. It waits for cli-build, so no site is published from a tree whose CLI is
+  # red; a skipped CLI (documentation-only change) publishes once docs passed. !failure() for the
+  # same reason as cli-build.
+  docs-deploy:
+    needs: [docs, cli-build]
+    if: ${{ !cancelled() && !failure() && github.ref_name == 'main' }}
     concurrency:
-      group: ci-docs-build-${{ github.ref_name }}
-      cancel-in-progress: ${{ github.ref_name != 'main' }}
+      group: ci-docs-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
       pages: write
       id-token: write
-    uses: ./.github/workflows/docs.yaml
-    with:
-      stage: build
-      deploy: ${{ github.ref_name == 'main' }}
+    uses: ./.github/workflows/pages.yaml
 
   # The one required check. It runs whatever happened above, and fails when a job it needs failed
   # or was cancelled; a job skipped on purpose (path filter) passes.
   # always() belongs here only: anywhere else it would run a job whose upstream failed.
   gate:
     if: always()
-    needs: [guard, plugin-sdk, webapp-check, webapp-build, cli-check, cli-build, integration-test, docs-check, docs-build]
+    needs: [guard, plugin-sdk, webapp-check, webapp-build, cli-check, cli-build, integration-test, docs, docs-deploy]
     runs-on: [Linux, X64]
     timeout-minutes: 5
     container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
