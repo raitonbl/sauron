@@ -19,7 +19,7 @@ import {
   wizardReducer,
 } from "./wizard";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/server/rest/testdata/golden");
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 

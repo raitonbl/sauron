@@ -205,7 +205,7 @@ func TestGetConfigurationUseCaseMatchesTheRESTSample(t *testing.T) {
 // The sample at testdata/golden/<name> of the REST adapter equals got; with -update, got is written there first.
 func assertMatchesRESTSample(t *testing.T, name string, got []byte) {
 	t.Helper()
-	path := filepath.Join("..", "web", "rest", "testdata", "golden", name)
+	path := filepath.Join("..", "server", "rest", "testdata", "golden", name)
 	if *update {
 		require.NoError(t, os.WriteFile(path, got, 0o644))
 	}

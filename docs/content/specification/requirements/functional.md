@@ -474,6 +474,24 @@ given = "a configuration whose repository has no token"
 when = "`sauron run` starts"
 then = "it fails with an error naming the three ways to set the token"
 
+[[extra.records.criteria]]
+id = "REQ-F-013.6"
+given = "`configuration.yaml` with `execution.scenario_timeout: 45m` in `SAURON_HOME` and no `--config`"
+when = "a command loads the configuration"
+then = "the timeout is 45 minutes"
+
+[[extra.records.criteria]]
+id = "REQ-F-013.7"
+given = "both `configuration.yaml` and `configuration.json` in `SAURON_HOME`"
+when = "a command loads the configuration"
+then = "only `configuration.yaml` is read"
+
+[[extra.records.criteria]]
+id = "REQ-F-013.8"
+given = "a `configuration.yaml` in `SAURON_HOME` and `--config other.yaml`"
+when = "a command loads the configuration"
+then = "only `other.yaml` is read"
+
 [[extra.records]]
 id = "REQ-F-014"
 area = "report"
@@ -701,6 +719,35 @@ given = "a parameter of type integer and another the project's scenarios do not 
 when = "you save `abc` for the first and any value for the second"
 then = "the save is refused, naming both parameters, and nothing is saved"
 
+[[extra.records]]
+id = "REQ-F-021"
+area = "web-app"
+priority = "unset"
+
+[[extra.records.criteria]]
+id = "REQ-F-021.1"
+given = "`sauron` serving"
+when = "an AI agent lists the tools at `/mcp`"
+then = "the tools the AI agents page lists are listed"
+
+[[extra.records.criteria]]
+id = "REQ-F-021.2"
+given = "a running execution"
+when = "an AI agent calls `wait_execution` with a timeout"
+then = "it returns the execution at its next state change, its end or the timeout, whichever comes first"
+
+[[extra.records.criteria]]
+id = "REQ-F-021.3"
+given = "a Sauron server answering on the port"
+when = "`sauron mcp` starts"
+then = "it fails with `a Sauron server is running; connect your agent to http://127.0.0.1:<port>/mcp`"
+
+[[extra.records.criteria]]
+id = "REQ-F-021.4"
+given = "no Sauron server answering on the port"
+when = "an AI agent starts `sauron mcp`"
+then = "the same tools are listed over its standard input and output"
+
 +++
 
 Each section below is one functional requirement: its title, the requirement in one sentence, why it is one, and its acceptance criteria, each with an anchor of its own. [Requirements](@/specification/requirements/_index.md) lists every requirement in one table, with its area, its priority and the features that deliver it.
@@ -827,7 +874,7 @@ The exact values are in [The vocabulary](@/reference/commands.md#the-vocabulary)
 
 ## Configure once: file, environment, flags {#req-f-013}
 
-The CLI shall read its settings from one configuration file, a `SAURON_` environment variable overriding a key and `--set key=value` overriding both, and refuse an unknown key or a mistyped value by its path.
+The CLI shall read its settings from one configuration file, `--config` or else the one in its home, a `SAURON_` variable overriding a key and `--set key=value` overriding both, and refuse an unknown key or a mistyped value by its path.
 
 The configuration, never the scenario, says where and how; that is what lets one feature file serve several engines and keeps secrets out of files.
 
@@ -903,4 +950,14 @@ Values shared by every execution change more often than the scenarios do, and ed
 
 {% <devlab.details summary="Source"> %}
 The exact values are in [Projects](@/concepts/web-app.md#projects) and [The values file](@/reference/configuration.md#values-file).
+{% </devlab.details> %}
+
+## Offer Sauron's operations to AI agents {#req-f-021}
+
+The CLI shall offer the web app's operations and the vocabulary to an AI agent as MCP tools.
+
+An operator asks an AI agent to write feature files and run them; without tools, the agent learns the web API by hand and cannot wait for an execution to end.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [AI agents](@/concepts/ai-agents.md) and [Connect an MCP client](@/tasks/connect-an-mcp-client.md).
 {% </devlab.details> %}

@@ -149,7 +149,7 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 // The sample at testdata/golden/<name> of the REST adapter equals got; with -update, got is written there first.
 func assertMatchesRESTSample(t *testing.T, name string, got []byte) {
 	t.Helper()
-	path := filepath.Join("..", "..", "console", "web", "rest", "testdata", "golden", name)
+	path := filepath.Join("..", "..", "console", "server", "rest", "testdata", "golden", name)
 	if *update {
 		require.NoError(t, os.WriteFile(path, got, 0o644))
 	}

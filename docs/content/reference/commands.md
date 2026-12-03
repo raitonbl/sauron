@@ -73,6 +73,18 @@ Each file's path and reason are masked as the error output is (see [What is mask
 sauron validate --config sauron.yaml download.feature
 ```
 
+## sauron mcp {#sauron-mcp}
+
+{{ <commands path="sauron mcp" /> }}
+
+Needs: the repository's token, and an engine, as `sauron` does.
+
+`sauron mcp` serves Sauron's tools to an [AI agent](@/concepts/ai-agents.md) over MCP, on its standard input and output, without the web app; the agent starts it. Its standard output carries only the protocol, and its logs go to the error output. It refuses to start while a Sauron server answers on the port `--port` or [`web.port`](@/reference/configuration.md#web) names, and exits with status 1: `a Sauron server is running; connect your agent to http://127.0.0.1:7878/mcp`. It ends with status 0 when its agent closes its standard input. The executions started through it end with it and are not kept, and it takes no argument.
+
+```sh
+sauron mcp --config sauron.yaml
+```
+
 ## sauron show vocabulary {#sauron-show-vocabulary}
 
 {{ <commands path="sauron show vocabulary" /> }}
@@ -140,7 +152,7 @@ A first signal does one of three things, by what the command is doing.
 
 - **`run`, while its scenarios run.** The first SIGINT drains the run: no further scenario starts, those waiting or not yet started are skipped (outcome `SKIPPED`, reason drained), and those running finish their steps and clean up. A SIGTERM, or a second SIGINT, cancels the run: scenarios that have not started are skipped (reason cancelled, or drained when a drain reached them first), and the step running in each scenario fails, which still cleans up. The next signal ends the process.
 - **The web app, while it serves.** The first SIGINT or SIGTERM refuses new executions and cancels every unfinished execution, with no drain: its running step fails and its cleanup runs. The web app waits for them and exits. A second signal ends the wait, and the command prints `Error: serve: context canceled`. A third signal ends the process at once. After the first signal the web app waits as long as the executions take to clean up; after the second it stops within 15 seconds.
-- **Anywhere else:** `validate`, the vocabulary commands, and `run` or the web app while they start or stop. The first signal cancels the command, and the second ends the process.
+- **Anywhere else:** `validate`, `mcp`, the vocabulary commands, and `run` or the web app while they start or stop. The first signal cancels the command, and the second ends the process.
 
 Whenever a signal ends the process, or Sauron exits while a step is still stopping, every step's program still running, and every program it started, is killed first: none outlives Sauron. A plugin's process is not covered by this. Every exit caused by a signal has status 130, SIGTERM included.
 

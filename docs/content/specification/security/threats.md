@@ -75,7 +75,7 @@ id = "THR-010"
 boundary = "TB-5"
 stride = ["I", "E"]
 status = "accepted-gap"
-elements = ["ctr.cli", "ctr.webapp"]
+elements = ["ctr.cli", "ctr.webapp", "ctx.agent"]
 
 [[extra.records]]
 id = "THR-011"
@@ -353,27 +353,27 @@ No control answers this threat. {{ <ref id="CTL-003" /> }} withholds Sauron's en
 
 A plugin can read the standard input of the `sauron` process that started it, whatever it carries. It is an accepted residual risk.
 
-## Another account or program on the computer uses the web app {#thr-010}
+## Another account, program or AI agent on the computer uses Sauron's local interfaces {#thr-010}
 
-The web app's API asks for no credential, so any account or program on the computer that runs `sauron` can read what it shows and start executions as the user who started it.
+The web app's API and its MCP endpoint ask for no credential, so any account, program or AI agent on the computer that runs `sauron` can read what they show and act as the user who started it.
 
 ### How it could happen
 
-`sauron` with no command serves the {{ <ref id="ctr.webapp" /> }} on the loopback interface, at a port that is the same at every start unless one is set. Every account and every program on the computer can reach that interface: another user of a shared machine, a program the user runs, or a script that calls the API on purpose. The web app tells none of them apart from the user's own browser.
+`sauron` with no command serves the {{ <ref id="ctr.webapp" /> }} on the loopback interface, at a port that is the same at every start unless one is set, and serves Sauron's tools to {{ <ref id="ctx.agent" /> }}s at `/mcp` on the same port. Every account and every program on the computer can reach that interface: another user of a shared machine, a program the user runs, a script that calls the API on purpose, an AI agent the user connects to `/mcp`, and any program on the computer that speaks MCP there. The web app tells none of them apart from the user's own browser. `sauron mcp` serves the same tools to the program that started it.
 
 ### What is exposed
 
 - **The data:** the executions, their scenarios, logs and traces, the configuration as the web app shows it, the vocabulary, and the projects of Sauron's home with the text of their feature files, their index and their values file, secret values masked.
-- **The actions:** validating and starting an execution, which runs the project's scenarios against the Git host and the engine with the repository's token and the other credentials of the configuration, and cancelling or removing an execution.
-- **To whom:** every account and program on the computer that runs `sauron`.
+- **The actions:** validating and starting an execution, which runs the project's scenarios against the Git host and the engine with the repository's token and the other credentials of the configuration; cancelling or removing an execution; and adding, fetching, changing the ref of and removing a project, through the API or the tools.
+- **To whom:** every account, program and AI agent on the computer that runs `sauron`.
 
 ### Mitigation
 
-No control answers this threat. The web app listens on the loopback interface only, so nothing outside the computer reaches it. It answers only to the names `127.0.0.1` and `localhost` with its port, refuses a request from another site's page and a body that changes state unless it is JSON, which keeps a web page the user visits from using it, as [The web app](@/concepts/web-app.md) says. None of this tells one account or program on the computer from another.
+No control answers this threat. The web app listens on the loopback interface only, so nothing outside the computer reaches it. It answers only to the names `127.0.0.1` and `localhost` with its port, refuses a request from another site's page and a body that changes state unless it is JSON, which keeps a web page the user visits from using it, as [The web app](@/concepts/web-app.md) says. `/mcp` runs the same checks and, as the API, asks for no credential. `sauron mcp` listens on nothing: it answers only the program that started it, on its standard input. None of this tells one account or program on the computer from another.
 
 ### What remains
 
-Any account or program on the computer can use the web app as the user who started it, for as long as it runs. Who and what runs on that computer is the user's responsibility. It is an accepted residual risk.
+Any account or program on the computer can use the web app and its tools as the user who started it, for as long as it runs. Who and what runs on that computer is the user's responsibility. An AI agent acts as the user who started Sauron: removing a project or an execution, cancelling one and fetching a project act at once, with no confirmation from Sauron. The two removals are marked destructive, the other tools that change something are not marked read-only, and whether the agent asks first is the agent's setting, as [AI agents](@/concepts/ai-agents.md#acting-without-confirmation) says. Both are accepted residual risks for release 1.
 
 ## Git is run against any URI it is given {#thr-011}
 

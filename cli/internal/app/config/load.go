@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,13 +15,18 @@ import (
 	"github.com/spf13/viper"
 )
 
-// Decodes the Configuration from, by increasing precedence: the defaults, the optional file, <envPrefix>_* variables
+// Decodes the Configuration from, by increasing precedence: the defaults, the optional file (--config, else
+// <home>/configuration.yaml or <home>/configuration.json), <envPrefix>_* variables
 // (execution.scenario_timeout => SAURON_EXECUTION_SCENARIO_TIMEOUT) and key=value overrides.
 // It checks the structure only: what a command needs beyond it is Require's.
 func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	var o options
 	for _, opt := range opts {
 		opt(&o)
+	}
+	home, err := homeOf(envPrefix)
+	if err != nil {
+		return Configuration{}, err
 	}
 	v := viper.New()
 	v.SetEnvPrefix(envPrefix)
@@ -29,8 +35,12 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	for key, value := range defaults {
 		v.SetDefault(key, value)
 	}
-	if o.file != "" {
-		if err := mergeFile(v, o.file); err != nil {
+	file, err := configurationFile(o.file, home)
+	if err != nil {
+		return Configuration{}, err
+	}
+	if file != "" {
+		if err := mergeFile(v, file); err != nil {
 			return Configuration{}, err
 		}
 	}
@@ -55,16 +65,12 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	if len(decoded.Unused) > 0 {
 		return Configuration{}, fmt.Errorf("%w: unknown keys %s", ErrInvalid, strings.Join(slices.Sorted(slices.Values(decoded.Unused)), ", "))
 	}
-	return complete(cfg, envPrefix, o)
+	return complete(cfg, home, envPrefix, o)
 }
 
 var envKeyReplacer = strings.NewReplacer(".", "_", "-", "_")
 
-func complete(cfg Configuration, envPrefix string, o options) (Configuration, error) {
-	home, err := homeOf(envPrefix)
-	if err != nil {
-		return Configuration{}, err
-	}
+func complete(cfg Configuration, home, envPrefix string, o options) (Configuration, error) {
 	cfg.Home = home
 	cfg.EnvPrefix = envPrefix
 	if err := cfg.validate(envPrefix); err != nil {
@@ -125,6 +131,25 @@ func mergeFile(v *viper.Viper, path string) error {
 		return fmt.Errorf("config: read %s: %w", path, err)
 	}
 	return nil
+}
+
+// The file --config names, else the first of configuration.yaml, configuration.json in home; "" when none exists.
+// Only a missing file is absent: a directory there passes and fails in readSpec.
+func configurationFile(given, home string) (string, error) {
+	if given != "" {
+		return given, nil
+	}
+	for _, name := range []string{"configuration.yaml", "configuration.json"} {
+		path := filepath.Join(home, name)
+		_, err := os.Stat(path)
+		if err == nil {
+			return path, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("config: read %s: %w", path, err)
+		}
+	}
+	return "", nil
 }
 
 func readSpec(path string) (map[string]any, error) {

@@ -1,8 +1,0 @@
-{
-  "project": "features",
-  "commit": "0123abcdef0123abcdef0123abcdef0123abcdef",
-  "scenario": [
-    "deploy.feature",
-    "approvals.feature:Manual approvals"
-  ]
-}

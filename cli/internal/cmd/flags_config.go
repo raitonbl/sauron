@@ -23,7 +23,7 @@ type configFlags struct {
 }
 
 func (f *configFlags) bindSource(flags *pflag.FlagSet, build config.BuildInfo) {
-	flags.StringVar(&f.file, "config", "", "configuration file (YAML); environment variables "+build.EnvPrefix()+"_* override it")
+	flags.StringVar(&f.file, "config", "", "configuration file, YAML or JSON (default "+build.EnvPrefix()+"_HOME/configuration.yaml, else .json); environment variables "+build.EnvPrefix()+"_* override it")
 	flags.StringArrayVar(&f.set, "set", nil, "key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)")
 }
 

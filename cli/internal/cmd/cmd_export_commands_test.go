@@ -165,6 +165,7 @@ func TestExportCommandsListsEveryCommandOfTheRoot(t *testing.T) {
 		"sauron export commands",
 		"sauron export configuration",
 		"sauron export vocabulary",
+		"sauron mcp",
 		"sauron run",
 		"sauron show",
 		"sauron show vocabulary",

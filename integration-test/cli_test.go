@@ -4,17 +4,22 @@ package integration
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -434,6 +439,60 @@ func TestExportConfigurationRefusesAConfigFlag(t *testing.T) {
 	out, err := sauron(t, "export", "configuration", "--config", "x")
 	require.Equal(t, 2, exitCode(err), out)
 	assert.Contains(t, out, "unknown flag: --config")
+}
+
+// The agent reads stdout as the protocol: every line on it is JSON-RPC, and a closed stdin ends sauron mcp with 0.
+func TestMCPServesToolsOverStdio(t *testing.T) {
+	// Arrange
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+	require.NoError(t, ln.Close())
+	cmd := exec.CommandContext(t.Context(), binary(t), "mcp", "--config", unreachable, "--port", port)
+	cmd.Env = append(os.Environ(), "SAURON_HOME="+t.TempDir())
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	stdin, err := cmd.StdinPipe()
+	require.NoError(t, err)
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	lines := bufio.NewScanner(stdout)
+	lines.Buffer(nil, 1<<20)
+	send := func(msg string) {
+		_, err := io.WriteString(stdin, msg+"\n")
+		require.NoError(t, err)
+	}
+	receive := func(id int) map[string]any {
+		for lines.Scan() {
+			var msg map[string]any
+			require.NoError(t, json.Unmarshal(lines.Bytes(), &msg), "a line on stdout is not JSON: %q", lines.Text())
+			require.Equal(t, "2.0", msg["jsonrpc"])
+			if msg["id"] == float64(id) {
+				return msg
+			}
+		}
+		require.FailNow(t, "stdout ended before the response", "id %d; stderr: %s", id, errOut.String())
+		return nil
+	}
+
+	// Act
+	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1.0.0"}}}`)
+	receive(1)
+	send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	send(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	tools := receive(2)
+	require.NoError(t, stdin.Close())
+	rest, readErr := io.ReadAll(stdout)
+	waitErr := cmd.Wait()
+
+	// Assert
+	result, ok := tools["result"].(map[string]any)
+	require.True(t, ok, "tools/list: %v", tools)
+	assert.Len(t, result["tools"], 21)
+	require.NoError(t, readErr)
+	assert.Empty(t, rest)
+	assert.NoError(t, waitErr, errOut.String())
 }
 
 // The exit status of the process that returned err: 0 for nil, -1 when it did not exit.

@@ -21,7 +21,7 @@ A run needs four things: the binary, a configuration file, a feature file and th
 ## Before you begin
 
 - The `sauron` binary: [Getting started](@/getting-started/_index.md) builds and checks it.
-- A project on GitLab or GitHub that the scenario may change, and a token for it.
+- A project on GitLab or GitHub that the scenario may change, and a token for it, with the permissions of [Permissions](@/reference/permissions.md).
 
 ## Write the configuration
 

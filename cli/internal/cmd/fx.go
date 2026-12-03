@@ -16,6 +16,7 @@ type graphOption func(*graphOptions)
 type graphOptions struct {
 	execution []execution.Option
 	server    bool
+	store     bool
 }
 
 // The plugins' mode; by default they launch with their settings checked and are never configured.
@@ -27,8 +28,15 @@ func withStepGroups(groups *procgroup.Registry) graphOption {
 	return func(o *graphOptions) { o.execution = append(o.execution, execution.WithStepGroups(groups)) }
 }
 
-// The web server, whose service.Runner runs each execution in a graph of its own.
+// The web server, whose service.Runner runs each execution in a graph of its own, and the store that keeps the
+// executions.
 func asServer() graphOption {
+	return func(o *graphOptions) { o.server, o.store = true, true }
+}
+
+// The server's graph with no store: two processes on one home would share the store's files, so sauron mcp keeps no
+// execution.
+func asStdioServer() graphOption {
 	return func(o *graphOptions) { o.server = true }
 }
 
@@ -41,12 +49,19 @@ func newFxOption(opts ...graphOption) fx.Option {
 	if !o.server {
 		return execution.NewFxOption(o.execution...)
 	}
+	executionOpts := append(o.execution, execution.WithRunner(newExecutionRunner))
+	var projectOpts []project.Option
+	if o.store {
+		executionOpts = append(executionOpts, execution.WithStore())
+		// The cleanup deletes kept executions only.
+		projectOpts = append(projectOpts, project.WithVanishedCleanup())
+	}
 	return fx.Options(
 		// The scheduler is built first so that its stop, which waits for the cancelled runs, comes last: the
 		// plugins are closed before that wait, which may outlast the stop deadline.
 		fx.Invoke(func(service.ExecutionService) {}),
-		execution.NewFxOption(append(o.execution, execution.WithStore(), execution.WithRunner(newExecutionRunner))...),
-		project.NewFxOption(project.WithVanishedCleanup()),
+		execution.NewFxOption(executionOpts...),
+		project.NewFxOption(projectOpts...),
 		console.NewFxOption(),
 	)
 }

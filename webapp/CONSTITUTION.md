@@ -75,7 +75,7 @@ Review.
 - **Fonts are imported from TypeScript, never from CSS** (review).
 - **Dependencies are exact versions** (review).
 - **`bun.lock` is committed and matches `package.json`** (`make webapp/install`, `bun install --frozen-lockfile`, which fails on a stale lockfile; `webapp.yaml`'s lint, test and build jobs run it).
-- **A runtime dependency is added only with its licence copied into the bundle's `licenses/` (`cli/internal/console/web/app/static/licenses/`)** (`scripts/bundle-check.test.ts`, the licence list; review).
+- **A runtime dependency is added only with its licence copied into the bundle's `licenses/` (`cli/internal/console/server/ui/static/licenses/`)** (`scripts/bundle-check.test.ts`, the licence list; review).
 
 ### Verification
 

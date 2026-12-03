@@ -125,6 +125,13 @@ status = "accepted"
 date = "2026-12-02"
 requirements = ["REQ-F-020"]
 elements = ["ctr.webapp", "cmp.run.usecase"]
+
+[[extra.records]]
+id = "ADR-0032"
+status = "proposed"
+date = "2026-12-03"
+requirements = ["REQ-F-021", "NFR-SEC-006"]
+elements = ["ctx.agent", "ctr.cli", "ctr.webapp"]
 +++
 
 This page holds the system decisions. Each section below is one decision record: its status and date, its context, the decision, the alternatives considered and its consequences. The decisions that shape how the Sauron CLI works inside are on [the Sauron CLI decisions](@/specification/decisions/sauron-cli.md).
@@ -201,7 +208,7 @@ The configuration file declares its version and is decoded strictly, so a typo f
 
 ### Context
 
-The operator writes the configuration file. `sauron`, `run`, `validate` and the vocabulary commands each load the configuration once, before anything else starts, from that file (`--config`), the `SAURON_` environment variables and `--set`; `version` loads none.
+The operator writes the configuration file. `sauron`, `run`, `validate` and the vocabulary commands each load the configuration once, before anything else starts, from that file (`--config`, else `configuration.yaml` or `configuration.json` in Sauron's home), the `SAURON_` environment variables and `--set`; `version` loads none.
 
 Environment variables and `--set` values are text by nature, while the file is YAML, whose values have types of their own.
 
@@ -788,3 +795,43 @@ A project's values file holds the non-secret values that prefill every new execu
 - A value set in the web app is invisible to the repository and to another machine's clone of it.
 - A local project's values file may be created or rewritten by the web app; a JSON file is rewritten indented.
 - Nothing guards against two web apps on one home writing values at once, as for the rest of the home.
+
+## AI agents reach Sauron's operations as tools, on its local listener or through a command of their own {#adr-0032}
+
+An AI agent calls Sauron's operations as MCP tools, on the web app's loopback listener under the browser's rules or through `sauron mcp`, and waits for long work through bounded calls.
+
+### Context
+
+An operator can ask an AI agent to write feature files and run them. Without a tool interface, the agent sees Sauron only through the web API's OpenAPI document, which it must read and call by hand ({{ <ref id="ADR-0015" /> }}). The web app listens on loopback only, answers only to its own host names with its port, refuses another site's page and asks for no credential ({{ <ref id="NFR-SEC-006" /> }}, {{ <ref id="THR-010" /> }}). Executions run for minutes, and an agent's call to a tool is cut off by its client after a while. Projects live in Sauron's home; a Git project's clone is reset by a fetch ({{ <ref id="ADR-0011" /> }}, {{ <ref id="ADR-0012" /> }}).
+
+### Decision
+
+- **The web app's listener serves MCP at `/mcp`,** always, over Streamable HTTP with no session, behind the same checks as every other path: loopback only, the exact host name and port, the Origin, a JSON body. It asks for no credential, as the API does.
+- **The tools are the web API's operations an agent needs, and the vocabulary,** each the same operation the API calls, so a tool and its endpoint never differ. A tool's error is a tool result, masked as every output is ({{ <ref id="ADR-0024" /> }}).
+- **Long work is waited on, not polled:** a wait tool blocks until the execution's state changes, it ends, or a timeout of at most 50 seconds, and reports progress while it waits.
+- **`sauron mcp` serves the same tools on its standard input and output,** without the web app, running its executions itself and keeping none. It refuses to start while a Sauron server answers on the configured port, and names the address to use.
+- **Sauron writes no feature file.** The agent writes a local project's folder, or pushes a Git project from its own checkout and fetches it.
+- **A removal asks for no confirmation:** a server with no session cannot ask the user, so those tools are marked destructive and the agent decides.
+
+[AI agents](@/concepts/ai-agents.md), [Connect an MCP client](@/tasks/connect-an-mcp-client.md), [Web app](@/concepts/web-app.md#how-it-is-reached) and [Commands](@/reference/commands.md#sauron-mcp) state the outcome.
+
+### Alternatives considered
+
+**A stdio command that maps each tool onto the REST API:** every tool is written twice, and it needs the server running.
+
+**A stdio command that bridges to the HTTP endpoint:** an extra hop, and it still needs the server.
+
+**No MCP, agents read the OpenAPI document:** less discoverable; every agent learns the API by hand.
+
+**Resource subscriptions with sessions:** stateful, adds concurrency, weak client support.
+
+**MCP Tasks:** too new, little client support.
+
+**One blocking call that runs an execution to its end:** clients cut a tool call off before an execution ends.
+
+### Consequences
+
+- Any account, program or AI agent on the computer can call the tools while Sauron runs, as with the API; {{ <ref id="THR-010" /> }} carries it.
+- A tool added to the web API is a decision to add it here too; the tool list is pinned by a test.
+- `sauron mcp` and the web app exclude each other on one port; executions made through `sauron mcp` end with it.
+- Removing a project or an execution through an agent has no confirmation from Sauron, as [Known gaps](@/specification/security/known-gaps.md) lists.

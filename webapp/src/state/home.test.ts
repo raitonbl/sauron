@@ -12,7 +12,7 @@ import {
   runningNow,
 } from "./home";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/server/rest/testdata/golden");
 
 // The executions of the project the event fixtures belong to, newest first, and all of them.
 let list: Execution[] = [];

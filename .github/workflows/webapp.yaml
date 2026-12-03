@@ -68,7 +68,7 @@ jobs:
           restore-keys: bun-
       - run: make test
 
-  # Builds the bundle into cli/internal/console/web/app/static, checks it against the bundle rules and uploads it for cli.yaml.
+  # Builds the bundle into cli/internal/console/server/ui/static, checks it against the bundle rules and uploads it for cli.yaml.
   build:
     needs: [lint, test, scan]
     # !failure(), not the default success(): in the build stage the checks are skipped, and a
@@ -98,7 +98,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: webapp-bundle
-          path: cli/internal/console/web/app/static/
+          path: cli/internal/console/server/ui/static/
           if-no-files-found: error
           retention-days: 1
       - run: echo "Bundle \`webapp-bundle\` sha256:${DIGEST}" >> "$GITHUB_STEP_SUMMARY"

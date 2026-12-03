@@ -1,5 +1,0 @@
-{
-  "code": "INVALID_BODY",
-  "reason": "the body is not valid JSON",
-  "message": "unexpected end of JSON input"
-}

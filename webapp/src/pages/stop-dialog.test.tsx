@@ -6,7 +6,7 @@ import { decodeApiErrorBody, decodeExecution } from "../api/decoders";
 import type { Execution } from "../api/types";
 import { StopDialog } from "./stop-dialog";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/server/rest/testdata/golden");
 
 async function releaseCheck(): Promise<Execution> {
   return decodeExecution(await Bun.file(join(GOLDEN, "execution.json")).json());

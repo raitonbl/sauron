@@ -26,7 +26,7 @@ import {
 } from "./decoders";
 import { type AddProject, EVENT_TYPES, type ValidateRequest, type Validation } from "./types";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/server/rest/testdata/golden");
 
 const ERROR_CODES = [
   "INVALID_REQUEST",

@@ -2,7 +2,7 @@
 BUN_VERSION := 1.4.5
 # trivy is pinned here and in cli/Makefile: bump both together.
 TRIVY_VERSION := 0.76.2
-DIST        := ../cli/internal/console/web/app/static
+DIST        := ../cli/internal/console/server/ui/static
 
 FONT_FAMILIES := inter space-grotesk jetbrains-mono
 JS_LICENCES   := react react-dom scheduler

@@ -36,9 +36,13 @@ System_Ext(ctx_artifactory, "Artifactory", "Holds the packages CI produces", $ty
 System_Ext(ctx_external, "External system", "Any system a plugin lets Sauron check")
 !endprocedure
 
+!procedure $ctx_agent()
+System_Ext(ctx_agent, "AI agent", "A program driven by a language model that the operator runs; writes feature files and calls Sauron's tools", $type="MCP")
+!endprocedure
+
 ' C2: the containers of the Sauron system
 !procedure $ctr_cli()
-Container(ctr_cli, "Sauron CLI", "Go", "The sauron binary: serves the web app, runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the tools, writes the report")
+Container(ctr_cli, "Sauron CLI", "Go", "The sauron binary: serves the web app and MCP tools, runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the tools, writes the report")
 !endprocedure
 
 !procedure $ctr_plugin()

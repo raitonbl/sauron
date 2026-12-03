@@ -1,4 +1,0 @@
-{
-  "code": "INVALID_STATE_TRANSITION",
-  "reason": "the state can only be changed to CANCELLING"
-}

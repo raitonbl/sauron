@@ -1,5 +1,0 @@
-{
-  "code": "GIT_FAILED",
-  "reason": "git failed",
-  "message": "git: fatal: repository 'https://git.example/acme/ci.git/' not found"
-}

@@ -39,9 +39,9 @@ elements = ["ctr.plugin", "cmp.host.registry", "cmp.host.launcher", "cmp.host.cl
 
 [[extra.records]]
 id = "FEAT-06"
-acceptance = ["REQ-F-017.2", "REQ-F-017.4", "REQ-F-018.1", "REQ-F-018.6", "REQ-F-019.1", "REQ-F-019.2", "REQ-F-020.2", "NFR-SEC-006.3"]
-requirements = ["REQ-F-017", "REQ-F-018", "REQ-F-019", "REQ-F-020", "NFR-SEC-006"]
-elements = ["ctr.cli", "cmp.run.cmd", "ctr.webapp", "ctr.report"]
+acceptance = ["REQ-F-017.2", "REQ-F-017.4", "REQ-F-018.1", "REQ-F-018.6", "REQ-F-019.1", "REQ-F-019.2", "REQ-F-020.2", "REQ-F-021.1", "REQ-F-021.3", "NFR-SEC-006.3"]
+requirements = ["REQ-F-017", "REQ-F-018", "REQ-F-019", "REQ-F-020", "REQ-F-021", "NFR-SEC-006"]
+elements = ["ctr.cli", "cmp.run.cmd", "ctr.webapp", "ctr.report", "ctx.agent"]
 
 +++
 
@@ -452,6 +452,8 @@ Sauron prints the address and opens it in the default browser. A project is a lo
 
 **Each project keeps a bounded history.** A finished execution is kept until more recent ones fill the number the configuration allows, or until it is older than the duration it allows ({{ <ref id="REQ-F-019.1" /> }}, {{ <ref id="REQ-F-019.2" /> }}). One that runs is never removed. Removing an execution is whole: its record, its report directory and its checkout go.
 
+**AI agents use the same operations.** An AI agent lists and calls the web app's operations and the vocabulary as tools, at `/mcp` while the web app runs ({{ <ref id="REQ-F-021.1" /> }}), or through `sauron mcp`, which refuses while a Sauron server answers on the port ({{ <ref id="REQ-F-021.3" /> }}). [AI agents](@/concepts/ai-agents.md) lists the tools.
+
 **Only its own computer can reach it.** The web app listens on `127.0.0.1`, answers only to its own host names and refuses a request that another site's page sends ({{ <ref id="NFR-SEC-006.3" /> }}). Any account or program on that computer can still use it, as {{ <ref id="THR-010" /> }} says.
 
 {% <devlab.details summary="Exact rules: keys, flags and pages"> %}
@@ -459,6 +461,7 @@ The rules are on these pages:
 
 - [Web app](@/concepts/web-app.md): where it listens, who may reach it, its pages and the executions kept.
 - [Projects](@/concepts/projects.md): where projects live, how each is added and removed.
+- [AI agents](@/concepts/ai-agents.md): the tools an AI agent calls and how it reaches them.
 - [`web`](@/reference/configuration.md#web) and [`home`](@/reference/configuration.md#home): the port, the history bounds and Sauron's home.
 - [The project's files](@/reference/configuration.md#project-files): the index file and the values file.
 {% </devlab.details> %}
