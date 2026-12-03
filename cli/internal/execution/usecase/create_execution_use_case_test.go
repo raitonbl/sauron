@@ -399,10 +399,10 @@ func TestCreateExecutionUseCase(t *testing.T) {
 				req.Scenario = []string{"a.feature", "b.feature", "c.feature"}
 				return req
 			},
-			features:       fourFiles,
-			setup:          noConflict,
-			neverCalled:    []string{"Schedule"},
-			wantKind:       appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
+			features:    fourFiles,
+			setup:       noConflict,
+			neverCalled: []string{"Schedule"},
+			wantKind:    appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantReason: createRefused,
 			wantMessage:    "the execution cannot be created: project: 2 files have problems",
 			wantDetail:     []appusecase.FieldError{{Field: "project", Code: appusecase.CodeInvalidProject, Reason: "2 files have problems"}},
 			wantValidation: twoBadFiles,

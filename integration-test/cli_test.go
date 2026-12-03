@@ -30,7 +30,7 @@ import (
 // The fixtures: a project is a folder holding many feature files, under testdata/project/<name>;
 // a singleton is one feature file on its own, under testdata/singleton.
 const (
-	projectSmoke = "testdata/project/smoke"
+	projectSmoke    = "testdata/project/smoke"
 	singletonBroken = "testdata/singleton/broken.feature"
 	// Downloads {{ .Parameters.base }}/app.zip and checks it.
 	singletonDownload = "testdata/singleton/download.feature"

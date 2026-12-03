@@ -19,7 +19,7 @@ An AI agent connected to Sauron lists your projects, writes feature files, start
 ## Choose HTTP or standard input and output
 
 1. Use HTTP, at `http://127.0.0.1:7878/mcp`, while the web app runs: the agent sees the web app's projects and executions.
-2. Otherwise use `sauron mcp`, which the agent starts itself. It refuses to start while a Sauron server answers on the port, so the two exclude each other.
+2. Otherwise use `sauron mcp`, which the agent starts itself. It refuses to start while a Sauron server answers on the port; see [Where an agent reaches the tools](@/concepts/ai-agents.md#where).
 
 ## Claude Code
 
@@ -92,7 +92,7 @@ An AI agent connected to Sauron lists your projects, writes feature files, start
 ## Check the connection
 
 1. Ask the agent to call `get_info`. It answers with Sauron's version and home.
-2. A 403 means the URL's host or port differs from the web app's: use `127.0.0.1` or `localhost` and the port the web app prints.
+2. A 403 means the URL's host or port differs from the web app's: use `127.0.0.1` or `localhost` and the port the web app prints. With the right host and port, it means the client sends an `Origin` of its own, as a page in a browser does: use `sauron mcp` instead.
 3. When `sauron mcp` refuses to start, its message names the address of the running server: connect over HTTP to that address instead.
 
 ## What's next

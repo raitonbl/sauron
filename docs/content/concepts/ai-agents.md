@@ -13,10 +13,10 @@ An *AI agent*, a program driven by a language model, reaches Sauron's operations
 
 ## Where an agent reaches the tools {#where}
 
-Sauron serves the same tools in two ways, which exclude each other on one port.
+Sauron serves the same tools in two ways.
 
 - **Over HTTP, while the web app runs.** `sauron` serves the tools at `http://127.0.0.1:<port>/mcp`, on the web app's port, 7878 unless set. Each request stands alone: the server keeps no session. `/mcp` follows the web app's rules ([How it is reached](@/concepts/web-app.md#how-it-is-reached)): loopback only, the names `127.0.0.1` and `localhost` with the port, no request from another site's page, and a JSON body. It asks for no credential, as the API does.
-- **Over standard input and output, with `sauron mcp`.** The agent starts [`sauron mcp`](@/reference/commands.md#sauron-mcp), which serves the same tools without the web app and listens on nothing. It refuses to start while a Sauron server answers on the port, and names the address to use instead: `a Sauron server is running; connect your agent to http://127.0.0.1:7878/mcp`. It ends when the agent closes its input. The executions it starts run in it and end with it; it keeps none, so the web app never lists them.
+- **Over standard input and output, with `sauron mcp`.** The agent starts [`sauron mcp`](@/reference/commands.md#sauron-mcp), which serves the same tools without the web app and listens on nothing. It refuses to start while a Sauron server answers on the port, and names the address to use instead: `a Sauron server is running; connect your agent to http://127.0.0.1:7878/mcp`. It ends when the agent closes its input. The executions it starts run in it and end with it; it keeps none, so the web app never lists them. A server started after it runs alongside it: the two share the home's projects but no executions.
 
 Both need what the web app needs: the repository's token and an engine, from the configuration ([What a command needs](@/concepts/configuration.md#what-a-command-needs)). The agent's own settings hold no token.
 

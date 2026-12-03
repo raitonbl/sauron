@@ -65,7 +65,7 @@ func (f runFinder) Find(ctx context.Context, t runQuery) ([]lifecycle.RunCandida
 			return nil, err
 		}
 		for _, p := range found {
-			// Checked again: an older GitLab ignores created_after.
+			// Checked again: GitLab before 17.11 ignores created_after.
 			if p.Source == sourceMergeRequest && p.CreatedAt != nil && !p.CreatedAt.Before(t.after) {
 				pipelines = append(pipelines, p)
 			}

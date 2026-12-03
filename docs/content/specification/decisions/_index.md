@@ -811,7 +811,7 @@ An operator can ask an AI agent to write feature files and run them. Without a t
 - **Long work is waited on, not polled:** a wait tool blocks until the execution's state changes, it ends, or a timeout of at most 50 seconds, and reports progress while it waits.
 - **`sauron mcp` serves the same tools on its standard input and output,** without the web app, running its executions itself and keeping none. It refuses to start while a Sauron server answers on the configured port, and names the address to use.
 - **Sauron writes no feature file.** The agent writes a local project's folder, or pushes a Git project from its own checkout and fetches it.
-- **A removal asks for no confirmation:** a server with no session cannot ask the user, so those tools are marked destructive and the agent decides.
+- **A removal asks for no confirmation:** a server with no session cannot ask the user, so those tools are marked destructive, and a client may ask its user before calling them.
 
 [AI agents](@/concepts/ai-agents.md), [Connect an MCP client](@/tasks/connect-an-mcp-client.md), [Web app](@/concepts/web-app.md#how-it-is-reached) and [Commands](@/reference/commands.md#sauron-mcp) state the outcome.
 
@@ -833,5 +833,5 @@ An operator can ask an AI agent to write feature files and run them. Without a t
 
 - Any account, program or AI agent on the computer can call the tools while Sauron runs, as with the API; {{ <ref id="THR-010" /> }} carries it.
 - A tool added to the web API is a decision to add it here too; the tool list is pinned by a test.
-- `sauron mcp` and the web app exclude each other on one port; executions made through `sauron mcp` end with it.
+- `sauron mcp` refuses to start while a server answers on the port; a server started afterwards runs alongside it, sharing the home's projects but no executions. Executions made through `sauron mcp` end with it.
 - Removing a project or an execution through an agent has no confirmation from Sauron, as [Known gaps](@/specification/security/known-gaps.md) lists.

@@ -629,8 +629,8 @@ func TestWriterConsumeScenarioFiles(t *testing.T) {
 	deploy := r.deployEvents()
 	runFinished := model.RunFinishedEvent{At: reportAt(time.Hour)}
 	tests := []struct {
-		name               string
-		events             []model.Event
+		name          string
+		events        []model.Event
 		scenario, bdd string
 	}{
 		{name: "failed", events: append(slices.Clone(deploy["failed"]), runFinished), scenario: "scenario_failed.yaml", bdd: "bdd_failed.txt"},
