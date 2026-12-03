@@ -1,0 +1,52 @@
+{
+  "state": "OK",
+  "feature": [
+    {
+      "path": "merge_request.feature",
+      "name": "Merge request pipelines",
+      "numberOfScenarios": 7,
+      "selected": true,
+      "scenario": [
+        {
+          "name": "A merge request pipeline passes",
+          "line": 3
+        },
+        {
+          "name": "A merge request pipeline fails",
+          "line": 11
+        }
+      ]
+    },
+    {
+      "path": "approvals.feature",
+      "name": "Manual approvals",
+      "numberOfScenarios": 4,
+      "selected": true
+    },
+    {
+      "path": "tags.feature",
+      "name": "Tag releases",
+      "numberOfScenarios": 6,
+      "problem": [
+        {
+          "type": "UNDEFINED-STEP",
+          "line": 9,
+          "reason": "no sentence matches \"the tag is signed\""
+        }
+      ],
+      "selected": false
+    },
+    {
+      "path": "schedules.feature",
+      "name": "Scheduled pipelines",
+      "numberOfScenarios": 5,
+      "selected": true
+    },
+    {
+      "path": "publish.feature",
+      "name": "Package publishing",
+      "numberOfScenarios": 5,
+      "selected": true
+    }
+  ]
+}

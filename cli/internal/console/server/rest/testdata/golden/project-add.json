@@ -1,0 +1,11 @@
+{
+  "uri": "https://git.example/acme/ci.git",
+  "ref": "main",
+  "subPath": "features",
+  "name": "ci",
+  "description": "CI pipelines of Acme",
+  "tags": [
+    "release",
+    "smoke"
+  ]
+}

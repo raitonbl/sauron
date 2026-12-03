@@ -1,0 +1,54 @@
+{
+  "state": "INVALID",
+  "feature": [
+    {
+      "path": "index.yaml",
+      "numberOfScenarios": 0,
+      "problem": [
+        {
+          "type": "INVALID-INDEX",
+          "line": 4,
+          "reason": "parameters.version: type \"semver\" is not defined"
+        }
+      ],
+      "selected": true
+    },
+    {
+      "path": "merge_request.feature",
+      "name": "Merge request pipelines",
+      "numberOfScenarios": 7,
+      "selected": true
+    },
+    {
+      "path": "approvals.feature",
+      "name": "Manual approvals",
+      "numberOfScenarios": 4,
+      "problem": [
+        {
+          "type": "UNDEFINED-STEP",
+          "line": 14,
+          "reason": "no sentence matches \"the approver \\\"lead\\\" approves the job\""
+        }
+      ],
+      "selected": true
+    },
+    {
+      "path": "tags.feature",
+      "name": "Tag releases",
+      "numberOfScenarios": 6,
+      "selected": true
+    },
+    {
+      "path": "schedules.feature",
+      "name": "Scheduled pipelines",
+      "numberOfScenarios": 5,
+      "selected": true
+    },
+    {
+      "path": "publish.feature",
+      "name": "Package publishing",
+      "numberOfScenarios": 5,
+      "selected": true
+    }
+  ]
+}

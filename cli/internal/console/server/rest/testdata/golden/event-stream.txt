@@ -1,0 +1,8 @@
+id: 01M8GP57N8D72FM5VP5V1KK7QG
+event: ExecutionCreateEvent
+data: {"eventId":"01M8GP57N8D72FM5VP5V1KK7QG","eventTime":"2026-11-28T09:00:41Z","eventType":"ExecutionCreateEvent","event":{"execution":{"id":"01M8GP3TQRW088ZJQAN1ZWNZ86","name":"Release check","path":"/home/dev/cli/features","project":"features","scenario":[],"parameters":{"version":"0.1.0"},"maximumConcurrency":4,"tags":["release","smoke"],"description":"The release candidate, before the tag","reportDirectory":"/home/dev/cli/reports/release-check","state":"STARTING","creationDate":"2026-11-28T08:59:55Z","scenarioCount":{"PENDING":0,"RUNNING":0,"PASSED":0,"FAILED":0,"ERRORED":0,"SKIPPED":0,"CANCELLED":0}}}}
+
+id: 01M8GP5BJ857HFC4ZR7RATXSNP
+event: ScenarioStateChangeEvent
+data: {"eventId":"01M8GP5BJ857HFC4ZR7RATXSNP","eventTime":"2026-11-28T09:00:45Z","eventType":"ScenarioStateChangeEvent","event":{"executionId":"01M8GP3TQRW088ZJQAN1ZWNZ86","scenario":{"id":"01M8GP3WPC7BESTJQ5A2C701EV","featureId":"01M8GP3VQ0XV756EAVK8JAZM6J","name":"New push cancels the old pipeline","tag":["@gitlab","@slow"],"line":33,"executionGroup":"gitlab","state":"RUNNING","pendingDate":"2026-11-28T09:00:00Z","startDate":"2026-11-28T09:01:22Z","stepCount":5,"finishedStepCount":3,"currentStep":{"index":3,"keyword":"And","text":"a second commit is pushed"}},"feature":{"id":"01M8GP3VQ0XV756EAVK8JAZM6J","name":"Merge request pipelines","description":"Pipelines for merge requests","path":"merge_request.feature","state":"RUNNING","startDate":"2026-11-28T09:00:22Z","scenarioCount":{"PENDING":2,"RUNNING":2,"PASSED":2,"FAILED":1,"ERRORED":0,"SKIPPED":0,"CANCELLED":0}},"executionCount":{"PENDING":8,"RUNNING":3,"PASSED":11,"FAILED":2,"ERRORED":1,"SKIPPED":1,"CANCELLED":1}}}
+

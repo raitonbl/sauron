@@ -1,0 +1,28 @@
+[
+  {
+    "name": "environment",
+    "numberOfScenarios": 3,
+    "schema": {
+      "type": "string",
+      "enum": [
+        "dev",
+        "staging",
+        "prod"
+      ]
+    },
+    "default": "dev",
+    "description": "Where the release goes.",
+    "examples": [
+      "staging"
+    ]
+  },
+  {
+    "name": "replicas",
+    "numberOfScenarios": 12,
+    "schema": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    }
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "version": "1.0.0-SNAPSHOT",
+  "hash": "ecc06fc",
+  "home": "/home/dev/.sauron",
+  "repository": {
+    "kind": "gitlab"
+  },
+  "engine": {
+    "name": "gitlab-ci",
+    "kind": "gitlab"
+  },
+  "maximumConcurrency": 10
+}

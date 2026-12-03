@@ -1,0 +1,4 @@
+{
+  "code": "CONCURRENCY_ABOVE_LIMIT",
+  "reason": "the maximum concurrency is above the limit of 10"
+}

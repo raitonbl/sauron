@@ -1,0 +1,2238 @@
+[
+  {
+    "description": "Clones a Git repository into Sauron's home as a project.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "description": "the project's name in Sauron's home",
+          "type": "string"
+        },
+        "ref": {
+          "description": "the branch, tag or commit; absent is the default branch",
+          "type": "string"
+        },
+        "subPath": {
+          "description": "the project's folder inside the repository",
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "uri": {
+          "description": "the Git repository's URL",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri",
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "add_project",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "addedAt": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "numberOfFeatures": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "subPath": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "path",
+        "tags",
+        "numberOfFeatures"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Cancels a running execution: its scenarios stop and clean up. It acts at once, with no confirmation.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "the execution's id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "cancel_execution",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "completionDate": {
+          "type": "string"
+        },
+        "creationDate": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "maximumConcurrency": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "path": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "reportDirectory": {
+          "type": "string"
+        },
+        "scenario": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "scenarioCount": {
+          "additionalProperties": false,
+          "properties": {
+            "CANCELLED": {
+              "type": "integer"
+            },
+            "ERRORED": {
+              "type": "integer"
+            },
+            "FAILED": {
+              "type": "integer"
+            },
+            "PASSED": {
+              "type": "integer"
+            },
+            "PENDING": {
+              "type": "integer"
+            },
+            "RUNNING": {
+              "type": "integer"
+            },
+            "SKIPPED": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "PENDING",
+            "RUNNING",
+            "PASSED",
+            "FAILED",
+            "ERRORED",
+            "SKIPPED",
+            "CANCELLED"
+          ],
+          "type": "object"
+        },
+        "startDate": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path",
+        "project",
+        "scenario",
+        "maximumConcurrency",
+        "tags",
+        "reportDirectory",
+        "state",
+        "creationDate",
+        "scenarioCount"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Deletes a finished execution and its report. It acts at once, with no confirmation.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "the execution's id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_execution",
+    "outputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    }
+  },
+  {
+    "description": "Fetches a Git project's ref and hard-resets Sauron's clone to it: push your changes from your own checkout first.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "the project's name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "fetch_project",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "An execution, with its state and how many of its scenarios are in each state.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "the execution's id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "get_execution",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "completionDate": {
+          "type": "string"
+        },
+        "creationDate": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "maximumConcurrency": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "path": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "reportDirectory": {
+          "type": "string"
+        },
+        "scenario": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "scenarioCount": {
+          "additionalProperties": false,
+          "properties": {
+            "CANCELLED": {
+              "type": "integer"
+            },
+            "ERRORED": {
+              "type": "integer"
+            },
+            "FAILED": {
+              "type": "integer"
+            },
+            "PASSED": {
+              "type": "integer"
+            },
+            "PENDING": {
+              "type": "integer"
+            },
+            "RUNNING": {
+              "type": "integer"
+            },
+            "SKIPPED": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "PENDING",
+            "RUNNING",
+            "PASSED",
+            "FAILED",
+            "ERRORED",
+            "SKIPPED",
+            "CANCELLED"
+          ],
+          "type": "object"
+        },
+        "startDate": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path",
+        "project",
+        "scenario",
+        "maximumConcurrency",
+        "tags",
+        "reportDirectory",
+        "state",
+        "creationDate",
+        "scenarioCount"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Sauron's version, its home folder and the configured repository and engine.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "get_info",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "engine": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "home": {
+          "type": "string"
+        },
+        "maximumConcurrency": {
+          "type": "integer"
+        },
+        "repository": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "home",
+        "repository",
+        "engine",
+        "maximumConcurrency"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "A project. A local project's path is where its .feature files are written; a Git project's path is Sauron's clone, which fetch_project and update_project hard-reset.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "the project's name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "get_project",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "addedAt": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "numberOfFeatures": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "subPath": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "path",
+        "tags",
+        "numberOfFeatures"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Every sentence a feature file may use, with its parameters and an example, as a JSON document.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "get_vocabulary"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "The executions Sauron keeps, oldest first.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "the most items to return; absent or 0 returns all",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "how many items to skip",
+          "type": "integer"
+        },
+        "project": {
+          "description": "only this project's executions",
+          "type": "string"
+        },
+        "state": {
+          "description": "only executions in one of these states",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_executions",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "commit": {
+                "type": "string"
+              },
+              "completionDate": {
+                "type": "string"
+              },
+              "creationDate": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "error": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "maximumConcurrency": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parameters": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "path": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "reportDirectory": {
+                "type": "string"
+              },
+              "scenario": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "scenarioCount": {
+                "additionalProperties": false,
+                "properties": {
+                  "CANCELLED": {
+                    "type": "integer"
+                  },
+                  "ERRORED": {
+                    "type": "integer"
+                  },
+                  "FAILED": {
+                    "type": "integer"
+                  },
+                  "PASSED": {
+                    "type": "integer"
+                  },
+                  "PENDING": {
+                    "type": "integer"
+                  },
+                  "RUNNING": {
+                    "type": "integer"
+                  },
+                  "SKIPPED": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "PENDING",
+                  "RUNNING",
+                  "PASSED",
+                  "FAILED",
+                  "ERRORED",
+                  "SKIPPED",
+                  "CANCELLED"
+                ],
+                "type": "object"
+              },
+              "startDate": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "path",
+              "project",
+              "scenario",
+              "maximumConcurrency",
+              "tags",
+              "reportDirectory",
+              "state",
+              "creationDate",
+              "scenarioCount"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "total": {
+          "description": "how many items there are before offset and limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "An execution's feature files, with how many of their scenarios are in each state.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "executionId": {
+          "description": "the execution's id",
+          "type": "string"
+        },
+        "limit": {
+          "description": "the most items to return; absent or 0 returns all",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "how many items to skip",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "executionId"
+      ],
+      "type": "object"
+    },
+    "name": "list_features",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "completionDate": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "scenarioCount": {
+                "additionalProperties": false,
+                "properties": {
+                  "CANCELLED": {
+                    "type": "integer"
+                  },
+                  "ERRORED": {
+                    "type": "integer"
+                  },
+                  "FAILED": {
+                    "type": "integer"
+                  },
+                  "PASSED": {
+                    "type": "integer"
+                  },
+                  "PENDING": {
+                    "type": "integer"
+                  },
+                  "RUNNING": {
+                    "type": "integer"
+                  },
+                  "SKIPPED": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "PENDING",
+                  "RUNNING",
+                  "PASSED",
+                  "FAILED",
+                  "ERRORED",
+                  "SKIPPED",
+                  "CANCELLED"
+                ],
+                "type": "object"
+              },
+              "startDate": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "path",
+              "state",
+              "scenarioCount"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "total": {
+          "description": "how many items there are before offset and limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "The plugins Sauron launched, with their settings; a sensitive setting has no value.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "the most items to return; absent or 0 returns all",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "how many items to skip",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_plugins",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "setting": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "sensitive": {
+                      "type": "boolean"
+                    },
+                    "value": true
+                  },
+                  "required": [
+                    "key"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "total": {
+          "description": "how many items there are before offset and limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "The parameters a project's scenarios use, with their schema, default and shared value.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "description": "the commit to read; absent is the clone's current one",
+          "type": "string"
+        },
+        "limit": {
+          "description": "the most items to return; absent or 0 returns all",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "how many items to skip",
+          "type": "integer"
+        },
+        "project": {
+          "description": "the project's name",
+          "type": "string"
+        },
+        "scenario": {
+          "description": "only the parameters these scenarios use, each as \u003cfile\u003e[:\u003cline\u003e]",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "type": "object"
+    },
+    "name": "list_project_parameters",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "default": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "description": {
+                "type": "string"
+              },
+              "examples": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "numberOfScenarios": {
+                "type": "integer"
+              },
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enum": {
+                    "items": true,
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "exclusiveMaximum": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "exclusiveMinimum": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "format": {
+                    "type": "string"
+                  },
+                  "maxLength": {
+                    "type": [
+                      "null",
+                      "integer"
+                    ]
+                  },
+                  "maximum": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "minLength": {
+                    "type": [
+                      "null",
+                      "integer"
+                    ]
+                  },
+                  "minimum": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "pattern": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "value": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "numberOfScenarios",
+              "schema"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "total": {
+          "description": "how many items there are before offset and limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "The projects in Sauron's home, by name, each with its latest execution.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "the most items to return; absent or 0 returns all",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "how many items to skip",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_projects",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "addedAt": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "latestExecution": {
+                "additionalProperties": false,
+                "properties": {
+                  "commit": {
+                    "type": "string"
+                  },
+                  "completionDate": {
+                    "type": "string"
+                  },
+                  "creationDate": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "maximumConcurrency": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "parameters": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "project": {
+                    "type": "string"
+                  },
+                  "reportDirectory": {
+                    "type": "string"
+                  },
+                  "scenario": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "scenarioCount": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "CANCELLED": {
+                        "type": "integer"
+                      },
+                      "ERRORED": {
+                        "type": "integer"
+                      },
+                      "FAILED": {
+                        "type": "integer"
+                      },
+                      "PASSED": {
+                        "type": "integer"
+                      },
+                      "PENDING": {
+                        "type": "integer"
+                      },
+                      "RUNNING": {
+                        "type": "integer"
+                      },
+                      "SKIPPED": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "PENDING",
+                      "RUNNING",
+                      "PASSED",
+                      "FAILED",
+                      "ERRORED",
+                      "SKIPPED",
+                      "CANCELLED"
+                    ],
+                    "type": "object"
+                  },
+                  "startDate": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "path",
+                  "project",
+                  "scenario",
+                  "maximumConcurrency",
+                  "tags",
+                  "reportDirectory",
+                  "state",
+                  "creationDate",
+                  "scenarioCount"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "numberOfFeatures": {
+                "type": "integer"
+              },
+              "numberOfRunningExecutions": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "subPath": {
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "uri": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "kind",
+              "path",
+              "tags",
+              "numberOfFeatures",
+              "numberOfRunningExecutions"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "total": {
+          "description": "how many items there are before offset and limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "An execution's scenarios, with their state, error and current step.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "executionId": {
+          "description": "the execution's id",
+          "type": "string"
+        },
+        "featureId": {
+          "description": "only this feature's scenarios",
+          "type": "string"
+        },
+        "limit": {
+          "description": "the most items to return; absent or 0 returns all",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "how many items to skip",
+          "type": "integer"
+        },
+        "state": {
+          "description": "only scenarios in this state",
+          "type": "string"
+        }
+      },
+      "required": [
+        "executionId"
+      ],
+      "type": "object"
+    },
+    "name": "list_scenarios",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "completionDate": {
+                "type": "string"
+              },
+              "currentStep": {
+                "additionalProperties": false,
+                "properties": {
+                  "index": {
+                    "type": "integer"
+                  },
+                  "keyword": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "index",
+                  "keyword",
+                  "text"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "engine": {
+                "additionalProperties": false,
+                "properties": {
+                  "branch": {
+                    "type": "string"
+                  },
+                  "commit": {
+                    "type": "string"
+                  },
+                  "commitMessage": {
+                    "type": "string"
+                  },
+                  "commitUrl": {
+                    "type": "string"
+                  },
+                  "gitEvent": {
+                    "type": "string"
+                  },
+                  "gitEventDate": {
+                    "type": "string"
+                  },
+                  "mergeRequest": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "url": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "workflow": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "error": {
+                "type": "string"
+              },
+              "executionGroup": {
+                "type": "string"
+              },
+              "featureId": {
+                "type": "string"
+              },
+              "finishedStepCount": {
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "pendingDate": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "startDate": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "step": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "actual": {
+                      "type": "string"
+                    },
+                    "duration": {
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "index": {
+                      "type": "integer"
+                    },
+                    "keyword": {
+                      "type": "string"
+                    },
+                    "progress": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "attempt": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "message",
+                        "attempt"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "startDate": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "keyword",
+                    "text"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "stepCount": {
+                "type": "integer"
+              },
+              "tag": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "featureId",
+              "name",
+              "line",
+              "state",
+              "stepCount",
+              "finishedStepCount"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "total": {
+          "description": "how many items there are before offset and limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "A text file of a project, as text, with secrets masked.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "description": "the commit to read; absent is the clone's current one",
+          "type": "string"
+        },
+        "path": {
+          "description": "the file's path inside the project",
+          "type": "string"
+        },
+        "project": {
+          "description": "the project's name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "read_project_file"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "A scenario's log entries, in the order they were written.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "executionId": {
+          "description": "the execution's id",
+          "type": "string"
+        },
+        "limit": {
+          "description": "the most items to return; absent or 0 returns all",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "how many items to skip",
+          "type": "integer"
+        },
+        "scenarioId": {
+          "description": "the scenario's id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "executionId",
+        "scenarioId"
+      ],
+      "type": "object"
+    },
+    "name": "read_scenario_log",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "level": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "time": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "total": {
+          "description": "how many items there are before offset and limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Removes a project and its folder from Sauron's home, with its kept executions. It acts at once, with no confirmation.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "the project's name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "remove_project",
+    "outputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    }
+  },
+  {
+    "description": "Starts running a project's scenarios against the real repository and pipelines; wait_execution waits for it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "description": "the commit to run; absent is the clone's current one",
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "maximumConcurrency": {
+          "description": "the most scenarios that run at once; absent or 0 is the configured limit",
+          "type": "integer"
+        },
+        "name": {
+          "description": "the execution's name, unique among the project's running executions",
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the parameters' values, as text",
+          "type": "object"
+        },
+        "project": {
+          "description": "the project's name",
+          "type": "string"
+        },
+        "scenario": {
+          "description": "the scenarios to run, each as \u003cfile\u003e[:\u003cline\u003e]; absent runs every one",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "project"
+      ],
+      "type": "object"
+    },
+    "name": "start_execution",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "completionDate": {
+          "type": "string"
+        },
+        "creationDate": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "maximumConcurrency": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "path": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "reportDirectory": {
+          "type": "string"
+        },
+        "scenario": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "scenarioCount": {
+          "additionalProperties": false,
+          "properties": {
+            "CANCELLED": {
+              "type": "integer"
+            },
+            "ERRORED": {
+              "type": "integer"
+            },
+            "FAILED": {
+              "type": "integer"
+            },
+            "PASSED": {
+              "type": "integer"
+            },
+            "PENDING": {
+              "type": "integer"
+            },
+            "RUNNING": {
+              "type": "integer"
+            },
+            "SKIPPED": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "PENDING",
+            "RUNNING",
+            "PASSED",
+            "FAILED",
+            "ERRORED",
+            "SKIPPED",
+            "CANCELLED"
+          ],
+          "type": "object"
+        },
+        "startDate": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path",
+        "project",
+        "scenario",
+        "maximumConcurrency",
+        "tags",
+        "reportDirectory",
+        "state",
+        "creationDate",
+        "scenarioCount"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Switches a Git project to another branch, tag or commit and hard-resets Sauron's clone to it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "the project's name",
+          "type": "string"
+        },
+        "ref": {
+          "description": "the branch, tag or commit to switch to",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "ref"
+      ],
+      "type": "object"
+    },
+    "name": "update_project",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "addedAt": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "numberOfFeatures": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "subPath": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "path",
+        "tags",
+        "numberOfFeatures"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Checks a project's feature files against the vocabulary and its parameters, without running them.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "description": "the commit to read; absent is the clone's current one",
+          "type": "string"
+        },
+        "project": {
+          "description": "the project's name",
+          "type": "string"
+        },
+        "scenario": {
+          "description": "the scenarios to check, each as \u003cfile\u003e[:\u003cline\u003e]; absent checks every one",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "type": "object"
+    },
+    "name": "validate",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "feature": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "numberOfScenarios": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "string"
+              },
+              "problem": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "line": {
+                      "type": "integer"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "reason"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "scenario": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "line": {
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "line"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "selected": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "path",
+              "numberOfScenarios",
+              "selected"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Waits until an execution's state changes, it ends, or the timeout passes, and returns it; a timeout is no error. With a progress token, it reports finished scenarios while it waits.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "the execution's id",
+          "type": "string"
+        },
+        "timeout": {
+          "description": "how many seconds to wait at most, up to 50; absent or 0 is 30",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "wait_execution",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "completionDate": {
+          "type": "string"
+        },
+        "creationDate": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "maximumConcurrency": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "path": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "reportDirectory": {
+          "type": "string"
+        },
+        "scenario": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "scenarioCount": {
+          "additionalProperties": false,
+          "properties": {
+            "CANCELLED": {
+              "type": "integer"
+            },
+            "ERRORED": {
+              "type": "integer"
+            },
+            "FAILED": {
+              "type": "integer"
+            },
+            "PASSED": {
+              "type": "integer"
+            },
+            "PENDING": {
+              "type": "integer"
+            },
+            "RUNNING": {
+              "type": "integer"
+            },
+            "SKIPPED": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "PENDING",
+            "RUNNING",
+            "PASSED",
+            "FAILED",
+            "ERRORED",
+            "SKIPPED",
+            "CANCELLED"
+          ],
+          "type": "object"
+        },
+        "startDate": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path",
+        "project",
+        "scenario",
+        "maximumConcurrency",
+        "tags",
+        "reportDirectory",
+        "state",
+        "creationDate",
+        "scenarioCount"
+      ],
+      "type": "object"
+    }
+  }
+]
