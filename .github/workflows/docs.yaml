@@ -8,8 +8,8 @@ name: docs
 on:
   workflow_call:
     inputs:
-      upload:
-        description: Upload the built site as the GitHub Pages artifact; ci.yaml sets it on main only.
+      deploy:
+        description: Upload the built site as the GitHub Pages artifact for the caller to publish; ci.yaml sets it on main only.
         type: boolean
         default: false
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
           name: docs-site
           go-sum: ${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
       - run: make -C docs check build
-      - if: inputs.upload || inputs.deploy
+      - if: inputs.deploy
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: docs/public
@@ -73,6 +73,7 @@ jobs:
     needs: [site, diagrams]
     if: github.event_name == 'workflow_dispatch' && inputs.deploy
     permissions:
+      contents: read
       pages: write
       id-token: write
     uses: ./.github/workflows/pages.yaml

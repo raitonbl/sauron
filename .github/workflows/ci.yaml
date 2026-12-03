@@ -158,7 +158,7 @@ jobs:
       id-token: write
     uses: ./.github/workflows/docs.yaml
     with:
-      upload: ${{ github.ref_name == 'main' }}
+      deploy: ${{ github.ref_name == 'main' }}
 
   # Publishes the site docs uploaded, from main only. Runs share one group and are never cancelled
   # once started: a newer push waits, replacing any run still waiting, so the last deploy is always
