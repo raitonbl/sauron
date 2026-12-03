@@ -551,7 +551,7 @@ A run must be repeatable and match what was checked: the commit validated, the s
 - **The clone is the project's folder in the home.** A marker file in its `.git` folder holds the source (URI, ref, sub-path) and the description and tag overrides, and marks the clone as Sauron's. A folder with `.git` and no marker is a local project, never fetched or reset.
 - **Opening an execution fetches the ref** and hard-resets the clone to it. Validation, the scope offered for selection and the run all use that pinned commit, which the execution records with its parameter values.
 - **Each execution runs in its own git worktree** at its pinned commit, in its folder, removed with it, so a later fetch never changes a running execution's files.
-- **The command line runs Git projects too.** `sauron run` takes `--type local|git`, local by default, with `--ref` and `--path` for the sub-path. It runs in a worktree of the home's clone of that URI and sub-path when there is one, recording no execution, and otherwise in a temporary clone removed after the run. It never adds a project.
+- **The command line runs Git projects too.** `sauron run` takes `--type local|git`, local by default, with `--ref` and `--sub-path`. It runs in a worktree of the home's clone of that URI and sub-path when there is one, recording no execution, and otherwise in a temporary clone removed after the run. It never adds a project.
 - **A lock on the clone guards the fetch and the worktree's creation.**
 - **Any URI git accepts is passed as given,** with no scheme allowlist.
 

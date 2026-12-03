@@ -142,17 +142,10 @@ func bindError(err error) error {
 
 func reasonOf(fe validator.FieldError) string {
 	switch fe.Tag() {
-	case "required":
-		return "is required"
 	case "number":
 		return "must be a whole number"
-	case "min", "gte":
-		return "must be at least " + fe.Param()
-	case "max", "lte":
-		if fe.Kind() == reflect.String {
-			return "is too long"
-		}
-		return "must be at most " + fe.Param()
+	case "max":
+		return "is too long"
 	case "startsnotwith":
 		// Paging's only use: a number led by 0 is 0 or written with a leading zero.
 		return "must be at least 1"

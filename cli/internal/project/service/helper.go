@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	execmodel "github.com/raitonbl/sauron/cli/internal/execution/model"
@@ -21,6 +23,8 @@ import (
 const (
 	maxFileBytes = 1 << 20
 	DefaultRef   = "main"
+	maxURILength = 2048
+	maxRefLength = 255
 )
 
 // markerFile is slash separated, as the root takes it on every platform.
@@ -141,6 +145,46 @@ func HasUserinfo(uri string) bool {
 	authority, _, _ = strings.Cut(authority, "?")
 	authority, _, _ = strings.Cut(authority, "#")
 	return strings.Contains(authority, "@")
+}
+
+// The rules every adapter applies to a Git project's arguments. Each returns reasons only, none for "": whether a
+// value is required is the caller's to say. A URI or a ref reaches git after "--", and one starting with - is refused
+// besides, so neither reads as an option.
+func URIProblems(uri string) []string {
+	reasons := argumentProblems(uri, maxURILength)
+	// No token may reach the marker, the API or a report.
+	if HasUserinfo(uri) {
+		reasons = append(reasons, "credentials go in git's credential helper, not in the URI")
+	}
+	return reasons
+}
+
+func RefProblems(ref string) []string {
+	return argumentProblems(ref, maxRefLength)
+}
+
+func SubPathProblems(subPath string) []string {
+	if subPath == "" {
+		return nil
+	}
+	if !utf8.ValidString(subPath) || strings.Contains(subPath, `\`) || slices.ContainsFunc(strings.Split(subPath, "/"), func(s string) bool { return s == "" || s == "." || s == ".." }) {
+		return []string{"a relative path inside the repository, / separated, with no . or .. segment"}
+	}
+	return nil
+}
+
+func argumentProblems(value string, maxLength int) []string {
+	var reasons []string
+	if utf8.RuneCountInString(value) > maxLength {
+		reasons = append(reasons, fmt.Sprintf("more than %d characters", maxLength))
+	}
+	if strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		reasons = append(reasons, "holds whitespace or a control character")
+	}
+	if strings.HasPrefix(value, "-") {
+		reasons = append(reasons, "must not start with -")
+	}
+	return reasons
 }
 
 // The marker of a clone Sauron added; nil for a local project, whose folder holds no marker.

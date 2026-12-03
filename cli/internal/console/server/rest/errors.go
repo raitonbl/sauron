@@ -3,7 +3,6 @@ package rest
 import (
 	"errors"
 	"net/http"
-	"slices"
 
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 
@@ -99,11 +98,5 @@ func bodyOf(status int, mask func(string) string, err error) *appusecase.Error {
 	if r, ok := errors.AsType[*statusError](err); ok {
 		e = r.body
 	}
-	masked := *e
-	masked.Message = mask(e.Message)
-	masked.Detail = slices.Clone(e.Detail)
-	for i := range masked.Detail {
-		masked.Detail[i].Reason = mask(masked.Detail[i].Reason)
-	}
-	return &masked
+	return e.Masked(mask)
 }

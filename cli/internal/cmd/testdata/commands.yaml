@@ -255,9 +255,6 @@ spec:
         - name: parameter
           type: stringArray
           usage: test parameter name=value, repeatable, read as {{ .Parameters.name }}; over SAURON_PARAMETER_<NAME>
-        - name: path
-          type: string
-          usage: 'with --type git: the folder of the repository that holds the feature files, ''/'' separated'
         - name: ref
           type: string
           usage: 'with --type git: the branch, tag or commit to run; the added project''s ref when one is reused, else main'
@@ -280,6 +277,9 @@ spec:
         - name: set
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: sub-path
+          type: string
+          usage: 'with --type git: the folder of the repository that holds the feature files, ''/'' separated'
         - name: type
           type: string
           default: local

@@ -120,7 +120,7 @@ func TestStdioServerGraph(t *testing.T) {
 		}
 	}
 	assert.True(t, slices.ContainsFunc(built, func(name string) bool { return strings.Contains(name, "mcp.newServer") }), "built: %v", built)
-	for _, part := range []string{"server.newHookedServer", "execution.newStore", "NewVanishedCleanupFxOption"} {
+	for _, part := range []string{"server.newHookedServer", "execution.newStore", "service.newHookedProjectService"} {
 		assert.False(t, slices.ContainsFunc(built, func(name string) bool { return strings.Contains(name, part) }), "%s was built: %v", part, built)
 	}
 }
@@ -890,7 +890,7 @@ func TestServerGraphStopsTheRunsBeforeThePools(t *testing.T) {
 		return m
 	}
 	var executions service.ExecutionService
-	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository, Web: config.Web{ExecutionCache: config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: time.Hour}}}, fx.Options(
+	fxApp := fxtest.New(t, appGraph(config.Configuration{Home: t.TempDir(), Repository: repository, Web: config.Web{ExecutionCache: config.ExecutionCache{NumberOfRecords: 10, MaximumDuration: time.Hour}}}, fx.Options(
 		newFxOption(asServer(), withStepGroups(new(procgroup.Registry))),
 		fx.Decorate(func(in struct {
 			fx.In
@@ -944,7 +944,7 @@ func TestServerGraphStopsThePluginsBeforeWaitingForTheRuns(t *testing.T) {
 	// Arrange
 	logger := &MockBasedLogger{}
 	logger.On("LogEvent", mock.Anything)
-	fxApp := fxtest.New(t, appGraph(config.Configuration{Repository: repository}, newFxOption(asServer(), withStepGroups(new(procgroup.Registry)))),
+	fxApp := fxtest.New(t, appGraph(config.Configuration{Home: t.TempDir(), Repository: repository}, newFxOption(asServer(), withStepGroups(new(procgroup.Registry)))),
 		fx.WithLogger(func() fxevent.Logger { return logger }), fx.Invoke(func(serveDeps) {}))
 	fxApp.RequireStart()
 

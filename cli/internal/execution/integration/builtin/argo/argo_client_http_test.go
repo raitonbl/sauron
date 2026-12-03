@@ -127,6 +127,7 @@ func TestHTTPClientWorkflow(t *testing.T) {
 }
 
 func TestHTTPClientLog(t *testing.T) {
+	long := strings.Repeat("x", 2*1024*1024)
 	tests := []struct {
 		name    string
 		body    string
@@ -135,6 +136,7 @@ func TestHTTPClientLog(t *testing.T) {
 	}{
 		{name: "lines streamed as JSON", body: `{"result":{"content":"building","podName":"p"}}` + "\n\n" + `{"result":{"content":"built ok","podName":"p"}}` + "\n", want: "building\nbuilt ok\n"},
 		{name: "no log", body: ""},
+		{name: "a line over 1 MiB", body: `{"result":{"content":"` + long + `"}}` + "\n", want: long + "\n"},
 		{name: "a line that is not JSON", body: "oops\n", wantMsg: `argo: log of pod "ci-x7k2p-build-1"`},
 	}
 	for _, tt := range tests {

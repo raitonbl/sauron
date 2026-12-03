@@ -9,6 +9,7 @@ import {
   dateOf,
   durationText,
   elapsed,
+  elapsedClock,
   plural,
   span,
   timeOfDay,
@@ -131,6 +132,29 @@ describe("TestElapsed", () => {
 
     // Act
     const got = elapsed(start, end, now);
+
+    // Assert
+    expect(got).toBe(want);
+  });
+});
+
+describe("TestElapsedClock", () => {
+  const now = Date.parse("2026-11-28T09:10:00Z");
+
+  test.each<{ name: string; start?: string; end?: string; want: string }>([
+    { name: "no start: nothing", want: "" },
+    { name: "start without end: until now", start: "2026-11-28T09:00:00Z", want: "10:00" },
+    {
+      name: "start and end",
+      start: "2026-11-28T09:00:00Z",
+      end: "2026-11-28T09:00:02.500Z",
+      want: "00:02",
+    },
+  ])("$name", ({ start, end, want }) => {
+    // Arrange (in the row)
+
+    // Act
+    const got = elapsedClock(start, end, now);
 
     // Assert
     expect(got).toBe(want);

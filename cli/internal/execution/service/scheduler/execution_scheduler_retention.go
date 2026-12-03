@@ -11,10 +11,10 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/execution/service/store"
 )
 
-// Removes the finished executions of the projects of that store.Expired names.
+// Removes the finished executions of the projects of that store.Expired names, then purges their folders, and any
+// a crash or a refused Schedule left, after the unlock.
 func (s *scheduler) prune(of func(project string) bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	var snapshots []model.ExecutionSnapshot
 	for _, e := range s.executions {
 		if snapshot := e.readSnapshot(); of(snapshot.Project) {
@@ -22,10 +22,12 @@ func (s *scheduler) prune(of func(project string) bool) {
 		}
 	}
 	for _, id := range store.Expired(snapshots, s.cache, s.now()) {
-		if err := s.remove(s.executions[id]); err != nil {
+		if err := s.removeLocked(s.executions[id]); err != nil {
 			s.logger.Warn("prune an execution", zap.String("execution.id", id), zap.Error(err))
 		}
 	}
+	s.mu.Unlock()
+	s.purge()
 }
 
 func everyProject(string) bool { return true }

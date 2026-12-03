@@ -178,7 +178,7 @@ report/
 ├── logs.jsonl
 └── smoke/
     ├── merge_request/Deploy-waits-for-a-manual-trigger/
-    │   ├── overview.yaml
+    │   ├── scenario.yaml
     │   ├── bdd.txt
     │   ├── traces.jsonl
     │   └── logs.jsonl
@@ -206,7 +206,7 @@ report/
 
 **The report directory is the evidence.** One you give is made, with its parents, when it does not exist, and refused, before anything runs, when it is not empty; without one, `run` makes a folder of its own and prints it. The files are rewritten as the run goes, so a run that stops leaves what it reached. The run's `overview.yaml` is the file a script reads: its `kind` is `ExecutionReport`, its `status` is `running` until the run ends and then `finished`, and its `verdict` is `failed` or `passed` ({{ <ref id="REQ-F-014.1" /> }}). Each scenario has a folder of its own, and [Report directory](@/reference/report-directory.md) says what every file of the tree holds and how the folders are named.
 
-**Each scenario is traced.** `run` records one trace per scenario: a span `scenario <name>` with a span `step <text>` for each step, none nested in another, and the HTTP requests and gRPC calls of a step under it. The scenario's overview holds its trace id. Every span is written to a `traces.jsonl`, as OTLP JSON Lines, in the folder of the scenario whose trace it carries; the run's own `traces.jsonl` holds the others, such as the command's span and the discovery and parsing of the files. With `OTEL_TRACES_EXPORTER=console` the spans are also written to the error output. Sauron exports no span over the network, and `validate` and the vocabulary commands record none.
+**Each scenario is traced.** `run` records one trace per scenario: a span `scenario <name>` with a span `step <text>` for each step, none nested in another, and the HTTP requests and gRPC calls of a step under it. The scenario's `scenario.yaml` holds its trace id. Every span is written to a `traces.jsonl`, as OTLP JSON Lines, in the folder of the scenario whose trace it carries; the run's own `traces.jsonl` holds the others, such as the command's span and the discovery and parsing of the files. With `OTEL_TRACES_EXPORTER=console` the spans are also written to the error output. Sauron exports no span over the network, and `validate` and the vocabulary commands record none.
 
 **Logs are structured, and so are the plugins'.** Every log line Sauron writes on the error output is one ECS JSON object with `service.name` and `service.version`; the standard output stays for the command's output ({{ <ref id="NFR-OBS-001" /> }}). `run` also writes the lines, at `log.level`, to the `logs.jsonl` files: a line with a `trace.id` to its scenario's folder, any other to the run's. The lines a plugin writes with `extension.Logger` come back with Sauron's own, so those written while a scenario runs are in that scenario's `logs.jsonl`; the lines of the plugin's start-up reach only the error output, and once the plugin serves, any other write to its error output is lost. Each scenario's folder holds the spans and the log lines of its own trace ({{ <ref id="REQ-F-016.3" /> }}). In the logs and the spans, the credentials of the configuration and the values of sensitive plugin settings read `***` ({{ <ref id="NFR-SEC-001" /> }}).
 

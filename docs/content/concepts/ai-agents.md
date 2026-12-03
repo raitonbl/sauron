@@ -22,7 +22,7 @@ Both need what the web app needs: the repository's token and an engine, from the
 
 ## The tools {#the-tools}
 
-A list tool takes `offset` and `limit`, both optional, and returns `items` and `total`. A tool's error is its result, marked as an error, holding the code and the message the API would return, secret values masked.
+A list tool takes `offset` and `limit`, both optional, and returns `items` and `total`. `read_scenario_log` returns at most 1,000 lines when `limit` is absent and refuses a `limit` above 10,000. A tool's error is its result, marked as an error, holding the code and the message the API would return, secret values masked.
 
 | Tool | What it does |
 |---|---|

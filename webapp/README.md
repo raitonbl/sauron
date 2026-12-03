@@ -12,9 +12,9 @@ The browser UI that `sauron` serves. It is a React app built by Bun into `cli/in
 | `tests/` | `setup.ts` registers happy-dom for component tests; `bundle.test.ts` runs `scanBundle` over the built bundle |
 | `dev/` | the dev server: a proxy to a running `sauron`, or a fixture API |
 | `src/` | `index.html` (entry page), `main.tsx` (mount), `app.tsx` (route → page), `fonts.ts` (registers the fonts), `assets/` (the logo) |
-| `src/api/` | the API's types, decoders, `fetch` client, `openProject` (fetch, then validate at the commit) and event stream |
+| `src/api/` | the API's types, decoders, `fetch` client, `openProject` (fetch, then validate at the commit), the read of a project's feature files and event stream |
 | `src/state/`, `src/lib/` | pure functions: reducers, formatters, routing, grouping |
-| `src/hooks/` | the only code that touches `history`, `localStorage`, timers, the stream and the client |
+| `src/hooks/` | the only code that touches `history`, `localStorage`, timers and the stream, and that reads from the client as a page renders |
 | `src/components/`, `src/pages/` | function components that render what hooks hand them |
 | `src/styles/` | colour tokens for both themes, base styles, components, page layouts |
 
@@ -24,7 +24,7 @@ Three layers, each testable without the one above:
 
 1. `src/api` holds the API's types, the decoders that narrow `unknown` at the boundary, the `fetch` client and `watch`, which opens the event stream before the GET and drops the events the GET already holds.
 2. `src/state` and `src/lib` hold pure functions: the event reducers, formatters, the router, the theme choice and link checks.
-3. `src/pages` and `src/components` render what hooks hand them. `src/hooks` is the only code that touches `history`, `localStorage`, timers, `watch` and the client.
+3. `src/pages` and `src/components` render what hooks hand them. `src/hooks` is the only code that touches `history`, `localStorage`, timers and `watch`, and that reads from the client as a page renders; an event handler may call the client and hand the answer to state.
 
 `App` reads `GET /info` first and draws the loading page until it answers; then `AppShell` (header, navigation, theme toggle) draws the page of the current route.
 

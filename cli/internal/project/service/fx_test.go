@@ -16,42 +16,46 @@ import (
 )
 
 func TestNewFxOption(t *testing.T) {
-	// Arrange
-	var graph struct {
-		fx.In
-		Projects ProjectService
-		Resolver execservice.ProjectResolver
+	tests := []struct {
+		name  string
+		opts  []Option
+		setup func(executions *execmock.MockBasedExecutionService)
+	}{
+		{name: "without options the executions of a vanished project stay"},
+		{
+			name: "with the vanished cleanup the executions of a vanished project are removed at start",
+			opts: []Option{WithVanishedCleanup()},
+			setup: func(executions *execmock.MockBasedExecutionService) {
+				executions.On("List").Return([]execmodel.ExecutionSnapshot{{ID: "1", Project: "gone"}}, "event")
+				executions.On("RemoveProject", "gone", mock.Anything).Return(nil)
+			},
+		},
 	}
-	home := arrangeProjects(t)
-	app := fxtest.New(t,
-		fx.Supply(config.Configuration{Home: home}, zap.NewNop()),
-		fx.Provide(func() execservice.ExecutionService { return &execmock.MockBasedExecutionService{} }),
-		NewFxOption(), fx.Populate(&graph))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			var graph struct {
+				fx.In
+				Projects ProjectService
+				Resolver execservice.ProjectResolver
+			}
+			executions := &execmock.MockBasedExecutionService{}
+			if tt.setup != nil {
+				tt.setup(executions)
+			}
+			app := fxtest.New(t,
+				fx.Supply(config.Configuration{Home: arrangeProjects(t)}, zap.NewNop()),
+				fx.Provide(func() execservice.ExecutionService { return executions }),
+				NewFxOption(tt.opts...), fx.Populate(&graph))
 
-	// Act
-	app.RequireStart()
-	t.Cleanup(app.RequireStop)
+			// Act
+			app.RequireStart()
+			t.Cleanup(app.RequireStop)
 
-	// Assert
-	assert.NotNil(t, graph.Projects)
-	assert.NotNil(t, graph.Resolver)
-}
-
-func TestNewVanishedCleanupFxOptionRunsAtStart(t *testing.T) {
-	// Arrange
-	home := arrangeProjects(t)
-	executions := &execmock.MockBasedExecutionService{}
-	executions.On("List").Return([]execmodel.ExecutionSnapshot{{ID: "1", Project: "gone"}}, "event")
-	executions.On("RemoveProject", "gone", mock.Anything).Return(nil)
-	app := fxtest.New(t,
-		fx.Supply(config.Configuration{Home: home}, zap.NewNop()),
-		fx.Provide(func() execservice.ExecutionService { return executions }),
-		NewFxOption(), NewVanishedCleanupFxOption())
-
-	// Act
-	app.RequireStart()
-	t.Cleanup(app.RequireStop)
-
-	// Assert
-	executions.AssertCalled(t, "RemoveProject", "gone", mock.Anything)
+			// Assert
+			assert.NotNil(t, graph.Projects)
+			assert.NotNil(t, graph.Resolver)
+			executions.AssertExpectations(t)
+		})
+	}
 }

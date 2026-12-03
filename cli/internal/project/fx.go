@@ -11,12 +11,12 @@ import (
 type Option func(*options)
 
 type options struct {
-	vanishedCleanup bool
+	service []service.Option
 }
 
 // The server's: at start, the executions of a project whose folder vanished are deleted.
 func WithVanishedCleanup() Option {
-	return func(o *options) { o.vanishedCleanup = true }
+	return func(o *options) { o.service = append(o.service, service.WithVanishedCleanup()) }
 }
 
 func NewFxOption(opts ...Option) fx.Option {
@@ -24,9 +24,5 @@ func NewFxOption(opts ...Option) fx.Option {
 	for _, opt := range opts {
 		opt(&o)
 	}
-	graph := fx.Options(service.NewFxOption(), usecase.NewFxOption())
-	if o.vanishedCleanup {
-		return fx.Options(graph, service.NewVanishedCleanupFxOption())
-	}
-	return graph
+	return fx.Options(service.NewFxOption(o.service...), usecase.NewFxOption())
 }

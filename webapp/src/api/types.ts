@@ -1,5 +1,6 @@
 // The API's shapes, under the names the app uses, from openapi.ts, which `bun run openapi` generates
 // from cli/api/web/v1/openapi.yaml. A key marked ? is one the server omits when it has no value.
+import { members } from "./decode";
 import type { components } from "./openapi";
 
 type Schemas = components["schemas"];
@@ -111,36 +112,36 @@ export type ScenarioStateChange = Schemas["ScenarioStateChangeEvent"]["event"];
 export type ScenarioAttributeValueChange = Schemas["ScenarioAttributeValueChangeEvent"]["event"];
 export type EventType = EventEnvelope["eventType"];
 
-export const EVENT_TYPES: readonly EventType[] = [
-  "ExecutionCreateEvent",
-  "ExecutionStateChangeEvent",
-  "ExecutionAttributeValueChangeEvent",
-  "ExecutionDeleteEvent",
-  "ScenarioStateChangeEvent",
-  "ScenarioAttributeValueChangeEvent",
-  "StreamResetEvent",
-];
+export const EVENT_TYPES: readonly EventType[] = members<EventType>({
+  ExecutionCreateEvent: true,
+  ExecutionStateChangeEvent: true,
+  ExecutionAttributeValueChangeEvent: true,
+  ExecutionDeleteEvent: true,
+  ScenarioStateChangeEvent: true,
+  ScenarioAttributeValueChangeEvent: true,
+  StreamResetEvent: true,
+});
 
-export const ERROR_CODES: readonly ErrorCode[] = [
-  "INVALID_REQUEST",
-  "INVALID_BODY",
-  "ATTRIBUTE_NOT_PATCHABLE",
-  "INVALID_STATE_TRANSITION",
-  "PATH_NOT_FOUND",
-  "INVALID_PROJECT",
-  "CONCURRENCY_ABOVE_LIMIT",
-  "INVALID_PARAMETER_NAME",
-  "NOT_FOUND",
-  "FILE_TOO_LARGE",
-  "EXECUTION_NAME_TAKEN",
-  "PROJECT_NAME_TAKEN",
-  "PROJECT_RUNNING",
-  "COMMIT_CHANGED",
-  "GIT_FAILED",
-  "NOT_FINISHED",
-  "ALREADY_FINISHED",
-  "SHUTTING_DOWN",
-  "FORBIDDEN_ORIGIN",
-  "UNSUPPORTED_MEDIA_TYPE",
-  "INTERNAL",
-];
+export const ERROR_CODES: readonly ErrorCode[] = members<ErrorCode>({
+  INVALID_REQUEST: true,
+  INVALID_BODY: true,
+  ATTRIBUTE_NOT_PATCHABLE: true,
+  INVALID_STATE_TRANSITION: true,
+  PATH_NOT_FOUND: true,
+  INVALID_PROJECT: true,
+  CONCURRENCY_ABOVE_LIMIT: true,
+  INVALID_PARAMETER_NAME: true,
+  NOT_FOUND: true,
+  FILE_TOO_LARGE: true,
+  EXECUTION_NAME_TAKEN: true,
+  PROJECT_NAME_TAKEN: true,
+  PROJECT_RUNNING: true,
+  COMMIT_CHANGED: true,
+  GIT_FAILED: true,
+  NOT_FINISHED: true,
+  ALREADY_FINISHED: true,
+  SHUTTING_DOWN: true,
+  FORBIDDEN_ORIGIN: true,
+  UNSUPPORTED_MEDIA_TYPE: true,
+  INTERNAL: true,
+});

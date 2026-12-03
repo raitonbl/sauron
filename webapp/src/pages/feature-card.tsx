@@ -3,7 +3,7 @@ import type { Feature, ScenarioSummary } from "../api/types";
 import { Link } from "../components/link";
 import { StateBadge } from "../components/state-badge";
 import { featureName, totalOf } from "../lib/execution";
-import { clock, countsLabel, elapsed, plural } from "../lib/format";
+import { countsLabel, elapsedClock, plural } from "../lib/format";
 import { ScenarioSquares } from "./scenario-squares";
 
 interface FeatureCardProps {
@@ -20,7 +20,7 @@ export function FeatureCard({
   now,
 }: FeatureCardProps): JSX.Element {
   const titleId = useId();
-  const took = elapsed(feature.startDate, feature.completionDate, now);
+  const took = elapsedClock(feature.startDate, feature.completionDate, now);
   return (
     <article aria-labelledby={titleId} className="feature-card">
       <div className="execution-card-head">
@@ -41,7 +41,7 @@ export function FeatureCard({
       />
       <p className="feature-card-foot">
         <span>{plural(totalOf(feature.scenarioCount), "scenario", "scenarios")}</span>
-        <span className="feature-card-clock">{took === undefined ? "" : clock(took, "ms")}</span>
+        <span className="feature-card-clock">{took}</span>
       </p>
     </article>
   );

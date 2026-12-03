@@ -23,18 +23,13 @@ function trail(
   page: string | undefined,
 ): { label: string; to?: Route }[] {
   const feature = view.features.find((f) => f.id === scenario.featureId);
+  const featureRoute: Route | undefined =
+    feature === undefined ? undefined : { page: "feature", executionId, featureId: feature.id };
   const scenarioRoute: Route = { page: "scenario", executionId, scenarioId: scenario.id };
   return [
     { label: "Home", to: { page: "home" } },
     { label: displayName(view.execution), to: { page: "execution", executionId } },
-    ...(feature === undefined
-      ? []
-      : [
-          {
-            label: featureName(feature),
-            to: { page: "feature", executionId, featureId: feature.id } as Route,
-          },
-        ]),
+    ...(feature === undefined ? [] : [{ label: featureName(feature), to: featureRoute }]),
     page === undefined ? { label: scenario.name } : { label: scenario.name, to: scenarioRoute },
     ...(page === undefined ? [] : [{ label: page }]),
   ];
@@ -51,8 +46,11 @@ export function ScenarioFrame({
     return <ExecutionRemoved />;
   }
   return (
-    <div className="home">
-      <ConnectionBanner live={live.live} />
+    <div className="page">
+      <ConnectionBanner
+        live={live.live}
+        missing="This scenario or its execution no longer exists."
+      />
       {view !== undefined && scenario !== undefined && (
         <>
           <Breadcrumb items={trail(view, scenario, executionId, page)} />

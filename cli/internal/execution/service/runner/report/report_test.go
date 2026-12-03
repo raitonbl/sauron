@@ -588,6 +588,24 @@ func TestWriterConsume(t *testing.T) {
 				assert.Contains(t, got.Error, "bdd.txt")
 			},
 		},
+		{
+			name:  "a scenario write left for the run's end still fails the run",
+			mkdir: "deploy/Deploys-on-tag/bdd.txt",
+			events: []model.Event{
+				r.started(),
+				model.ScenarioStartedEvent{Scenario: r.deploy, TraceID: reportTraceID, At: reportAt(time.Second)},
+				model.StepStartedEvent{Scenario: r.deploy, Index: 0, At: reportAt(time.Second)},
+				model.RunFinishedEvent{At: reportAt(2 * time.Second)},
+			},
+			assert: func(t *testing.T, dir string, err error) {
+				require.ErrorContains(t, err, "bdd.txt")
+				var got struct {
+					Error string `yaml:"error"`
+				}
+				require.NoError(t, yaml.Unmarshal([]byte(readFile(t, filepath.Join(dir, "overview.yaml"))), &got))
+				assert.Contains(t, got.Error, "bdd.txt")
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -606,7 +624,61 @@ func TestWriterConsume(t *testing.T) {
 	}
 }
 
-func TestWriterConsumeOverview(t *testing.T) {
+func TestWriterConsumeScenarioFiles(t *testing.T) {
+	r := newReportRun(t)
+	deploy := r.deployEvents()
+	runFinished := model.RunFinishedEvent{At: reportAt(time.Hour)}
+	tests := []struct {
+		name               string
+		events             []model.Event
+		scenario, bdd string
+	}{
+		{name: "failed", events: append(slices.Clone(deploy["failed"]), runFinished), scenario: "scenario_failed.yaml", bdd: "bdd_failed.txt"},
+		{name: "timed out", events: append(slices.Clone(deploy["timed out"]), runFinished), scenario: "scenario_timed_out.yaml", bdd: "bdd_timed_out.txt"},
+		{name: "cancelled", events: append(slices.Clone(deploy["cancelled"]), runFinished), scenario: "scenario_cancelled.yaml", bdd: "bdd_cancelled.txt"},
+		{name: "a stream closed before RunFinishedEvent", events: deploy["drained"], scenario: "scenario_drained.yaml", bdd: "bdd_drained.txt"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := filepath.Join(t.TempDir(), "out")
+			w, err := NewWriter(dir, reportPlugins, reportBuildInfo, reportConfig())
+			require.NoError(t, err)
+
+			// Act
+			w.Consume(envelopesOf(tt.events...))
+
+			// Assert
+			require.NoError(t, w.Err())
+			folder := filepath.Join(dir, "deploy", "Deploys-on-tag")
+			assert.Equal(t, readGolden(t, tt.scenario), readFile(t, filepath.Join(folder, "scenario.yaml")))
+			assert.Equal(t, readGolden(t, tt.bdd), readFile(t, filepath.Join(folder, "bdd.txt")))
+		})
+	}
+}
+
+func TestWriterApplyScenarioFinished(t *testing.T) {
+	// Arrange
+	r := newReportRun(t)
+	events := r.deployEvents()["passed"]
+	dir := filepath.Join(t.TempDir(), "out")
+	w, err := NewWriter(dir, reportPlugins, reportBuildInfo, reportConfig())
+	require.NoError(t, err)
+	for _, e := range events[:len(events)-1] {
+		w.apply(e)
+	}
+
+	// Act
+	w.apply(events[len(events)-1])
+
+	// Assert
+	require.NoError(t, w.Err())
+	assert.Equal(t, readGolden(t, "bdd_passed.txt"), readFile(t, filepath.Join(dir, "deploy", "Deploys-on-tag", "bdd.txt")))
+	assert.FileExists(t, filepath.Join(dir, "deploy", "Deploys-on-tag", "scenario.yaml"))
+	assert.NoFileExists(t, filepath.Join(dir, "smoke", "Answers-on-health", "scenario.yaml"), "a scenario still running waits for the writer to catch up")
+}
+
+func TestWriterConsumeCatchUp(t *testing.T) {
 	r := newReportRun(t)
 	sec := time.Second
 	deployStarted := model.ScenarioStartedEvent{Scenario: r.deploy, TraceID: reportTraceID, At: reportAt(sec)}
@@ -652,6 +724,53 @@ func TestWriterConsumeOverview(t *testing.T) {
 					ch <- event.Envelope[model.Event]{Event: events[1]}
 					synctest.Wait()
 					assert.Equal(t, 1, overviewOf(t, root).ScenarioCount.Running)
+
+					close(ch)
+					<-done
+					require.NoError(t, w.Err())
+				})
+			},
+		},
+		{
+			name: "a writer that has caught up rewrites a scenario's files after each change",
+			events: []model.Event{
+				r.started(), deployStarted,
+				model.StepStartedEvent{Scenario: r.deploy, Index: 0, SpanID: reportSpanID(0), At: reportAt(sec)},
+				model.StepFinishedEvent{Scenario: r.deploy, Index: 0, Status: model.StepStatusPassed, At: reportAt(2 * sec)},
+			},
+			act: func(t *testing.T, w *Writer, root string, events []model.Event) {
+				folder := filepath.Join(root, "deploy", "Deploys-on-tag")
+				scenarioOf := func(t *testing.T) scenarioReport {
+					t.Helper()
+					var got scenarioReport
+					require.NoError(t, yaml.Unmarshal([]byte(readFile(t, filepath.Join(folder, "scenario.yaml"))), &got))
+					return got
+				}
+				synctest.Test(t, func(t *testing.T) {
+					ch := make(chan event.Envelope[model.Event], 1)
+					done := make(chan struct{})
+					go func() {
+						defer close(done)
+						w.Consume(ch)
+					}()
+
+					ch <- event.Envelope[model.Event]{Event: events[0]}
+					synctest.Wait()
+					assert.Equal(t, model.StatePending, scenarioOf(t).State)
+					pendingBDD := readFile(t, filepath.Join(folder, "bdd.txt"))
+
+					ch <- event.Envelope[model.Event]{Event: events[1]}
+					synctest.Wait()
+					assert.Equal(t, model.StateRunning, scenarioOf(t).State)
+
+					ch <- event.Envelope[model.Event]{Event: events[2]}
+					synctest.Wait()
+					assert.Equal(t, model.StateRunning, scenarioOf(t).Step[0].State)
+
+					ch <- event.Envelope[model.Event]{Event: events[3]}
+					synctest.Wait()
+					assert.Equal(t, model.StatePassed, scenarioOf(t).Step[0].State)
+					assert.NotEqual(t, pendingBDD, readFile(t, filepath.Join(folder, "bdd.txt")))
 
 					close(ch)
 					<-done

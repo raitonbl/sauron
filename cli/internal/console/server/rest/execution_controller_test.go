@@ -40,11 +40,14 @@ func executionRouteCases(t *testing.T) []routeCase {
 			wantStatus: http.StatusCreated, wantHeader: map[string]string{"Location": executionPath}, assertBody: goldenBody("execution.json"),
 		},
 		{
-			name: "execution create, shape problems", method: http.MethodPost, target: BasePath + "/execution",
-			body:       `{"project":"features","maximumConcurrency":-1}`,
-			arrange:    func(*fixtureMocks) {},
+			name: "execution create, the use case's problems all at once", method: http.MethodPost, target: BasePath + "/execution",
+			body: `{"project":"features","maximumConcurrency":-1}`,
+			arrange: func(m *fixtureMocks) {
+				m.CreateExecution.On("Execute", mock.Anything, executionusecase.CreateExecutionRequest{Project: "features", MaximumConcurrency: -1}).
+					Return(nil, appusecase.InvalidRequest("refused", []appusecase.FieldError{requiredField("name"), fieldError("maximumConcurrency", appusecase.CodeInvalidRequest, "must be at least 1")})).Once()
+			},
 			wantStatus: http.StatusBadRequest,
-			assertBody: invalidRequest(requiredField("name"), fieldError("maximumConcurrency", appusecase.CodeInvalidRequest, "must be at least 0")),
+			assertBody: invalidRequest(requiredField("name"), fieldError("maximumConcurrency", appusecase.CodeInvalidRequest, "must be at least 1")),
 		},
 		{
 			name: "execution create, a member in two cases", method: http.MethodPost, target: BasePath + "/execution",

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { golden, listed } from "../../tests/live";
+import type { Listed } from "../api/client";
 import { arr } from "../api/decode";
 import { decodeLogEntry } from "../api/decoders";
 import type { LogEntry } from "../api/types";
@@ -21,12 +22,23 @@ const line = (message: string, level?: string): LogEntry => ({
 });
 
 describe("TestAppendLog", () => {
-  test.each<[string, (all: LogEntry[]) => [LogTail, LogEntry[], number], number, boolean]>([
-    ["empty + 12 at offset 0", (all) => [EMPTY_TAIL, all, 0], 12, false],
-    ["12 + 3 at offset 12", (all) => [{ lines: all, total: 12 }, all.slice(0, 3), 12], 15, false],
+  test.each<[string, (all: LogEntry[]) => [LogTail, Listed<LogEntry>, number], number, boolean]>([
+    ["empty + 12 at offset 0", (all) => [EMPTY_TAIL, listed(all), 0], 12, false],
+    [
+      "12 + 3 at offset 12",
+      (all) => [{ lines: all, total: 12 }, listed(all.slice(0, 3)), 12],
+      15,
+      false,
+    ],
     [
       "12 + a late page read at offset 9",
-      (all) => [{ lines: all, total: 12 }, all.slice(9), 9],
+      (all) => [{ lines: all, total: 12 }, listed(all.slice(9)), 9],
+      12,
+      true,
+    ],
+    [
+      "empty page keeps the same tail",
+      (all) => [{ lines: all, total: 12 }, { ...listed([]), totalCount: 12 }, 12],
       12,
       true,
     ],
@@ -34,13 +46,13 @@ describe("TestAppendLog", () => {
     // Arrange
     const [tail, page, offset] = given(await lines());
     // Act
-    const got = appendLog(tail, listed(page), offset);
+    const got = appendLog(tail, page, offset);
     // Assert
     expect(got.lines).toHaveLength(want);
     if (same) {
       expect(got).toBe(tail);
     } else {
-      expect(got.total).toBe(page.length);
+      expect(got.total).toBe(page.totalCount);
     }
   });
 });

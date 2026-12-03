@@ -201,6 +201,20 @@ func TestStoreLoad(t *testing.T) {
 		assert.Contains(t, err.Error(), filepath.Join(dir, recordFile))
 		assert.Equal(t, []Record{other}, got)
 	})
+	t.Run("a deleted execution's folder is skipped", func(t *testing.T) {
+		// Arrange
+		s := New(t.TempDir())
+		saveTestRecord(t, s, testRecord("alpha", "01A", model.ExecutionStateComplete))
+		require.NoError(t, s.Delete("alpha", "01A"))
+
+		// Act
+		got, err := s.Load()
+
+		// Assert
+		require.NoError(t, err)
+		assert.Empty(t, got)
+		assert.FileExists(t, filepath.Join(s.dir, "alpha", ".01A.deleted", recordFile))
+	})
 	t.Run("a file beside the projects is ignored", func(t *testing.T) {
 		// Arrange
 		s := New(t.TempDir())
@@ -216,7 +230,7 @@ func TestStoreLoad(t *testing.T) {
 }
 
 func TestStoreDelete(t *testing.T) {
-	t.Run("the folder goes with its report and worktree", func(t *testing.T) {
+	t.Run("the folder is renamed with its report and worktree", func(t *testing.T) {
 		// Arrange
 		s := New(t.TempDir())
 		dir := saveTestRecord(t, s, testRecord("alpha", "01J", model.ExecutionStateComplete))
@@ -231,6 +245,7 @@ func TestStoreDelete(t *testing.T) {
 		// Assert
 		require.NoError(t, err)
 		assert.NoDirExists(t, dir)
+		assert.FileExists(t, filepath.Join(s.dir, "alpha", ".01J.deleted", "worktree", ".git"), "Purge frees it")
 		assert.DirExists(t, kept)
 	})
 	t.Run("a missing execution is no error", func(t *testing.T) {
@@ -254,6 +269,61 @@ func TestStoreDelete(t *testing.T) {
 		// Assert
 		require.Error(t, err)
 		assert.DirExists(t, dir)
+	})
+}
+
+func TestStorePurge(t *testing.T) {
+	t.Run("every deleted folder goes, the executions stay", func(t *testing.T) {
+		// Arrange
+		s := New(t.TempDir())
+		gone := saveTestRecord(t, s, testRecord("alpha", "01A", model.ExecutionStateComplete))
+		require.NoError(t, os.MkdirAll(filepath.Join(gone, "report", "a"), 0o755))
+		saveTestRecord(t, s, testRecord("beta", "01B", model.ExecutionStateComplete))
+		kept := saveTestRecord(t, s, testRecord("alpha", "01K", model.ExecutionStateComplete))
+		require.NoError(t, s.Delete("alpha", "01A"))
+		require.NoError(t, s.Delete("beta", "01B"))
+		require.NoError(t, os.WriteFile(filepath.Join(s.dir, "notes.txt"), nil, 0o600))
+
+		// Act
+		err := s.Purge()
+
+		// Assert
+		require.NoError(t, err)
+		assert.NoDirExists(t, filepath.Join(s.dir, "alpha", ".01A.deleted"))
+		assert.NoDirExists(t, filepath.Join(s.dir, "beta", ".01B.deleted"))
+		assert.DirExists(t, kept)
+	})
+	t.Run("no executions folder is no error", func(t *testing.T) {
+		// Arrange
+		s := New(filepath.Join(t.TempDir(), "executions"))
+
+		// Act
+		err := s.Purge()
+
+		// Assert
+		require.NoError(t, err)
+	})
+	t.Run("an unreadable project is named, the others are purged", func(t *testing.T) {
+		// Arrange
+		s := New(t.TempDir())
+		saveTestRecord(t, s, testRecord("alpha", "01A", model.ExecutionStateComplete))
+		saveTestRecord(t, s, testRecord("beta", "01B", model.ExecutionStateComplete))
+		require.NoError(t, s.Delete("alpha", "01A"))
+		require.NoError(t, s.Delete("beta", "01B"))
+		locked := filepath.Join(s.dir, "alpha")
+		require.NoError(t, os.Chmod(locked, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+		if _, err := os.ReadDir(locked); err == nil {
+			t.Skip("the folder's mode does not stop a read here")
+		}
+
+		// Act
+		err := s.Purge()
+
+		// Assert
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), locked)
+		assert.NoDirExists(t, filepath.Join(s.dir, "beta", ".01B.deleted"))
 	})
 }
 

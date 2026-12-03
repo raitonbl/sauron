@@ -11,7 +11,8 @@ export const EMPTY_TAIL: LogTail = { lines: [], total: 0 };
 // A page read at another offset than the lines held is a late answer: applying it would repeat
 // or skip lines.
 export function appendLog(tail: LogTail, page: Listed<LogEntry>, offset: number): LogTail {
-  if (offset !== tail.lines.length) {
+  // An empty page keeps the tail, so a poll with no new line re-renders nothing.
+  if (offset !== tail.lines.length || (page.items.length === 0 && page.totalCount === tail.total)) {
     return tail;
   }
   return { lines: [...tail.lines, ...page.items], total: page.totalCount };
@@ -50,14 +51,15 @@ const KNOWN_LEVELS: readonly LogLevel[] = ["DEBUG", "INFO", "WARN", "ERROR"];
 const labelOf = (level: LogLevel): string => level.charAt(0) + level.slice(1).toLowerCase();
 
 export function levelChips(lines: readonly LogEntry[]): readonly LevelChip[] {
-  const carried = lines.map(levelOf).filter((l): l is LogLevel => l !== undefined && l !== "");
-  const levels = [...new Set([...KNOWN_LEVELS, ...carried])];
+  const counts = new Map<LogLevel, number>(KNOWN_LEVELS.map((level) => [level, 0]));
+  for (const line of lines) {
+    const level = levelOf(line);
+    if (level !== undefined && level !== "") {
+      counts.set(level, (counts.get(level) ?? 0) + 1);
+    }
+  }
   return [
     { level: undefined, label: "All", count: lines.length },
-    ...levels.map((level) => ({
-      level,
-      label: labelOf(level),
-      count: filterLog(lines, level, "").length,
-    })),
+    ...[...counts].map(([level, count]) => ({ level, label: labelOf(level), count })),
   ];
 }

@@ -1,4 +1,12 @@
-import type { Entry, Project, ProjectItem, RepositoryFolder, RepositoryTree } from "../api/types";
+import { isApiError } from "../api/client";
+import type {
+  Entry,
+  Project,
+  ProjectItem,
+  ProjectParameter,
+  RepositoryFolder,
+  RepositoryTree,
+} from "../api/types";
 import { plural } from "./format";
 
 // The project as a Git source names it; a commit replaces the ref, so it reads what the execution ran.
@@ -79,3 +87,33 @@ export function projectFolders(tree: RepositoryTree): readonly RepositoryFolder[
 }
 
 export const folderLabel = (path: string): string => (path === "" ? "the repository's root" : path);
+
+// The refusals of the API by the field they name, every reason kept; with a prefix, only the fields
+// under it, the prefix stripped. No prototype, so a field named like constructor reads as absent.
+export function fieldErrorsOf(error: unknown, prefix = ""): Record<string, string[]> {
+  const out: Record<string, string[]> = Object.create(null);
+  if (isApiError(error)) {
+    for (const { field, reason } of error.body.detail ?? []) {
+      if (field.startsWith(prefix)) {
+        const key = field.slice(prefix.length);
+        out[key] = [...(out[key] ?? []), reason];
+      }
+    }
+  }
+  return out;
+}
+
+// The shared values a save sends: each one edited, trimmed; an emptied one is null, which removes it.
+export function valueChanges(
+  parameters: readonly ProjectParameter[],
+  drafts: Readonly<Record<string, string>>,
+): Record<string, string | null> {
+  return Object.fromEntries(
+    parameters
+      .filter((p) => (drafts[p.name] ?? p.value ?? "").trim() !== (p.value ?? ""))
+      .map((p) => {
+        const draft = (drafts[p.name] ?? "").trim();
+        return [p.name, draft === "" ? null : draft];
+      }),
+  );
+}

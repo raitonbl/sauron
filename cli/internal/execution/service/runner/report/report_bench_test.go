@@ -11,6 +11,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/pkg/event"
 )
 
 var benchmarkSizes = []int{100, 500, 1000}
@@ -35,6 +36,30 @@ func BenchmarkWriterConsume(b *testing.B) {
 			require.FileExists(b, filepath.Join(root, "overview.yaml"))
 		})
 	}
+	// One event at a time through an unbuffered channel: the writer is never behind.
+	b.Run("scenarios=500/paced", func(b *testing.B) {
+		events := runOfScenarios(b, 500)
+		var w *Writer
+		var root string
+		for b.Loop() {
+			b.StopTimer()
+			root = filepath.Join(b.TempDir(), "r")
+			var err error
+			w, err = NewWriter(root, nil, config.BuildInfo{}, config.Configuration{})
+			require.NoError(b, err)
+			ch := make(chan event.Envelope[model.Event])
+			go func() {
+				defer close(ch)
+				for _, e := range events {
+					ch <- event.Envelope[model.Event]{Event: e}
+				}
+			}()
+			b.StartTimer()
+			w.Consume(ch)
+		}
+		require.NoError(b, w.Err())
+		require.FileExists(b, filepath.Join(root, "overview.yaml"))
+	})
 }
 
 func BenchmarkWriterOverview(b *testing.B) {

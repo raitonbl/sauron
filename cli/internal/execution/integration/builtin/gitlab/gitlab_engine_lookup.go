@@ -60,13 +60,12 @@ func (f runFinder) Find(ctx context.Context, t runQuery) ([]lifecycle.RunCandida
 		}
 		pipelines = found
 	} else {
-		found, err := gl.ScanAndCollect(func(p gl.PaginationOptionFunc) ([]*gl.PipelineInfo, *gl.Response, error) {
-			return f.e.client.MergeRequests.ListMergeRequestPipelines(pid, t.mergeRequest, gl.WithContext(ctx), p)
-		})
+		found, err := f.mergeRequestPipelines(ctx, t)
 		if err != nil {
-			return nil, fmt.Errorf(providerName+": pipelines of merge request !%d: %w", t.mergeRequest, err)
+			return nil, err
 		}
 		for _, p := range found {
+			// Checked again: an older GitLab ignores created_after.
 			if p.Source == sourceMergeRequest && p.CreatedAt != nil && !p.CreatedAt.Before(t.after) {
 				pipelines = append(pipelines, p)
 			}
@@ -75,6 +74,34 @@ func (f runFinder) Find(ctx context.Context, t runQuery) ([]lifecycle.RunCandida
 	out := make([]lifecycle.RunCandidate[int64], 0, len(pipelines))
 	for _, p := range pipelines {
 		out = append(out, lifecycle.RunCandidate[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL})
+	}
+	return out, nil
+}
+
+// A merge request's pipelines run on its head ref (detached) or its merge ref (merged results); one
+// pipeline can be listed on both, so they are merged by ID.
+func (f runFinder) mergeRequestPipelines(ctx context.Context, t runQuery) ([]*gl.PipelineInfo, error) {
+	pid := f.e.state.project.ID
+	var out []*gl.PipelineInfo
+	seen := make(map[int64]bool)
+	for _, ref := range []string{"head", "merge"} {
+		opts := &gl.ListProjectPipelinesOptions{
+			Ref:          new(fmt.Sprintf("refs/merge-requests/%d/%s", t.mergeRequest, ref)),
+			Source:       new(sourceMergeRequest),
+			CreatedAfter: new(t.after),
+		}
+		found, err := gl.ScanAndCollect(func(p gl.PaginationOptionFunc) ([]*gl.PipelineInfo, *gl.Response, error) {
+			return f.e.client.Pipelines.ListProjectPipelines(pid, opts, gl.WithContext(ctx), p)
+		})
+		if err != nil {
+			return nil, fmt.Errorf(providerName+": pipelines of merge request !%d: %w", t.mergeRequest, err)
+		}
+		for _, p := range found {
+			if !seen[p.ID] {
+				seen[p.ID] = true
+				out = append(out, p)
+			}
+		}
 	}
 	return out, nil
 }

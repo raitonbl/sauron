@@ -56,7 +56,7 @@ func (s *scheduler) removeExecutionsOf(project string) error {
 		finished = append(finished, e)
 	}
 	for _, e := range finished {
-		if err := s.remove(e); err != nil {
+		if err := s.removeLocked(e); err != nil {
 			return err
 		}
 	}

@@ -150,6 +150,26 @@ describe("TestWizardReducer", () => {
       { selection: { "release.feature": true } },
     ],
     [
+      "selecting the shown adds a partly shown file's scenarios",
+      opened({ validation: named }),
+      [
+        { type: "select-all", on: false },
+        { type: "select-shown", shown: [{ path: "release.feature", scenarios: ["Tag"] }] },
+      ],
+      { selection: { "release.feature": ["Tag"] } },
+    ],
+    [
+      "selecting the shown selects a wholly shown file whole",
+      opened({ validation: named, selection: { "release.feature": ["Bump"] } }),
+      [
+        {
+          type: "select-shown",
+          shown: [{ path: "release.feature", scenarios: ["Bump", "Tag"] }],
+        },
+      ],
+      { selection: { "release.feature": true } },
+    ],
+    [
       "a choice clears the scenario error",
       opened({ fieldErrors: { scenario: ["Select at least one scenario"], name: ["x"] } }),
       [{ type: "select-all", on: true }],
@@ -310,6 +330,11 @@ describe("TestWizardReducer", () => {
     ["back while busy", opened({ busy: true, step: "parameters" }), { type: "back" }],
     ["a choice while busy", opened({ busy: true }), { type: "select-all", on: false }],
     ["select an unknown file", opened(), { type: "select-file", path: "nope.feature" }],
+    [
+      "select the shown when they are selected",
+      opened({ validation: named, selection: { "release.feature": true } }),
+      { type: "select-shown", shown: [{ path: "release.feature", scenarios: ["Tag"] }] },
+    ],
   ])("%s changes nothing", (_, state, action) => {
     // Arrange (in the row)
 

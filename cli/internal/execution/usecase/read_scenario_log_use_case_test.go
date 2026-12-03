@@ -12,6 +12,7 @@ import (
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	servicemock "github.com/raitonbl/sauron/cli/internal/execution/service/mock"
@@ -39,6 +40,10 @@ func logMessages(items []LogEntry) []string {
 
 func TestReadScenarioLogUseCase(t *testing.T) {
 	long := strings.Repeat("x", 100000)
+	firstThousand := make([]string, 0, 1000)
+	for i := 1; i <= 1000; i++ {
+		firstThousand = append(firstThousand, fmt.Sprintf("line %d", i))
+	}
 	tests := []struct {
 		name         string
 		view         viewArrangement
@@ -77,6 +82,8 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 			},
 		},
 		{name: "offset and limit", ctx: (*testing.T).Context, assertErr: noError, view: expectView, file: new(ecsLines(5)), offset: 1, limit: 2, wantMessages: []string{"line 2", "line 3"}, wantTotal: 5},
+		{name: "no limit is a page of 1000", ctx: (*testing.T).Context, assertErr: noError, view: expectView, file: new(ecsLines(1001)), wantMessages: firstThousand, wantTotal: 1001},
+		{name: "a limit of 10000", ctx: (*testing.T).Context, assertErr: noError, view: expectView, file: new(ecsLines(3)), limit: 10000, wantMessages: []string{"line 1", "line 2", "line 3"}, wantTotal: 3},
 		{name: "offset past the end", ctx: (*testing.T).Context, assertErr: noError, view: expectView, file: new(ecsLines(3)), offset: 9, wantMessages: []string{}, wantTotal: 3},
 		{name: "half-written last line", ctx: (*testing.T).Context, assertErr: noError, view: expectView, file: new(ecsLines(2) + `{"@timestamp":"20`), wantMessages: []string{"line 1", "line 2"}, wantTotal: 2},
 		{
@@ -151,4 +158,20 @@ func TestReadScenarioLogUseCase(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReadScenarioLogUseCaseRefusesALimitAbove10000(t *testing.T) {
+	// Arrange
+	executions := &servicemock.MockBasedExecutionService{}
+	uc := newReadScenarioLogUseCase(executions)
+
+	// Act
+	got, err := uc.Execute(t.Context(), ReadScenarioLogRequest{ExecutionID: testExecutionID, ScenarioID: testScenarioA, PageRequest: appusecase.PageRequest{Limit: 10001}})
+
+	// Assert
+	assert.Nil(t, got)
+	refusal := requireRefusal(t, err, appusecase.ErrorKindInvalid)
+	assert.Equal(t, appusecase.CodeInvalidRequest, refusal.Code)
+	assert.Equal(t, []appusecase.FieldError{appusecase.InvalidField("limit", "must be at most 10000")}, refusal.Detail)
+	executions.AssertNotCalled(t, "View", mock.Anything, mock.Anything)
 }

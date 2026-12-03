@@ -1,7 +1,7 @@
 import type { EventEnvelope, Execution, ProjectItem } from "../api/types";
 import { isFinished } from "./execution";
 
-export type HomeState = readonly Execution[];
+export type ExecutionList = readonly Execution[];
 
 function newestFirst(a: Execution, b: Execution): number {
   if (a.creationDate === b.creationDate) {
@@ -10,11 +10,15 @@ function newestFirst(a: Execution, b: Execution): number {
   return a.creationDate < b.creationDate ? 1 : -1;
 }
 
-export function homeState(executions: readonly Execution[]): HomeState {
+export function sortedExecutions(executions: readonly Execution[]): ExecutionList {
   return [...executions].sort(newestFirst);
 }
 
-function replace(state: HomeState, id: string, next: (e: Execution) => Execution): HomeState {
+function replace(
+  state: ExecutionList,
+  id: string,
+  next: (e: Execution) => Execution,
+): ExecutionList {
   if (!state.some((e) => e.id === id)) {
     return state;
   }
@@ -22,17 +26,17 @@ function replace(state: HomeState, id: string, next: (e: Execution) => Execution
 }
 
 // With a project, the executions of the others are not held.
-export function applyHomeEvent(
-  state: HomeState,
+export function applyExecutionListEvent(
+  state: ExecutionList,
   event: EventEnvelope,
   project?: string,
-): HomeState {
+): ExecutionList {
   switch (event.eventType) {
     case "ExecutionCreateEvent":
       if (project !== undefined && event.event.execution.project !== project) {
         return state;
       }
-      return homeState([
+      return sortedExecutions([
         ...state.filter((e) => e.id !== event.event.execution.id),
         event.event.execution,
       ]);
@@ -55,15 +59,15 @@ export function applyHomeEvent(
 // Home's state: the projects, which the stream does not change, and the live executions.
 export interface HomeView {
   projects: readonly ProjectItem[];
-  executions: HomeState;
+  executions: ExecutionList;
 }
 
 export function applyHome(view: HomeView, event: EventEnvelope): HomeView {
-  const executions = applyHomeEvent(view.executions, event);
+  const executions = applyExecutionListEvent(view.executions, event);
   return executions === view.executions ? view : { ...view, executions };
 }
 
-export function runningNow(executions: HomeState): HomeState {
+export function runningNow(executions: ExecutionList): ExecutionList {
   return executions.filter((e) => !isFinished(e.state));
 }
 
@@ -75,7 +79,7 @@ export interface ProjectCard {
 }
 
 // The card is read off the live executions, so it follows the stream.
-export function projectCard(project: string, executions: HomeState): ProjectCard {
+export function projectCard(project: string, executions: ExecutionList): ProjectCard {
   const own = executions.filter((e) => e.project === project);
   const latest = own[0];
   return {

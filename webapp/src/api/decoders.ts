@@ -1,4 +1,17 @@
-import { arr, bool, type Decoder, num, obj, oneOf, opt, raw, rec, type Shape, str } from "./decode";
+import {
+  arr,
+  bool,
+  type Decoder,
+  members,
+  num,
+  obj,
+  oneOf,
+  opt,
+  raw,
+  rec,
+  type Shape,
+  str,
+} from "./decode";
 import {
   type ApiErrorBody,
   type CurrentStep,
@@ -9,7 +22,6 @@ import {
   EVENT_TYPES,
   type EventEnvelope,
   type Execution,
-  type ExecutionCreate,
   type ExecutionState,
   type Feature,
   type FetchResult,
@@ -30,6 +42,7 @@ import {
   type ScenarioSummary,
   type Step,
   type StepProgress,
+  type StepState,
   type Trace,
   type TraceRequest,
   type TraceStep,
@@ -38,26 +51,39 @@ import {
   type WithHref,
 } from "./types";
 
-const executionState = oneOf<ExecutionState>(
-  "STARTING",
-  "RUNNING",
-  "CANCELLING",
-  "COMPLETE",
-  "FAILED",
-  "ERRORED",
-  "STOPPED",
+const executionState = oneOf(
+  ...members<ExecutionState>({
+    STARTING: true,
+    RUNNING: true,
+    CANCELLING: true,
+    COMPLETE: true,
+    FAILED: true,
+    ERRORED: true,
+    STOPPED: true,
+  }),
 );
-const scenarioState = oneOf<ScenarioState>(
-  "PENDING",
-  "RUNNING",
-  "PASSED",
-  "FAILED",
-  "ERRORED",
-  "SKIPPED",
-  "CANCELLED",
+const scenarioState = oneOf(
+  ...members<ScenarioState>({
+    PENDING: true,
+    RUNNING: true,
+    PASSED: true,
+    FAILED: true,
+    ERRORED: true,
+    SKIPPED: true,
+    CANCELLED: true,
+  }),
 );
 const errorCode = oneOf(...ERROR_CODES);
-const stepState = oneOf("RUNNING", "PASSED", "FAILED", "ERRORED", "SKIPPED", "CANCELLED");
+const stepState = oneOf(
+  ...members<StepState>({
+    RUNNING: true,
+    PASSED: true,
+    FAILED: true,
+    ERRORED: true,
+    SKIPPED: true,
+    CANCELLED: true,
+  }),
+);
 
 const scenarioCount: Decoder<ScenarioCount> = obj<ScenarioCount>({
   PENDING: num,
@@ -166,17 +192,6 @@ export const decodeProjectType: Decoder<ProjectType> = obj<ProjectType>({
   schema: parameterSchema,
   description: opt(str),
   examples: opt(arr(str)),
-});
-
-export const decodeExecutionCreate: Decoder<ExecutionCreate> = obj<ExecutionCreate>({
-  name: str,
-  project: str,
-  commit: opt(str),
-  scenario: opt(arr(str)),
-  parameters: opt(rec(str)),
-  maximumConcurrency: opt(num),
-  tags: opt(arr(str)),
-  description: opt(str),
 });
 
 const executionShape: Shape<Execution> = {

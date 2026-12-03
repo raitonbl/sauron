@@ -153,7 +153,8 @@ func createRequestDetails(req CreateExecutionRequest) []appusecase.FieldError {
 // A folder that cannot be read, a refused selection and an invalid project are the request's problems; the only error
 // is ctx's end.
 func checkProject(ctx context.Context, validator *validateUseCase, reader projectReader, src *service.ProjectSource, req CreateExecutionRequest) (projectCheck, error) {
-	v, err := validator.check(ctx, src, true, req.Scenario)
+	const named = true
+	v, err := validator.check(ctx, src, named, req.Scenario)
 	switch {
 	case err != nil:
 		return projectCheck{}, err

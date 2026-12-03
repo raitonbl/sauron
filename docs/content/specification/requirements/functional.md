@@ -507,7 +507,7 @@ then = "its kind is `ExecutionReport`, its status `finished` and its verdict `fa
 id = "REQ-F-014.2"
 given = "a feature file or a project"
 when = "`sauron run` writes its report"
-then = "each scenario has one folder, `<report-dir>/[<project>/]<feature>/<scenario>`, with its `overview.yaml` and its `bdd.txt`"
+then = "each scenario has one folder, `<report-dir>/[<project>/]<feature>/<scenario>`, with its `scenario.yaml` and its `bdd.txt`"
 
 [[extra.records.criteria]]
 id = "REQ-F-014.3"
@@ -570,7 +570,7 @@ then = "its trace holds a `scenario <name>` span with three `step <text>` spans 
 [[extra.records.criteria]]
 id = "REQ-F-016.2"
 given = "a scenario that ran"
-when = "you read its `overview.yaml`"
+when = "you read its `scenario.yaml`"
 then = "its trace id is in it"
 
 [[extra.records.criteria]]

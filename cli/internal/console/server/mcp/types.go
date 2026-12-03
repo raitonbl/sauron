@@ -69,7 +69,7 @@ type startExecutionInput struct {
 	Commit             string            `json:"commit,omitempty"             jsonschema:"the commit to run; absent is the clone's current one"`
 	Scenario           []string          `json:"scenario,omitempty"           jsonschema:"the scenarios to run, each as <file>[:<line>]; absent runs every one"`
 	Parameters         map[string]string `json:"parameters,omitempty"         jsonschema:"the parameters' values, as text"`
-	MaximumConcurrency int               `json:"maximumConcurrency,omitempty" jsonschema:"the most scenarios that run at once; absent or 0 is the configured limit"`
+	MaximumConcurrency int               `json:"maximumConcurrency,omitempty" jsonschema:"the most scenarios that run at once; absent or 0 is 1"`
 	Tags               []string          `json:"tags,omitempty"`
 	Description        string            `json:"description,omitempty"`
 }
@@ -97,9 +97,10 @@ type listScenariosInput struct {
 }
 
 type readScenarioLogInput struct {
-	ExecutionID string `json:"executionId" jsonschema:"the execution's id"`
-	ScenarioID  string `json:"scenarioId"  jsonschema:"the scenario's id"`
-	pageInput
+	ExecutionID string `json:"executionId"      jsonschema:"the execution's id"`
+	ScenarioID  string `json:"scenarioId"       jsonschema:"the scenario's id"`
+	Offset      int    `json:"offset,omitempty" jsonschema:"how many lines to skip"`
+	Limit       int    `json:"limit,omitempty"  jsonschema:"the most lines to return, up to 10000; absent or 0 is 1000"`
 }
 
 type waitExecutionInput struct {

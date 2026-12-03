@@ -95,7 +95,7 @@ func (p *featureParser) read(src model.FeatureSource) ([]byte, error) {
 	}
 	switch {
 	case info.Mode().Type() == os.ModeNamedPipe:
-		if err := readBlocking(f); err != nil {
+		if err := setBlocking(f); err != nil {
 			return nil, fmt.Errorf("parser: %w", err)
 		}
 	case !info.Mode().IsRegular():

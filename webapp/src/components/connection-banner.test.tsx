@@ -16,26 +16,44 @@ async function apiError(status: number, code: string): Promise<ApiError> {
 afterEach(cleanup);
 
 describe("TestConnectionBanner", () => {
-  test.each<[string, () => Promise<Live<unknown>>, string, string | undefined]>([
-    ["loading", async () => ({ status: "loading" }), "", undefined],
-    ["live", async () => ({ status: "live", state: {} }), "", undefined],
+  test.each<[string, () => Promise<Live<unknown>>, string, string | undefined, string | undefined]>(
     [
-      "disconnected",
-      async () => ({ status: "disconnected", state: {} }),
-      "Connection to Sauron lost",
-      undefined,
+      ["loading", async () => ({ status: "loading" }), "", undefined, undefined],
+      ["live", async () => ({ status: "live", state: {} }), "", undefined, undefined],
+      [
+        "disconnected",
+        async () => ({ status: "disconnected", state: {} }),
+        "Connection to Sauron lost. Showing the last known state; retrying.",
+        undefined,
+        undefined,
+      ],
+      [
+        "failed with no state",
+        async () => ({ status: "failed", error: await apiError(500, "INTERNAL") }),
+        "Sauron is not answering; retrying.",
+        undefined,
+        undefined,
+      ],
+      [
+        "failed with NOT_FOUND",
+        async () => ({ status: "failed", error: await apiError(404, "NOT_FOUND") }),
+        "This execution no longer exists.",
+        "/",
+        undefined,
+      ],
+      [
+        "failed with NOT_FOUND on a scenario page",
+        async () => ({ status: "failed", error: await apiError(404, "NOT_FOUND") }),
+        "This scenario or its execution no longer exists.",
+        "/",
+        "This scenario or its execution no longer exists.",
+      ],
     ],
-    [
-      "failed with NOT_FOUND",
-      async () => ({ status: "failed", error: await apiError(404, "NOT_FOUND") }),
-      "no longer exists",
-      "/",
-    ],
-  ])("%s", async (_, make, text, href) => {
+  )("%s", async (_, make, text, href, missing) => {
     // Arrange
     const live = await make();
     // Act
-    const { container } = render(<ConnectionBanner live={live} />);
+    const { container } = render(<ConnectionBanner live={live} missing={missing} />);
     // Assert
     if (text === "") {
       expect(container.innerHTML).toBe("");

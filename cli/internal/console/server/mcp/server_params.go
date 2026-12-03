@@ -94,7 +94,7 @@ func (in serverParams) addProjectTools(s *mcp.Server, readOnly, destructive *mcp
 		Description: "A text file of a project, as text, with secrets masked."},
 		textTool(in.ProjectFile, mask, func(p readProjectFileInput) projectusecase.ReadProjectFileRequest {
 			return projectusecase.ReadProjectFileRequest{Project: p.Project, Commit: p.Commit, Path: p.Path}
-		}, func(f *projectusecase.ReadProjectFileResult) (string, error) { return f.Text, nil }))
+		}, func(f *projectusecase.ReadProjectFileResult) (string, error) { return f.MaskedText, nil }))
 	mcp.AddTool(s, &mcp.Tool{Name: "list_project_parameters", Annotations: readOnly,
 		Description: "The parameters a project's scenarios use, with their schema, default and shared value."},
 		listTool(in.Parameters, mask, func(p listProjectParametersInput) executionusecase.ListProjectParametersRequest {
@@ -154,6 +154,6 @@ func (in serverParams) addExecutionTools(s *mcp.Server, readOnly, destructive *m
 	mcp.AddTool(s, &mcp.Tool{Name: "read_scenario_log", Annotations: readOnly,
 		Description: "A scenario's log entries, in the order they were written."},
 		listTool(in.ScenarioLog, mask, func(p readScenarioLogInput) executionusecase.ReadScenarioLogRequest {
-			return executionusecase.ReadScenarioLogRequest{ExecutionID: p.ExecutionID, ScenarioID: p.ScenarioID, PageRequest: p.pageRequest()}
+			return executionusecase.ReadScenarioLogRequest{ExecutionID: p.ExecutionID, ScenarioID: p.ScenarioID, PageRequest: appusecase.PageRequest{Offset: p.Offset, Limit: p.Limit}}
 		}))
 }

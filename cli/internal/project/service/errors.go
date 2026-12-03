@@ -1,8 +1,13 @@
 package service
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/raitonbl/sauron/cli/internal/project/service/git"
+)
 
 var (
+	ErrGit          = git.ErrGit
 	ErrNameTaken    = errors.New("project: name taken")
 	ErrNotGit       = errors.New("project: not a Git project")
 	ErrFileTooLarge = errors.New("project: the file is larger than 1 MiB")

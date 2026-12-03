@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -78,21 +77,16 @@ func waitTool(uc appusecase.UseCase[executionusecase.WaitExecutionRequest, *exec
 
 // A refusal's text is its JSON, the web API's error body, with its message and detail reasons masked before encoding:
 // masking the encoded text would miss a secret holding a character the encoder escapes. Any other error's text is
-// masked whole. It repeats rest's masking, which this package may not import.
+// masked whole.
 func maskedError(mask func(string) string, err error) error {
 	e, ok := errors.AsType[*appusecase.Error](err)
 	if !ok {
 		return errors.New(mask(err.Error()))
 	}
-	masked := *e
-	masked.Message = mask(e.Message)
-	masked.Detail = slices.Clone(e.Detail)
-	for i := range masked.Detail {
-		masked.Detail[i].Reason = mask(masked.Detail[i].Reason)
-	}
-	text, encodeErr := json.Marshal(&masked)
+	masked := e.Masked(mask)
+	text, encodeErr := json.Marshal(masked)
 	if encodeErr != nil {
-		return errors.New(mask(e.Error()))
+		return errors.New(masked.Error())
 	}
 	return errors.New(string(text))
 }

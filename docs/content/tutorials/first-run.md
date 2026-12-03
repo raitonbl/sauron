@@ -91,7 +91,7 @@ report/
 ├── traces.jsonl
 ├── logs.jsonl
 └── merge_request/A-merge-request-starts-a-workflow/
-    ├── overview.yaml
+    ├── scenario.yaml
     ├── bdd.txt
     ├── traces.jsonl
     └── logs.jsonl

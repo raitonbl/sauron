@@ -413,6 +413,7 @@ describe("TestProjectParameters", () => {
     const listProjectParameters = jest.fn(async () => listed(withValue));
     await open("parameters", clientWith({ saveProjectValues, listProjectParameters }));
     await screen.findByRole("heading", { name: "Custom types" });
+    const reads = listProjectParameters.mock.calls.length;
 
     // Act
     fireEvent.change(screen.getByLabelText("environment"), { target: { value: "" } });
@@ -423,7 +424,7 @@ describe("TestProjectParameters", () => {
 
     // Assert
     expect(saveProjectValues).toHaveBeenCalledWith("ci", { environment: null, replicas: "3" });
-    await waitFor(() => expect(listProjectParameters).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(listProjectParameters).toHaveBeenCalledTimes(reads + 1));
   });
 
   test.each<[string]>([["a refused value is told beside its parameter"]])("%s", async () => {
@@ -533,13 +534,14 @@ describe("TestProjectSettings", () => {
     const getProject = jest.fn(async () => git);
     await open("settings", clientWith({ updateProject, getProject }));
     fireEvent.change(screen.getByLabelText("Ref"), { target: { value: "release" } });
+    const reads = getProject.mock.calls.length;
 
     // Act
     await act(async () => screen.getByRole("button", { name: "Save ref" }).click());
 
     // Assert
     expect(updateProject).toHaveBeenCalledWith("ci", "release");
-    await waitFor(() => expect(getProject).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getProject).toHaveBeenCalledTimes(reads + 1));
   });
 
   test.each<[string]>([["a ref git refuses: the reason, the ref kept"]])("%s", async () => {

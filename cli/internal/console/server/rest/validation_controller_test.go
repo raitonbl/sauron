@@ -43,7 +43,10 @@ func validationRouteCases(t *testing.T) []routeCase {
 		},
 		{
 			name: "validation, no project", method: http.MethodPost, target: BasePath + "/validation", body: `{}`,
-			arrange:    func(*fixtureMocks) {},
+			arrange: func(m *fixtureMocks) {
+				m.Validate.On("Execute", mock.Anything, executionusecase.ValidateRequest{}).
+					Return(nil, appusecase.InvalidRequest("refused", []appusecase.FieldError{requiredField("project")})).Once()
+			},
 			wantStatus: http.StatusBadRequest, assertBody: invalidRequest(requiredField("project")),
 		},
 		{

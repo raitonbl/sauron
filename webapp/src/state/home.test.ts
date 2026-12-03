@@ -4,12 +4,12 @@ import { arr } from "../api/decode";
 import { decodeEventEnvelope, decodeExecution } from "../api/decoders";
 import { EVENT_TYPES, type EventEnvelope, type EventType, type Execution } from "../api/types";
 import {
+  applyExecutionListEvent,
   applyHome,
-  applyHomeEvent,
-  type HomeState,
-  homeState,
+  type ExecutionList,
   projectCard,
   runningNow,
+  sortedExecutions,
 } from "./home";
 
 const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/server/rest/testdata/golden");
@@ -52,15 +52,15 @@ beforeAll(async () => {
   }
 });
 
-const ids = (state: HomeState): string[] => state.map((e) => e.id);
+const ids = (state: ExecutionList): string[] => state.map((e) => e.id);
 
-describe("TestHomeState", () => {
+describe("TestSortedExecutions", () => {
   test.each<[string]>([["newest creationDate first, whatever order arrives"]])("%s", () => {
     // Arrange
     const shuffled = [...list].reverse();
 
     // Act
-    const got = homeState(shuffled);
+    const got = sortedExecutions(shuffled);
 
     // Assert
     expect(ids(got)).toEqual(ids(list));
@@ -70,7 +70,7 @@ describe("TestHomeState", () => {
 describe("TestRunningNow", () => {
   test.each<[string]>([["only the executions not finished"]])("%s", () => {
     // Arrange
-    const state = homeState(list);
+    const state = sortedExecutions(list);
 
     // Act
     const got = runningNow(state);
@@ -89,7 +89,7 @@ describe("TestProjectCard", () => {
     ["the newest execution of the project, how many run and how many are kept"],
   ])("%s", () => {
     // Arrange
-    const state = homeState(list);
+    const state = sortedExecutions(list);
 
     // Act
     const got = projectCard("features", state);
@@ -102,7 +102,7 @@ describe("TestProjectCard", () => {
 
   test.each<[string]>([["another project's card counts only its own executions"]])("%s", () => {
     // Arrange
-    const state = homeState(all);
+    const state = sortedExecutions(all);
 
     // Act
     const got = projectCard("ci", state);
@@ -113,7 +113,7 @@ describe("TestProjectCard", () => {
 
   test.each<[string]>([["a project with no execution"]])("%s", () => {
     // Arrange
-    const state = homeState(list);
+    const state = sortedExecutions(list);
 
     // Act
     const got = projectCard("nobody", state);
@@ -126,7 +126,7 @@ describe("TestProjectCard", () => {
 describe("TestApplyHome", () => {
   test.each<[string]>([["an event changes the executions and keeps the projects"]])("%s", () => {
     // Arrange
-    const view = { projects: [], executions: homeState(list.slice(1)) };
+    const view = { projects: [], executions: sortedExecutions(list.slice(1)) };
 
     // Act
     const got = applyHome(view, eventOf("ExecutionCreateEvent"));
@@ -138,7 +138,7 @@ describe("TestApplyHome", () => {
 
   test.each<[string]>([["an event that changes nothing returns the same view"]])("%s", () => {
     // Arrange
-    const view = { projects: [], executions: homeState(list) };
+    const view = { projects: [], executions: sortedExecutions(list) };
 
     // Act
     const got = applyHome(view, eventOf("StreamResetEvent"));
@@ -154,10 +154,10 @@ describe("TestApplyHomeEventForAProject", () => {
     { name: "another project's create is not", project: "billing", added: false },
   ])("$name", ({ project, added }) => {
     // Arrange
-    const state = homeState(list.slice(1));
+    const state = sortedExecutions(list.slice(1));
 
     // Act
-    const got = applyHomeEvent(state, eventOf("ExecutionCreateEvent"), project);
+    const got = applyExecutionListEvent(state, eventOf("ExecutionCreateEvent"), project);
 
     // Assert
     expect(got === state).toBe(!added);
@@ -167,15 +167,15 @@ describe("TestApplyHomeEventForAProject", () => {
 describe("TestApplyHomeEvent", () => {
   interface Row {
     name: string;
-    state: () => HomeState;
+    state: () => ExecutionList;
     event: () => EventEnvelope;
-    check: (got: HomeState, state: HomeState) => void;
+    check: (got: ExecutionList, state: ExecutionList) => void;
   }
 
   test.each<Row>([
     {
       name: "create adds at the top",
-      state: () => homeState(list.slice(1)),
+      state: () => sortedExecutions(list.slice(1)),
       event: () => eventOf("ExecutionCreateEvent"),
       check: (got, state) => {
         expect(got[0]).toEqual(eventOf("ExecutionCreateEvent").event.execution);
@@ -184,7 +184,7 @@ describe("TestApplyHomeEvent", () => {
     },
     {
       name: "create of a known id replaces, no duplicate",
-      state: () => homeState(list),
+      state: () => sortedExecutions(list),
       event: () => eventOf("ExecutionCreateEvent"),
       check: (got, state) => {
         expect(ids(got)).toEqual(ids(state));
@@ -193,7 +193,7 @@ describe("TestApplyHomeEvent", () => {
     },
     {
       name: "state change replaces",
-      state: () => homeState(list),
+      state: () => sortedExecutions(list),
       event: () => eventOf("ExecutionStateChangeEvent"),
       check: (got, state) => {
         expect(ids(got)).toEqual(ids(state));
@@ -203,14 +203,16 @@ describe("TestApplyHomeEvent", () => {
     },
     {
       name: "state change of an unknown id: the same array",
-      state: () => homeState(list.slice(1)),
+      state: () => sortedExecutions(list.slice(1)),
       event: () => eventOf("ExecutionStateChangeEvent"),
       check: (got, state) => expect(got).toBe(state),
     },
     {
       name: "count change sets only scenarioCount",
       state: () =>
-        homeState(list.map((e) => ({ ...e, scenarioCount: { ...e.scenarioCount, PASSED: 0 } }))),
+        sortedExecutions(
+          list.map((e) => ({ ...e, scenarioCount: { ...e.scenarioCount, PASSED: 0 } })),
+        ),
       event: () => eventOf("ExecutionAttributeValueChangeEvent"),
       check: (got, state) => {
         const { scenarioCount } = eventOf("ExecutionAttributeValueChangeEvent").event.execution;
@@ -220,31 +222,31 @@ describe("TestApplyHomeEvent", () => {
     },
     {
       name: "delete removes",
-      state: () => homeState(list),
+      state: () => sortedExecutions(list),
       event: () => eventOf("ExecutionDeleteEvent"),
       check: (got, state) => expect(ids(got)).toEqual(ids(state).slice(0, -1)),
     },
     {
       name: "delete of an unknown id returns the same array",
-      state: () => homeState(list.slice(0, -1)),
+      state: () => sortedExecutions(list.slice(0, -1)),
       event: () => eventOf("ExecutionDeleteEvent"),
       check: (got, state) => expect(got).toBe(state),
     },
     {
       name: "ScenarioStateChangeEvent returns the same array",
-      state: () => homeState(list),
+      state: () => sortedExecutions(list),
       event: () => eventOf("ScenarioStateChangeEvent"),
       check: (got, state) => expect(got).toBe(state),
     },
     {
       name: "ScenarioAttributeValueChangeEvent returns the same array",
-      state: () => homeState(list),
+      state: () => sortedExecutions(list),
       event: () => eventOf("ScenarioAttributeValueChangeEvent"),
       check: (got, state) => expect(got).toBe(state),
     },
     {
       name: "StreamResetEvent returns the same array",
-      state: () => homeState(list),
+      state: () => sortedExecutions(list),
       event: () => eventOf("StreamResetEvent"),
       check: (got, state) => expect(got).toBe(state),
     },
@@ -254,7 +256,7 @@ describe("TestApplyHomeEvent", () => {
     const envelope = event();
 
     // Act
-    const got = applyHomeEvent(before, envelope);
+    const got = applyExecutionListEvent(before, envelope);
 
     // Assert
     check(got, before);
@@ -262,12 +264,12 @@ describe("TestApplyHomeEvent", () => {
 
   test.each([...EVENT_TYPES])("idempotent: %s", (type) => {
     // Arrange
-    const state = homeState(list);
+    const state = sortedExecutions(list);
     const event = eventOf(type);
 
     // Act
-    const once = applyHomeEvent(state, event);
-    const twice = applyHomeEvent(once, event);
+    const once = applyExecutionListEvent(state, event);
+    const twice = applyExecutionListEvent(once, event);
 
     // Assert
     expect(twice).toEqual(once);

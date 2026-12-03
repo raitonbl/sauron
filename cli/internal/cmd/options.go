@@ -43,9 +43,8 @@ type options struct {
 	drain *drain
 	// The server's browser opener; nil opens the system's.
 	openBrowser func(url string) error
-	// The command line's project openers.
-	openLocal openLocalFunc
-	openGit   openGitFunc
+	openLocal   openLocalFunc
+	openGit     openGitFunc
 }
 
 type Option func(*options)

@@ -1,5 +1,6 @@
 import { type JSX, useState } from "react";
 import type { ApiClient } from "../api/client";
+import { stateOf } from "../api/stream";
 import { ConnectionBanner } from "../components/connection-banner";
 import { useExecution } from "../hooks/use-execution";
 import { useNow } from "../hooks/use-now";
@@ -17,7 +18,7 @@ interface ExecutionLiveProps {
 
 export function ExecutionLive({ client, executionId }: ExecutionLiveProps): JSX.Element {
   const live = useExecution(client, executionId);
-  const view = "state" in live ? live.state : undefined;
+  const view = stateOf(live);
   const ticking = live.status === "live" && view !== undefined && !isFinished(view.execution.state);
   const now = useNow(ticking);
   const [stopping, setStopping] = useState(false);
@@ -27,7 +28,7 @@ export function ExecutionLive({ client, executionId }: ExecutionLiveProps): JSX.
     return <ExecutionRemoved />;
   }
   return (
-    <div className="home">
+    <div className="page">
       <ConnectionBanner live={live} />
       {view !== undefined && (
         <ExecutionOverview

@@ -8,13 +8,14 @@ interface LinkProps {
   className?: string;
   // "page" when the link is the page shown, "true" when the page shown is within the link's section.
   current?: "page" | "true";
+  tabIndex?: number;
 }
 
 // A plain left click navigates in place; any other click keeps the browser's own behaviour.
 const inPlace = (e: MouseEvent<HTMLAnchorElement>): boolean =>
   e.button === 0 && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
-export function Link({ to, children, className, current }: LinkProps): JSX.Element {
+export function Link({ to, children, className, current, tabIndex }: LinkProps): JSX.Element {
   const { navigate } = useRoute();
   const onClick = (e: MouseEvent<HTMLAnchorElement>): void => {
     if (inPlace(e)) {
@@ -23,7 +24,13 @@ export function Link({ to, children, className, current }: LinkProps): JSX.Eleme
     }
   };
   return (
-    <a href={pathOf(to)} className={className} aria-current={current} onClick={onClick}>
+    <a
+      href={pathOf(to)}
+      className={className}
+      aria-current={current}
+      tabIndex={tabIndex}
+      onClick={onClick}
+    >
       {children}
     </a>
   );

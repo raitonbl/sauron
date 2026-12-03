@@ -80,8 +80,8 @@ func TestJSONv2KeepsTheV1Shape(t *testing.T) {
 }
 
 type bindTarget struct {
-	Name string `json:"name" binding:"required"`
-	N    int    `json:"n"    binding:"min=0"`
+	Name string `json:"name" binding:"max=3"`
+	N    string `json:"n"    binding:"omitempty,number"`
 }
 
 func TestJSONBinding(t *testing.T) {
@@ -92,7 +92,7 @@ func TestJSONBinding(t *testing.T) {
 		wantCode   string
 		wantDetail []appusecase.FieldError
 	}{
-		{name: "valid", body: `{"name":"a","n":2}`, want: bindTarget{Name: "a", N: 2}},
+		{name: "valid", body: `{"name":"a","n":"2"}`, want: bindTarget{Name: "a", N: "2"}},
 		{name: "a wrong type", body: `{"name":1}`, wantCode: codeInvalidBody},
 		{name: "an unknown member", body: `{"name":"a","x":1}`, wantCode: codeInvalidBody},
 		{name: "a member in the wrong case", body: `{"Name":"a"}`, wantCode: codeInvalidBody},
@@ -102,10 +102,10 @@ func TestJSONBinding(t *testing.T) {
 		{name: "over 1 MiB", body: `{"name":"` + strings.Repeat("a", maxBodyBytes) + `"}`, wantCode: codeInvalidBody},
 		{name: "invalid UTF-8", body: "{\"name\":\"\xff\"}", wantCode: codeInvalidBody},
 		{
-			name: "shape rules, all at once", body: `{"n":-1}`, wantCode: appusecase.CodeInvalidRequest,
+			name: "shape rules, all at once", body: `{"name":"abcd","n":"-1"}`, wantCode: appusecase.CodeInvalidRequest,
 			wantDetail: []appusecase.FieldError{
-				{Field: "name", Code: appusecase.CodeInvalidRequest, Reason: "is required"},
-				{Field: "n", Code: appusecase.CodeInvalidRequest, Reason: "must be at least 0"},
+				{Field: "name", Code: appusecase.CodeInvalidRequest, Reason: "is too long"},
+				{Field: "n", Code: appusecase.CodeInvalidRequest, Reason: "must be a whole number"},
 			},
 		},
 	}

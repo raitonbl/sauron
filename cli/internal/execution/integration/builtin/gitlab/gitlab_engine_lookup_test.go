@@ -28,6 +28,15 @@ func expectPushPipelines(tc *mockedGitLab, polls ...[]*gl.PipelineInfo) {
 	}
 }
 
+// The options of a lookup of merge request 12's pipelines on ref (head or merge) since after.
+func mergeRequestPipelinesOptions(ref string, after time.Time) *gl.ListProjectPipelinesOptions {
+	return &gl.ListProjectPipelinesOptions{
+		Ref:          new("refs/merge-requests/12/" + ref),
+		Source:       new(sourceMergeRequest),
+		CreatedAfter: new(after),
+	}
+}
+
 func newTriggeredAPI(t *testing.T) (*CI, *mockedGitLab) {
 	s := openState(t)
 	api, tc := newEngineOn(t, s)
@@ -81,12 +90,16 @@ func TestRunFinderFindsTheMergeRequestPipelines(t *testing.T) {
 	opened := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	before, after := opened.Add(-time.Minute), opened.Add(time.Minute)
 	api, tc := newEngine(t)
-	tc.mergeRequests.On("ListMergeRequestPipelines", testProject.ID, int64(12), mock.Anything).Return([]*gl.PipelineInfo{
+	tc.pipelines.On("ListProjectPipelines", testProject.ID, mergeRequestPipelinesOptions("head", opened), mock.Anything).Return([]*gl.PipelineInfo{
 		{ID: 1, Source: sourceMergeRequest, CreatedAt: &before},
 		{ID: 2, Source: sourcePush, CreatedAt: &after},
 		{ID: 3, Name: "verify", Source: sourceMergeRequest, CreatedAt: &after},
 		{ID: 4, Source: sourceMergeRequest, CreatedAt: &opened},
 		{ID: 5, Source: sourceMergeRequest},
+	}, &gl.Response{}, nil).Once()
+	tc.pipelines.On("ListProjectPipelines", testProject.ID, mergeRequestPipelinesOptions("merge", opened), mock.Anything).Return([]*gl.PipelineInfo{
+		{ID: 3, Name: "verify", Source: sourceMergeRequest, CreatedAt: &after},
+		{ID: 6, Name: "merged results", Source: sourceMergeRequest, CreatedAt: &after},
 	}, &gl.Response{}, nil).Once()
 
 	// Act
@@ -94,7 +107,7 @@ func TestRunFinderFindsTheMergeRequestPipelines(t *testing.T) {
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 3, Name: "verify"}, {ID: 4}}, got, "merge request pipelines created since the event")
+	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 3, Name: "verify"}, {ID: 4}, {ID: 6, Name: "merged results"}}, got, "merge request pipelines of both refs created since the event, each once")
 }
 
 func TestRunFinderFindReadsEveryPage(t *testing.T) {
@@ -123,14 +136,19 @@ func TestRunFinderFindReadsEveryPage(t *testing.T) {
 			name: "the merge request pipelines",
 			t:    runQuery{mergeRequest: 12, after: opened},
 			setup: func(tc *mockedGitLab) {
+				head, merge := mergeRequestPipelinesOptions("head", opened), mergeRequestPipelinesOptions("merge", opened)
 				mock.InOrder(
-					tc.mergeRequests.On("ListMergeRequestPipelines", testProject.ID, int64(12), mock.Anything).
+					tc.pipelines.On("ListProjectPipelines", testProject.ID, head, mock.Anything).
 						Return([]*gl.PipelineInfo{{ID: 1, Source: sourceMergeRequest, CreatedAt: &opened}}, &gl.Response{NextPage: 2}, nil).Once(),
-					tc.mergeRequests.On("ListMergeRequestPipelines", testProject.ID, int64(12), mock.Anything).
+					tc.pipelines.On("ListProjectPipelines", testProject.ID, head, mock.Anything).
 						Return([]*gl.PipelineInfo{{ID: 2, Source: sourceMergeRequest, CreatedAt: &opened}}, &gl.Response{}, nil).Once(),
+					tc.pipelines.On("ListProjectPipelines", testProject.ID, merge, mock.Anything).
+						Return([]*gl.PipelineInfo{{ID: 3, Source: sourceMergeRequest, CreatedAt: &opened}}, &gl.Response{NextPage: 2}, nil).Once(),
+					tc.pipelines.On("ListProjectPipelines", testProject.ID, merge, mock.Anything).
+						Return([]*gl.PipelineInfo{{ID: 4, Source: sourceMergeRequest, CreatedAt: &opened}}, &gl.Response{}, nil).Once(),
 				)
 			},
-			want: []lifecycle.RunCandidate[int64]{{ID: 1}, {ID: 2}},
+			want: []lifecycle.RunCandidate[int64]{{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}},
 		},
 	}
 	for _, tt := range tests {
@@ -165,10 +183,19 @@ func TestRunFinderFindFails(t *testing.T) {
 			wantMsg: "gitlab: pipelines of commit " + testSHA,
 		},
 		{
-			name: "the merge request pipelines",
+			name: "the merge request pipelines on its head ref",
 			t:    runQuery{mergeRequest: 12},
 			setup: func(tc *mockedGitLab) {
-				tc.mergeRequests.On("ListMergeRequestPipelines", testProject.ID, int64(12), mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
+				tc.pipelines.On("ListProjectPipelines", testProject.ID, mergeRequestPipelinesOptions("head", time.Time{}), mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
+			},
+			wantMsg: "gitlab: pipelines of merge request !12",
+		},
+		{
+			name: "the merge request pipelines on its merge ref",
+			t:    runQuery{mergeRequest: 12},
+			setup: func(tc *mockedGitLab) {
+				tc.pipelines.On("ListProjectPipelines", testProject.ID, mergeRequestPipelinesOptions("head", time.Time{}), mock.Anything).Return(nil, &gl.Response{}, nil).Once()
+				tc.pipelines.On("ListProjectPipelines", testProject.ID, mergeRequestPipelinesOptions("merge", time.Time{}), mock.Anything).Return(nil, &gl.Response{}, errBoom).Once()
 			},
 			wantMsg: "gitlab: pipelines of merge request !12",
 		},

@@ -144,7 +144,7 @@ func serveStdio(t *testing.T, s *Server) mcp.Transport {
 	stdin, toServer := io.Pipe()
 	fromServer, stdout := io.Pipe()
 	done := make(chan error, 1)
-	go func() { done <- s.ServeStdio(t.Context(), stdin, stdout) }()
+	go func() { done <- s.ServeStdio(context.WithoutCancel(t.Context()), stdin, stdout) }()
 	t.Cleanup(func() {
 		_ = toServer.Close()
 		assert.NoError(t, <-done)

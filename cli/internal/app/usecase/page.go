@@ -11,11 +11,11 @@ type Page[T any] struct {
 type PageRequest struct{ Offset, Limit int }
 
 func NewPage[T any](all []T, req PageRequest, eventID string) *Page[T] {
-	return &Page[T]{Items: Paginate(all, req.Offset, req.Limit), Total: len(all), EventID: eventID}
+	return &Page[T]{Items: paginate(all, req.Offset, req.Limit), Total: len(all), EventID: eventID}
 }
 
 // Copies the page: limit 0 is all; an offset past the end is empty, never nil.
-func Paginate[T any](items []T, offset, limit int) []T {
+func paginate[T any](items []T, offset, limit int) []T {
 	start := min(max(offset, 0), len(items))
 	end := len(items)
 	if limit > 0 {

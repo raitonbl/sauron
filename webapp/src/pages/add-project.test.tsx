@@ -179,4 +179,24 @@ describe("TestAddProjectPage", () => {
     // Assert
     expect(screen.queryByRole("radio")).toBeNull();
   });
+
+  test.each<[string]>([["an answer for an edited URI is dropped"]])("%s", async () => {
+    // Arrange
+    let answer: (value: typeof tree) => void = () => undefined;
+    const browseRepository = () =>
+      new Promise<typeof tree>((resolve) => {
+        answer = resolve;
+      });
+    await fetchRepository(clientWith({ browseRepository }));
+    fireEvent.change(screen.getByLabelText(/^URI/), {
+      target: { value: "https://git.example/other.git" },
+    });
+
+    // Act
+    await act(async () => answer(tree));
+
+    // Assert
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.getByRole("button", { name: "Fetch" })).toBeDefined();
+  });
 });

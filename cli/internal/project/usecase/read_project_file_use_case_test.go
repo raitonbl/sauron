@@ -30,12 +30,12 @@ func TestReadProjectFileUseCase(t *testing.T) {
 		wantErr    error
 		wantRead   bool
 	}{
-		{name: "a feature file, masked", path: "deploy.feature", data: []byte("Feature: Deploy with s3cr3t\n"), want: &ReadProjectFileResult{Text: "Feature: Deploy with ***\n"}, wantRead: true},
-		{name: "a hidden feature file, which a run reads", path: ".hidden.feature", data: []byte("Feature: H\n"), want: &ReadProjectFileResult{Text: "Feature: H\n"}, wantRead: true},
-		{name: "index.yaml", path: "index.yaml", data: []byte("a: s3cr3t"), want: &ReadProjectFileResult{Text: "a: ***"}, wantRead: true},
-		{name: "index.json", path: "index.json", data: []byte("{}"), want: &ReadProjectFileResult{Text: "{}"}, wantRead: true},
-		{name: "values.yaml", path: "values.yaml", data: []byte("a: b"), want: &ReadProjectFileResult{Text: "a: b"}, wantRead: true},
-		{name: "values.json", path: "values.json", data: []byte("{}"), want: &ReadProjectFileResult{Text: "{}"}, wantRead: true},
+		{name: "a feature file, masked", path: "deploy.feature", data: []byte("Feature: Deploy with s3cr3t\n"), want: &ReadProjectFileResult{MaskedText: "Feature: Deploy with ***\n"}, wantRead: true},
+		{name: "a hidden feature file, which a run reads", path: ".hidden.feature", data: []byte("Feature: H\n"), want: &ReadProjectFileResult{MaskedText: "Feature: H\n"}, wantRead: true},
+		{name: "index.yaml", path: "index.yaml", data: []byte("a: s3cr3t"), want: &ReadProjectFileResult{MaskedText: "a: ***"}, wantRead: true},
+		{name: "index.json", path: "index.json", data: []byte("{}"), want: &ReadProjectFileResult{MaskedText: "{}"}, wantRead: true},
+		{name: "values.yaml", path: "values.yaml", data: []byte("a: b"), want: &ReadProjectFileResult{MaskedText: "a: b"}, wantRead: true},
+		{name: "values.json", path: "values.json", data: []byte("{}"), want: &ReadProjectFileResult{MaskedText: "{}"}, wantRead: true},
 		{name: "the old parameters file", path: "parameters.yaml", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
 		{name: "another file", path: "notes.txt", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
 		{name: "a file in a folder, which a run does not read", path: "nested/smoke.feature", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},

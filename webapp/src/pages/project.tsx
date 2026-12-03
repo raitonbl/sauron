@@ -1,5 +1,6 @@
 import { type JSX, useState } from "react";
 import type { ApiClient } from "../api/client";
+import { stateOf } from "../api/stream";
 import { Breadcrumb } from "../components/breadcrumb";
 import { ConnectionBanner } from "../components/connection-banner";
 import { ErrorNotice } from "../components/error-notice";
@@ -11,7 +12,12 @@ import { useNow } from "../hooks/use-now";
 import { useResource } from "../hooks/use-resource";
 import { sourceText } from "../lib/project";
 import { PROJECT_TABS, type ProjectTab } from "../lib/route";
-import { applyHomeEvent, type HomeState, homeState, runningNow } from "../state/home";
+import {
+  applyExecutionListEvent,
+  type ExecutionList,
+  runningNow,
+  sortedExecutions,
+} from "../state/home";
 import { ProjectExecutions } from "./project-executions";
 import { ProjectFiles } from "./project-files";
 import { ProjectParameters } from "./project-parameters";
@@ -34,15 +40,15 @@ export function ProjectPage({ client, name, tab }: ProjectPageProps): JSX.Elemen
   // A saved ref reads the project again.
   const [revision, setRevision] = useState(0);
   const project = useResource(`project:${name}:${revision}`, () => client.getProject(name));
-  const live = useLive<HomeState>(`project-executions:${name}`, {
+  const live = useLive<ExecutionList>(`project-executions:${name}`, {
     url: "/api/v1/event",
     load: async () => {
       const listed = await client.listExecutions({ project: name });
-      return { state: homeState(listed.items), eventId: listed.eventId };
+      return { state: sortedExecutions(listed.items), eventId: listed.eventId };
     },
-    apply: (state, event) => applyHomeEvent(state, event, name),
+    apply: (state, event) => applyExecutionListEvent(state, event, name),
   });
-  const executions: HomeState = "state" in live ? live.state : [];
+  const executions: ExecutionList = stateOf(live) ?? [];
   const running = runningNow(executions);
   const now = useNow(live.status === "live" && running.length > 0);
   const crumbs = [{ label: "Home", to: { page: "home" } as const }, { label: name }];

@@ -81,7 +81,10 @@ func projectRouteCases(t *testing.T) []routeCase {
 		},
 		{
 			name: "add without a uri and a name", method: http.MethodPost, target: BasePath + "/project", body: `{}`,
-			arrange:    func(*fixtureMocks) {},
+			arrange: func(m *fixtureMocks) {
+				m.AddProject.On("Execute", mock.Anything, projectusecase.AddProjectRequest{}).
+					Return(nil, appusecase.InvalidRequest("refused", []appusecase.FieldError{requiredField("uri"), requiredField("name")})).Once()
+			},
 			wantStatus: http.StatusBadRequest, assertBody: invalidRequest(requiredField("uri"), requiredField("name")),
 		},
 		{
@@ -158,7 +161,10 @@ func projectRouteCases(t *testing.T) []routeCase {
 		},
 		{
 			name: "browse without a uri", method: http.MethodPost, target: BasePath + "/repository/tree", body: `{}`,
-			arrange:    func(*fixtureMocks) {},
+			arrange: func(m *fixtureMocks) {
+				m.BrowseRepository.On("Execute", mock.Anything, projectusecase.BrowseRepositoryRequest{}).
+					Return(nil, appusecase.InvalidRequest("refused", []appusecase.FieldError{requiredField("uri")})).Once()
+			},
 			wantStatus: http.StatusBadRequest, assertBody: invalidRequest(requiredField("uri")),
 		},
 		{
@@ -243,7 +249,7 @@ func projectRouteCases(t *testing.T) []routeCase {
 			name: "a file", method: http.MethodGet, target: BasePath + "/project/features/file?path=deploy.feature&commit=0123abc",
 			arrange: func(m *fixtureMocks) {
 				m.ReadFile.On("Execute", mock.Anything, projectusecase.ReadProjectFileRequest{Project: "features", Commit: "0123abc", Path: "deploy.feature"}).
-					Return(&projectusecase.ReadProjectFileResult{Text: projectFileText}, nil).Once()
+					Return(&projectusecase.ReadProjectFileResult{MaskedText: projectFileText}, nil).Once()
 			},
 			wantStatus: http.StatusOK, wantHeader: map[string]string{"Content-Type": contentTypeText},
 			assertBody: func(t *testing.T, body []byte) { t.Helper(); assertGoldenBytes(t, "project-file.txt", body) },

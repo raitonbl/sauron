@@ -119,7 +119,7 @@ func TestSchedulerScheduleWithAStore(t *testing.T) {
 		assert.NotNil(t, record.Run.Scenario(testScenarioA))
 	})
 
-	t.Run("an Open that fails leaves no folder", func(t *testing.T) {
+	t.Run("an Open that fails leaves no execution, and its folder goes at the next purge", func(t *testing.T) {
 		// Arrange
 		dir := t.TempDir()
 		var calls atomic.Int32
@@ -133,14 +133,16 @@ func TestSchedulerScheduleWithAStore(t *testing.T) {
 
 		// Assert
 		require.ErrorIs(t, err, service.ErrProjectNotFound)
-		entries, readErr := os.ReadDir(filepath.Join(dir, testProject))
-		require.NoError(t, readErr)
-		assert.Empty(t, entries)
+		records, loadErr := store.New(dir).Load()
+		require.NoError(t, loadErr)
+		assert.Empty(t, records)
+		s.purge()
+		assert.Empty(t, storeEntries(t, dir, testProject))
 	})
 }
 
 func TestSchedulerRemoveWithAStore(t *testing.T) {
-	t.Run("Remove deletes the execution's folder", func(t *testing.T) {
+	t.Run("Remove deletes the execution's folder and leaves no trash", func(t *testing.T) {
 		// Arrange
 		dir := t.TempDir()
 		s, _ := newTestStoreScheduler(t, refusingRunner(nil), testCache, dir)
@@ -153,7 +155,7 @@ func TestSchedulerRemoveWithAStore(t *testing.T) {
 
 		// Assert
 		require.NoError(t, err)
-		assert.NoDirExists(t, filepath.Join(dir, testProject, got.ID))
+		assert.Empty(t, storeEntries(t, dir, testProject))
 	})
 
 	t.Run("RemoveProject deletes the project's folder before then", func(t *testing.T) {
@@ -194,40 +196,91 @@ func TestSchedulerRemoveWithAStore(t *testing.T) {
 	})
 }
 
-// The folder is deleted before the execution is forgotten, so a failed delete can be retried.
-func TestSchedulerRemoveKeepsTheExecutionWhenItsFolderStays(t *testing.T) {
-	// Arrange
-	dir := t.TempDir()
-	run := newHeldRun(t)
-	s, _ := newTestStoreScheduler(t, run.runner, testCache, dir)
+// A finished execution whose folder is in the store.
+func finishedStoreExecution(t *testing.T, s *scheduler) model.ExecutionSnapshot {
+	t.Helper()
 	given := projectSpec(t, testProject, "Release check", nil)
 	given.ReportDirectory = ""
 	scheduled, err := s.Schedule(t.Context(), given)
 	require.NoError(t, err)
+	_, _ = s.Wait(t.Context(), scheduled.ID)
+	return scheduled
+}
+
+// The entries of the project's folder in the store, trash included.
+func storeEntries(t *testing.T, dir, project string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(dir, project))
+	require.NoError(t, err)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// The folder is moved out of the store before the execution is forgotten, so a failed move can be retried.
+func TestSchedulerRemoveKeepsTheExecutionWhenItsFolderStays(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	s, _ := newTestStoreScheduler(t, refusingRunner(nil), testCache, dir)
+	scheduled := finishedStoreExecution(t, s)
+	project := filepath.Join(dir, testProject)
+	require.NoError(t, os.Chmod(project, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(project, 0o755) })
+	if os.Mkdir(filepath.Join(project, "probe"), 0o755) == nil {
+		t.Skip("the folder's mode does not stop a rename here")
+	}
+
+	// Act
+	err := s.Remove(scheduled.ID)
+	_, listedErr := s.Get(scheduled.ID)
+	require.NoError(t, os.Chmod(project, 0o755))
+	retryErr := s.Remove(scheduled.ID)
+
+	// Assert
+	require.Error(t, err)
+	require.NoError(t, listedErr, "a failed delete leaves the execution listed")
+	require.NoError(t, retryErr)
+	assert.Empty(t, storeEntries(t, dir, testProject))
+	_, getErr := s.Get(scheduled.ID)
+	require.ErrorIs(t, getErr, service.ErrExecutionNotFound)
+}
+
+// A purge that fails is logged and leaves the trash for the next one; the execution is removed all the same.
+func TestSchedulerRemoveLeavesAFolderThePurgeCannotDelete(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	s, _ := newTestStoreScheduler(t, refusingRunner(nil), testCache, dir)
+	core, logs := observer.New(zapcore.WarnLevel)
+	s.logger = zap.New(core)
+	scheduled := finishedStoreExecution(t, s)
 	locked := filepath.Join(scheduled.ReportDirectory, "scenario")
 	require.NoError(t, os.MkdirAll(locked, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(locked, "bdd.txt"), []byte("x"), 0o600))
 	require.NoError(t, os.Chmod(locked, 0o500))
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
-	_, err = s.Cancel(scheduled.ID)
-	require.NoError(t, err)
-	run.release()
-	_, _ = s.Wait(t.Context(), scheduled.ID)
+	trash := filepath.Join(dir, testProject, "."+scheduled.ID+".deleted")
+	t.Cleanup(func() {
+		_ = os.Chmod(locked, 0o755)
+		_ = os.Chmod(filepath.Join(trash, "report", "scenario"), 0o755)
+	})
 	if os.Remove(filepath.Join(locked, "bdd.txt")) == nil {
 		t.Skip("the folder's mode does not stop a delete here")
 	}
 
 	// Act
-	err = s.Remove(scheduled.ID)
-	require.NoError(t, os.Chmod(locked, 0o755))
-	retryErr := s.Remove(scheduled.ID)
+	err := s.Remove(scheduled.ID)
 
 	// Assert
-	require.Error(t, err)
-	require.NoError(t, retryErr)
-	assert.NoDirExists(t, filepath.Dir(scheduled.ReportDirectory))
+	require.NoError(t, err)
 	_, getErr := s.Get(scheduled.ID)
 	require.ErrorIs(t, getErr, service.ErrExecutionNotFound)
+	assert.DirExists(t, trash)
+	require.Equal(t, 1, logs.Len())
+	assert.Equal(t, "purge the deleted executions", logs.All()[0].Message)
+	require.NoError(t, os.Chmod(filepath.Join(trash, "report", "scenario"), 0o755))
+	s.purge()
+	assert.Empty(t, storeEntries(t, dir, testProject), "the next purge removes it")
 }
 
 func TestSchedulerPrunesTheProjectWhenAnExecutionFinishes(t *testing.T) {
@@ -252,7 +305,9 @@ func TestSchedulerPrunesTheProjectWhenAnExecutionFinishes(t *testing.T) {
 
 	// Assert
 	requireListed(t, s, other.ID, second.ID)
-	assert.NoDirExists(t, filepath.Join(dir, testProject, first.ID))
+	require.Eventually(t, func() bool {
+		return slices.Equal(storeEntries(t, dir, testProject), []string{second.ID})
+	}, time.Second, time.Millisecond, "no folder and no trash of the pruned execution is left")
 	assert.DirExists(t, filepath.Join(dir, "other", other.ID))
 	assert.Equal(t, 1, deletedSince(rec, 0))
 	conflicts, err := s.Conflicts(testProject, "First")
@@ -322,6 +377,26 @@ func TestSchedulerStartRecoversTheStore(t *testing.T) {
 			assert.NoDirExists(t, filepath.Join(dir, testProject, tt.id))
 		})
 	}
+}
+
+func TestSchedulerStartPurgesWhatACrashLeft(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	const id = "01JDZ8KEPT0000000000000000"
+	seedRecord(t, dir, testProject, id, "Release check", model.ExecutionStateComplete, time.Now())
+	trash := filepath.Join(dir, testProject, ".01JDZ8GONE0000000000000000.deleted")
+	require.NoError(t, os.MkdirAll(filepath.Join(trash, "report"), 0o755))
+	var calls atomic.Int32
+	s, _ := newTestStoreScheduler(t, blockingRunner(&calls), testCache, dir)
+
+	// Act
+	err := s.start(t.Context())
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, []string{id}, storeEntries(t, dir, testProject))
+	_, getErr := s.Get(id)
+	require.NoError(t, getErr)
 }
 
 func TestSchedulerStartLogsAnUnreadableStore(t *testing.T) {

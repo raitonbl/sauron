@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -71,4 +73,40 @@ func TestErrorUnwrap(t *testing.T) {
 	require.True(t, isError)
 	assert.Equal(t, ErrorKindInvalid, target.Kind)
 	assert.Equal(t, CodePathNotFound, target.Code)
+}
+
+func TestErrorMasked(t *testing.T) {
+	mask := func(s string) string { return strings.ReplaceAll(s, "s3cr3t", "***") }
+	tests := []struct {
+		name string
+		err  *Error
+		want *Error
+	}{
+		{
+			name: "message and detail reasons",
+			err: &Error{Kind: ErrorKindInvalid, Code: CodeInvalidRequest, Reason: "refused", Message: "uri https://s3cr3t@h",
+				Detail: []FieldError{{Field: "uri", Code: CodeInvalidRequest, Reason: "s3cr3t is not allowed"}}},
+			want: &Error{Kind: ErrorKindInvalid, Code: CodeInvalidRequest, Reason: "refused", Message: "uri https://***@h",
+				Detail: []FieldError{{Field: "uri", Code: CodeInvalidRequest, Reason: "*** is not allowed"}}},
+		},
+		{
+			name: "no detail",
+			err:  &Error{Kind: ErrorKindNotFound, Code: CodeNotFound, Reason: "no such project", Message: "project s3cr3t does not exist"},
+			want: &Error{Kind: ErrorKindNotFound, Code: CodeNotFound, Reason: "no such project", Message: "project *** does not exist"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			original := *tt.err
+			original.Detail = slices.Clone(tt.err.Detail)
+
+			// Act
+			got := tt.err.Masked(mask)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, &original, tt.err)
+		})
+	}
 }

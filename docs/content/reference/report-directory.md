@@ -1,6 +1,6 @@
 +++
 title = "Report directory"
-description = "The files a run writes to its report directory: the run's overview, then a folder per scenario with its overview, its steps, its log lines and its spans."
+description = "The files a run writes to its report directory: the run's overview, then a folder per scenario with its report, its steps, its log lines and its spans."
 weight = 60
 
 [extra]
@@ -12,7 +12,7 @@ audience = ["operator", "developer"]
 
 ## Where it is written {#report-directory}
 
-`run` writes its report to `<report-dir>`, its second argument: a folder that does not exist is made, with its parents, and one that is not empty, or an empty `<report-dir>`, is refused before anything runs. Without the argument, `run` makes a folder of its own in the system's temporary folder, `sauron-report-` and random digits, and prints where it is ([`sauron run`](@/reference/commands.md#sauron-run)). An execution of the web app always writes to `<home>/executions/<project>/<execution-id>/report`, which the server makes when it creates the execution and deletes with it ([The web app](@/concepts/web-app.md#executions-kept)); it outlives a restart of the server. The files are rewritten as the run goes, so a run that stops leaves what it reached.
+`run` writes its report to `<report-dir>`, its second argument: a folder that does not exist is made, with its parents, and one that is not empty, or an empty `<report-dir>`, is refused before anything runs. Without the argument, `run` makes a folder of its own in the system's temporary folder, `sauron-report-` and random digits, and prints where it is ([`sauron run`](@/reference/commands.md#sauron-run)). An execution of the web app always writes to `<home>/executions/<project>/<execution-id>/report`, which the server makes when it creates the execution and deletes with it ([The web app](@/concepts/web-app.md#executions-kept)); it outlives a restart of the server. The files are rewritten as the run goes, whenever the report has caught up with the run and a scenario's when it finishes, so a run that stops leaves what it reached.
 
 ```text
 <report-dir>/
@@ -20,7 +20,7 @@ audience = ["operator", "developer"]
 ├── traces.jsonl                      the spans of no scenario's trace
 ├── logs.jsonl                        the log lines of no scenario's trace
 └── [<project>/]<feature>/<scenario>/
-    ├── overview.yaml                 ScenarioReport
+    ├── scenario.yaml                 ScenarioReport
     ├── bdd.txt
     ├── traces.jsonl                  the spans of the scenario's trace
     └── logs.jsonl                    the log lines of the scenario's trace
@@ -30,11 +30,11 @@ audience = ["operator", "developer"]
 
 The run's `overview.yaml` (`apiVersion: sauron.raitonbl.github.io/v1`, `kind: ExecutionReport`) holds the run's id and `name` (the run's name, see [`sauron run`](@/reference/commands.md#sauron-run)), the CLI's version and commit, `status` (`running` until the run ends, then `finished`), `drained` and `drainedAt`, the `verdict` once it finished (`failed` when a scenario did not pass, the run failed or a report file could not be written, `passed` otherwise), the run's error (a report file that could not be written included), its times, the configuration without its secrets, the plugins (name and file), the totals, and every scenario in the order written with its feature file and line, group, folder, outcome and reason. This is what a script reads; the output is for people.
 
-## A scenario's overview.yaml {#scenario-overview}
+## A scenario's scenario.yaml {#scenario-yaml}
 
-A scenario's `overview.yaml` (`kind: ScenarioReport`) holds its name, feature file and line, tags, group, `status` (`pending`, `waiting`, `running`, `finished`), outcome, reason (`undefined`, `timed-out`, `no-steps`, `cancelled`, `drained`; an undefined or pending step, or a setup error, errors the scenario), error (when it failed or errored), when it waited, started and finished, its duration and trace id, where it ran in the engine, and each step with its keyword as written, its text, status, duration and error, and, when the step failed on a mismatch, what the check expected and what it found (`expected`, `actual`), masked as errors are.
+A scenario's `scenario.yaml` (`kind: ScenarioReport`) holds its name, feature file and line, tags, group, `status` (`pending`, `waiting`, `running`, `finished`), outcome, reason (`undefined`, `timed-out`, `no-steps`, `cancelled`, `drained`; an undefined or pending step, or a setup error, errors the scenario), error (when it failed or errored), when it waited, started and finished, its duration and trace id, where it ran in the engine, and each step with its keyword as written, its text, status, duration and error, and, when the step failed on a mismatch, what the check expected and what it found (`expected`, `actual`), masked as errors are.
 
-Where it ran is each key left out until a step learns it: `branch`, `commit`, `commitMessage` (the commit message's first line), `commitUrl` (the commit's page on the Git host), `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventDate`, and `workflow`, every run the scenario started or found, in order, each `{id, url}`. They are written as soon as a step changes them, and again when it ends, so a run's URL is there while the step that found it still waits on it. Times are UTC.
+Where it ran is each key left out until a step learns it: `branch`, `commit`, `commitMessage` (the commit message's first line), `commitUrl` (the commit's page on the Git host), `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventDate`, and `workflow`, every run the scenario started or found, in order, each `{id, url}`. They are written as soon as the report has caught up with the run after a step changes them, and again when the step ends, so a run's URL is there while the step that found it still waits on it. Times are UTC.
 
 ## bdd.txt {#bdd-txt}
 

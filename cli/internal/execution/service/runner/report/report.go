@@ -17,15 +17,18 @@ import (
 	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
 
-// Applies each event to its run state and rewrites whole the files the change names: each changed scenario's
-// scenario.yaml and bdd.txt, and overview.yaml once it has caught up with its events and at the run's end.
-// A file that cannot be written fails the run, never a scenario: the first error is kept for Err.
+// Applies each event to its run state and rewrites whole the files the changes name: each changed scenario's
+// scenario.yaml and bdd.txt, and overview.yaml, once it has caught up with its events and at the run's end; a
+// scenario's files also when it finishes. A file that cannot be written fails the run, never a scenario: the first
+// error is kept for Err.
 type Writer struct {
 	root        string
 	state       model.RunState
 	settings    reportSettings
 	overviewDue bool
-	err         error
+	// The scenarios whose files are behind their state; true when bdd.txt is due too, not scenario.yaml alone.
+	scenariosDue map[*model.ScenarioState]bool
+	err          error
 }
 
 // Creates path with its parents; a non-empty path is refused, so a run never mixes its report with another's.
@@ -44,7 +47,8 @@ func NewWriter(path string, plugins []model.Plugin, build config.BuildInfo, cfg 
 		reported = append(reported, reportPlugin{Alias: p.Alias, Name: p.Name, Version: p.Version, File: p.File})
 	}
 	return &Writer{
-		root: path,
+		root:         path,
+		scenariosDue: map[*model.ScenarioState]bool{},
 		settings: reportSettings{
 			Parameters:         cfg.Parameters,
 			MaximumConcurrency: cfg.Concurrency,
@@ -60,14 +64,12 @@ func (w *Writer) Consume(events <-chan event.Envelope[model.Event]) {
 	for env := range events {
 		w.apply(env.Event)
 		// While events are queued the writer is behind, and a rewrite then would be overwritten
-		// before anyone reads it: the file is current whenever the writer has caught up, and exact at the end.
-		if w.overviewDue && len(events) == 0 {
-			w.writeOverview()
+		// before anyone reads it: the files are current whenever the writer has caught up, and exact at the end.
+		if len(events) == 0 {
+			w.flush()
 		}
 	}
-	if w.overviewDue {
-		w.writeOverview()
-	}
+	w.flush()
 }
 
 // The first error of a write. Read it once Consume returned.
@@ -75,25 +77,56 @@ func (w *Writer) Err() error {
 	return w.err
 }
 
-// RunFinishedEvent takes the first write error, so overview.yaml fails the run as Err does.
+// RunFinishedEvent takes the first write error, so a scenario's files or overview.yaml fail the run as Err does.
 func (w *Writer) apply(e model.Event) {
-	if finished, ok := e.(model.RunFinishedEvent); ok && w.err != nil {
-		finished.Err = errors.Join(finished.Err, w.err)
-		e = finished
+	finished, runFinished := e.(model.RunFinishedEvent)
+	if runFinished {
+		w.writeScenarios()
+		if w.err != nil {
+			finished.Err = errors.Join(finished.Err, w.err)
+			e = finished
+		}
 	}
 	change := w.state.Apply(e)
 	if change.RunChanged || change.CountsChanged || change.ScenarioStatesChanged {
 		w.overviewDue = true
 	}
-	if _, ok := e.(model.RunFinishedEvent); ok && w.overviewDue {
+	if runFinished && w.overviewDue {
 		w.writeOverview()
 	}
 	for _, sc := range change.Scenarios {
-		folder := filepath.Join(w.root, filepath.FromSlash(sc.Directory))
-		w.keepFirstError(w.writeYAML(filepath.Join(folder, "scenario.yaml"), w.scenarioReportOf(&w.state, sc)))
-		if change.ActivityChanged {
-			continue
+		w.scenariosDue[sc] = w.scenariosDue[sc] || !change.ActivityChanged
+	}
+	// A finished scenario's files are exact without waiting for the writer to catch up.
+	if _, scenarioFinished := e.(model.ScenarioFinishedEvent); scenarioFinished || runFinished {
+		for _, sc := range change.Scenarios {
+			w.writeScenario(sc)
 		}
+	}
+}
+
+func (w *Writer) flush() {
+	w.writeScenarios()
+	if w.overviewDue {
+		w.writeOverview()
+	}
+}
+
+func (w *Writer) writeScenarios() {
+	for sc := range w.scenariosDue {
+		w.writeScenario(sc)
+	}
+}
+
+func (w *Writer) writeScenario(sc *model.ScenarioState) {
+	bddDue, due := w.scenariosDue[sc]
+	if !due {
+		return
+	}
+	delete(w.scenariosDue, sc)
+	folder := filepath.Join(w.root, filepath.FromSlash(sc.Directory))
+	w.keepFirstError(w.writeYAML(filepath.Join(folder, "scenario.yaml"), w.scenarioReportOf(&w.state, sc)))
+	if bddDue {
 		w.keepFirstError(w.writeFileAtomically(filepath.Join(folder, "bdd.txt"), []byte(w.bddOf(sc))))
 	}
 }

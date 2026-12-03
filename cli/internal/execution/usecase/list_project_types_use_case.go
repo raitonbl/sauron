@@ -32,7 +32,7 @@ type ListProjectTypesResult = appusecase.Page[ProjectType]
 type listProjectTypesUseCaseParams struct {
 	fx.In
 	Mask *config.SecretMask
-	// The server's.
+	// Nil outside the server graphs: only they compose the project module.
 	Resolver service.ProjectResolver `optional:"true"`
 }
 

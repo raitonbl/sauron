@@ -73,7 +73,7 @@ func TestTools(t *testing.T) {
 		{name: "read_project_file", tool: "read_project_file", args: map[string]any{"project": "checkout", "path": "a.feature", "commit": "abc"},
 			setup: func(t *testing.T, in *serverParams) {
 				expect(t, &in.ProjectFile, projectusecase.ReadProjectFileRequest{Project: "checkout", Commit: "abc", Path: "a.feature"},
-					&projectusecase.ReadProjectFileResult{Text: "Feature: a"}, nil)
+					&projectusecase.ReadProjectFileResult{MaskedText: "Feature: a"}, nil)
 			}, want: "Feature: a"},
 		{name: "list_project_parameters", tool: "list_project_parameters", args: map[string]any{"project": "checkout", "commit": "abc", "scenario": []string{"a.feature"}},
 			setup: func(t *testing.T, in *serverParams) {

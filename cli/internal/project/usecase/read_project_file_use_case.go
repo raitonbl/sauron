@@ -14,8 +14,7 @@ const readFileRefused = "the file cannot be read"
 
 type ReadProjectFileRequest struct{ Project, Commit, Path string }
 
-// Masked.
-type ReadProjectFileResult struct{ Text string }
+type ReadProjectFileResult struct{ MaskedText string }
 
 func newReadProjectFileUseCase(projects service.ProjectService, mask *config.SecretMask) appusecase.UseCase[ReadProjectFileRequest, *ReadProjectFileResult] {
 	return appusecase.NewUseCase(func(ctx context.Context, req ReadProjectFileRequest) (*ReadProjectFileResult, error) {
@@ -26,7 +25,7 @@ func newReadProjectFileUseCase(projects service.ProjectService, mask *config.Sec
 		if err != nil {
 			return nil, readFileErrorOf(req, err)
 		}
-		return &ReadProjectFileResult{Text: mask.Mask(string(data))}, nil
+		return &ReadProjectFileResult{MaskedText: mask.Mask(string(data))}, nil
 	})
 }
 

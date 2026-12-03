@@ -15,7 +15,7 @@ type pageRequest struct {
 	Limit  string `form:"limit"  binding:"omitempty,number,max=18,startsnotwith=0"`
 }
 
-// Reads a validated query: absent is 0, and a limit of 0 is all.
+// Reads a validated query: absent is 0.
 func (p pageRequest) asPageRequest() appusecase.PageRequest {
 	offset, _ := strconv.Atoi(p.Offset)
 	limit, _ := strconv.Atoi(p.Limit)
@@ -24,12 +24,12 @@ func (p pageRequest) asPageRequest() appusecase.PageRequest {
 
 // Converts to executionusecase.CreateExecutionRequest: same fields, its own tags.
 type createExecutionRequest struct {
-	Name               string            `json:"name"               binding:"required"`
-	Project            string            `json:"project"            binding:"required"`
+	Name               string            `json:"name"`
+	Project            string            `json:"project"`
 	Commit             string            `json:"commit"`
 	Scenario           []string          `json:"scenario"`
 	Parameters         map[string]string `json:"parameters"`
-	MaximumConcurrency int               `json:"maximumConcurrency" binding:"min=0"`
+	MaximumConcurrency int               `json:"maximumConcurrency"`
 	Tags               []string          `json:"tags"`
 	Description        string            `json:"description"`
 }
@@ -68,23 +68,23 @@ type readProjectFileRequest struct {
 }
 
 type validateRequest struct {
-	Project  string   `json:"project"  binding:"required"`
+	Project  string   `json:"project"`
 	Commit   string   `json:"commit"`
 	Scenario []string `json:"scenario"`
 }
 
 // Converts to projectusecase.AddProjectRequest: same fields, its own tags.
 type addProjectRequest struct {
-	URI         string   `json:"uri"         binding:"required"`
+	URI         string   `json:"uri"`
 	Ref         string   `json:"ref"`
 	SubPath     string   `json:"subPath"`
-	Name        string   `json:"name"        binding:"required"`
+	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Tags        []string `json:"tags"`
 }
 
 type browseRepositoryRequest struct {
-	URI string `json:"uri" binding:"required"`
+	URI string `json:"uri"`
 	Ref string `json:"ref"`
 }
 

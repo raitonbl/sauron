@@ -27,8 +27,36 @@ func New() Client {
 	return &client{}
 }
 
-func (c *client) Clone(ctx context.Context, uri, dir string) error {
-	_, err := c.run(ctx, "", "clone", "--quiet", "--no-checkout", "--", uri, dir)
+type cloneOptions struct {
+	withoutBlobs       bool
+	withoutMaintenance bool
+}
+
+// --filter=blob:none: a blob is fetched when it is first read. A plain local path ignores it and clones in full, as
+// does a server without filter support.
+func WithoutBlobs() CloneOption {
+	return func(o *cloneOptions) { o.withoutBlobs = true }
+}
+
+// Turns off git's automatic maintenance in the clone's own configuration, so a clone removed right after use is not
+// written to by a background gc while it is being removed.
+func WithoutMaintenance() CloneOption {
+	return func(o *cloneOptions) { o.withoutMaintenance = true }
+}
+
+func (c *client) Clone(ctx context.Context, uri, dir string, opts ...CloneOption) error {
+	var o cloneOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	args := []string{"clone", "--quiet", "--no-checkout"}
+	if o.withoutBlobs {
+		args = append(args, "--filter=blob:none")
+	}
+	if o.withoutMaintenance {
+		args = append(args, "-c", "maintenance.auto=false", "-c", "gc.auto=0")
+	}
+	_, err := c.run(ctx, "", append(args, "--", uri, dir)...)
 	return err
 }
 
@@ -37,6 +65,27 @@ func (c *client) Fetch(ctx context.Context, dir, ref string) (string, error) {
 		return "", err
 	}
 	return c.revParse(ctx, dir, "FETCH_HEAD^{commit}")
+}
+
+func (c *client) FetchBlobs(ctx context.Context, dir, commit string, paths []string) error {
+	if err := checkCommit(commit); err != nil {
+		return err
+	}
+	if len(paths) == 0 {
+		// git fetch with no object would fetch the remote's default refspec.
+		return nil
+	}
+	revs := make([]string, len(paths))
+	for i, p := range paths {
+		revs[i] = commit + ":" + p
+	}
+	// Resolving <commit>:<path> reads only trees; each rev starts with the commit id, so none reads as an option.
+	out, err := c.run(ctx, dir, append([]string{"rev-parse"}, revs...)...)
+	if err != nil {
+		return err
+	}
+	_, err = c.run(ctx, dir, append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", "origin"}, strings.Fields(string(out))...)...)
+	return err
 }
 
 func (c *client) Reset(ctx context.Context, dir, commit string) error {

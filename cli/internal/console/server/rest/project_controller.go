@@ -79,7 +79,7 @@ func (ctl *projectController) Bind(g *gin.RouterGroup, v *validator.Validate) {
 	g.GET("/project/:name/file", handle(ctl.file, bindQuery(v, func(c *gin.Context, q readProjectFileRequest) projectusecase.ReadProjectFileRequest {
 		return projectusecase.ReadProjectFileRequest{Project: c.Param("name"), Commit: q.Commit, Path: q.Path}
 	}), func(c *gin.Context, out *projectusecase.ReadProjectFileResult) error {
-		c.Data(http.StatusOK, contentTypeText, []byte(out.Text))
+		c.Data(http.StatusOK, contentTypeText, []byte(out.MaskedText))
 		return nil
 	}))
 }

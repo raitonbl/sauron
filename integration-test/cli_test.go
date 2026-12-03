@@ -219,7 +219,7 @@ func TestRunAGitProjectWritesNothingInHome(t *testing.T) {
 		want string
 	}{
 		{name: "the whole repository", args: []string{"--ref", "main"}, want: "0 passed, 2 failed"},
-		{name: "a sub-path and a scenario", sub: "apps/smoke", args: []string{"--path", "apps/smoke", "--scenario", "release.feature"}, want: "0 passed, 1 failed"},
+		{name: "a sub-path and a scenario", sub: "apps/smoke", args: []string{"--sub-path", "apps/smoke", "--scenario", "release.feature"}, want: "0 passed, 1 failed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

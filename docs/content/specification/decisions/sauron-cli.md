@@ -405,7 +405,7 @@ A run has hundreds of scenarios, and only people read the run's `overview.yaml` 
 
 The execution service tells what happens in a run as events on a bus. The lines on the error output and the report directory each subscribe to it.
 
-The report writer rewrites the run's `overview.yaml` when it has caught up with the run's events, and at the run's end, rather than on every event; the final file is the same.
+The report writer rewrites the run's `overview.yaml` when it has caught up with the run's events, and at the run's end, rather than on every event. It rewrites each changed scenario's files the same way, and also when that scenario finishes. The final files are the same.
 
 {% <devlab.details summary="For engineers"> %}
 The {{ <ref id="cmp.run.execution" /> }} publishes what happens as events on the plan's bus: the run starting; each scenario and step starting; a step's progress while it waits; a change to a scenario's engine facts; each step and scenario finishing; the run draining, being cancelled and finishing. The bus delivers each event to every subscriber, in one global order: the execution's own subscriber, the observers its request lists, one of which `run` sets to the printer of its lines, and the report writer. The run's publish masks the secrets in an event's error before the bus delivers it.
@@ -424,9 +424,9 @@ The Commands reference states the outcome under [`sauron run`](@/reference/comma
 - Events reach the subscribers one at a time, in one global order, so a subscriber needs no lock.
 - The errors an event carries are masked with the command's secret mask as it holds them at that event, and still wrap the original error.
 - The lines on the error output are a subscriber: a line for each event that matters, and a heartbeat after `--refresh` of silence ({{ <ref id="REQ-F-008.5" /> }}).
-- The report writer is a subscriber: it rewrites the files each event changes, so a run that stops leaves what it reached ({{ <ref id="ADR-0010" /> }}). The run's `overview.yaml` may lag its events while the writer is behind; a writer that keeps up still rewrites it on nearly every change.
+- The report writer is a subscriber: it rewrites the files the events change, so a run that stops leaves what it reached ({{ <ref id="ADR-0010" /> }}). The run's `overview.yaml` and each scenario's files may lag the events while the writer is behind, a scenario's files at most until it finishes; a writer that keeps up still rewrites them on nearly every change.
 - The execution's final state is folded from the run's events, and the closing line from the printer's own count of the `ScenarioFinishedEvent` events.
-- A step's engine facts reach the subscribers as `ScenarioEngineActivityChangedEvent`, which only the report writer handles: a workflow run's URL is in the scenario's `overview.yaml` while the step that found it still waits on it.
+- A step's engine facts reach the subscribers as `ScenarioEngineActivityChangedEvent`, which only the report writer handles: a workflow run's URL is in the scenario's `scenario.yaml` while the step that found it still waits on it.
 - The observers are optional: the request lists none or more, and the other subscribers are always attached.
 - Every planned scenario ends with one `ScenarioFinishedEvent`, a skipped one included, and the suite runner counts them to check that the scenario runner ran every scenario.
 
@@ -456,7 +456,7 @@ Every span and every log line is filed by its trace id: a scenario's trace id ma
 
 - A scenario's folder holds the spans of its trace, its plugins' and its cleanup's among them, and the log lines that carry its `trace.id` ({{ <ref id="REQ-F-016.3" /> }}).
 - The root's `traces.jsonl` holds the command's span, `discover`, `parse`, and whatever ended before the run started, the plugins' launch among it; its `logs.jsonl` holds the lines of no scenario's trace.
-- A scenario's trace id is in its `overview.yaml`, and the `ScenarioStartedEvent` event carries it.
+- A scenario's trace id is in its `scenario.yaml`, and the `ScenarioStartedEvent` event carries it.
 - The scenario's span ends after its cleanup. A scenario that never started has no trace, and no telemetry files in its folder.
 - Spans that end before the root's files open are held and written there first. Log lines written before then, such as a plugin's start-up, reach only the error output.
 - Each span is written as one OTLP JSON line as it ends, not when the run ends.
@@ -464,15 +464,15 @@ Every span and every log line is filed by its trace id: a scenario's trace id ma
 
 ## Engine facts recorded as soon as known {#adr-0027}
 
-Where a scenario ran in the engine is written to its overview as soon as a step learns it, so a run cancelled or killed in the middle of a step keeps the workflow run's id and URL, needed to find it and clean it up.
+Where a scenario ran in the engine is reported as soon as a step learns it and written once the report writer has caught up, so a run cancelled or killed during a step keeps the workflow run's id and URL to find and clean it up.
 
 ### Context
 
-A scenario's steps change the repository and follow the engine: they push a branch, make a commit, open a merge request, and start or find workflow runs. A step that waits on a workflow run keeps checking until the scenario's context is done. The report's files are rewritten as the run goes, and a scenario's `overview.yaml` says where it ran ({{ <ref id="ADR-0010" /> }}).
+A scenario's steps change the repository and follow the engine: they push a branch, make a commit, open a merge request, and start or find workflow runs. A step that waits on a workflow run keeps checking until the scenario's context is done. The report's files are rewritten as the run goes, and a scenario's `scenario.yaml` says where it ran ({{ <ref id="ADR-0010" /> }}).
 
 ### Decision
 
-A scenario's engine facts are reported as soon as a step changes them. Through the reporter the binding contract hands it, the integration tells the execution service everything known so far while or after a step changed it; the run sends an event that the scenario's engine facts changed, and the report writer rewrites that scenario's `overview.yaml`. It writes them again when the step ends.
+A scenario's engine facts are reported as soon as a step changes them. Through the reporter the binding contract hands it, the integration tells the execution service everything known so far while or after a step changed it; the run sends an event that the scenario's engine facts changed, and the report writer rewrites that scenario's `scenario.yaml` as soon as it has caught up with the run's events. It writes them again once the step ends.
 
 {% <devlab.details summary="For engineers"> %}
 The integration binds a scenario's steps through the service layer's binding contract, which it implements; the execution service runs the scenarios and writes the report.
@@ -486,10 +486,10 @@ The integration binds a scenario's steps through the service layer's binding con
 
 ### Consequences
 
-- A workflow run's URL is in the scenario's `overview.yaml` while the step that found it still waits on it.
+- A workflow run's URL is in the scenario's `scenario.yaml` while the step that found it still waits on it, once the report writer has caught up.
 - Each fact is left out until a step learns it: `branch`, `commit`, `commitMessage` (the first line of the message Sauron wrote) and `commitUrl` (the commit's page on the Git host), `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventDate`, and `workflow`, every workflow run the scenario started or found, in order, each with its `id` and `url`.
 - Reporting the facts returns nothing, so a report never fails a scenario.
-- The event rewrites only the scenario's `overview.yaml`: not its `bdd.txt`, nor the run's `overview.yaml`.
+- The event changes only the scenario's `scenario.yaml`: not its `bdd.txt`, nor the run's `overview.yaml`.
 - No other subscriber reads the event, so the lines on the error output show none of these facts.
 
 ## Telemetry stays local: no network export {#adr-0028}

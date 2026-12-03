@@ -580,7 +580,7 @@ var (
 		description: "Runs a container of the image to completion with registries.container.provider (docker or podman), pulling the image first and removing the container after; it gets none of the host's environment. Its exit code, output and error output become the last result.",
 		example:     `container "migrate" is run from the image "registry.example.com/payments-migrations:1.4.0"`,
 		bind: func(s ScenarioScope) runtime.Invoker {
-			return runtime.Method(withoutTrailingArgAfter2(s.Tools.ContainerIsRun))
+			return runtime.Method(withoutTrailingArgAfter2(s.Tools.ContainerRunsToCompletion))
 		},
 	}
 	sentenceContainerIsRunWithArguments = sentence{
@@ -588,20 +588,20 @@ var (
 		keyword:     keywordWhen,
 		description: "Runs a container of the image as the sentence without arguments does, passing the arguments, each quoted, between brackets, to its entrypoint.",
 		example:     `container "migrate" is run from the image "registry.example.com/payments-migrations:1.4.0" with the arguments ["--dry-run"]`,
-		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Tools.ContainerIsRun) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Tools.ContainerRunsToCompletion) },
 	}
 	sentenceContainerIsStarted = sentence{
 		text:        `container "{string}" is started from the image "{string}"`,
 		keyword:     keywordWhen,
 		description: "Starts a container of the image in the background, pulling the image first, named by the alias within the scenario; it gets none of the host's environment and is removed, with its volumes, when the scenario ends.",
 		example:     `container "db" is started from the image "postgres:16"`,
-		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Tools.ContainerIsStarted) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Tools.ContainerStartsInBackground) },
 	}
 	sentenceContainerRuns = sentence{
 		text:        `container "{string}" runs ["{[]string}"]`,
 		keyword:     keywordWhen,
 		description: "Runs the command, each word quoted, between brackets, inside a container the scenario started, named by its alias; an alias the scenario has not started fails, naming it. Its exit code, output and error output become the last result.",
 		example:     `container "db" runs ["pg_isready", "-U", "postgres"]`,
-		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Tools.ContainerRuns) },
+		bind:        func(s ScenarioScope) runtime.Invoker { return runtime.Method(s.Tools.CommandRunsInContainer) },
 	}
 )

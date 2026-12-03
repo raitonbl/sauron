@@ -1,6 +1,6 @@
 import { type JSX, useState } from "react";
 import type { ApiClient } from "../api/client";
-import { smallestEventId } from "../api/stream";
+import { smallestEventId, stateOf } from "../api/stream";
 import { ConnectionBanner } from "../components/connection-banner";
 import { FilterInput } from "../components/filter-input";
 import { Icon } from "../components/icon";
@@ -9,7 +9,7 @@ import { Logo } from "../components/logo";
 import { useLive } from "../hooks/use-live";
 import { useNow } from "../hooks/use-now";
 import { filterProjects, homeHeading } from "../lib/project";
-import { applyHome, type HomeView, homeState, projectCard, runningNow } from "../state/home";
+import { applyHome, type HomeView, projectCard, runningNow, sortedExecutions } from "../state/home";
 import { ExecutionCard } from "./execution-card";
 import { ProjectCard } from "./project-card";
 import { StopDialog } from "./stop-dialog";
@@ -29,13 +29,13 @@ export function Home({ client, tag }: HomeProps): JSX.Element {
         client.listExecutions(),
       ]);
       return {
-        state: { projects: projects.items, executions: homeState(executions.items) },
+        state: { projects: projects.items, executions: sortedExecutions(executions.items) },
         eventId: smallestEventId(projects.eventId, executions.eventId),
       };
     },
     apply: applyHome,
   });
-  const view = "state" in live ? live.state : undefined;
+  const view = stateOf(live);
   const running = view === undefined ? [] : runningNow(view.executions);
   const now = useNow(live.status === "live" && running.length > 0);
   const [query, setQuery] = useState("");
@@ -46,7 +46,7 @@ export function Home({ client, tag }: HomeProps): JSX.Element {
   const projects = view === undefined ? [] : filterProjects(view.projects, query, tag);
   const heading = homeHeading(view?.projects.length ?? 0, running.length);
   return (
-    <div className="home">
+    <div className="page">
       <ConnectionBanner live={live} />
       {view !== undefined && (
         <>

@@ -381,7 +381,7 @@ A Git project's URI, given to `sauron run --type git` or added in the web app, i
 
 ### How it could happen
 
-The URI comes from the operator, on the command line, or from any account or program on the computer that can call the {{ <ref id="ctr.webapp" /> }}, which asks for no credential ({{ <ref id="THR-010" /> }}). Sauron applies no scheme allowlist: `file://` and a local path read a repository on the computer, `ssh://` and `https://` reach any host the machine can, and git's `ext::` transport runs the command it names. Sauron refuses only a URI or a ref that starts with `-`, which git would read as an option, and an `http` or `https` URI that carries a user name or a password, so that no credential is written into a URI, an API response or a report. The git it runs is the machine's own, with the machine's credential helpers and SSH configuration, and never prompts.
+The URI comes from the operator, on the command line, or from any account or program on the computer that can call the {{ <ref id="ctr.webapp" /> }}, which asks for no credential ({{ <ref id="THR-010" /> }}). Sauron applies no scheme allowlist: `file://` and a local path read a repository on the computer, `ssh://` and `https://` reach any host the machine can, and git's `ext::` transport runs the command it names. Sauron refuses only the arguments [Adding a project](@/concepts/projects.md#adding-a-project) lists: among them a URI or a ref that starts with `-`, which git would read as an option, and an `http` or `https` URI that carries a user name or a password, so that no credential is written into a URI, an API response or a report. The git it runs is the machine's own, with the machine's credential helpers and SSH configuration, and never prompts.
 
 ### What is exposed
 

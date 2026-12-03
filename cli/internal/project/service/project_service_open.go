@@ -113,7 +113,7 @@ func (s *projectService) added(uri, subPath string) (entry, bool) {
 	defer func() { _ = projects.Close() }()
 	folders, _ := fs.ReadDir(projects.FS(), ".")
 	for _, folder := range folders {
-		e, err := s.entry(projects, folder.Name())
+		e, err := s.listedEntry(projects, folder.Name())
 		if err == nil && e.Kind == model.ProjectKindGit && e.URI == uri && e.SubPath == subPath {
 			return e, true
 		}

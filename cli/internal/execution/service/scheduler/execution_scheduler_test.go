@@ -1049,7 +1049,7 @@ func TestSchedulerSubscribe(t *testing.T) {
 			sub := s.Subscribe("", func(e model.APIEvent) bool { return e.ExecutionID != "x" })
 
 			// Act
-			for range subscriberBuffer + 1 {
+			for range replaySize + 1 {
 				s.publish(model.ExecutionChange{Kind: model.ExecutionCountsChanged, Execution: model.ExecutionSnapshot{ID: "x"}})
 			}
 			s.publish(model.ExecutionChange{Kind: model.ExecutionCountsChanged, Execution: model.ExecutionSnapshot{ID: "y"}})
@@ -1059,6 +1059,25 @@ func TestSchedulerSubscribe(t *testing.T) {
 			assert.True(t, open)
 			require.Len(t, got, 1)
 			assert.Equal(t, "y", got[0].Event.ExecutionID)
+		})
+	})
+
+	t.Run("a run's burst of events does not drop a subscriber that has not read yet", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Arrange
+			const burst = 1000 // a run start publishes one event per scenario
+			s, _ := newTestScheduler(t, refusingRunner(errBoom))
+			sub := s.Subscribe("", nil)
+
+			// Act
+			for range burst {
+				s.publish(model.ExecutionChange{Kind: model.ExecutionCountsChanged, Execution: model.ExecutionSnapshot{ID: "x"}})
+			}
+			got, open := received(sub)
+
+			// Assert
+			assert.True(t, open)
+			assert.Len(t, got, burst)
 		})
 	})
 }

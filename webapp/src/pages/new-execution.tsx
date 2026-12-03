@@ -8,6 +8,7 @@ import { Icon } from "../components/icon";
 import { Modal } from "../components/modal";
 import { useResource } from "../hooks/use-resource";
 import { useLeaveGuard, useRoute } from "../hooks/use-route";
+import { useWizardOpen } from "../hooks/use-wizard-open";
 import { selectionEntries } from "../state/files";
 import {
   holdsChoices,
@@ -74,31 +75,10 @@ function Wizard({ client, info, project, crumbs }: WizardProps): JSX.Element {
   const [state, dispatch] = useReducer(wizardReducer, project.name, initialWizard);
   const { navigate } = useRoute();
   const guard = useLeaveGuard(holdsChoices(state));
-  // Each Check again reads the shown file again too.
+  // Check again re-reads a local project's files; a Git project's commit already keys them.
   const [revision, setRevision] = useState(0);
   const [fetchedAt, setFetchedAt] = useState<number>();
-  // The page opens fetched: the commit it shows is the one the execution runs.
-  const gone = useRef(false);
-  useEffect(() => {
-    gone.current = false;
-    client.listExecutions({ project: project.name }).then(
-      (listed) =>
-        gone.current || dispatch({ type: "taken", names: listed.items.map((e) => e.name) }),
-      () => undefined,
-    );
-    openProject(client, project.name).then(
-      (opened) => {
-        if (!gone.current) {
-          setFetchedAt(opened.fetchedAt);
-          dispatch({ type: "opened", commit: opened.commit, validation: opened.validation });
-        }
-      },
-      (error: unknown) => gone.current || dispatch({ type: "rejected", error }),
-    );
-    return () => {
-      gone.current = true;
-    };
-  }, [client, project.name]);
+  const gone = useWizardOpen(client, project.name, dispatch, setFetchedAt);
   const flagged = stepsWithErrors(state);
   const current = WIZARD_STEPS.indexOf(state.step);
   // Once the answer to Next or Start settles, focus goes to the first field in error; a new step
@@ -139,9 +119,15 @@ function Wizard({ client, info, project, crumbs }: WizardProps): JSX.Element {
       );
   };
 
+  const reread = (): void => {
+    if (project.kind !== "git") {
+      setRevision((r) => r + 1);
+    }
+  };
+
   const fetchAgain = (): void => {
     dispatch({ type: "check" });
-    setRevision((r) => r + 1);
+    reread();
     openProject(client, project.name, scenario()).then(
       (opened) => {
         setFetchedAt(opened.fetchedAt);
@@ -153,7 +139,7 @@ function Wizard({ client, info, project, crumbs }: WizardProps): JSX.Element {
 
   const check = (): void => {
     dispatch({ type: "check" });
-    setRevision((r) => r + 1);
+    reread();
     validate(client, project.name, state.commit, scenario()).then(
       (validation) => dispatch({ type: "opened", commit: state.commit, validation }),
       (error: unknown) => dispatch({ type: "rejected", error }),
