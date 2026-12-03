@@ -13,7 +13,7 @@ jobs:
     if: github.ref_name == 'main'
     runs-on: [Linux, X64]
     timeout-minutes: 10
-    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:7c3d4452e17eb5e3514857d0a59d17f5d786d06f68538228a210ae8255d822cd
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:5d3028927bef9225390f642db54121dc682fe73d0babfc8409e4d25413a9e912
     concurrency:
       group: pages
       cancel-in-progress: false

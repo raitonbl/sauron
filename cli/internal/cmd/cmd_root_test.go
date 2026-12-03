@@ -29,6 +29,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/zap/zapcore"
 
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	servicemock "github.com/raitonbl/sauron/cli/internal/execution/service/mock"
 )
 
@@ -173,8 +174,20 @@ func newPipe(path string) (*os.File, error) {
 	return w, nil
 }
 
+// Signals forwarded once the run use case has passed the drain on to the execution.
+type drainForwardSignal struct {
+	service.ExecutionService
+	forwarded func()
+}
+
+func (d drainForwardSignal) Drain(id string) error {
+	defer d.forwarded()
+	return d.ExecutionService.Drain(id)
+}
+
 // The feature file is a named pipe, read by the validation and then by the run: the drain closes
-// once the run opens it, so while the run use case executes, which is when the state is read.
+// once the run opens it, so while the run use case executes, which is when the state is read. The run
+// reads on only once the drain reached the execution, which another goroutine passes it on to.
 func TestNewWithDrain(t *testing.T) {
 	tests := []struct {
 		name              string
@@ -211,11 +224,19 @@ func TestNewWithDrain(t *testing.T) {
 			drain := make(chan struct{})
 			var state ProcessState
 			var during Activity
+			forwarded := make(chan struct{})
+			signal := fx.Decorate(func(e service.ExecutionService) service.ExecutionService {
+				return drainForwardSignal{ExecutionService: e, forwarded: sync.OnceFunc(func() { close(forwarded) })}
+			})
 			wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 2, func() {
 				during = state.Activity()
 				close(drain)
+				if tt.wantDrainingLines > 0 {
+					<-forwarded
+				}
 			})
-			root := New(build.Name, build.Version, build.Hash, tt.opts(drain, &state)...)
+			opts := append(tt.opts(drain, &state), func(o *options) { o.runGraph = []fx.Option{signal} })
+			root := New(build.Name, build.Version, build.Hash, opts...)
 
 			// Act
 			r := executeWithErrOut(t, root, "run", "--config", w.cfg, feature, filepath.Join(t.TempDir(), "report"))

@@ -1,9 +1,11 @@
 # The one workflow changes trigger. It runs once per push, on any branch, and checks only the
-# components that changed; a pull request shows the checks of its head commit.
+# components that changed; a pull request shows the checks of its head commit. A tag runs
+# release.yaml instead.
 name: ci
 
 on:
   push:
+    branches: ['**']
 
 permissions:
   contents: read
@@ -12,7 +14,7 @@ jobs:
   guard:
     runs-on: [Linux, X64]
     timeout-minutes: 10
-    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:7c3d4452e17eb5e3514857d0a59d17f5d786d06f68538228a210ae8255d822cd
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:5d3028927bef9225390f642db54121dc682fe73d0babfc8409e4d25413a9e912
     permissions:
       contents: read
     outputs:
@@ -184,7 +186,7 @@ jobs:
     needs: [guard, plugin-sdk, webapp-check, webapp-build, cli-check, cli-build, integration-test, docs, docs-deploy]
     runs-on: [Linux, X64]
     timeout-minutes: 5
-    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:7c3d4452e17eb5e3514857d0a59d17f5d786d06f68538228a210ae8255d822cd
+    container: ghcr.io/raitonbl/build-ubuntu:26.04@sha256:5d3028927bef9225390f642db54121dc682fe73d0babfc8409e4d25413a9e912
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}

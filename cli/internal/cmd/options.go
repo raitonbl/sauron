@@ -3,6 +3,8 @@ package cmd
 import (
 	"sync/atomic"
 
+	"go.uber.org/fx"
+
 	projectservice "github.com/raitonbl/sauron/cli/internal/project/service"
 	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 )
@@ -45,6 +47,8 @@ type options struct {
 	openBrowser func(url string) error
 	openLocal   openLocalFunc
 	openGit     openGitFunc
+	// Added to the run command's graph, after its own options.
+	runGraph []fx.Option
 }
 
 type Option func(*options)

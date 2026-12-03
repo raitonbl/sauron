@@ -868,7 +868,7 @@ def r4(site: Site) -> Iterator[Finding]:
 
 # --- R5: ADRs ----------------------------------------------------------------------------------
 
-ADR_STATUS = ("proposed", "accepted")
+ADR_STATUS = ("proposed", "accepted", "superseded")
 
 
 def valid_date(v: object) -> bool:

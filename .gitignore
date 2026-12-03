@@ -250,6 +250,8 @@ coverage.out
 go.work
 go.work.sum
 sbom/
+# The assets a release publishes (make cli/release-assets).
+cli/release/
 prompt/
 # The web app's bundle (make webapp/build), embedded by the CLI; only .gitkeep is tracked.
 cli/internal/console/server/ui/static/*

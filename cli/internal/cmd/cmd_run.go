@@ -68,7 +68,7 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 			if len(args) == 2 {
 				req.ReportDirectory = args[1]
 			}
-			return run(c.Context(), c.OutOrStdout(), c.ErrOrStderr(), build, cfg, req, refresh, o.drain)
+			return run(c.Context(), c.OutOrStdout(), c.ErrOrStderr(), build, cfg, req, refresh, o.drain, o.runGraph...)
 		},
 	}
 	source.bind(c.Flags())

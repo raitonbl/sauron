@@ -22,6 +22,8 @@ make cli/lint               # golangci-lint at GOLANGCI_LINT_VERSION
 make cli/dist               # bin/<GOOS>_<GOARCH>/sauron for one platform (the host's by default); static, no cgo; builds the web bundle first, as build does
 make cli/sbom               # CycloneDX SBOM of that platform's binary in cli/sbom/ (trivy at TRIVY_VERSION); fails when it lists no Go module
 make cli/scan               # that SBOM scanned by trivy; fails on a HIGH or CRITICAL vulnerability, but for the exceptions of the root .trivyignore.yaml
+make cli/release-check      # with TAG=v<version>: fails unless TAG is v + package.json's version and HEAD is on origin/main
+make cli/release-assets     # cli/release/: every bin/<GOOS>_<GOARCH>/sauron renamed sauron-<VERSION>-<GOOS>_<GOARCH>, that VERSION's SBOMs and SHA256SUMS
 ```
 
 `go build` or `go install` yields a binary whose web app is the placeholder page, so a release comes from `make cli/build` or `make cli/dist`.
