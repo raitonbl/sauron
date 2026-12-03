@@ -67,10 +67,12 @@ export function ExecutionOverview({
           )}
           <TagList tags={execution.tags} />
           <div className="live-actions">
-            <button type="button" className="button" onClick={onReport}>
-              <Icon name="logs" />
-              Report
-            </button>
+            {finished && (
+              <button type="button" className="button" onClick={onReport}>
+                <Icon name="logs" />
+                Report
+              </button>
+            )}
             {executionActions(execution.state).includes("stop") && (
               <button type="button" className="button button-danger" onClick={onStop}>
                 <Icon name="stop" />

@@ -8,12 +8,12 @@ kind = "reference"
 audience = ["operator", "developer"]
 +++
 
-The document's JSON Schema is [vocabulary.schema.json](../../api/vocabulary/v1alpha1/vocabulary.schema.json) (draft 2020-12, no extra keys anywhere); the tests validate the command's output against it. A new format gets a new `apiVersion` and directory. Every key is always written, except a sentence's `block` and a plugin table's `columns`.
+The document's JSON Schema is [vocabulary.schema.json](../../api/vocabulary/v1/vocabulary.schema.json) (draft 2020-12, no extra keys anywhere). Every key is always written, except a sentence's `block` and a plugin table's `columns`.
 
 ## The document {#the-vocabulary-document}
 
 ```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Vocabulary
 metadata:
   cli: {version: 1.0.0, hash: 0123abc}
@@ -50,7 +50,7 @@ Types by name; dynamic values by path; sentences by keyword (Given, When, Then),
 
 The built-ins are `string`, `int`, `float`, `bool`, their lists `[]string`, `[]int`, `[]float`, `[]bool`, `url`, `status`, `glob`, `regexp`, `duration`, `date`, `timestamp`, `size`, `enum`, and the blocks `table` and `docstring`. Each has a description and a JSON Schema (`duration` is `{type: string, format: duration}`, `status` an `enum` of the statuses). A custom type's schema is the keywords the configuration sets.
 
-Each type also lists `examples`, values as a step writes them: `SUCCEEDED` and `FAILED` for `status`, `| name | status |` for `table`. A custom type's are the configuration's `examples`, else its `enum`; with neither, the list is empty.
+Each type also lists `examples`, values as a step writes them: `SUCCEEDED` and `FAILED` for `status`, `| name | status |` for `table`. A custom type's are the configuration's `examples`, else its `enum`; with neither, the list is empty. Only the configuration's custom types are listed: a project's apply only to its parameters, and a plugin's sentence that names another type refuses the plugin.
 
 ## `dynamicValues`
 

@@ -5,9 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,9 +20,11 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/pkg/procgroup"
-	"github.com/raitonbl/sauron/cli/internal/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
+	projectservice "github.com/raitonbl/sauron/cli/internal/project/service"
 	"github.com/raitonbl/sauron/cli/pkg/event"
+	"github.com/raitonbl/sauron/cli/pkg/procgroup"
 )
 
 func unknownRepositoryKindConfiguration(level string) config.Configuration {
@@ -56,9 +56,20 @@ func runnerOf(pools serverPools, stderr zapcore.WriteSyncer, cfg config.Configur
 	}
 }
 
+// The source of the folder at path, closed with the test.
+func sourceOf(t *testing.T, path string) *service.ProjectSource {
+	t.Helper()
+	src, err := projectservice.OpenLocal(path, config.Configuration{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = src.Close() })
+	return src
+}
+
 func plan(t *testing.T) service.RunPlan {
 	dir := t.TempDir()
-	return service.RunPlan{ID: "01JDZ8AAAAAAAAAAAAAAAAAAAA", Path: filepath.Join(dir, "collection"), ReportDirectory: filepath.Join(dir, "report"), Events: event.New[service.Event]()}
+	project := filepath.Join(dir, "project")
+	require.NoError(t, os.Mkdir(project, 0o755))
+	return service.RunPlan{ID: "01JDZ8AAAAAAAAAAAAAAAAAAAA", Path: project, Source: sourceOf(t, project), ReportDirectory: filepath.Join(dir, "report"), Events: event.New[model.Event]()}
 }
 
 func TestNewExecutionRunnerSharesTheGroups(t *testing.T) {
@@ -152,19 +163,19 @@ func TestExecutionRunnerWrapsTheRunError(t *testing.T) {
 	// Assert
 	require.Error(t, err)
 	assert.True(t, strings.HasPrefix(err.Error(), "run: runner: "), err.Error())
-	assert.True(t, errors.Is(err, fs.ErrNotExist), err.Error())
+	assert.ErrorContains(t, err, "the project holds no feature file")
 }
 
 func TestExecutionRunnerRunsUnderThePlan(t *testing.T) {
 	tests := []struct {
 		name   string
-		plan   func(collection, reportDir string) service.RunPlan
+		plan   func(project, reportDir string) service.RunPlan
 		assert func(t *testing.T, reportDir string, err error)
 	}{
 		{
 			name: "the plan's concurrency, not the server's",
-			plan: func(collection, _ string) service.RunPlan {
-				return service.RunPlan{Path: collection, MaximumConcurrency: 3, Events: event.New[service.Event]()}
+			plan: func(project, _ string) service.RunPlan {
+				return service.RunPlan{Path: project, Source: sourceOf(t, project), MaximumConcurrency: 3, Events: event.New[model.Event]()}
 			},
 			assert: func(t *testing.T, _ string, err error) {
 				assert.ErrorContains(t, err, "concurrency 3: at most 2")
@@ -172,8 +183,8 @@ func TestExecutionRunnerRunsUnderThePlan(t *testing.T) {
 		},
 		{
 			name: "the plan's parameters replace the server's",
-			plan: func(collection, reportDir string) service.RunPlan {
-				return service.RunPlan{Path: collection, ReportDirectory: reportDir, Parameters: map[string]string{"env": "prod"}, MaximumConcurrency: 1, Events: event.New[service.Event]()}
+			plan: func(project, reportDir string) service.RunPlan {
+				return service.RunPlan{Path: project, Source: sourceOf(t, project), ReportDirectory: reportDir, Parameters: map[string]string{"env": "prod"}, MaximumConcurrency: 1, Events: event.New[model.Event]()}
 			},
 			assert: func(t *testing.T, reportDir string, _ error) {
 				overview, err := os.ReadFile(filepath.Join(reportDir, "overview.yaml"))
@@ -230,7 +241,7 @@ func sseFrames(t *testing.T, body io.Reader) []string {
 			EventType string `json:"eventType"`
 			Event     struct {
 				Execution struct {
-					State service.ExecutionState `json:"state"`
+					State model.ExecutionState `json:"state"`
 				} `json:"execution"`
 			} `json:"event"`
 		}
@@ -280,21 +291,23 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 			// The execution's report folder is made there and left, as the execution is never deleted.
 			t.Setenv("TMPDIR", t.TempDir())
 			dir := t.TempDir()
-			collection := filepath.Join(dir, "smoke")
-			require.NoError(t, os.MkdirAll(collection, 0o755))
-			require.NoError(t, os.WriteFile(filepath.Join(collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
+			project := filepath.Join(dir, "projects", "smoke")
+			require.NoError(t, os.MkdirAll(project, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(project, "index.yaml"), []byte(projectIndex), 0o600))
+			t.Setenv("SAURON_HOME", dir)
+			require.NoError(t, os.WriteFile(filepath.Join(project, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
 			spec := strings.NewReplacer("token: unused", "token: "+token, "http://127.0.0.1:1", tt.arrange(t, dir)).Replace(specLocalRepository)
-			cfg, err := serverConfig(build, configFlags{file: writeConfig(t, spec), set: []string{"web.work_directory=" + dir}})
+			cfg, err := serverConfig(build, configFlags{file: writeConfig(t, spec)})
 			require.NoError(t, err)
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
-			srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, nil, nil) })
+			srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, newOptions(nil).drain, nil) })
 			client := newClient(t, true)
 			get(t, client, srv.url)
 			streaming := &http.Client{Jar: client.Jar}
 			overview := bufio.NewReader(openStream(ctx, t, streaming, srv.base+"/api/v1/event", ""))
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.base+"/api/v1/execution",
-				strings.NewReader(`{"name":"Release check","collection":"smoke"}`))
+				strings.NewReader(`{"name":"Release check","project":"smoke"}`))
 			require.NoError(t, err)
 			req.Header.Set("Content-Type", "application/json")
 
@@ -341,25 +354,28 @@ func TestServerNoSecretReachesTheAPI(t *testing.T) {
 	}
 }
 
-// The report folder is made in the temporary folder before the run, so a temporary folder that cannot be used
-// refuses the execution, and the refusal names it masked.
+// The execution's folder is made in the home before the run, so a home that cannot hold it refuses the execution,
+// and the refusal names it masked.
 func TestServerNoSecretReachesTheAPIWhenNoReportFolderIsMade(t *testing.T) {
 	// Arrange
 	const token = "tok-7c1e-unique"
 	t.Setenv("SAURON_LOG_LEVEL", "error")
-	dir := t.TempDir()
-	t.Setenv("TMPDIR", filepath.Join(dir, "missing-"+token))
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "smoke"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "smoke", "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
+	dir := filepath.Join(t.TempDir(), "home-"+token)
+	t.Setenv("SAURON_HOME", dir)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "projects", "smoke"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "executions"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "executions", "smoke"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "projects", "smoke", "index.yaml"), []byte(projectIndex), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "projects", "smoke", "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n"), 0o600))
 	spec := strings.NewReplacer("token: unused", "token: "+token).Replace(specLocalRepository)
-	cfg, err := serverConfig(build, configFlags{file: writeConfig(t, spec), set: []string{"web.work_directory=" + dir}})
+	cfg, err := serverConfig(build, configFlags{file: writeConfig(t, spec)})
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, nil, nil) })
+	srv := startServing(t, func(out io.Writer) error { return serve(ctx, out, build, cfg, newOptions(nil).drain, nil) })
 	client := newClient(t, true)
 	get(t, client, srv.url)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.base+"/api/v1/execution", strings.NewReader(`{"name":"Release check","collection":"smoke"}`))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.base+"/api/v1/execution", strings.NewReader(`{"name":"Release check","project":"smoke"}`))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
 
@@ -375,7 +391,7 @@ func TestServerNoSecretReachesTheAPIWhenNoReportFolderIsMade(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
-	assert.Contains(t, string(body), "/missing-***")
+	assert.Contains(t, string(body), "/home-***")
 	assert.NotContains(t, string(body)+list, token)
 	assert.NotContains(t, list, "Release check")
 }
@@ -388,7 +404,7 @@ func TestExecutionRunnerTraces(t *testing.T) {
 	runner := runnerOf(newServerPools(t), zapcore.Lock(zapcore.AddSync(&bytes.Buffer{})), cfg)
 
 	// Act
-	err := runner.Run(t.Context(), service.RunPlan{Path: filepath.Join(dir, "smoke"), ReportDirectory: reportDir, MaximumConcurrency: 1, Events: event.New[service.Event]()})
+	err := runner.Run(t.Context(), service.RunPlan{Path: filepath.Join(dir, "smoke"), Source: sourceOf(t, filepath.Join(dir, "smoke")), ReportDirectory: reportDir, MaximumConcurrency: 1, Events: event.New[model.Event]()})
 
 	// Assert
 	require.NoError(t, err)

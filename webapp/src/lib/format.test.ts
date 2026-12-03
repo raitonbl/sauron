@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { ScenarioCount } from "../api/types";
 import {
+  ago,
   cancellingText,
   clock,
   countsLabel,
   countsText,
+  dateOf,
+  durationText,
   elapsed,
   plural,
   span,
@@ -160,6 +163,60 @@ describe("TestTimeOfDay", () => {
 
     // Act
     const got = timeOfDay(iso);
+
+    // Assert
+    expect(got).toBe(want);
+  });
+});
+
+describe("TestAgo", () => {
+  const now = Date.parse("2026-12-02T12:00:00Z");
+  test.each([
+    { iso: "2026-12-02T11:59:40Z", want: "just now" },
+    { iso: "2026-12-02T11:59:00Z", want: "1 minute ago" },
+    { iso: "2026-12-02T11:15:00Z", want: "45 minutes ago" },
+    { iso: "2026-12-02T10:00:00Z", want: "2 hours ago" },
+    { iso: "2026-12-01T09:00:00Z", want: "yesterday" },
+    { iso: "2026-11-29T12:00:00Z", want: "3 days ago" },
+    { iso: "2026-12-02T12:05:00Z", want: "just now" },
+  ])("$iso", ({ iso, want }) => {
+    // Arrange (in the row)
+
+    // Act
+    const got = ago(iso, now);
+
+    // Assert
+    expect(got).toBe(want);
+  });
+});
+
+describe("TestDurationText", () => {
+  test.each([
+    { given: "72h0m0s", want: "3 days" },
+    { given: "24h0m0s", want: "1 day" },
+    { given: "6h0m0s", want: "6 hours" },
+    { given: "1h30m0s", want: "1h30m0s" },
+    { given: "soon", want: "soon" },
+  ])("$given", ({ given, want }) => {
+    // Arrange (in the row)
+
+    // Act
+    const got = durationText(given);
+
+    // Assert
+    expect(got).toBe(want);
+  });
+});
+
+describe("TestDateOf", () => {
+  test.each([
+    { name: "the UTC date of the instant", iso: "2026-11-20T10:15:00Z", want: "2026-11-20" },
+    { name: "an offset is converted to UTC", iso: "2026-11-20T23:30:00-02:00", want: "2026-11-21" },
+  ])("$name", ({ iso, want }) => {
+    // Arrange (in the row)
+
+    // Act
+    const got = dateOf(iso);
 
     // Assert
     expect(got).toBe(want);

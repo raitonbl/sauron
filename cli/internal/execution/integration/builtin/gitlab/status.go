@@ -1,0 +1,35 @@
+package gitlab
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/service"
+)
+
+var errNoEquivalentStatus = errors.New(providerName + ": status has no Sauron equivalent")
+
+var statuses = map[string]service.Status{
+	"created":              service.StatusPending,
+	"pending":              service.StatusPending,
+	"preparing":            service.StatusPending,
+	"waiting_for_resource": service.StatusPending,
+	"scheduled":            service.StatusPending,
+	"running":              service.StatusRunning,
+	"canceling":            service.StatusRunning,
+	"manual":               service.StatusWaiting,
+	"success":              service.StatusSucceeded,
+	"failed":               service.StatusFailed,
+	"canceled":             service.StatusCanceled,
+	"skipped":              service.StatusSkipped,
+}
+
+// The raw string is compared, since client-go has no constant for canceling or
+// waiting_for_callback.
+func toStatus(native string) (service.Status, error) {
+	s, ok := statuses[native]
+	if !ok {
+		return "", fmt.Errorf("%w: %q", errNoEquivalentStatus, native)
+	}
+	return s, nil
+}

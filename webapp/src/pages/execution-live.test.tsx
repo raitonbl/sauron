@@ -55,7 +55,7 @@ describe("TestExecutionLive", () => {
     expect(screen.getByText("LIVE")).toBeDefined();
     expect(
       [...document.querySelectorAll(".live-actions button")].map((b) => b.textContent),
-    ).toEqual(["Report", "Stop"]);
+    ).toEqual(["Stop"]);
     expect([...document.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
       "RUNNING",
       "PENDING",
@@ -149,9 +149,33 @@ describe("TestExecutionLive", () => {
     check();
   });
 
+  test.each<[string]>([
+    ["Report opens the report dialog once the execution ended, over the live page"],
+  ])("%s", async () => {
+    // Arrange
+    await opened();
+    const change = await envelope("ExecutionStateChangeEvent");
+    await act(async () => {
+      source().emit("ExecutionStateChangeEvent", {
+        ...change,
+        event: {
+          execution: {
+            ...(change.event.execution as Record<string, unknown>),
+            state: "STOPPED",
+            completionDate: "2026-11-28T09:20:00Z",
+          },
+        },
+      });
+    });
+    // Act
+    act(() => screen.getByRole("button", { name: "Report" }).click());
+    // Assert
+    expect(screen.getByRole("dialog", { name: /^Access the Report$/, hidden: true })).toBeDefined();
+    expect(window.location.pathname).toBe(`/execution/${EXECUTION_ID}`);
+  });
+
   test.each<[string, string, RegExp]>([
     ["Stop opens the stop dialog over the live page", "Stop", /^Stop Release check/],
-    ["Report opens the report dialog over the live page", "Report", /^Access the Report$/],
   ])("%s", async (_, button, title) => {
     // Arrange
     await opened();

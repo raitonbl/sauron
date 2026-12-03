@@ -76,6 +76,13 @@ boundary = "TB-5"
 stride = ["I", "E"]
 status = "accepted-gap"
 elements = ["ctr.cli", "ctr.webapp"]
+
+[[extra.records]]
+id = "THR-011"
+boundary = "TB-4"
+stride = ["I", "E"]
+status = "accepted-gap"
+elements = ["ctr.cli", "ctr.webapp"]
 +++
 
 Each section below is one threat: how it could happen, what is exposed, how it is mitigated and what remains. The [Threat model](@/concepts/threat-model.md) says how to read them, describes the trust boundaries their flows cross, and lists every threat in one table with its boundary, its STRIDE category and its status.
@@ -109,7 +116,7 @@ The threat is partially mitigated, because of what the mask leaves out:
 - An error raised before the configuration is loaded is not masked, because the mask is built from the loaded configuration. [Telemetry](@/reference/telemetry.md) says so.
 - A secret is matched only as Sauron holds it, so an encoded form of it, such as base64 or URL encoding, is not recognised.
 
-All five are accepted for release 1 as residual risks.
+All five are accepted residual risks.
 
 ## A credential is written where it is kept and shared {#thr-002}
 
@@ -142,13 +149,13 @@ A secret in a URL, a feature file or a committed configuration is printed, recor
 
 The threat is partially mitigated, because each refusal covers one form of a credential and not the others:
 
-- The configuration file still takes each credential in its own key: the repository's `token`, an engine's `token`, `http.proxy.password` and a server's `password`, `token` or `value`. The examples under [Configuration](@/reference/configuration.md#configuration) write the repository's token, the proxy's password and a server's token with the variable to prefer, but a file that holds them loads.
+- The configuration file takes each credential in its own key: the repository's `token`, an engine's `token`, `http.proxy.password` and a server's `password`, `token` or `value`. The examples under [Configuration](@/reference/configuration.md#configuration) write the repository's token, the proxy's password and a server's token with the variable to prefer, but a file that holds them loads.
 - Only the user and password of a URL are refused. A token in a URL's query, in the configuration or in a download step, is accepted.
 - Only three headers and the matched server's header are refused. A credential in a step's header of any other name is sent as written.
 - A plugin setting its schema does not declare sensitive is read from the configuration like any other, so a secret the plugin author left unmarked may be written in the file.
 - `sauron show vocabulary` and `sauron export vocabulary` check no plugin setting, so they do not refuse a sensitive setting written in the configuration.
 
-All five are accepted for release 1 as residual risks.
+All five are accepted residual risks.
 
 ## A credential follows a redirect to another host {#thr-003}
 
@@ -179,7 +186,7 @@ The threat is partially mitigated, because two credentials have no redirect poli
 
 - The Argo Server's token and an npm registry's credential read from the host's files rely on Go's own rule alone, which keeps the `Authorization` header on a redirect to the same host name, on another scheme or port, and on a redirect to one of its subdomains.
 
-It is accepted for release 1 as a residual risk.
+It is an accepted residual risk.
 
 ## A plugin reads Sauron's secrets from its environment {#thr-004}
 
@@ -207,7 +214,7 @@ The threat is partially mitigated, because only the environment is withheld:
 - A plugin is sent its own settings, its sensitive ones included, with `Configure`. Sauron runs the binary its `file` names as it finds it, checking only that the file exists and is executable, so what that code does with the settings is not checked.
 - A plugin runs on the operator's host as Sauron's own user. The files that user can read are not hidden from it: the configuration file, with any credential written in it, and the host's files Sauron reads credentials from, such as a `netrc` file, Maven's `settings.xml`, the npm clients' configuration files and the image credentials Docker and Podman keep.
 
-Both are accepted for release 1 as residual risks.
+Both are accepted residual risks.
 
 ## A program or a container a scenario runs reads Sauron's secrets {#thr-005}
 
@@ -241,7 +248,7 @@ The threat is partially mitigated, because the environment is all that is withhe
 - A program runs on the operator's host as Sauron's own user. Sauron gives it its own environment, folder and process group, and no other isolation, so the files that user can read are not hidden from it: the configuration file, with any credential written in it, and the host's files Sauron reads credentials from.
 - A container runs on the container engine that the host's variables name (`DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST`, `CONTAINER_CONNECTION` and the others [The language](@/reference/language.md#the-language) lists), on the host they name. Sauron passes those variables on as they are and checks neither that engine nor the transport to it.
 
-All three are accepted for release 1 as residual risks.
+All three are accepted residual risks.
 
 ## An archive under test holds an unsafe entry or expands without bound {#thr-006}
 
@@ -269,7 +276,7 @@ The threat is partially mitigated, because of what the checks leave out:
 - A plugin's sentence that opens an archive is not covered: the `archive` limits and checks belong to Sauron's built-in sentences, and nothing under `archive` reaches a plugin.
 - An `archive.max_extracted_size` or `archive.max_entries` of 0 or less means no limit, as [Configuration](@/reference/configuration.md#configuration) says, so that check then bounds nothing.
 
-These four are accepted for release 1 as residual risks.
+These four are accepted residual risks.
 
 ## A downloaded package is not the bytes its registry published {#thr-007}
 
@@ -298,7 +305,7 @@ The threat is partially mitigated, because of what the check leaves out:
 - The checksum comes from the registry that serves the file: Maven's checksum file is read from the registry beside the file, and npm's digest from the registry's record of the version. The check shows that the bytes are those the checksum describes; Sauron reads no signature and no provenance.
 - A SHA-1 digest is accepted when it is the strongest the registry publishes: Maven's `.sha1` file and npm's `dist.shasum`.
 
-These five are accepted for release 1 as residual risks.
+These five are accepted residual risks.
 
 ## The host's image credential reaches a registry and the token service it names {#thr-008}
 
@@ -323,7 +330,7 @@ No control answers this threat. For an image sentence, Sauron uses the host's ke
 
 ### What remains
 
-A scenario that names an image, in an image sentence or a container sentence, sends the host's credential for that image's registry, whichever registry it is; for an image sentence, the token service that registry names receives it too. It is accepted for release 1 as a residual risk.
+A scenario that names an image, in an image sentence or a container sentence, sends the host's credential for that image's registry, whichever registry it is; for an image sentence, the token service that registry names receives it too. It is an accepted residual risk.
 
 ## A plugin reads what is given on Sauron's standard input {#thr-009}
 
@@ -344,7 +351,7 @@ No control answers this threat. {{ <ref id="CTL-003" /> }} withholds Sauron's en
 
 ### What remains
 
-A plugin can read the standard input of the `sauron` process that started it, whatever it carries. It is accepted for release 1 as a residual risk.
+A plugin can read the standard input of the `sauron` process that started it, whatever it carries. It is an accepted residual risk.
 
 ## Another account or program on the computer uses the web app {#thr-010}
 
@@ -356,8 +363,8 @@ The web app's API asks for no credential, so any account or program on the compu
 
 ### What is exposed
 
-- **The data:** the executions, their scenarios, logs and traces, the configuration as the web app shows it, the vocabulary, and the collections of the work directory with the text of their feature files, secret values masked.
-- **The actions:** validating and starting an execution, which runs the collection's scenarios against the Git host and the engine with the repository's token and the other credentials of the configuration, and cancelling or removing an execution.
+- **The data:** the executions, their scenarios, logs and traces, the configuration as the web app shows it, the vocabulary, and the projects of Sauron's home with the text of their feature files, their index and their values file, secret values masked.
+- **The actions:** validating and starting an execution, which runs the project's scenarios against the Git host and the engine with the repository's token and the other credentials of the configuration, and cancelling or removing an execution.
 - **To whom:** every account and program on the computer that runs `sauron`.
 
 ### Mitigation
@@ -366,4 +373,26 @@ No control answers this threat. The web app listens on the loopback interface on
 
 ### What remains
 
-Any account or program on the computer can use the web app as the user who started it, for as long as it runs. Who and what runs on that computer is the user's responsibility. It is accepted for release 1 as a residual risk.
+Any account or program on the computer can use the web app as the user who started it, for as long as it runs. Who and what runs on that computer is the user's responsibility. It is an accepted residual risk.
+
+## Git is run against any URI it is given {#thr-011}
+
+A Git project's URI, given to `sauron run --type git` or added in the web app, is passed to the host's git as it is, so it can name anything git accepts: a remote repository, a path on the computer or a transport that runs a program.
+
+### How it could happen
+
+The URI comes from the operator, on the command line, or from any account or program on the computer that can call the {{ <ref id="ctr.webapp" /> }}, which asks for no credential ({{ <ref id="THR-010" /> }}). Sauron applies no scheme allowlist: `file://` and a local path read a repository on the computer, `ssh://` and `https://` reach any host the machine can, and git's `ext::` transport runs the command it names. Sauron refuses only a URI or a ref that starts with `-`, which git would read as an option, and an `http` or `https` URI that carries a user name or a password, so that no credential is written into a URI, an API response or a report. The git it runs is the machine's own, with the machine's credential helpers and SSH configuration, and never prompts.
+
+### What is exposed
+
+- **The data:** the repositories the user's git can read, whatever their host, and the files of a local repository, which Sauron then reads as a project.
+- **The actions:** a clone, a fetch and a checkout into Sauron's home, and, for a transport that runs a program, that program, as the user who runs `sauron`.
+- **To whom:** the operator, and every account and program on the computer that can call the web app.
+
+### Mitigation
+
+No control answers this threat. The choice to accept any URI git takes is the user's, and the refusals above only keep an option or a credential out of the command.
+
+### What remains
+
+Sauron runs git against any URI it is given. Who and what can give one is the same as for the web app ({{ <ref id="THR-010" /> }}). It is an accepted residual risk.

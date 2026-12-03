@@ -12,6 +12,9 @@ import {
   withInfo,
 } from "./configuration";
 
+const plainValue = (entry: Entry): EntryValue | undefined =>
+  "value" in entry ? entry.value : undefined;
+
 const configuration = async (): Promise<Entry[]> =>
   arr(decodeEntry)(await golden("configuration.json"));
 
@@ -28,7 +31,7 @@ describe("TestGroupEntries", () => {
       "Scenarios",
       "Commands",
       "Package registries",
-      "Web app",
+      "Storage",
     ]);
   });
 
@@ -107,14 +110,14 @@ describe("TestGroupEntries", () => {
 describe("TestWithInfo", () => {
   test.each<[string, Entry[], string[]]>([
     [
-      "adds the kinds and the engine's name",
+      "adds the home, the kinds and the engine's name",
       [],
-      ["repository.kind", "engines.gitlab-ci.name", "engines.gitlab-ci.kind"],
+      ["storage.home", "repository.kind", "engines.gitlab-ci.name", "engines.gitlab-ci.kind"],
     ],
     [
       "keeps the configuration's own kind",
       [{ key: "repository.kind", value: "github" }],
-      ["repository.kind", "engines.gitlab-ci.name", "engines.gitlab-ci.kind"],
+      ["repository.kind", "storage.home", "engines.gitlab-ci.name", "engines.gitlab-ci.kind"],
     ],
   ])("%s", async (_, entries, want) => {
     // Arrange
@@ -127,6 +130,27 @@ describe("TestWithInfo", () => {
       entries[0] ?? { key: "repository.kind", value: "gitlab" },
     );
   });
+});
+
+describe("TestStorage", () => {
+  test.each<[string]>([["the home and the retention are one section, labelled"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const info = decodeInfo(await golden("info.json"));
+      const entries = withInfo(await configuration(), info);
+
+      // Act
+      const storage = groupEntries(entries).find((s) => s.title === "Storage");
+
+      // Assert
+      expect(storage?.rows.map((r) => [r.label, formatValue(plainValue(r.entry), r.key)])).toEqual([
+        ["Home directory", "/home/dev/.sauron"],
+        ["Executions kept", "10"],
+        ["Kept for", "3 days"],
+      ]);
+    },
+  );
 });
 
 describe("TestGroupRegistries", () => {

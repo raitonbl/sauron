@@ -87,47 +87,180 @@ paths:
           $ref: "#/components/responses/ForbiddenOrigin"
         "500":
           $ref: "#/components/responses/Internal"
-  /collection:
+  /project:
     get:
-      operationId: listCollections
-      summary: The collections of the work directory, sorted by name.
+      operationId: listProjects
+      summary: The projects of home, sorted by name, each with its latest execution and how many of its executions run.
       description: |
-        Each directory directly inside the work directory, hidden directories, files and symbolic links left out.
+        Every folder of `<home>/projects` that is a project: a Git project Sauron added, or a local folder that holds
+        an index file. Hidden folders are left out.
       parameters:
         - $ref: "#/components/parameters/offset"
         - $ref: "#/components/parameters/limit"
       responses:
         "200":
-          description: The collections.
+          description: The projects.
           headers:
             X-Total-Count:
               $ref: "#/components/headers/X-Total-Count"
             X-Result-Count:
               $ref: "#/components/headers/X-Result-Count"
+            X-Event-Id:
+              $ref: "#/components/headers/X-Event-Id"
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/Collection"
+                  $ref: "#/components/schemas/ProjectItem"
         "400":
           $ref: "#/components/responses/Invalid"
         "403":
           $ref: "#/components/responses/ForbiddenOrigin"
         "500":
           $ref: "#/components/responses/Internal"
-  /collection/{name}/parameter:
+    post:
+      operationId: addProject
+      summary: Clones a Git repository into home as a project.
+      description: |
+        The clone is fetched at `ref` and must hold `subPath` as a folder. A name another project has is refused with
+        `PROJECT_NAME_TAKEN`, a 409 when it is the only problem; a failure of git is refused with `GIT_FAILED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddProjectRequest"
+      responses:
+        "201":
+          description: The project, added.
+          headers:
+            Location:
+              description: The project's path, its `href`.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResource"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /project/{name}:
     parameters:
-      - $ref: "#/components/parameters/collectionName"
+      - $ref: "#/components/parameters/projectName"
     get:
-      operationId: listCollectionParameters
-      summary: The parameters the collection's scenarios use, sorted by name.
+      operationId: getProject
+      summary: One project.
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResource"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    patch:
+      operationId: updateProject
+      summary: Changes a Git project's ref, its only change.
+      description: |
+        The clone is fetched at the new ref before it is recorded; a failed fetch keeps the old ref. Every other member
+        is refused in `detail` with `ATTRIBUTE_NOT_PATCHABLE`, and so is the ref of a local project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectRequest"
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectRequest"
+      responses:
+        "200":
+          description: The project, at its new ref.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResource"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: removeProject
+      summary: Deletes a project's executions, then its folder in home.
+      description: |
+        For a local project, the folder is the user's own files in home. Refused with `PROJECT_RUNNING` while an
+        execution of the project runs.
+      responses:
+        "204":
+          description: Removed.
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ShuttingDown"
+  /project/{name}/fetch:
+    parameters:
+      - $ref: "#/components/parameters/projectName"
+    post:
+      operationId: fetchProject
+      summary: Fetches a Git project's ref and resets its clone to it.
+      description: |
+        The commit it answers is the one New execution passes in every later request; a local project answers no
+        commit.
+      responses:
+        "200":
+          description: The commit the clone is at.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FetchResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /project/{name}/parameter:
+    parameters:
+      - $ref: "#/components/parameters/projectName"
+    get:
+      operationId: listProjectParameters
+      summary: The parameters the project's scenarios use, sorted by name.
       description: |
         Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
-        are expanded, with the number of scenarios that use it, typed as the collection's parameters file declares it.
-        A name the file declares and no scenario uses is left out. A feature file, a dynamic value or a parameters file
-        that cannot be read is skipped: validation reports it.
+        are expanded, with the number of scenarios that use it, typed as the project's index declares it. A name the
+        index declares and no scenario uses is left out. A feature file, a dynamic value or an index that cannot be read
+        is skipped: validation reports it.
       parameters:
+        - $ref: "#/components/parameters/commit"
+        - $ref: "#/components/parameters/scenario"
         - $ref: "#/components/parameters/offset"
         - $ref: "#/components/parameters/limit"
       responses:
@@ -143,33 +276,107 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/CollectionParameter"
+                  $ref: "#/components/schemas/ProjectParameter"
         "400":
           $ref: "#/components/responses/Invalid"
         "403":
           $ref: "#/components/responses/ForbiddenOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/Internal"
-  /collection/{name}/file:
+  /project/{name}/type:
     parameters:
-      - $ref: "#/components/parameters/collectionName"
+      - $ref: "#/components/parameters/projectName"
     get:
-      operationId: readCollectionFile
-      summary: The text of one feature file of the collection, or of its parameters file.
+      operationId: listProjectTypes
+      summary: The custom types the project's index defines, sorted by name.
       description: |
-        The file is read inside the collection: a path that leaves it, by `..`, as an absolute path or through a
+        Types that apply to the project's parameters only and win there over the configuration's type of the same
+        name. An index that cannot be read defines none: validation reports it.
+      parameters:
+        - $ref: "#/components/parameters/commit"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The types.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProjectType"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /project/{name}/value:
+    parameters:
+      - $ref: "#/components/parameters/projectName"
+    patch:
+      operationId: saveProjectValues
+      summary: Sets or removes the project's shared values, all or none.
+      description: |
+        Each member names a parameter the parameter list gives for the whole project: a text sets its shared value,
+        checked against its schema, and null removes it. Every refused member is in `detail` as `values.<name>`, and
+        nothing is saved. A local project's values file is edited in place, keeping its comments, and created as
+        `values.yaml` when absent; a Git project's values are kept with Sauron's mark of the clone, over the
+        repository's values file. A running execution keeps the values it started with.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveProjectValuesRequest"
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/SaveProjectValuesRequest"
+      responses:
+        "204":
+          description: The values are saved.
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /project/{name}/file:
+    parameters:
+      - $ref: "#/components/parameters/projectName"
+    get:
+      operationId: readProjectFile
+      summary: The text of one feature file of the project, of its index or of its values file.
+      description: |
+        The file is read inside the project: a path that leaves it, by `..`, as an absolute path or through a
         symbolic link, is refused. Secret values are masked.
       parameters:
         - name: path
           in: query
           required: true
           description: |
-            The name of a file directly inside the collection that a run reads: a feature file, which ends in
-            `.feature`, or the parameters file, `parameters.yaml` or `parameters.json`.
+            The name of a file directly inside the project that a run reads: a feature file, which ends in `.feature`,
+            the index, `index.yaml` or `index.json`, or the values file, `values.yaml` or `values.json`.
           schema:
             type: string
+        - $ref: "#/components/parameters/commit"
       responses:
         "200":
           description: The file's text.
@@ -183,8 +390,38 @@ paths:
           $ref: "#/components/responses/ForbiddenOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/FileTooLarge"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /repository/tree:
+    post:
+      operationId: browseRepository
+      summary: The folders of a Git repository at a ref, to pick a project's sub-path from.
+      description: |
+        A `POST`, since it runs git against the URI. The repository is cloned into a temporary folder, with no working
+        tree, and removed once its folders are listed. A failure of git is refused with `GIT_FAILED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BrowseRepositoryRequest"
+      responses:
+        "200":
+          description: The repository's folders at the ref's commit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryTree"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/Internal"
   /vocabulary:
@@ -198,21 +435,23 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "../../vocabulary/v1alpha1/vocabulary.schema.json"
+                $ref: "../../vocabulary/v1/vocabulary.schema.json"
             application/yaml:
               schema:
-                $ref: "../../vocabulary/v1alpha1/vocabulary.schema.json"
+                $ref: "../../vocabulary/v1/vocabulary.schema.json"
         "403":
           $ref: "#/components/responses/ForbiddenOrigin"
         "500":
           $ref: "#/components/responses/Internal"
   /validation:
     post:
-      operationId: validateCollection
-      summary: Validates a collection of the work directory.
+      operationId: validateProject
+      summary: Validates a project of home, at a commit for a Git project.
       description: |
-        An invalid feature file is reported in the result with the state `INVALID`. Only a collection that cannot be
-        resolved or opened is refused.
+        An invalid file is reported in the result with the state `INVALID`: the index and the values file always, a
+        feature file only when the selection runs any of its scenarios; a deselected file's problems are listed as
+        notices. Only a project that cannot be resolved or opened, or a selection entry that names no file or
+        scenario, is refused. A commit the clone is no longer at is refused with `COMMIT_CHANGED`.
       requestBody:
         required: true
         content:
@@ -230,6 +469,8 @@ paths:
           $ref: "#/components/responses/Invalid"
         "403":
           $ref: "#/components/responses/ForbiddenOrigin"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
@@ -239,11 +480,18 @@ paths:
       operationId: listExecutions
       summary: The executions.
       parameters:
+        - name: project
+          in: query
+          description: Only the executions of this project.
+          schema:
+            type: string
         - name: state
           in: query
-          description: Only the executions in this state.
+          description: Only the executions in one of these states; repeat it for each.
           schema:
-            $ref: "#/components/schemas/ExecutionState"
+            type: array
+            items:
+              $ref: "#/components/schemas/ExecutionState"
         - $ref: "#/components/parameters/offset"
         - $ref: "#/components/parameters/limit"
       responses:
@@ -270,10 +518,12 @@ paths:
           $ref: "#/components/responses/Internal"
     post:
       operationId: createExecution
-      summary: Validates a collection of the work directory and starts an execution of it.
+      summary: Validates a project of home and starts an execution of it.
       description: |
-        The report goes to a new temporary folder the server makes once the request is accepted. Every problem of the request is reported together in `detail`, and an invalid collection's result in
-        `validation`. The answer is a 409 when every problem is a conflict with a live execution, else a 400.
+        The execution reads the project at the commit its validation read, and keeps its record and report under
+        `<home>/executions/<project>/<id>/`. Every problem of the request is reported together in `detail`, and an
+        invalid project's result in `validation`. The answer is a 409 when every problem is a conflict with a kept
+        execution of the project, or when the clone is no longer at `commit` (`COMMIT_CHANGED`), else a 400.
       requestBody:
         required: true
         content:
@@ -362,7 +612,7 @@ paths:
           $ref: "#/components/responses/ShuttingDown"
     delete:
       operationId: deleteExecution
-      summary: Deletes a finished execution and its report directory.
+      summary: Deletes a finished execution, its record, its report directory and its worktree.
       responses:
         "204":
           description: Deleted.
@@ -595,13 +845,31 @@ components:
       description: The execution's id.
       schema:
         type: string
-    collectionName:
+    projectName:
       name: name
       in: path
       required: true
-      description: The collection's name inside the work directory.
+      description: The project's name in home, URL-escaped.
       schema:
         type: string
+    commit:
+      name: commit
+      in: query
+      description: |
+        The commit New execution's fetch answered; a Git project's clone no longer at it is refused with
+        `COMMIT_CHANGED`. Absent reads the clone as it is; a local project ignores it.
+      schema:
+        type: string
+    scenario:
+      name: scenario
+      in: query
+      description: |
+        The scenarios selected, one per entry: `<file>.feature` selects the file, `<file>.feature:<name>` its scenarios
+        of that name. None selects every scenario. An entry that names no file or no scenario is refused.
+      schema:
+        type: array
+        items:
+          type: string
     scenarioId:
       name: sid
       in: path
@@ -648,7 +916,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Conflict:
-      description: The request conflicts with the state of an execution.
+      description: The request conflicts with the state of an execution or of a project.
       content:
         application/json:
           schema:
@@ -680,11 +948,15 @@ components:
         - ATTRIBUTE_NOT_PATCHABLE
         - INVALID_STATE_TRANSITION
         - PATH_NOT_FOUND
-        - INVALID_COLLECTION
+        - INVALID_PROJECT
         - CONCURRENCY_ABOVE_LIMIT
         - INVALID_PARAMETER_NAME
         - NOT_FOUND
         - EXECUTION_NAME_TAKEN
+        - PROJECT_NAME_TAKEN
+        - PROJECT_RUNNING
+        - COMMIT_CHANGED
+        - GIT_FAILED
         - NOT_FINISHED
         - ALREADY_FINISHED
         - SHUTTING_DOWN
@@ -727,12 +999,15 @@ components:
     Info:
       type: object
       additionalProperties: false
-      required: [version, repository, engine, maximumConcurrency]
+      required: [version, home, repository, engine, maximumConcurrency]
       properties:
         version:
           type: string
         hash:
           type: string
+        home:
+          type: string
+          description: The folder that holds the projects and the kept executions, masked.
         repository:
           type: object
           additionalProperties: false
@@ -782,19 +1057,186 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SettingEntry"
-    Collection:
+    ProjectFields:
+      description: The members of a project, open, for the schemas that add to them.
       type: object
-      additionalProperties: false
-      required: [name, numberOfFeatures]
+      required: [name, kind, path, tags, numberOfFeatures]
       properties:
         name:
           type: string
-          description: The directory's name inside the work directory.
+          description: The folder's name in `<home>/projects`.
+        kind:
+          type: string
+          enum: [local, git]
+        path:
+          type: string
+          description: The project's folder, which removing the project deletes.
+        description:
+          type: string
+        tags:
+          type: array
+          description: Empty when the project has none.
+          items:
+            type: string
         numberOfFeatures:
           type: integer
           minimum: 0
           description: The `*.feature` files directly inside it, as a run finds them; they are not parsed.
-    CollectionParameter:
+        uri:
+          type: string
+          description: A Git project's repository.
+        ref:
+          type: string
+          description: A Git project's branch, tag or commit.
+        subPath:
+          type: string
+          description: A Git project's folder inside the repository; absent for the repository's root.
+        addedAt:
+          type: string
+          format: date-time
+          description: When a Git project was added; absent for a local project.
+    ProjectResource:
+      description: A project, with its own path.
+      allOf:
+        - $ref: "#/components/schemas/ProjectFields"
+        - type: object
+          required: [href]
+          properties:
+            href:
+              type: string
+      unevaluatedProperties: false
+    ProjectItem:
+      description: A project as Home's card shows it.
+      allOf:
+        - $ref: "#/components/schemas/ProjectFields"
+        - type: object
+          required: [href, numberOfRunningExecutions]
+          properties:
+            href:
+              type: string
+            numberOfRunningExecutions:
+              type: integer
+              minimum: 0
+            latestExecution:
+              $ref: "#/components/schemas/Execution"
+      unevaluatedProperties: false
+    AddProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [uri, name]
+      properties:
+        uri:
+          type: string
+          description: |
+            Any URI git accepts, at most 2048 characters, without whitespace and not starting with `-`. An `http` or
+            `https` URI with user information is refused: credentials go in git's credential helper.
+        ref:
+          type: string
+          description: A branch, tag or commit; `main` when absent.
+          default: main
+        subPath:
+          type: string
+          description: The project's folder inside the repository, `/` separated; the root when absent.
+        name:
+          type: string
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          description: The project's folder name in home, fixed once added.
+        description:
+          type: string
+          description: At most 280 characters, trimmed.
+        tags:
+          type: array
+          maxItems: 5
+          description: Each trimmed and lowered, then 1 to 32 of `a-z`, `0-9` and `-`, with no tag twice.
+          items:
+            type: string
+    UpdateProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [ref]
+      properties:
+        ref:
+          type: string
+          description: The branch, tag or commit the project now reads.
+    FetchResult:
+      type: object
+      additionalProperties: false
+      properties:
+        commit:
+          type: string
+          description: The commit the clone is at; absent for a local project.
+    BrowseRepositoryRequest:
+      type: object
+      additionalProperties: false
+      required: [uri]
+      properties:
+        uri:
+          type: string
+          description: As `AddProjectRequest`'s.
+        ref:
+          type: string
+          description: A branch, tag or commit; `main` when absent.
+          default: main
+    RepositoryTree:
+      type: object
+      additionalProperties: false
+      required: [commit, folder]
+      properties:
+        commit:
+          type: string
+        folder:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepositoryFolder"
+    RepositoryFolder:
+      type: object
+      additionalProperties: false
+      required: [path, numberOfFeatures, index]
+      properties:
+        path:
+          type: string
+          description: '`/` separated; empty for the repository''s root.'
+        numberOfFeatures:
+          type: integer
+          minimum: 0
+        index:
+          type: boolean
+          description: Whether it holds an index file.
+        name:
+          type: string
+          description: The index's name, to prefill the project's.
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+    ProjectType:
+      description: A custom type of the project's index, which applies to the project's parameters only and wins there over the configuration's type of that name.
+      type: object
+      additionalProperties: false
+      required: [name, schema]
+      properties:
+        name:
+          type: string
+        schema:
+          $ref: "#/components/schemas/ParameterSchema"
+        description:
+          type: string
+        examples:
+          type: array
+          description: Values it takes, written as text.
+          items:
+            type: string
+    SaveProjectValuesRequest:
+      type: object
+      description: By parameter name, its shared value as text, or null to remove it.
+      minProperties: 1
+      propertyNames:
+        pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
+      additionalProperties:
+        type: [string, "null"]
+    ProjectParameter:
       type: object
       additionalProperties: false
       required: [name, numberOfScenarios, schema]
@@ -809,7 +1251,10 @@ components:
           $ref: "#/components/schemas/ParameterSchema"
         default:
           type: string
-          description: The value a create request takes when it gives none, written as text.
+          description: The index's default, written as text.
+        value:
+          type: string
+          description: The shared value, masked, to prefill the create request's; a Git project's set in the web app wins over its values file's.
         description:
           type: string
         examples:
@@ -819,7 +1264,7 @@ components:
             type: string
     ParameterSchema:
       description: |
-        What a value must be, as the parameters file declares it; a parameter it does not declare is `{type: string}`.
+        What a value must be, as the project's index declares it; a parameter it does not declare is `{type: string}`.
         A value is sent as text: an integer is written as `-?[0-9]+`, a number as `-?[0-9]+(.[0-9]+)?`, a boolean as
         `true` or `false`. `format` is not checked.
       type: object
@@ -861,11 +1306,19 @@ components:
     ValidateRequest:
       type: object
       additionalProperties: false
-      required: [collection]
+      required: [project]
       properties:
-        collection:
+        project:
           type: string
-          description: A collection's name, never a path.
+          description: A project's name, never a path.
+        commit:
+          type: string
+          description: As the `commit` query parameter.
+        scenario:
+          type: array
+          description: As the `scenario` query parameter.
+          items:
+            type: string
     ValidateResult:
       type: object
       additionalProperties: false
@@ -881,13 +1334,13 @@ components:
     ValidateFeature:
       type: object
       additionalProperties: false
-      required: [path, numberOfScenarios]
+      required: [path, numberOfScenarios, selected]
       properties:
         path:
           type: string
           description: |
-            The file's name inside the collection, the `path` the file endpoint takes: a feature file, or the
-            collection's parameters file, which has no scenario.
+            The file's name inside the project, the `path` the file endpoint takes: a feature file, or the project's
+            index or values file, which have no scenario.
         name:
           type: string
         numberOfScenarios:
@@ -896,6 +1349,23 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ValidateProblem"
+        selected:
+          type: boolean
+          description: |
+            Whether the selection runs any of its scenarios; always true for the index and the values file. A
+            deselected file's problems are notices: they leave the state `OK`.
+        scenario:
+          type: array
+          description: Each scenario name of the file, once, at its first line.
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, line]
+            properties:
+              name:
+                type: string
+              line:
+                type: integer
     ValidateProblem:
       type: object
       additionalProperties: false
@@ -903,7 +1373,7 @@ components:
       properties:
         type:
           type: string
-          enum: [SYNTAX, GROUP, UNDEFINED-STEP, UNSUPPORTED-STEP, INVALID-VALUE, INVALID-PARAMETERS]
+          enum: [SYNTAX, GROUP, UNDEFINED-STEP, UNSUPPORTED-STEP, INVALID-VALUE, INVALID-INDEX, INVALID-VALUES]
         line:
           type: integer
         reason:
@@ -911,19 +1381,27 @@ components:
     CreateExecutionRequest:
       type: object
       additionalProperties: false
-      required: [name, collection]
+      required: [name, project]
       properties:
         name:
           type: string
-          description: Unique among the live executions.
-        collection:
+          description: Unique among the project's kept executions.
+        project:
           type: string
-          description: A collection's name inside the work directory, never a path.
+          description: A project's name in home, never a path.
+        commit:
+          type: string
+          description: As the `commit` query parameter; the execution runs at the commit its validation read.
+        scenario:
+          type: array
+          description: As the `scenario` query parameter; none runs every scenario.
+          items:
+            type: string
         parameters:
           type: object
           description: |
-            A value for each parameter the collection uses, none empty, which its schema takes; one given no value takes
-            its default. A parameter it does not use is dropped.
+            A value for each parameter the selected scenarios use, which its schema takes; one given no value, or only
+            blanks, takes the values file's, else the index's default. A parameter they do not use is dropped.
           additionalProperties:
             type: string
         maximumConcurrency:
@@ -993,7 +1471,7 @@ components:
     ExecutionFields:
       description: The members of an execution, open, for the schemas that add to them.
       type: object
-      required: [id, name, path, collection, maximumConcurrency, tags, reportDirectory, state, creationDate, scenarioCount]
+      required: [id, name, path, project, scenario, maximumConcurrency, tags, reportDirectory, state, creationDate, scenarioCount]
       properties:
         id:
           type: string
@@ -1001,9 +1479,17 @@ components:
           type: string
         path:
           type: string
-          description: The collection's absolute path, the work directory joined with its name.
-        collection:
+          description: "Where the project comes from: a local project's folder, or a Git project's URI."
+        project:
           type: string
+        commit:
+          type: string
+          description: The commit a Git project's execution read; absent for a local project.
+        scenario:
+          type: array
+          description: The selection as given; empty runs every scenario.
+          items:
+            type: string
         parameters:
           type: object
           additionalProperties:
@@ -1021,7 +1507,7 @@ components:
           description: Absent when the execution has none.
         reportDirectory:
           type: string
-          description: The new temporary folder the server made for the report, deleted with the execution.
+          description: "`<home>/executions/<project>/<id>/report`, deleted with the execution."
         state:
           $ref: "#/components/schemas/ExecutionState"
         error:
@@ -1050,7 +1536,7 @@ components:
           type: string
         path:
           type: string
-          description: The file's path inside the collection.
+          description: The file's path inside the project.
         state:
           $ref: "#/components/schemas/State"
         startDate:
@@ -1370,7 +1856,7 @@ components:
                 scenarioCount:
                   $ref: "#/components/schemas/ScenarioCount"
     ExecutionDeleteEvent:
-      description: An execution was deleted.
+      description: An execution was deleted, by a request, a prune or its project's removal.
       type: object
       additionalProperties: false
       required: [eventId, eventTime, eventType, event]

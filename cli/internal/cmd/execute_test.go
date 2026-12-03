@@ -226,3 +226,28 @@ func TestExecuteProvidesTheTracedClient(t *testing.T) {
 	require.NoError(t, err)
 	assert.IsType(t, &otelhttp.Transport{}, client.Transport)
 }
+
+func TestMaskBeforeGraph(t *testing.T) {
+	cfg := config.Configuration{Repository: config.Repository{Token: "glpat-repository"}}
+	tests := []struct {
+		name    string
+		err     error
+		wantErr string
+	}{
+		{name: "no error", err: nil},
+		{name: "a secret in the error", err: errors.New("clone https://glpat-repository@host failed"), wantErr: "clone https://***@host failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := maskBeforeGraph(cfg, tt.err)
+
+			// Assert
+			if tt.wantErr == "" {
+				assert.NoError(t, got)
+				return
+			}
+			assert.EqualError(t, got, tt.wantErr)
+		})
+	}
+}

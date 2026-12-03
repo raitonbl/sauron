@@ -113,7 +113,7 @@ def requirement_page(rid: str, area: str, *numbers: int, priority: str = "unset"
 
 def adr_record(adr_id: str, elements: str = '["ctx.sauron"]', extra: str = "") -> str:
     return (
-        f'[[extra.records]]\nid = "{adr_id}"\nstatus = "accepted"\ndate = 2026-01-11\ndated_by = "commit"\n'
+        f'[[extra.records]]\nid = "{adr_id}"\nstatus = "accepted"\ndate = 2026-01-11\n'
         f'requirements = ["REQ-F-001"]\nelements = {elements}\n{extra}'
     )
 
@@ -171,7 +171,7 @@ COLLECTIONS = ("concepts", "reference", "specification")
 NAVIGATION = ", ".join(f'{{ collection = "{c}" }}' for c in COLLECTIONS)
 CONFIG = (
     f'base_url = "{SITE}"\n[extra]\ngithub = "https://github.com/raitonbl/sauron"\n'
-    '[extra.devlab.footer]\nnote = "Sauron 0.0.1"\n'
+    '[extra.devlab.footer]\nnote = "Sauron 1.0.0"\n'
     f'[extra.devlab.navigation]\nlinks = [{{ name = "Home", path = "/" }}, {NAVIGATION}]\n'
     + "".join(f'[extra.devlab.collections.{c}]\nsection = "{c}/_index.md"\n' for c in COLLECTIONS)
 )
@@ -199,7 +199,7 @@ VALID = {
     GLOSSARY: GLOSSARY_TERMS,
     "sass/site.scss": SITE_STYLES,
     "../webapp/src/styles/tokens.css": APP_TOKENS,
-    "../cli/package.json": '{\n  "name": "sauron",\n  "version": "0.0.1"\n}\n',
+    "../cli/package.json": '{\n  "name": "sauron",\n  "version": "1.0.0"\n}\n',
     "../README.md": "# Title\n\n## Some heading\n\n```\n# not a heading\n```\n\n## Some heading\n\n"
     f"The [functional requirements]({SITE}/specification/requirements/functional/#req-f-001) are on the site.\n",
     "content/_index.md": ROOT,
@@ -220,7 +220,7 @@ VALID = {
     SYSTEM_DECISIONS: adr_page("ADR-0001", top=SECTION_TOP),
     f"{CLI_WORKFLOWS}/_index.md": record("view", 'view = "c2"\ndiagram = "c1-context"', top=SECTION_TOP),
     DESIGN_DECISIONS: adr_page("ADR-0002", elements='["cmp.run.pipeline"]'),
-    f"{CLI_WORKFLOWS}/running-a-collection.md": record(
+    f"{CLI_WORKFLOWS}/running-a-project.md": record(
         "view",
         'view = "c3"\ndiagram = "c1-context"\n[[extra.elements]]\nid = "cmp.run.pipeline"\nname = "Pipeline"\n'
         'type = "Component"\nrole = "Runs"\n',
@@ -375,9 +375,11 @@ class TestRules(unittest.TestCase):
             ("an adr record without elements", SYSTEM_DECISIONS, 'elements = ["ctx.sauron"]\n', "record ADR-0001: 'elements' is required for kind adr", ""),
             ("an adr record with empty elements", SYSTEM_DECISIONS, 'elements = ["ctx.sauron"]', "record ADR-0001: 'elements' needs 1+ IDs", "elements = []"),
             ("an adr record whose requirements are not a list", SYSTEM_DECISIONS, 'requirements = ["REQ-F-001"]', "record ADR-0001: 'requirements' must be a list of IDs", 'requirements = "REQ-F-001"'),
-            ("an adr record keeps reviewed", SYSTEM_DECISIONS, 'dated_by = "commit"', "record ADR-0001: unknown key 'reviewed'", 'dated_by = "commit"\nreviewed = false'),
-            ("an adr record keeps rules", SYSTEM_DECISIONS, 'dated_by = "commit"', "record ADR-0001: 'rules' is refused: the record states the rule it sets in its own text", 'dated_by = "commit"\nrules = ["README.md"]'),
-            ("an adr record keeps empty rules", DESIGN_DECISIONS, 'dated_by = "commit"', "record ADR-0002: 'rules' is refused", 'dated_by = "commit"\nrules = []'),
+            ("an adr record keeps reviewed", SYSTEM_DECISIONS, "date = 2026-01-11", "record ADR-0001: unknown key 'reviewed'", "date = 2026-01-11\nreviewed = false"),
+            ("an adr record keeps supersedes", SYSTEM_DECISIONS, "date = 2026-01-11", "record ADR-0001: unknown key 'supersedes'", 'date = 2026-01-11\nsupersedes = []'),
+            ("an adr record keeps dated_by", SYSTEM_DECISIONS, "date = 2026-01-11", "record ADR-0001: unknown key 'dated_by'", 'date = 2026-01-11\ndated_by = "commit"'),
+            ("an adr record keeps rules", SYSTEM_DECISIONS, "date = 2026-01-11", "record ADR-0001: 'rules' is refused: the record states the rule it sets in its own text", 'date = 2026-01-11\nrules = ["README.md"]'),
+            ("an adr record keeps empty rules", DESIGN_DECISIONS, "date = 2026-01-11", "record ADR-0002: 'rules' is refused", "date = 2026-01-11\nrules = []"),
             ("records on a reference page", catalogue, 'listing = "requirements"', "unknown extra key 'records' for kind reference", 'listing = "requirements"\n[[extra.records]]\nid = "X"'),
             ("a threat without stride", THREATS, 'stride = ["T", "I"]\n', "record THR-001: 'stride' is required", ""),
             ("a bad stride letter", THREATS, '["T", "I"]', "record THR-001: 'stride' must be S, T, R, I, D or E", '["T", "X"]'),
@@ -430,8 +432,8 @@ class TestRules(unittest.TestCase):
                 self.tree.replace(VIEW, f'\npage = "{page_ref}"', "")
         with self.subTest("a page that defines elements needs them"):
             self.setUp()
-            self.tree.write(f"{CLI_WORKFLOWS}/running-a-collection.md", record("view", 'view = "c3"\ndiagram = "c1-context"'))
-            self.assertFires("R1", f"{CLI_WORKFLOWS}/running-a-collection.md", "defines its elements")
+            self.tree.write(f"{CLI_WORKFLOWS}/running-a-project.md", record("view", 'view = "c3"\ndiagram = "c1-context"'))
+            self.assertFires("R1", f"{CLI_WORKFLOWS}/running-a-project.md", "defines its elements")
         with self.subTest("a card section _index.md needs no [extra]"):
             self.setUp()
             self.assertEqual(self.run_rules(["R1"]), [])
@@ -534,7 +536,7 @@ class TestRules(unittest.TestCase):
             ("an adr defined on both pages", lambda t: t.write(SYSTEM_DECISIONS, adr_page("ADR-0001", "ADR-0002")), DESIGN_DECISIONS, "ADR-0002 is already defined"),
             ("element with a hyphen", swap(VIEW, "ctx.operator", "ctx.my-operator"), VIEW, "matches no ID scheme"),
             ("element on the wrong page", swap(VIEW, 'id = "ctx.operator"', 'id = "ctr.operator"'), VIEW, "ctr.operator must be defined in content/concepts/architecture/containers.md"),
-            ("a run component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.run.other"'), VIEW, f"cmp.run.other must be defined in content/{CLI_WORKFLOWS.removeprefix('content/')}/running-a-collection.md"),
+            ("a run component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.run.other"'), VIEW, f"cmp.run.other must be defined in content/{CLI_WORKFLOWS.removeprefix('content/')}/running-a-project.md"),
             ("a step component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.int.executor"'), VIEW, "cmp.int.executor must be defined in content/concepts/architecture/sauron-cli/executing-a-step.md"),
             ("a host component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.host.registry"'), VIEW, "cmp.host.registry must be defined in content/concepts/architecture/sauron-cli/hosting-plugins.md"),
             ("an SDK component on its workflow page", swap(VIEW, 'id = "ctx.operator"', 'id = "cmp.sdk.extension"'), VIEW, "cmp.sdk.extension must be defined in content/concepts/architecture/sauron-plugin/serving-a-plugin-call.md"),
@@ -629,8 +631,6 @@ class TestRules(unittest.TestCase):
             ("a control record's threats that is a requirement", CONTROLS, 'threats = ["THR-001"]', 'threats = ["REQ-F-001"]', "CTL-001 threats: REQ-F-001 is not a threats ID"),
             ("a threat record's elements", THREATS, 'elements = ["ctx.sauron"]', 'elements = ["ctx.nobody"]', "THR-001 elements: ctx.nobody is not defined"),
             ("ref", FEATURE, '<ref id="ADR-0001"', '<ref id="ADR-0099"', '<ref id="ADR-0099" />'),
-            ("supersedes", SYSTEM_DECISIONS, 'dated_by = "commit"', 'dated_by = "commit"\nsupersedes = ["ADR-0042"]', "ADR-0001 supersedes: ADR-0042 is not defined"),
-            ("supersedes across the two pages", DESIGN_DECISIONS, 'dated_by = "commit"', 'dated_by = "commit"\nsupersedes = ["ADR-0042"]', "ADR-0002 supersedes: ADR-0042 is not defined"),
             ("a ref to a criterion that does not exist", FEATURE, '<ref id="ADR-0001"', '<ref id="REQ-F-001.9"', '<ref id="REQ-F-001.9" />'),
             ("a ref to a test case", FEATURE, '<ref id="ADR-0001"', '<ref id="ITC-001"', '<ref id="ITC-001" />'),
             ("a criterion in a feature's requirements", FEATURE, '"NFR-PRT-001"]', '"NFR-PRT-001", "REQ-F-001.1"]', "FEAT-01 requirements: REQ-F-001.1 is a criterion, not a requirement ID"),
@@ -649,10 +649,6 @@ class TestRules(unittest.TestCase):
         with self.subTest("a ref to a criterion of another page resolves"):
             self.setUp()
             self.tree.replace(FEATURE, '<ref id="ADR-0001"', '<ref id="NFR-PRT-001.1"')
-            self.assertEqual(self.run_rules(["R3"]), [])
-        with self.subTest("an adr supersedes an adr of the other page"):
-            self.setUp()
-            self.tree.replace(DESIGN_DECISIONS, 'dated_by = "commit"', 'dated_by = "commit"\nsupersedes = ["ADR-0001"]')
             self.assertEqual(self.run_rules(["R3"]), [])
         with self.subTest("a feature may accept nothing"):
             self.setUp()
@@ -701,8 +697,8 @@ class TestRules(unittest.TestCase):
             ("status", SYSTEM_DECISIONS, 'status = "accepted"', "ADR-0001: status must be one of", 'status = "approved"'),
             ("no date", SYSTEM_DECISIONS, "date = 2026-01-11\n", "ADR-0001: date must be a date", ""),
             ("bad date", SYSTEM_DECISIONS, "date = 2026-01-11", "ADR-0001: date must be a date", 'date = "yesterday"'),
-            ("dated_by", SYSTEM_DECISIONS, 'dated_by = "commit"', 'ADR-0001: dated_by must be "commit" or "writing"', 'dated_by = "guess"'),
-            ("superseded but not named", SYSTEM_DECISIONS, 'status = "accepted"', "ADR-0001 is superseded but no ADR names it", 'status = "superseded"'),
+            ("superseded is no status", SYSTEM_DECISIONS, 'status = "accepted"', "ADR-0001: status must be one of proposed, accepted", 'status = "superseded"'),
+            ("deprecated is no status", SYSTEM_DECISIONS, 'status = "accepted"', "ADR-0001: status must be one of proposed, accepted", 'status = "deprecated"'),
             ("a heading is missing", SYSTEM_DECISIONS, "### Consequences", "ADR-0001: no text under '### Consequences'", "### Outcome"),
             ("a heading is empty", SYSTEM_DECISIONS, f"### Alternatives considered\n\n{PROSE}", "ADR-0001: no text under '### Alternatives considered'", "### Alternatives considered\n"),
             ("a heading is only in a fenced block", SYSTEM_DECISIONS, "### Decision", "ADR-0001: no text under '### Decision'", "```\n### Decision\n```\n### Other"),
@@ -733,17 +729,6 @@ class TestRules(unittest.TestCase):
             lines = self.run_rules(["R5"])
             self.assertEqual(len(lines), 4)
             self.assertTrue(all("ADR-0003: no text under" in line for line in lines), lines)
-        with self.subTest("superseded by an adr of the other page"):
-            self.setUp()
-            self.tree.replace(SYSTEM_DECISIONS, 'status = "accepted"', 'status = "superseded"')
-            self.tree.replace(DESIGN_DECISIONS, 'dated_by = "commit"', 'dated_by = "commit"\nsupersedes = ["ADR-0001"]')
-            self.assertEqual(self.run_rules(["R5"]), [])
-        with self.subTest("superseded by an adr of its own page"):
-            self.setUp()
-            self.tree.write(SYSTEM_DECISIONS, adr_page("ADR-0001", "ADR-0003"))
-            self.tree.replace(SYSTEM_DECISIONS, 'id = "ADR-0003"\nstatus = "accepted"', 'id = "ADR-0003"\nsupersedes = ["ADR-0001"]\nstatus = "accepted"')
-            self.tree.replace(SYSTEM_DECISIONS, 'id = "ADR-0001"\nstatus = "accepted"', 'id = "ADR-0001"\nstatus = "superseded"')
-            self.assertEqual(self.run_rules(["R5"]), [])
 
     @staticmethod
     def too_many_elements(tree):
@@ -773,7 +758,7 @@ class TestRules(unittest.TestCase):
             self.tree.remove("diagrams/model.puml")
             self.tree.remove("diagrams/c1-context.puml")
             self.tree.replace(VIEW, ELEMENTS, "")
-            self.tree.remove(f"{CLI_WORKFLOWS}/running-a-collection.md")
+            self.tree.remove(f"{CLI_WORKFLOWS}/running-a-project.md")
             self.assertEqual(self.run_rules(["R6"]), [])
         with self.subTest("comments are ignored"):
             self.setUp()
@@ -879,9 +864,9 @@ class TestRules(unittest.TestCase):
             ("relative link in a reference definition", lambda t: t.replace(story, "- one point", "- one point [x][n]\n\n[n]: ../../cli/notes.md"), story, "relative link ../../cli/notes.md"),
             ("relative link in a reference definition in angle brackets", lambda t: t.replace(story, "- one point", "- one point [x][n]\n\n[n]: <../../AGENTS.md>"), story, "relative link ../../AGENTS.md"),
             ("relative link in an HTML anchor", lambda t: t.replace(story, "- one point", '- one point <a href="../../../cli/notes.md">x</a>'), story, "relative link ../../../cli/notes.md"),
-            ("the footer note names another version", lambda t: t.replace("../cli/package.json", '"0.0.1"', '"0.1.0"'), "config.toml", "footer note 'Sauron 0.0.1' is not 'Sauron 0.1.0'"),
-            ("the footer note names another product", lambda t: t.replace("config.toml", 'note = "Sauron 0.0.1"', 'note = "Other 0.0.1"'), "config.toml", "footer note 'Other 0.0.1' is not 'Sauron 0.0.1'"),
-            ("the footer note has no version", lambda t: t.replace("config.toml", 'note = "Sauron 0.0.1"', 'note = "Sauron"'), "config.toml", "footer note 'Sauron' is not 'Sauron 0.0.1'"),
+            ("the footer note names another version", lambda t: t.replace("../cli/package.json", '"1.0.0"', '"0.1.0"'), "config.toml", "footer note 'Sauron 1.0.0' is not 'Sauron 0.1.0'"),
+            ("the footer note names another product", lambda t: t.replace("config.toml", 'note = "Sauron 1.0.0"', 'note = "Other 1.0.0"'), "config.toml", "footer note 'Other 1.0.0' is not 'Sauron 1.0.0'"),
+            ("the footer note has no version", lambda t: t.replace("config.toml", 'note = "Sauron 1.0.0"', 'note = "Sauron"'), "config.toml", "footer note 'Sauron' is not 'Sauron 1.0.0'"),
         ]
         for name, mutate, file, fragment in cases:
             with self.subTest(name):
@@ -923,6 +908,26 @@ class TestRules(unittest.TestCase):
             self.setUp()
             self.tree.replace(tokens, "--surface: #17140f;", "--surface: #17140f;\n  --surface-9: #000;")
             self.assertEqual(self.run_rules(["R19"]), [])
+
+    def test_r20(self):
+        self.tree.write("adr/0001-x.md", "# ADR-0001\n")
+        self.assertFires("R20", SYSTEM_DECISIONS, "ADR-0001 is also adr/0001-x.md")
+        with self.subTest("a number only the unpublished home holds passes"):
+            self.setUp()
+            self.tree.write("adr/0099-x.md", "# ADR-0099\n")
+            self.assertEqual(self.run_rules(["R20"]), [])
+
+    def test_r21(self):
+        self.tree.write("adr/0099-x.md", "# ADR-0099\n\nRelated: ADR-0100, [ADR-0001](#adr-0001)\n")
+        self.assertFires("R21", "adr/0099-x.md", "ADR-0099 cites ADR-0100:")
+        with self.subTest("a published record citing a higher number"):
+            self.setUp()
+            self.tree.replace(SYSTEM_DECISIONS, RECORD_LEAD, RECORD_LEAD + " See ADR-0042.")
+            self.assertFires("R21", SYSTEM_DECISIONS, "cites ADR-0042")
+        with self.subTest("citing only lower numbers passes"):
+            self.setUp()
+            self.tree.write("adr/0099-x.md", "# ADR-0099\n\nRelated: ADR-0001\n")
+            self.assertEqual(self.run_rules(["R21"]), [])
 
     def test_r11(self):
         story = "content/concepts/overview.md"
@@ -1630,14 +1635,14 @@ class TestCommand(unittest.TestCase):
 
     def test_only_rejects_an_unknown_rule(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
-            self.main("--only", "R20")
+            self.main("--only", "R22")
         self.assertEqual(raised.exception.code, 2)
 
     def test_only_accepts_the_last_rules(self):
-        self.assertEqual(self.main("--only", "R12,R13,R14,R15,R16,R17,R18,R19"), (0, ""))
+        self.assertEqual(self.main("--only", "R12,R13,R14,R15,R16,R17,R18,R19,R20,R21"), (0, ""))
 
-    def test_there_are_nineteen_rules(self):
-        self.assertEqual(list(check.RULES), [f"R{i}" for i in range(1, 20)])
+    def test_there_are_twenty_one_rules(self):
+        self.assertEqual(list(check.RULES), [f"R{i}" for i in range(1, 22)])
 
     def test_only_r4_needs_complete(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:

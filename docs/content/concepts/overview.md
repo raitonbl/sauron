@@ -42,15 +42,15 @@ The scenario names a project and a branch; [Units of test](@/concepts/units-of-t
 
 ## One run, start to report
 
-You run `sauron run <path> [<report-dir>]`. The path is a feature file, or a collection: a directory of them. Sauron parses every feature file before anything runs.
+You run `sauron run <path> [<report-dir>]`. The path is a feature file, or a project: a directory of them. Sauron parses every feature file before anything runs.
 
 It carries out the steps in order: it opens a merge request from `develop` into `main`, waits for the workflow the engine starts on it, waits until the jobs match the table, checks a log, starts the job that waits for a person, and waits for that job and the workflow to succeed. After a step fails, the steps behind it are skipped.
 
 When the scenario ends, passed or failed, Sauron cleans up: by default it closes the merge request it opened, and it cancels unfinished workflow runs.
 
-The report directory holds the result. Its `overview.yaml` gives the run's verdict, `passed` or `failed`, and each scenario has a folder of its own: run as part of its collection, this one's is `smoke/merge_request/Deploy-waits-for-a-manual-trigger/`.
+The report directory holds the result. Its `overview.yaml` gives the run's verdict, `passed` or `failed`, and each scenario has a folder of its own: run as part of its project, this one's is `smoke/merge_request/Deploy-waits-for-a-manual-trigger/`.
 
 ## What's next
 
 - [Where each audience starts](@/getting-started/_index.md#who-it-is-for): the pages each of the seven audiences starts with.
-- {{ <ref id="ADR-0011" /> }}: why a script reads the report directory.
+- {{ <ref id="ADR-0010" /> }}: why a script reads the report directory.

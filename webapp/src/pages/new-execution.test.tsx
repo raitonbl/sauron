@@ -1,64 +1,98 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { golden, listed } from "../../tests/live";
 import { type ApiClient, ApiError } from "../api/client";
 import { arr } from "../api/decode";
 import {
   decodeApiErrorBody,
-  decodeCollection,
-  decodeCollectionParameter,
   decodeExecution,
+  decodeFetchResult,
   decodeInfo,
+  decodeProject,
+  decodeProjectParameter,
   decodeValidation,
 } from "../api/decoders";
-import type { CollectionParameter, Execution, ExecutionCreate, Info } from "../api/types";
+import type { ExecutionCreate, Info, Validation } from "../api/types";
 import { NewExecutionPage } from "./new-execution";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
-
-const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
-
 const info: Info = decodeInfo(await golden("info.json"));
+const project = decodeProject(await golden("project.json"));
 const executions = arr(decodeExecution)(await golden("execution-list.json"));
 const created = decodeExecution(await golden("execution.json"));
-const invalidRequest = decodeApiErrorBody(await golden("error/INVALID_REQUEST.json"));
-const listed = <T,>(items: T[]) => ({ items, totalCount: items.length, resultCount: items.length });
+const fetched = decodeFetchResult(await golden("project-fetch.json"));
+const parameters = arr(decodeProjectParameter)(await golden("project-parameter-list.json"));
+// The golden OK result lists a deselected file's problems as notices; this one has none.
+const okValidation: Validation = {
+  state: "OK",
+  feature: decodeValidation(await golden("validation-ok.json")).feature?.map(
+    ({ problem: _, ...f }) => f,
+  ),
+};
+const COMMIT = fetched.commit ?? "";
 
-// smoke is missing on validation, deploy is invalid, billing is valid; the name "taken" is refused.
-function fakeClient(overrides: Partial<ApiClient> = {}): ApiClient {
-  return {
-    listExecutions: async () => listed(executions),
-    listCollections: async () =>
-      listed(arr(decodeCollection)(await golden("collection-list.json"))),
-    validate: async (collection: string) => {
-      if (collection === "smoke") {
-        throw new ApiError(404, decodeApiErrorBody(await golden("error/PATH_NOT_FOUND.json")));
-      }
-      return decodeValidation(
-        await golden(collection === "deploy" ? "validation-invalid.json" : "validation-ok.json"),
-      );
+// Two scenarios in one file and a second file with a problem, so a choice can be partial and a
+// problem can be deselected.
+const scoped: Validation = {
+  state: "INVALID",
+  feature: [
+    {
+      path: "release.feature",
+      numberOfScenarios: 2,
+      selected: true,
+      scenario: [
+        { name: "Bump", line: 3 },
+        { name: "Tag", line: 8 },
+      ],
     },
-    listCollectionParameters: async () =>
-      listed(arr(decodeCollectionParameter)(await golden("collection-parameter-list.json"))),
-    readCollectionFile: async () => Bun.file(join(GOLDEN, "collection-file.txt")).text(),
+    {
+      path: "approvals.feature",
+      numberOfScenarios: 1,
+      selected: true,
+      scenario: [{ name: "Approve", line: 3 }],
+      problem: [{ type: "UNDEFINED-STEP", line: 14, reason: "no sentence matches" }],
+    },
+  ],
+};
+
+interface Fake {
+  client: ApiClient;
+  created: ExecutionCreate[];
+  calls: string[];
+}
+
+function fakeClient(overrides: Partial<ApiClient> = {}, validation: Validation = scoped): Fake {
+  const made: ExecutionCreate[] = [];
+  const calls: string[] = [];
+  const client = {
+    getProject: async () => project,
+    listExecutions: async () => listed(executions),
+    fetchProject: async () => {
+      calls.push("fetch");
+      return fetched;
+    },
+    validate: async (body: unknown) => {
+      calls.push(`validate ${JSON.stringify(body)}`);
+      return validation;
+    },
+    listProjectParameters: async (_name: string, query: unknown) => {
+      calls.push(`parameters ${JSON.stringify(query)}`);
+      return listed(parameters);
+    },
+    readProjectFile: async () =>
+      Bun.file(`${import.meta.dir}/../../tests/empty.txt`)
+        .text()
+        .catch(() => ""),
     createExecution: async (body: ExecutionCreate) => {
-      if (body.name === "taken") {
-        throw new ApiError(400, decodeApiErrorBody(await golden("error/INVALID_REQUEST.json")));
-      }
+      made.push(body);
       return created;
     },
     ...overrides,
   } as unknown as ApiClient;
+  return { client, created: made, calls };
 }
 
-// Content inside a modal <dialog> is hidden to role queries in happy-dom.
-const hidden = { hidden: true } as const;
-
-const button = (name: string): HTMLButtonElement => screen.getByRole("button", { name, ...hidden });
-const textbox = (name: string): HTMLInputElement =>
-  screen.getByRole("textbox", { name, ...hidden });
-const combobox = (name: string): HTMLSelectElement =>
-  screen.getByRole("combobox", { name, ...hidden });
+const button = (name: string): HTMLButtonElement =>
+  screen.getByRole("button", { name, hidden: true });
 
 function currentStep(): string {
   return document.querySelector('.wizard-steps [aria-current="step"]')?.textContent ?? "";
@@ -74,342 +108,354 @@ async function click(name: string): Promise<void> {
   );
 }
 
-async function renderPage(client: ApiClient = fakeClient()): Promise<void> {
+async function renderPage(client: ApiClient): Promise<void> {
   await act(async () => {
-    render(<NewExecutionPage client={client} info={info} />);
+    render(<NewExecutionPage client={client} info={info} name="ci" />);
   });
+  await screen.findByLabelText("Search");
 }
-
-async function chooseCollection(name: string): Promise<void> {
-  fireEvent.click(await screen.findByRole("radio", { name: new RegExp(`^${name}`) }));
-}
-
-async function toParameters(collection = "billing"): Promise<void> {
-  await chooseCollection(collection);
-  await click("Next");
-  await click("Next");
-}
-
-const leaveDialogOpen = (): boolean => document.querySelector("dialog")?.open === true;
 
 beforeEach(() => {
-  window.history.replaceState(null, "", "/new");
+  window.history.replaceState(null, "", "/project/ci/run");
 });
 
 afterEach(cleanup);
 
 describe("TestNewExecutionPage", () => {
-  test.each<[string, Execution[], string]>([
-    ["the name follows the collection", executions, "billing"],
-    [
-      "a name a listed execution has gets a suffix",
-      executions.map((e, i) => (i === 0 ? { ...e, name: "billing" } : e)),
-      "billing 2",
-    ],
-  ])("%s", async (_, items, name) => {
+  test.each<[string]>([["opening fetches the project and validates it at the commit that gave"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const fake = fakeClient({}, okValidation);
+
+      // Act
+      await renderPage(fake.client);
+
+      // Assert
+      expect(fake.calls).toEqual(["fetch", `validate {"project":"ci","commit":"${COMMIT}"}`]);
+      expect(currentStep()).toBe("1Scope");
+      expect(document.body.textContent).toContain(`at ${COMMIT.slice(0, 7)}`);
+      expect(screen.getByLabelText<HTMLInputElement>(/^Name/).value).toBe("ci");
+    },
+  );
+
+  test.each<[string]>([["a name a kept execution has gets a suffix"]])("%s", async () => {
     // Arrange
-    await renderPage(fakeClient({ listExecutions: async () => listed(items) }));
+    const taken = executions.map((e, i) => (i === 0 ? { ...e, name: "ci" } : e));
+    const fake = fakeClient({ listExecutions: async () => listed(taken) });
+
     // Act
-    await chooseCollection("billing");
+    await renderPage(fake.client);
+
     // Assert
-    expect(textbox("Name").value).toBe(name);
-    expect(currentStep()).toBe("1Collection");
-  });
-
-  test.each<[string]>([["PATH_NOT_FOUND: the reason under the collections, still on Collection"]])(
-    "%s",
-    async () => {
-      // Arrange
-      await renderPage();
-      await chooseCollection("smoke");
-      // Act
-      await click("Next");
-      // Assert
-      expect(currentStep()).toBe("1Collection (has problems)");
-      expect(document.activeElement).toBe(
-        screen.getByRole("radio", { name: /^billing/ }) as HTMLElement,
-      );
-      expect(document.querySelector(".wizard-collections .field-errors")?.textContent).toBe(
-        "the path does not exist",
-      );
-    },
-  );
-
-  test.each<[string]>([["INVALID: Next waits for the fix; Check again re-validates in place"]])(
-    "%s",
-    async () => {
-      // Arrange
-      const answers = ["validation-invalid.json", "validation-invalid.json", "validation-ok.json"];
-      const validate = jest.fn(async () => decodeValidation(await golden(answers.shift() ?? "")));
-      await renderPage(fakeClient({ validate }));
-      await chooseCollection("deploy");
-      await click("Next");
-      const blocked = button("Next").disabled;
-      const reason = document.getElementById(button("Next").getAttribute("aria-describedby") ?? "");
-      // Act
-      await click("Check again");
-      await click("Check again");
-      // Assert
-      expect(blocked).toBe(true);
-      expect(reason?.textContent).toBe("Fix the problems to continue");
-      expect(validate).toHaveBeenCalledTimes(3);
-      expect(currentStep()).toBe("2Files");
-      expect(button("Next").disabled).toBe(false);
-      expect(screen.getAllByRole("status")[0]?.textContent).toContain("OK");
-    },
-  );
-
-  test.each<[string]>([["Parameters: each needs a value, or its default, before Confirm"]])(
-    "%s",
-    async () => {
-      // Arrange
-      await renderPage();
-      await toParameters();
-      // Act
-      await click("Next");
-      // Assert
-      expect(currentStep()).toBe("3Parameters (has problems)");
-      expect(combobox("environment").value).toBe("dev");
-      expect(combobox("environment").getAttribute("aria-invalid")).toBeNull();
-      expect(document.activeElement).toBe(textbox("replicas"));
-      expect(textbox("replicas").getAttribute("aria-invalid")).toBe("true");
-    },
-  );
-
-  test.each<[string, string, string]>([
-    ["a value below the minimum", "0", "less than 1"],
-    ["a value above the maximum", "6", "greater than 5"],
-  ])("Parameters: %s shows the server's words on blur", async (_, value, want) => {
-    // Arrange
-    await renderPage();
-    await toParameters();
-    fireEvent.change(textbox("replicas"), { target: { value } });
-    // Act
-    fireEvent.blur(textbox("replicas"));
-    // Assert
-    expect(textbox("replicas").getAttribute("aria-invalid")).toBe("true");
-    expect(textbox("replicas").closest(".field")?.querySelector(".field-errors")?.textContent).toBe(
-      want,
+    await waitFor(() =>
+      expect(screen.getByLabelText<HTMLInputElement>(/^Name/).value).toBe("ci 2"),
     );
   });
 
-  test.each<[string]>([["the whole way: summary, Start, then the live page"]])("%s", async () => {
+  test.each<[string]>([
+    ["a file with problems that is selected stops Next; deselecting it lets the run go"],
+  ])("%s", async () => {
     // Arrange
-    const createExecution = jest.fn(async (_body: ExecutionCreate) => created);
-    await renderPage(fakeClient({ createExecution }));
-    await chooseCollection("billing");
-    fireEvent.change(textbox("Tags"), { target: { value: "Release" } });
-    fireEvent.keyDown(textbox("Tags"), { key: "Enter" });
-    fireEvent.change(textbox("Description (optional)"), { target: { value: "Before the tag" } });
-    await click("Next");
-    await click("Next");
-    fireEvent.change(textbox("replicas"), { target: { value: "3" } });
-    fireEvent.change(combobox("environment"), { target: { value: "staging" } });
-    await click("Next");
-    const summary = [...document.querySelectorAll(".wizard-facts > div")].map((d) => d.textContent);
+    const fake = fakeClient();
+    await renderPage(fake.client);
+
     // Act
+    await click("Next");
+
+    // Assert
+    expect(currentStep()).toBe("1Scope (has problems)");
+    expect(document.querySelector(".field-errors")?.textContent).toBe(
+      "Fix the problems or deselect their files",
+    );
+    fireEvent.click(screen.getByLabelText("Every scenario of approvals.feature"));
+    await click("Next");
+    expect(currentStep()).toBe("2Parameters");
+    expect(fake.calls.at(-1)).toBe(
+      `parameters {"commit":"${COMMIT}","scenario":["release.feature"]}`,
+    );
+  });
+
+  test.each<[string]>([["a scenario deselected: the entry names the scenario"]])("%s", async () => {
+    // Arrange
+    const fake = fakeClient(
+      {},
+      { ...scoped, state: "OK", feature: [scoped.feature?.[0] as never] },
+    );
+    await renderPage(fake.client);
+    fireEvent.click(screen.getByRole("button", { name: /^release.feature/ }));
+    fireEvent.click(screen.getByLabelText("Bump"));
+
+    // Act
+    await click("Next");
+
+    // Assert
+    expect(fake.calls.at(-1)).toBe(
+      `parameters {"commit":"${COMMIT}","scenario":["release.feature:Tag"]}`,
+    );
+  });
+
+  test.each<[string]>([["nothing selected: the scope says so and Next stays"]])("%s", async () => {
+    // Arrange
+    const fake = fakeClient({}, okValidation);
+    await renderPage(fake.client);
+
+    // Act
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await click("Next");
+
+    // Assert
+    expect(document.querySelector(".field-errors")?.textContent).toBe(
+      "Select at least one scenario",
+    );
+    expect(currentStep()).toBe("1Scope (has problems)");
+    expect(document.body.textContent).toContain("Nothing selected");
+  });
+
+  test.each<[string]>([["Fetch again fetches and validates once more, keeping the choice"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const fake = fakeClient();
+      await renderPage(fake.client);
+      fireEvent.click(screen.getByLabelText("Every scenario of approvals.feature"));
+
+      // Act
+      await click("Fetch again");
+
+      // Assert
+      expect(fake.calls.filter((c) => c === "fetch")).toHaveLength(2);
+      expect(fake.calls.at(-1)).toBe(
+        `validate {"project":"ci","commit":"${COMMIT}","scenario":["release.feature"]}`,
+      );
+      expect(
+        screen.getByLabelText<HTMLInputElement>("Every scenario of approvals.feature").checked,
+      ).toBe(false);
+    },
+  );
+
+  test.each<[string]>([["Check again validates at the same commit without fetching"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const fake = fakeClient();
+      await renderPage(fake.client);
+
+      // Act
+      await click("Check again");
+
+      // Assert
+      expect(fake.calls.filter((c) => c === "fetch")).toHaveLength(1);
+      expect(fake.calls).toHaveLength(3);
+    },
+  );
+
+  test.each<[string]>([
+    ["the whole run: name, scan, parameters, confirm, start with the commit and the selection"],
+  ])("%s", async () => {
+    // Arrange
+    const fake = fakeClient({}, okValidation);
+    await renderPage(fake.client);
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Release check" } });
+
+    // Act
+    await click("Next");
+    expect(currentStep()).toBe("2Parameters");
+    fireEvent.change(screen.getByLabelText(/^replicas/), { target: { value: "3" } });
+    await click("Next");
+    expect(currentStep()).toBe("3Confirm");
+    expect(document.body.textContent).toContain("Scope");
     await act(async () => {
       button("Start").click();
     });
+
     // Assert
     await waitFor(() => expect(window.location.pathname).toBe(`/execution/${created.id}`));
-    expect(summary).toEqual([
-      "Namebilling",
-      "DescriptionBefore the tag",
-      "Tagsrelease",
-      "Collectionbilling",
-      "Files5 files, 27 scenarios OK",
-      "Parametersenvironment = stagingreplicas = 3",
-      "Maximum concurrency1 of 10 allowed",
-    ]);
-    expect(createExecution).toHaveBeenCalledWith({
-      name: "billing",
-      collection: "billing",
-      parameters: { environment: "staging", replicas: "3" },
-      tags: ["release"],
-      description: "Before the tag",
-      maximumConcurrency: 1,
-    });
-    expect(leaveDialogOpen()).toBe(false);
-  });
-
-  test.each<[string]>([["refused: each field on its step, the earliest shown"]])("%s", async () => {
-    // Arrange
-    await renderPage();
-    await chooseCollection("billing");
-    fireEvent.change(textbox("Name"), { target: { value: "taken" } });
-    await toParameters();
-    fireEvent.change(textbox("replicas"), { target: { value: "3" } });
-    fireEvent.change(combobox("environment"), { target: { value: "staging" } });
-    await click("Next");
-    // Act
-    await click("Start");
-    // Assert
-    expect(currentStep()).toBe("1Collection (has problems)");
-    expect(textbox("Name").getAttribute("aria-invalid")).toBe("true");
-    expect(document.activeElement).toBe(textbox("Name"));
-    const flagged = [...document.querySelectorAll(".wizard-steps [data-error]")].map(
-      (li) => li.textContent,
-    );
-    expect(flagged).toEqual([
-      "1Collection (has problems)",
-      "Files (has problems)",
-      "Parameters (has problems)",
+    expect(fake.created).toEqual([
+      {
+        name: "Release check",
+        project: "ci",
+        commit: COMMIT,
+        parameters: { environment: "dev", replicas: "3" },
+        maximumConcurrency: 1,
+      },
     ]);
   });
-});
 
-describe("TestNewExecutionFocus", () => {
-  test.each<[string, string]>([
-    ["Next with nothing given: focus on the first field in error", "Name"],
-  ])("%s", async (_, field) => {
-    // Arrange
-    await renderPage();
-    button("Next").focus();
-    // Act
-    await click("Next");
-    // Assert
-    expect(document.activeElement).toBe(textbox(field));
-  });
-
-  test.each<[string, string[], string]>([
-    ["Next to Files focuses its heading", ["Next"], "Files: "],
-    ["Back to Collection focuses its heading", ["Next", "Back"], "Collection: "],
-  ])("%s", async (_, clicks, heading) => {
-    // Arrange
-    await renderPage();
-    await chooseCollection("billing");
-    // Act
-    for (const name of clicks) {
-      await click(name);
-    }
-    // Assert
-    expect(document.activeElement?.tagName).toBe("H2");
-    expect(document.activeElement?.textContent).toStartWith(heading);
-  });
-});
-
-describe("TestNewExecutionRescan", () => {
-  const refused = new ApiError(400, {
-    ...invalidRequest,
-    detail: [{ field: "parameters.region", code: "INVALID_REQUEST", reason: "needs a value" }],
-  });
-  const region: CollectionParameter = {
-    name: "region",
-    numberOfScenarios: 1,
-    schema: { type: "string" },
-  };
-
-  test.each<[string, boolean, boolean, string]>([
-    ["the rescan lists the name: its input shows the error", true, true, ""],
-    ["the rescan still misses it: the step says so", false, false, "needs a value"],
-  ])("%s", async (_, lists, input, alert) => {
-    // Arrange
-    const first = arr(decodeCollectionParameter)(await golden("collection-parameter-list.json"));
-    const answers = [first, lists ? [...first, region] : first];
-    const listCollectionParameters = jest.fn(async () => listed(answers.shift() ?? []));
-    await renderPage(
-      fakeClient({
-        listCollectionParameters,
-        createExecution: async () => Promise.reject(refused),
-      }),
-    );
-    await toParameters();
-    fireEvent.change(textbox("replicas"), { target: { value: "3" } });
-    fireEvent.change(combobox("environment"), { target: { value: "staging" } });
-    await click("Next");
-    // Act
-    await click("Start");
-    // Assert
-    expect(listCollectionParameters).toHaveBeenCalledTimes(2);
-    expect(currentStep()).toBe("3Parameters (has problems)");
-    const field = screen.queryByRole("textbox", { name: "region", ...hidden });
-    expect(field?.getAttribute("aria-invalid") === "true").toBe(input);
-    expect(document.querySelector(".wizard-body [role=alert]")?.textContent ?? "").toBe(alert);
-  });
-});
-
-describe("TestNewExecutionLeave", () => {
-  test.each<[string]>([["Leave while Start is pending: the late answer is ignored"]])(
+  test.each<[string]>([["a commit that changed: back to the scope, told to fetch again"]])(
     "%s",
     async () => {
       // Arrange
-      let answer: (e: Execution) => void = () => {};
-      const createExecution = () => new Promise<Execution>((resolve) => (answer = resolve));
-      await renderPage(fakeClient({ createExecution }));
-      await toParameters();
-      fireEvent.change(textbox("replicas"), { target: { value: "3" } });
-      fireEvent.change(combobox("environment"), { target: { value: "staging" } });
+      const changed = new ApiError(
+        409,
+        decodeApiErrorBody(await golden("error/COMMIT_CHANGED.json")),
+      );
+      const fake = fakeClient(
+        {
+          createExecution: async () => {
+            throw changed;
+          },
+        },
+        okValidation,
+      );
+      await renderPage(fake.client);
       await click("Next");
+      fireEvent.change(screen.getByLabelText(/^replicas/), { target: { value: "3" } });
+      await click("Next");
+
+      // Act
       await act(async () => {
         button("Start").click();
       });
-      await act(async () => {
-        button("Cancel").click();
-      });
-      await act(async () => {
-        button("Leave").click();
-      });
-      // Act
-      await act(async () => {
-        answer(created);
-      });
+
       // Assert
-      expect(window.location.pathname).toBe("/");
+      await waitFor(() => expect(currentStep()).toBe("1Scope"));
+      expect(screen.getByRole("alert").textContent).toContain("Fetch again");
     },
   );
 
-  test.each<[string, boolean, string, boolean, string]>([
-    ["nothing chosen: Cancel goes home at once", false, "Cancel", false, "/"],
-    ["a choice made: Cancel asks first", true, "Cancel", true, "/new"],
-    ["a choice made: the breadcrumb asks first", true, "Home", true, "/new"],
-  ])("%s", async (_, choose, control, asks, path) => {
+  test.each<[string]>([["a name an execution has: the refusal sits under the name"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const refused = new ApiError(400, {
+        code: "INVALID_REQUEST",
+        reason: "the execution cannot be created",
+        detail: [
+          { field: "name", code: "EXECUTION_NAME_TAKEN", reason: "used by a kept execution" },
+        ],
+      });
+      const fake = fakeClient(
+        {
+          createExecution: async () => {
+            throw refused;
+          },
+        },
+        okValidation,
+      );
+      await renderPage(fake.client);
+      await click("Next");
+      fireEvent.change(screen.getByLabelText(/^replicas/), { target: { value: "3" } });
+      await click("Next");
+
+      // Act
+      await act(async () => {
+        button("Start").click();
+      });
+
+      // Assert
+      await waitFor(() => expect(currentStep()).toBe("1Scope (has problems)"));
+      expect(document.body.textContent).toContain("used by a kept execution");
+    },
+  );
+
+  test.each<[string]>([["the project fails to open: the reason and nothing to run"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const failure = new ApiError(400, decodeApiErrorBody(await golden("error/GIT_FAILED.json")));
+      const fake = fakeClient({
+        fetchProject: async () => {
+          throw failure;
+        },
+      });
+
+      // Act
+      await act(async () => {
+        render(<NewExecutionPage client={fake.client} info={info} name="ci" />);
+      });
+
+      // Assert
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("git failed"));
+      expect(button("Next").disabled).toBe(true);
+      expect(button("Try again")).toBeDefined();
+    },
+  );
+
+  test.each<[string]>([["Try again opens the project once more"]])("%s", async () => {
     // Arrange
-    await renderPage();
-    if (choose) {
-      await chooseCollection("billing");
-    }
-    // Act
+    const failure = new ApiError(400, decodeApiErrorBody(await golden("error/GIT_FAILED.json")));
+    let attempts = 0;
+    const fake = fakeClient(
+      {
+        fetchProject: async () => {
+          attempts++;
+          if (attempts === 1) {
+            throw failure;
+          }
+          return fetched;
+        },
+      },
+      okValidation,
+    );
     await act(async () => {
-      (control === "Home" ? screen.getByRole("link", { name: "Home" }) : button(control)).click();
+      render(<NewExecutionPage client={fake.client} info={info} name="ci" />);
     });
+    await screen.findByRole("button", { name: "Try again" });
+
+    // Act
+    await click("Try again");
+
     // Assert
-    expect(leaveDialogOpen()).toBe(asks);
-    expect(window.location.pathname).toBe(path);
+    expect(await screen.findByLabelText("Search")).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  test.each<[string, string, string]>([
-    ["Stay keeps the choices", "Stay", "/new"],
-    ["Leave goes where the click was going", "Leave", "/"],
-  ])("%s", async (_, answer, path) => {
+  test.each<[string]>([["an unknown project: the reason"]])("%s", async () => {
     // Arrange
-    await renderPage();
-    await chooseCollection("billing");
-    await act(async () => {
-      button("Cancel").click();
+    const missing = new ApiError(404, decodeApiErrorBody(await golden("error/NOT_FOUND.json")));
+    const fake = fakeClient({
+      getProject: async () => {
+        throw missing;
+      },
     });
+
     // Act
     await act(async () => {
-      button(answer).click();
+      render(<NewExecutionPage client={fake.client} info={info} name="nope" />);
     });
+
     // Assert
-    expect(leaveDialogOpen()).toBe(false);
-    expect(window.location.pathname).toBe(path);
+    expect((await screen.findByRole("status")).textContent).toContain("no execution has this id");
   });
 
-  test.each<[string, boolean]>([
-    ["nothing chosen: a reload is not held", false],
-    ["a choice made: a reload asks the browser's question", true],
-  ])("%s", async (_, choose) => {
-    // Arrange
-    await renderPage();
-    if (choose) {
-      await chooseCollection("billing");
-    }
-    const unload = new Event("beforeunload", { cancelable: true });
-    // Act
-    window.dispatchEvent(unload);
-    // Assert
-    expect(unload.defaultPrevented).toBe(choose);
-  });
+  test.each<[string]>([["Cancel returns to the project; a choice made asks first when leaving"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const fake = fakeClient({}, okValidation);
+      await renderPage(fake.client);
+      fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Mine" } });
+
+      // Act
+      act(() => button("Cancel").click());
+
+      // Assert
+      expect(document.querySelector("dialog")?.open).toBe(true);
+      expect(window.location.pathname).toBe("/project/ci/run");
+      act(() => button("Leave").click());
+      expect(window.location.pathname).toBe("/project/ci");
+    },
+  );
+
+  test.each<[string]>([["a project that has no commit: no Git line, no Fetch again"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const local = { ...project, kind: "local" as const };
+      const fake = fakeClient(
+        { getProject: async () => local, fetchProject: async () => ({}) },
+        okValidation,
+      );
+
+      // Act
+      await renderPage(fake.client);
+
+      // Assert
+      expect(screen.queryByRole("button", { name: "Fetch again" })).toBeNull();
+      expect(fake.calls.at(-1)).toBe('validate {"project":"ci"}');
+    },
+  );
 });
+
+void jest;

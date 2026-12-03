@@ -62,46 +62,112 @@ describe("TestFixtureResponse", () => {
       name: "execution list: the fixture, its count and an event id",
       request: () => new Request(`${API}/execution`),
       status: 200,
-      headers: { "X-Total-Count": "6", "X-Result-Count": "6", "X-Event-Id": FIXTURE_EVENT_ID },
+      headers: { "X-Total-Count": "7", "X-Result-Count": "7", "X-Event-Id": FIXTURE_EVENT_ID },
       body: async (r) => expect(await r.json()).toEqual(await read("execution-list.json")),
     },
     {
-      name: "collection list: the fixture, counted",
-      request: () => new Request(`${API}/collection`),
+      name: "project list: the fixture, counted, with an event id",
+      request: () => new Request(`${API}/project`),
       status: 200,
-      headers: { "X-Total-Count": "3", "X-Result-Count": "3" },
-      body: async (r) => expect(await r.json()).toEqual(await read("collection-list.json")),
+      headers: { "X-Total-Count": "2", "X-Result-Count": "2", "X-Event-Id": FIXTURE_EVENT_ID },
+      body: async (r) => expect(await r.json()).toEqual(await read("project-list.json")),
     },
     {
-      name: "collection parameters: the fixture, counted",
-      request: () => new Request(`${API}/collection/billing/parameter`),
+      name: "project: the fixture",
+      request: () => new Request(`${API}/project/ci`),
+      status: 200,
+      body: async (r) => expect(await r.json()).toEqual(await read("project.json")),
+    },
+    {
+      name: "add a project: 201 with a Location",
+      request: () =>
+        new Request(`${API}/project`, { method: "POST", body: JSON.stringify({ name: "ci" }) }),
+      status: 201,
+      headers: { Location: "/api/v1/project/ci" },
+      body: async (r) => expect(await r.json()).toEqual(await read("project.json")),
+    },
+    {
+      name: "add a project named taken: 409",
+      request: () =>
+        new Request(`${API}/project`, { method: "POST", body: JSON.stringify({ name: "taken" }) }),
+      status: 409,
+      body: async (r) =>
+        expect(await r.json()).toEqual(await read("error/PROJECT_NAME_TAKEN.json")),
+    },
+    {
+      name: "update a project: the fixture",
+      request: () =>
+        new Request(`${API}/project/ci`, { method: "PATCH", body: JSON.stringify({ ref: "v2" }) }),
+      status: 200,
+      body: async (r) => expect(await r.json()).toEqual(await read("project.json")),
+    },
+    {
+      name: "remove a project: 204",
+      request: () => new Request(`${API}/project/ci`, { method: "DELETE" }),
+      status: 204,
+    },
+    {
+      name: "fetch a project: the commit",
+      request: () => new Request(`${API}/project/ci/fetch`, { method: "POST" }),
+      status: 200,
+      body: async (r) => expect(await r.json()).toEqual(await read("project-fetch.json")),
+    },
+    {
+      name: "project parameters: the fixture, counted",
+      request: () => new Request(`${API}/project/ci/parameter`),
       status: 200,
       headers: { "X-Total-Count": "2", "X-Result-Count": "2" },
-      body: async (r) =>
-        expect(await r.json()).toEqual(await read("collection-parameter-list.json")),
+      body: async (r) => expect(await r.json()).toEqual(await read("project-parameter-list.json")),
     },
     {
-      name: "collection file: the text fixture",
-      request: () => new Request(`${API}/collection/billing/file?path=deploy.feature`),
+      name: "project types: the fixture, counted",
+      request: () => new Request(`${API}/project/ci/type`),
+      status: 200,
+      headers: { "X-Total-Count": "2", "X-Result-Count": "2" },
+      body: async (r) => expect(await r.json()).toEqual(await read("project-type-list.json")),
+    },
+    {
+      name: "project file: the text fixture",
+      request: () => new Request(`${API}/project/ci/file?path=deploy.feature`),
       status: 200,
       headers: { "Content-Type": "text/plain; charset=utf-8" },
       body: async (r) =>
-        expect(await r.text()).toBe(await Bun.file(join(GOLDEN_DIR, "collection-file.txt")).text()),
+        expect(await r.text()).toBe(await Bun.file(join(GOLDEN_DIR, "project-file.txt")).text()),
     },
     {
-      name: "collection file: the parameters file is read too",
-      request: () => new Request(`${API}/collection/billing/file?path=parameters.yaml`),
+      name: "project file: the index and the values are read too",
+      request: () => new Request(`${API}/project/ci/file?path=values.yaml`),
       status: 200,
     },
     {
-      name: "collection file: a path that is no feature file is refused",
-      request: () => new Request(`${API}/collection/billing/file?path=notes.txt`),
+      name: "project file: a path that is no file of a run is refused",
+      request: () => new Request(`${API}/project/ci/file?path=notes.txt`),
       status: 400,
     },
     {
-      name: "collection file: a large one is too large",
-      request: () => new Request(`${API}/collection/billing/file?path=large.feature`),
+      name: "project file: a large one is too large",
+      request: () => new Request(`${API}/project/ci/file?path=large.feature`),
       status: 413,
+    },
+    {
+      name: "repository tree: the fixture",
+      request: () =>
+        new Request(`${API}/repository/tree`, {
+          method: "POST",
+          body: JSON.stringify({ uri: "https://git.example/acme/ci.git", ref: "main" }),
+        }),
+      status: 200,
+      body: async (r) => expect(await r.json()).toEqual(await read("repository-tree.json")),
+    },
+    {
+      name: "repository tree of a repository named missing: GIT_FAILED",
+      request: () =>
+        new Request(`${API}/repository/tree`, {
+          method: "POST",
+          body: JSON.stringify({ uri: "https://git.example/missing.git" }),
+        }),
+      status: 400,
+      body: async (r) => expect(await r.json()).toEqual(await read("error/GIT_FAILED.json")),
     },
     {
       name: "scenario list by state: only that state, counted",
@@ -137,31 +203,31 @@ describe("TestFixtureResponse", () => {
       body: async (r) => expect(await r.json()).toEqual(await read("scenario.json")),
     },
     {
-      name: "validation of a collection named invalid: INVALID",
+      name: "validation of a project named invalid: INVALID",
       request: () =>
         new Request(`${API}/validation`, {
           method: "POST",
-          body: JSON.stringify({ collection: "invalid" }),
+          body: JSON.stringify({ project: "invalid" }),
         }),
       status: 200,
       body: async (r) => expect(((await r.json()) as { state: string }).state).toBe("INVALID"),
     },
     {
-      name: "validation of a collection named missing: PATH_NOT_FOUND",
+      name: "validation of a project named missing: PATH_NOT_FOUND",
       request: () =>
         new Request(`${API}/validation`, {
           method: "POST",
-          body: JSON.stringify({ collection: "missing" }),
+          body: JSON.stringify({ project: "missing" }),
         }),
       status: 400,
       body: async (r) => expect(await r.json()).toEqual(await read("error/PATH_NOT_FOUND.json")),
     },
     {
-      name: "validation of any other collection: VALID",
+      name: "validation of any other project: VALID",
       request: () =>
         new Request(`${API}/validation`, {
           method: "POST",
-          body: JSON.stringify({ collection: "x" }),
+          body: JSON.stringify({ project: "x" }),
         }),
       status: 200,
       body: async (r) => expect(await r.json()).toEqual(await read("validation-ok.json")),
@@ -171,7 +237,7 @@ describe("TestFixtureResponse", () => {
       request: () =>
         new Request(`${API}/execution`, {
           method: "POST",
-          body: JSON.stringify({ name: "taken", collection: "x", reportDirectory: "/r" }),
+          body: JSON.stringify({ name: "taken", project: "x" }),
         }),
       status: 400,
       body: async (r) => expect(((await r.json()) as { detail: unknown[] }).detail).toHaveLength(3),
@@ -181,7 +247,7 @@ describe("TestFixtureResponse", () => {
       request: () =>
         new Request(`${API}/execution`, {
           method: "POST",
-          body: JSON.stringify({ name: "Release check", collection: "x", reportDirectory: "/r" }),
+          body: JSON.stringify({ name: "Release check", project: "x" }),
         }),
       status: 201,
       headers: { Location: `/api/v1/execution/${EXECUTION_ID}` },

@@ -1,6 +1,6 @@
 # Integration test constitution
 
-The rules of the `integration-test` module, by the pillars of the root [CONSTITUTION](../CONSTITUTION.md), which they add to and, within `integration-test`, win over. What it checks and how is in [README.md](README.md).
+The rules of the `integration-test` module, by the pillars of the root [CONSTITUTION](../CONSTITUTION.md). What it checks and how is in [README.md](README.md).
 
 ## V. Architecture and dependency management
 
@@ -17,7 +17,7 @@ The rules of the `integration-test` module, by the pillars of the root [CONSTITU
 ### Mandatory
 
 - **Black box only.** A test runs the built `sauron` binary and checks what a user sees: its output and exit status (review).
-- **A fixture is a collection or a single feature file,** each in the place the `testdata/` layout gives its kind (review).
+- **A fixture is a project or a single feature file,** each in the place the `testdata/` layout gives its kind (review).
 
 ### Verification
 

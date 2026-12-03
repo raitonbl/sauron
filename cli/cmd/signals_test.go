@@ -17,8 +17,8 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/cmd"
-	"github.com/raitonbl/sauron/cli/internal/integration/builtin/process"
-	"github.com/raitonbl/sauron/cli/internal/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/builtin/process"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/service"
 )
 
 func TestEscalatingSignals(t *testing.T) {
@@ -82,7 +82,7 @@ func TestEscalatingSignals(t *testing.T) {
 
 func TestEscalatingSignalsListens(t *testing.T) {
 	// Arrange
-	ctx, drain := escalatingSignals(t.Context(), (*cmd.ProcessState)(nil).Activity, func() {}, syscall.SIGTERM)
+	ctx, drain := escalatingSignals(t.Context(), new(cmd.ProcessState).Activity, func() {}, syscall.SIGTERM)
 
 	// Act
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))

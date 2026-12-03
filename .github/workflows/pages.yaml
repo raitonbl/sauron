@@ -1,0 +1,28 @@
+# Publishes the GitHub Pages artifact docs.yaml uploaded to this run. Only main is published, even
+# when docs.yaml is dispatched from another branch with deploy ticked.
+name: pages
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref_name == 'main'
+    runs-on: [Linux, X64]
+    timeout-minutes: 10
+    container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

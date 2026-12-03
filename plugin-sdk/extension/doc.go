@@ -7,7 +7,7 @@
 // propagates traces. What Sauron and the plugin agree on, the handshake, the generated
 // gRPC code and the host's half of the codec, is in package protocol. Sauron's side, the
 // factory that starts a plugin binary and the client, is internal to Sauron
-// (internal/integration/plugin).
+// (internal/execution/integration/plugin).
 //
 // An external extension is configured the way Terraform configures a provider:
 //

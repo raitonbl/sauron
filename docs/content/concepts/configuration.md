@@ -9,7 +9,7 @@ audience = ["operator"]
 +++
 
 
-The configuration says where and how your scenarios run, so that no scenario holds an address, a credential or a timeout ({{ <ref id="ADR-0003" /> }}). You write it once for your repository, your engines and your plugins.
+The configuration says where and how your scenarios run, so that no scenario holds an address, a credential or a timeout ({{ <ref id="ADR-0002" /> }}). You write it once for your repository, your engines and your plugins.
 
 ## Sources and precedence {#sources-and-precedence}
 
@@ -20,7 +20,7 @@ The configuration says where and how your scenarios run, so that no scenario hol
 
 ## Types of values {#types-of-values}
 
-A value in the file must have the YAML/JSON type its key declares; nothing is converted ({{ <ref id="ADR-0021" /> }}).
+A value in the file must have the YAML/JSON type its key declares; nothing is converted ({{ <ref id="ADR-0003" /> }}).
 
 - Refused: a scalar for a list (`enum: dev`), text for a number or a boolean (`max_entries: "2"`, `enabled: "false"`), a number or a boolean for text (`url: 7`, `pattern: true`), a fraction for an integer (`max_entries: 2.5`), a mapping for a list, a list for a mapping (`types: [a]`), a duration written as a number (`scenario_timeout: 20`), and a key with no value (`token:`), except inside a plugin's `settings`, where such a key is dropped without a word and reads as absent. A plugin's `settings` follow its schema instead (see [`plugins`](@/reference/configuration.md#plugins)): text is parsed to the declared type there, from every source.
 - The error is the decoder's, naming the key path and the expected type: `config: invalid: <file>: decode: … 'types[x].pattern' expected type 'string', got unconvertible type 'int'`, `'archive.max_entries' 2.5 is not an integer`.
@@ -38,10 +38,7 @@ Loading checks only the structure (the header, the types of values, the kinds, `
 
 ## Which engine runs {#which-engine-runs}
 
-The scenarios of a command run on one engine.
-- Any engine may say `default: true` (false when absent); at most one may.
-- The engine is the one `--engine <name>` names (it must be configured), else the one marked `default: true`, else the only engine configured.
-- With none of these, `run` and `validate` fail (`config: invalid: engine: argo, gitlab-ci are configured and none is default: pass --engine or mark one default: true`, for two engines), and `show vocabulary` and `export vocabulary` fail with `vocabulary: the vocabulary depends on the engine; set --engine`.
+The scenarios of a command run on one engine, chosen by `--engine`, else by the engine marked `default: true`, else the only one configured: see [engines](@/reference/configuration.md#engines).
 
 ## Parameters {#parameters}
 
@@ -51,7 +48,7 @@ A run's own values, which scenarios read as `{{ .Parameters.<name> }}`.
 
 - Given with the repeatable `--parameter name=value`, or `SAURON_PARAMETER_<NAME>` (the name arrives in lower case); the flag wins.
 - A name is letters, digits and underscores. They are never in the configuration file: a `parameters` key, under `spec` or from `--set`, is rejected.
-- A collection's [parameters file](@/reference/configuration.md#parameters-file) gives each one a type, a default and a description; without one, a parameter is a string with no default. A run of the collection applies the defaults and checks every value before any scenario starts.
+- A project's [index](@/reference/configuration.md#parameters) gives each one a type, a default and a description, and its [values file](@/reference/configuration.md#values-file) gives non-secret values; without an index, a parameter is a string with no default. A run of the project takes the value given, else the values file's, else the default, and checks every value before any scenario starts.
 
 ## What's next
 

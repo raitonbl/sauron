@@ -1,8 +1,8 @@
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Commands
 metadata:
   cli:
-    version: 0.0.1-SNAPSHOT
+    version: 1.0.0-SNAPSHOT
     hash: abc
 spec:
   commands:
@@ -205,8 +205,8 @@ spec:
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
       inheritedFlags: []
     - path: sauron run
-      synopsis: sauron run <path> [<report-dir>] [flags]
-      short: Run the scenarios of a feature file (.feature) or of the feature files of a collection (a folder), and write their report to <report-dir>, or to a new temporary folder without one
+      synopsis: sauron run [--type local|git] <path|uri> [<report-dir>] [flags]
+      short: Run the scenarios of a feature file (.feature), of the feature files of a project (a folder) or of a Git repository, and write their report to <report-dir>, or to a new temporary folder without one
       flags:
         - name: concurrency
           type: int
@@ -220,10 +220,16 @@ spec:
           usage: name of the configured engine the scenarios run on, over the one marked default
         - name: name
           type: string
-          usage: the execution's name, which a commit message may hold; the last element of <path>'s absolute path without it
+          usage: the execution's name, which a commit message may hold; the last element of <path>'s absolute path without it (of the sub-path or the URI with --type git)
         - name: parameter
           type: stringArray
           usage: test parameter name=value, repeatable, read as {{ .Parameters.name }}; over SAURON_PARAMETER_<NAME>
+        - name: path
+          type: string
+          usage: 'with --type git: the folder of the repository that holds the feature files, ''/'' separated'
+        - name: ref
+          type: string
+          usage: 'with --type git: the branch, tag or commit to run; the added project''s ref when one is reused, else main'
         - name: refresh
           type: duration
           default: 1m0s
@@ -237,9 +243,16 @@ spec:
         - name: repository-url
           type: string
           usage: repository URL, over the configuration
+        - name: scenario
+          type: stringArray
+          usage: a <file>.feature, or <file>.feature:<name> for the scenarios of that name, repeatable; every scenario runs without it
         - name: set
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: type
+          type: string
+          default: local
+          usage: 'what <path|uri> is: local (a folder or a .feature file) or git (a repository URI)'
       inheritedFlags: []
     - path: sauron show
       synopsis: sauron show [flags]
@@ -269,7 +282,7 @@ spec:
       inheritedFlags: []
     - path: sauron validate
       synopsis: sauron validate <path> [flags]
-      short: Check a feature file (.feature) or the feature files of a collection (a folder) without running them
+      short: Check a feature file (.feature) or the feature files of a project (a folder) without running them
       flags:
         - name: config
           type: string

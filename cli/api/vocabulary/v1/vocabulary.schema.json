@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raitonbl.github.io/sauron/api/vocabulary/v1/vocabulary.schema.json",
+  "title": "Vocabulary",
+  "description": "The sentences, placeholder types and dynamic values usable with a configured repository, engine and plugins, as sauron show vocabulary and sauron export vocabulary print them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {"const": "sauron.raitonbl.github.io/v1"},
+    "kind": {"const": "Vocabulary"},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cli", "repository", "engine"],
+      "properties": {
+        "cli": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "hash"],
+          "properties": {
+            "version": {"type": "string"},
+            "hash": {"type": "string"}
+          }
+        },
+        "repository": {"type": "string", "description": "The repository's kind."},
+        "engine": {"type": "string", "description": "The name of the engine the scenarios run on."}
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["types", "dynamicValues", "sentences"],
+      "properties": {
+        "types": {"type": "array", "items": {"$ref": "#/$defs/type"}},
+        "dynamicValues": {"type": "array", "items": {"$ref": "#/$defs/dynamicValue"}},
+        "sentences": {"type": "array", "items": {"$ref": "#/$defs/sentence"}}
+      }
+    }
+  },
+  "$defs": {
+    "type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "schema", "examples", "builtin"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "description": {"type": "string"},
+        "schema": {"type": "object", "description": "A JSON Schema of the type's value."},
+        "examples": {"type": "array", "items": {"type": "string"}, "description": "Values as a step writes them."},
+        "builtin": {"type": "boolean", "description": "False for a custom type the configuration defines."}
+      }
+    },
+    "dynamicValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "description"],
+      "properties": {
+        "path": {"type": "string", "pattern": "^(\\.[^.]+)+$"},
+        "description": {"type": "string"}
+      }
+    },
+    "sentence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["keyword", "text", "description", "example", "source", "parameters"],
+      "properties": {
+        "keyword": {"enum": ["Given", "When", "Then"]},
+        "text": {"type": "string", "minLength": 1},
+        "description": {"type": "string"},
+        "example": {"type": "string"},
+        "source": {"type": "string", "minLength": 1, "description": "core, or the name of the plugin that declares the sentence."},
+        "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
+        "block": {"$ref": "#/$defs/block"}
+      }
+    },
+    "parameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "description": "The placeholder as written between its braces."},
+        "type": {"type": "string", "minLength": 1, "description": "Its type: a name in spec.types, or enum:<choices> for the enum type."}
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {"enum": ["table", "docstring"]},
+        "columns": {"type": "array", "items": {"$ref": "#/$defs/column"}}
+      }
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "required", "type"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "required": {"type": "boolean"},
+        "type": {"type": "string", "minLength": 1, "description": "The type of its cells: a name in spec.types, or enum:<choices> for the enum type."}
+      }
+    }
+  }
+}

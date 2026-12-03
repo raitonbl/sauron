@@ -1,20 +1,29 @@
 import { type JSX, useId, useState } from "react";
+import type { ApiClient } from "../api/client";
 import type { Execution } from "../api/types";
 import { Icon } from "../components/icon";
 import { Modal } from "../components/modal";
-import { StateBadge } from "../components/state-badge";
-import { reportStatus } from "../lib/execution";
+import { useResource } from "../hooks/use-resource";
+import { projectLocation } from "../lib/project";
 
 interface ReportDialogProps {
+  client: ApiClient;
+  // A finished execution: the report is written while it runs and kept with it.
   execution: Execution;
   onClose: () => void;
 }
 
-export function ReportDialog({ execution, onClose }: ReportDialogProps): JSX.Element {
+export function ReportDialog({ client, execution, onClose }: ReportDialogProps): JSX.Element {
   const id = useId();
   const [copied, setCopied] = useState("");
+  const project = useResource(`project:${execution.project}`, () =>
+    client.getProject(execution.project),
+  );
+  // Until the project answers, or if it is gone, the execution's own record of where it came from.
+  const location =
+    project.status === "ready" ? projectLocation(project.value, execution.commit) : execution.path;
   const fields = [
-    { label: "Collection", value: execution.path },
+    { label: "Project", value: location },
     { label: "Report", value: execution.reportDirectory },
   ];
   const copy = (label: string, value: string): void => {
@@ -55,8 +64,11 @@ export function ReportDialog({ execution, onClose }: ReportDialogProps): JSX.Ele
         {copied}
       </p>
       <p role="status" className="report-status">
-        <StateBadge state={execution.state} />
-        {reportStatus(execution.state)}
+        <span className="badge badge-complete">
+          <span aria-hidden="true" className="badge-dot" />
+          READY
+        </span>
+        Written while the execution ran. It is kept until the execution is removed.
       </p>
       <div className="stop-actions">
         <button type="button" className="button" onClick={onClose}>

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -14,9 +15,9 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
-	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/internal/web"
+	"github.com/raitonbl/sauron/cli/internal/console/web"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
 	"github.com/raitonbl/sauron/cli/pkg/browser"
 )
 
@@ -55,21 +56,23 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 	flags.bindRepository(c.Flags(), build)
 	flags.bindEngine(c.Flags())
 	c.AddCommand(
-		newRunCmd(build, o), newValidateCmd(build), newShowCmd(build), newExportCmd(build), newVersionCmd(build),
+		newRunCmd(build, o), newValidateCmd(build, o), newShowCmd(build), newExportCmd(build), newVersionCmd(build),
 	)
 	return c
 }
 
 // The parameters read from the environment are cleared: an execution takes its own from its create
-// request only. The work directory is made, so the web app starts with somewhere to list collections from.
+// request only. Home's projects and executions folders are made, so the web app starts with somewhere to list from.
 func serverConfig(build config.BuildInfo, f configFlags) (config.Configuration, error) {
 	cfg, err := f.load(build, config.Credentials, config.EngineSelected, runtime.CommitMessageRenders)
 	if err != nil {
 		return config.Configuration{}, err
 	}
 	cfg.Parameters = nil
-	if err := os.MkdirAll(cfg.Web.WorkDirectory, 0o750); err != nil {
-		return config.Configuration{}, fmt.Errorf("web.work_directory: the work directory cannot be made: %w", err)
+	for _, dir := range []string{"projects", "executions"} {
+		if err := os.MkdirAll(filepath.Join(cfg.Home, dir), 0o750); err != nil {
+			return config.Configuration{}, fmt.Errorf("home: %s cannot be made: %w", dir, err)
+		}
 	}
 	return cfg, nil
 }

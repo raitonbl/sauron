@@ -1,56 +1,54 @@
 import { type JSX, useState } from "react";
 import type { ApiClient } from "../api/client";
-import type { Execution } from "../api/types";
+import { smallestEventId } from "../api/stream";
 import { ConnectionBanner } from "../components/connection-banner";
-import { ErrorNotice } from "../components/error-notice";
+import { FilterInput } from "../components/filter-input";
 import { Icon } from "../components/icon";
 import { Link } from "../components/link";
 import { Logo } from "../components/logo";
 import { useLive } from "../hooks/use-live";
 import { useNow } from "../hooks/use-now";
-import { homeHeading } from "../lib/execution";
-import { isFinished } from "../state/execution";
-import { applyHomeEvent, type HomeState, homeState, withTag } from "../state/home";
+import { filterProjects, homeHeading } from "../lib/project";
+import { applyHome, type HomeView, homeState, projectCard, runningNow } from "../state/home";
 import { ExecutionCard } from "./execution-card";
-import { ReportDialog } from "./report-dialog";
+import { ProjectCard } from "./project-card";
 import { StopDialog } from "./stop-dialog";
 
 interface HomeProps {
   client: ApiClient;
-  // The tag the address filters by.
+  // The tag the address filters the projects by.
   tag?: string;
 }
 
 export function Home({ client, tag }: HomeProps): JSX.Element {
-  const live = useLive<HomeState>("home", {
+  const live = useLive<HomeView>("home", {
     url: "/api/v1/event",
     load: async () => {
-      const listed = await client.listExecutions();
-      return { state: homeState(listed.items), eventId: listed.eventId };
+      const [projects, executions] = await Promise.all([
+        client.listProjects(),
+        client.listExecutions(),
+      ]);
+      return {
+        state: { projects: projects.items, executions: homeState(executions.items) },
+        eventId: smallestEventId(projects.eventId, executions.eventId),
+      };
     },
-    apply: applyHomeEvent,
+    apply: applyHome,
   });
-  const executions: readonly Execution[] = "state" in live ? live.state : [];
-  const now = useNow(live.status === "live" && executions.some((e) => !isFinished(e.state)));
+  const view = "state" in live ? live.state : undefined;
+  const running = view === undefined ? [] : runningNow(view.executions);
+  const now = useNow(live.status === "live" && running.length > 0);
+  const [query, setQuery] = useState("");
   const [stopId, setStopId] = useState<string>();
-  const [removeError, setRemoveError] = useState<unknown>();
   // Derived from the live list, so the dialog shows the current counts and leaves with the row.
-  const stopping = executions.find((e) => e.id === stopId);
-  const [reportId, setReportId] = useState<string>();
-  const reporting = executions.find((e) => e.id === reportId);
+  const stopping = running.find((e) => e.id === stopId);
 
-  // The row leaves on ExecutionDeleteEvent, not here.
-  const remove = (id: string): void => {
-    setRemoveError(undefined);
-    client.deleteExecution(id).catch(setRemoveError);
-  };
-
-  const heading = homeHeading(executions);
-  const shown = withTag(executions, tag);
+  const projects = view === undefined ? [] : filterProjects(view.projects, query, tag);
+  const heading = homeHeading(view?.projects.length ?? 0, running.length);
   return (
     <div className="home">
       <ConnectionBanner live={live} />
-      {"state" in live && (
+      {view !== undefined && (
         <>
           <section className="home-hero">
             <Logo
@@ -62,15 +60,36 @@ export function Home({ client, tag }: HomeProps): JSX.Element {
               <h1 className="page-title">{heading.title}</h1>
               <p className="home-lead">{heading.line}</p>
             </div>
-            <Link to={{ page: "new" }} className="button button-primary">
+            <Link to={{ page: "add-project" }} className="button button-primary">
               <Icon name="plus" />
-              New
+              Add project
             </Link>
           </section>
-          <section className="home-executions" aria-labelledby="home-executions-title">
-            <h2 id="home-executions-title" className="home-section-title">
-              Executions
+          {running.length > 0 && (
+            <section className="home-executions" aria-labelledby="home-running-title">
+              <h2 id="home-running-title" className="home-section-title">
+                Running now
+              </h2>
+              <div className="execution-grid">
+                {running.map((e) => (
+                  <ExecutionCard
+                    key={e.id}
+                    execution={e}
+                    now={now}
+                    showProject
+                    onStop={() => setStopId(e.id)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+          <section className="home-executions" aria-labelledby="home-projects-title">
+            <h2 id="home-projects-title" className="home-section-title">
+              Projects
             </h2>
+            <p className="muted">
+              Every project in Sauron's home is listed. Git projects are added here.
+            </p>
             {tag !== undefined && (
               <p className="home-filter">
                 <Link to={{ page: "home" }} className="chip home-filter-chip">
@@ -80,27 +99,27 @@ export function Home({ client, tag }: HomeProps): JSX.Element {
                 </Link>
               </p>
             )}
-            {removeError !== undefined && <ErrorNotice error={removeError} />}
-            {shown.length === 0 && tag !== undefined && (
-              <p className="muted">No execution has the tag {tag}.</p>
+            <FilterInput
+              label="Filter projects"
+              value={query}
+              onChange={setQuery}
+              placeholder="name or description"
+            />
+            {projects.length === 0 && view.projects.length > 0 && (
+              <p className="muted">No project matches.</p>
             )}
             <div className="execution-grid">
-              {shown.map((e) => (
-                <ExecutionCard
-                  key={e.id}
-                  execution={e}
+              {projects.map((p) => (
+                <ProjectCard
+                  key={p.name}
+                  project={p}
+                  card={projectCard(p.name, view.executions)}
                   now={now}
-                  onStop={() => setStopId(e.id)}
-                  onRemove={() => remove(e.id)}
-                  onReport={() => setReportId(e.id)}
                 />
               ))}
             </div>
           </section>
         </>
-      )}
-      {reporting !== undefined && (
-        <ReportDialog execution={reporting} onClose={() => setReportId(undefined)} />
       )}
       {stopping !== undefined && (
         <StopDialog

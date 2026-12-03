@@ -2,20 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { ApiError } from "../api/client";
 import { arr } from "../api/decode";
-import { decodeApiErrorBody, decodeCollectionParameter, decodeValidation } from "../api/decoders";
-import type { ApiErrorBody, Validation } from "../api/types";
+import { decodeApiErrorBody, decodeProjectParameter, decodeValidation } from "../api/decoders";
+import type { Validation } from "../api/types";
+import { selectEverything } from "./files";
 import {
   errorsUnder,
-  featureText,
-  filesSummary,
-  filterCollections,
-  filterFeatures,
-  firstFile,
   freeName,
   holdsChoices,
   initialWizard,
-  problemLines,
-  problemLinesOf,
   stepsWithErrors,
   toExecutionCreate,
   unlistedParameterErrors,
@@ -23,24 +17,44 @@ import {
   type WizardState,
   type WizardStep,
   wizardReducer,
-  workDirectoryOf,
 } from "./wizard";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 
 const ok: Validation = decodeValidation(await golden("validation-ok.json"));
-const invalid: Validation = decodeValidation(await golden("validation-invalid.json"));
-const scanned = arr(decodeCollectionParameter)(await golden("collection-parameter-list.json"));
+// Only a feature file has a problem, so it can be deselected; the golden one's index has one too.
+const invalid: Validation = {
+  state: "INVALID",
+  feature: [
+    {
+      path: "approvals.feature",
+      numberOfScenarios: 4,
+      selected: true,
+      problem: [{ type: "UNDEFINED-STEP", line: 14, reason: "no sentence matches" }],
+    },
+    { path: "tags.feature", numberOfScenarios: 6, selected: true },
+  ],
+};
+const scanned = arr(decodeProjectParameter)(await golden("project-parameter-list.json"));
 const invalidRequest = decodeApiErrorBody(await golden("error/INVALID_REQUEST.json"));
 const shuttingDown = decodeApiErrorBody(await golden("error/SHUTTING_DOWN.json"));
-const pathNotFound = decodeApiErrorBody(await golden("error/PATH_NOT_FOUND.json"));
 
-const nameTaken: ApiErrorBody = {
-  code: "EXECUTION_NAME_TAKEN",
-  reason: "the execution cannot be created",
-  detail: [{ field: "name", code: "EXECUTION_NAME_TAKEN", reason: "used by a live execution" }],
+// Two scenarios in one file, so a choice can be partial.
+const named: Validation = {
+  state: "OK",
+  feature: [
+    {
+      path: "release.feature",
+      numberOfScenarios: 2,
+      selected: true,
+      scenario: [
+        { name: "Bump", line: 3 },
+        { name: "Tag", line: 8 },
+      ],
+    },
+  ],
 };
 
 const refused = (...detail: [string, string][]): ApiError =>
@@ -50,20 +64,23 @@ const refused = (...detail: [string, string][]): ApiError =>
     detail: detail.map(([field, reason]) => ({ field, code: "INVALID_REQUEST", reason })),
   });
 
-function filled(overrides: Partial<WizardState> = {}): WizardState {
-  return {
-    ...initialWizard(),
-    name: "Release check",
-    nameEdited: true,
-    collection: "features",
-    ...overrides,
-  };
+const commitChanged = new ApiError(409, {
+  code: "COMMIT_CHANGED",
+  reason: "the project is no longer at that commit",
+});
+
+function opened(overrides: Partial<WizardState> = {}): WizardState {
+  const state = wizardReducer(initialWizard("features"), {
+    type: "opened",
+    commit: "4f2a",
+    validation: ok,
+  });
+  return { ...state, ...overrides };
 }
 
 const atConfirm = (): WizardState =>
-  filled({
+  opened({
     step: "confirm",
-    validation: ok,
     scanned,
     parameters: { environment: "staging", replicas: "3" },
     busy: true,
@@ -75,447 +92,260 @@ function run(state: WizardState, actions: WizardAction[]): WizardState {
 
 describe("TestWizardReducer", () => {
   test.each<[string, WizardState, WizardAction[], Partial<WizardState>]>([
-    // The name follows the collection until it is edited.
     [
-      "choosing a collection names the execution after it",
-      initialWizard(),
-      [{ type: "collection", value: "billing" }],
-      { collection: "billing", name: "billing", nameEdited: false },
+      "the name starts as the project's and follows the taken names",
+      initialWizard("features"),
+      [{ type: "taken", names: ["features", "features 2"] }],
+      { name: "features 3" },
     ],
     [
-      "a taken name gets the first free suffix",
-      initialWizard(),
+      "an edited name stays when the taken names arrive",
+      initialWizard("features"),
       [
-        { type: "taken", names: ["billing", "billing 2"] },
-        { type: "collection", value: "billing" },
-      ],
-      { name: "billing 3" },
-    ],
-    [
-      "the list arriving later still renames",
-      initialWizard(),
-      [
-        { type: "collection", value: "billing" },
-        { type: "taken", names: ["billing"] },
-      ],
-      { name: "billing 2" },
-    ],
-    [
-      "an edited name stays when the collection changes",
-      initialWizard(),
-      [
-        { type: "collection", value: "billing" },
         { type: "name", value: "Mine" },
-        { type: "collection", value: "deploy" },
+        { type: "taken", names: ["features"] },
       ],
-      { name: "Mine", nameEdited: true, collection: "deploy" },
+      { name: "Mine", nameEdited: true },
     ],
     [
-      "another collection drops the old validation and scan",
-      filled({ validation: ok, scanned }),
-      [{ type: "collection", value: "deploy" }],
-      { validation: undefined, scanned: undefined },
+      "opening selects every file and keeps the commit",
+      initialWizard("features"),
+      [{ type: "opened", commit: "4f2a", validation: ok }],
+      { commit: "4f2a", validation: ok, busy: false },
     ],
     [
-      "another collection drops the old parameters, their changes and errors",
-      filled({
-        scanned,
-        parameters: { replicas: "9" },
-        changedParameters: ["replicas"],
-        fieldErrors: { parameters: ["x"], "parameters.replicas": ["x"], name: ["y"] },
-      }),
-      [{ type: "collection", value: "deploy" }],
-      { parameters: {}, changedParameters: [], fieldErrors: { name: ["y"] } },
+      "opening again keeps a partial choice that still holds",
+      opened({ validation: named, selection: { "release.feature": ["Bump"] } }),
+      [{ type: "opened", commit: "9be0", validation: named }],
+      { commit: "9be0", selection: { "release.feature": ["Bump"] } },
     ],
     [
-      "the same collection keeps its parameters",
-      filled({ scanned, parameters: { replicas: "9" }, changedParameters: ["replicas"] }),
-      [{ type: "collection", value: "features" }],
-      { parameters: { replicas: "9" }, changedParameters: ["replicas"] },
+      "opening at another commit forgets the scanned parameters",
+      opened({ scanned }),
+      [{ type: "opened", commit: "9be0", validation: ok }],
+      { scanned: undefined },
     ],
     [
-      "busy: the collection cannot change",
-      filled({ busy: true }),
-      [{ type: "collection", value: "deploy" }],
-      { collection: "features" },
-    ],
-    // Tags.
-    [
-      "a tag is trimmed and lowered",
-      filled(),
-      [{ type: "tag-draft", value: " Release " }, { type: "tag-add" }],
-      { tags: ["release"], tagDraft: "", fieldErrors: {} },
+      "opening at the same commit keeps them",
+      opened({ scanned }),
+      [{ type: "opened", commit: "4f2a", validation: ok }],
+      { scanned },
     ],
     [
-      "an empty tag is no tag",
-      filled(),
-      [{ type: "tag-draft", value: "  " }, { type: "tag-add" }],
-      { tags: [], fieldErrors: {} },
-    ],
-    [
-      "a tag out of a-z, 0-9 and - is refused, the draft kept",
-      filled(),
-      [{ type: "tag-draft", value: "no space" }, { type: "tag-add" }],
-      {
-        tags: [],
-        tagDraft: "no space",
-        fieldErrors: { tags: ["A tag is 1 to 32 of a-z, 0-9 and -"] },
-      },
-    ],
-    [
-      "a tag over 32 characters is refused",
-      filled(),
-      [{ type: "tag-draft", value: "a".repeat(33) }, { type: "tag-add" }],
-      { tags: [], fieldErrors: { tags: ["A tag is 1 to 32 of a-z, 0-9 and -"] } },
-    ],
-    [
-      "a duplicate is refused",
-      filled({ tags: ["cli"] }),
-      [{ type: "tag-draft", value: "CLI" }, { type: "tag-add" }],
-      { tags: ["cli"], fieldErrors: { tags: ["The tag cli is already there"] } },
-    ],
-    [
-      "a sixth tag is refused",
-      filled({ tags: ["a", "b", "c", "d", "e"] }),
-      [{ type: "tag-draft", value: "f" }, { type: "tag-add" }],
-      { tags: ["a", "b", "c", "d", "e"], fieldErrors: { tags: ["At most 5 tags"] } },
-    ],
-    [
-      "removing a tag clears the tags' errors",
-      filled({ tags: ["a", "b"], fieldErrors: { "tags.1": ["bad"], name: ["taken"] } }),
-      [{ type: "tag-remove", tag: "a" }],
-      { tags: ["b"], fieldErrors: { name: ["taken"] } },
-    ],
-    // The collection step.
-    [
-      "next on collection asks for the validation",
-      filled({ formError: "old" }),
-      [{ type: "next" }],
-      { step: "collection", busy: true, formError: undefined },
-    ],
-    [
-      "next on collection with a blank name, no collection and a long description: flagged",
-      initialWizard(),
+      "selecting none, then a scenario",
+      opened({ validation: named }),
       [
-        { type: "name", value: " " },
-        { type: "description", value: "x".repeat(281) },
+        { type: "select-all", on: false },
+        { type: "select-scenario", path: "release.feature", name: "Tag" },
+      ],
+      { selection: { "release.feature": ["Tag"] } },
+    ],
+    [
+      "a file toggled twice is whole again",
+      opened({ validation: named, selection: { "release.feature": true } }),
+      [
+        { type: "select-file", path: "release.feature" },
+        { type: "select-file", path: "release.feature" },
+      ],
+      { selection: { "release.feature": true } },
+    ],
+    [
+      "a choice clears the scenario error",
+      opened({ fieldErrors: { scenario: ["Select at least one scenario"], name: ["x"] } }),
+      [{ type: "select-all", on: true }],
+      { fieldErrors: { name: ["x"] } },
+    ],
+    [
+      "next with nothing selected refuses",
+      opened(),
+      [{ type: "select-all", on: false }, { type: "next" }],
+      { step: "scope", busy: false, fieldErrors: { scenario: ["Select at least one scenario"] } },
+    ],
+    [
+      "next with a selected file that has problems refuses",
+      opened({ validation: invalid }),
+      [{ type: "opened", commit: "4f2a", validation: invalid }, { type: "next" }],
+      { busy: false, fieldErrors: { scenario: ["Fix the problems or deselect their files"] } },
+    ],
+    [
+      "next with the problem file deselected goes to the scan",
+      opened({ validation: invalid }),
+      [
+        { type: "opened", commit: "4f2a", validation: invalid },
+        { type: "select-file", path: "approvals.feature" },
         { type: "next" },
       ],
-      {
-        step: "collection",
-        busy: false,
-        fieldErrors: {
-          name: ["is required"],
-          collection: ["Choose a collection"],
-          description: ["At most 280 characters"],
-        },
-      },
-    ],
-    [
-      "next on collection adds the typed tag first",
-      filled({ tagDraft: "Release" }),
-      [{ type: "next" }],
-      { tags: ["release"], tagDraft: "", busy: true },
-    ],
-    [
-      "next on collection with a refused typed tag: flagged, nothing asked",
-      filled({ tagDraft: "no space" }),
-      [{ type: "next" }],
-      {
-        tags: [],
-        busy: false,
-        fieldErrors: { tags: ["A tag is 1 to 32 of a-z, 0-9 and -"] },
-      },
-    ],
-    [
-      "a description of 280 characters passes",
-      filled({ description: "é".repeat(280) }),
-      [{ type: "next" }],
       { busy: true, fieldErrors: {} },
     ],
     [
-      "validated moves to files and answers the collection's errors",
-      filled({ busy: true, fieldErrors: { collection: ["1 file has problems"], name: ["taken"] } }),
-      [{ type: "validated", validation: invalid }],
-      { step: "files", busy: false, validation: invalid, fieldErrors: { name: ["taken"] } },
-    ],
-    [
-      "validate rejected with PATH_NOT_FOUND: reason under collection",
-      filled({ busy: true }),
-      [{ type: "rejected", error: new ApiError(404, pathNotFound) }],
-      { step: "collection", busy: false, fieldErrors: { collection: ["the path does not exist"] } },
-    ],
-    // The files step.
-    [
-      "INVALID on files: next is a no-op",
-      filled({ step: "files", validation: invalid }),
+      "next with no name refuses",
+      opened({ name: " " }),
       [{ type: "next" }],
-      { step: "files", busy: false },
+      { busy: false, fieldErrors: { name: ["is required"] } },
     ],
     [
-      "check again re-validates in place",
-      filled({ step: "files", validation: invalid }),
-      [{ type: "check" }, { type: "validated", validation: ok }],
-      { step: "files", busy: false, validation: ok },
+      "next before the project is fetched refuses",
+      initialWizard("features"),
+      [{ type: "next" }],
+      { busy: false, fieldErrors: { scenario: ["The project is not fetched yet"] } },
     ],
     [
-      "OK on files: next scans the parameters, then moves on",
-      filled({ step: "files", validation: ok }),
-      [{ type: "next" }, { type: "scanned", parameters: scanned }],
-      { step: "parameters", busy: false, scanned, parameters: { environment: "dev" } },
-    ],
-    [
-      "the scan fills a default, never a value the user gave",
-      filled({ step: "files", validation: ok, parameters: { replicas: "4" } }),
-      [{ type: "next" }, { type: "scanned", parameters: scanned }],
-      { parameters: { environment: "dev", replicas: "4" } },
-    ],
-    [
-      "the scan keeps a value the user cleared",
-      filled({ step: "files", validation: ok, parameters: { environment: "" } }),
-      [{ type: "next" }, { type: "scanned", parameters: scanned }],
-      { parameters: { environment: "" } },
-    ],
-    [
-      "a parameter named constructor takes its default",
-      filled({ step: "files", validation: ok }),
+      "the scan moves on and fills the values file's value, else the default",
+      opened({ busy: true }),
       [
-        { type: "next" },
         {
           type: "scanned",
           parameters: [
-            { name: "constructor", numberOfScenarios: 1, schema: { type: "string" }, default: "a" },
+            {
+              name: "a",
+              numberOfScenarios: 1,
+              schema: { type: "string" },
+              value: "from values",
+              default: "d",
+            },
+            { name: "b", numberOfScenarios: 1, schema: { type: "string" }, default: "d" },
+            { name: "c", numberOfScenarios: 1, schema: { type: "string" } },
           ],
         },
       ],
-      { parameters: { constructor: "a" } },
+      { step: "parameters", busy: false, parameters: { a: "from values", b: "d" } },
     ],
     [
-      "a parameter named constructor with no value needs one",
-      filled({
-        step: "parameters",
-        scanned: [{ name: "constructor", numberOfScenarios: 1, schema: { type: "string" } }],
-      }),
+      "a typed value is not replaced by a scan",
+      opened({ busy: true, parameters: { replicas: "2" } }),
+      [{ type: "scanned", parameters: scanned }],
+      { parameters: { environment: "dev", replicas: "2" } },
+    ],
+    [
+      "next on the parameters with a bad value stays",
+      opened({ step: "parameters", scanned, parameters: { environment: "dev", replicas: "9" } }),
       [{ type: "next" }],
-      { step: "parameters", fieldErrors: { "parameters.constructor": ["needs a value"] } },
+      { step: "parameters" },
     ],
     [
-      "the scan rejected: a form error, still on files",
-      filled({ step: "files", validation: ok, busy: true }),
+      "next on the parameters moves to confirm",
+      opened({ step: "parameters", scanned, parameters: { environment: "dev", replicas: "3" } }),
+      [{ type: "next" }],
+      { step: "confirm" },
+    ],
+    [
+      "back from the parameters keeps the selection",
+      opened({ step: "parameters", selection: { "release.feature": ["Bump"] } }),
+      [{ type: "back" }],
+      { step: "scope", selection: { "release.feature": ["Bump"] } },
+    ],
+    ["check on the scope is busy", opened(), [{ type: "check" }], { busy: true }],
+    ["submit only from confirm", opened(), [{ type: "submit" }], { busy: false }],
+    [
+      "a rejected scope step tells its words",
+      opened({ busy: true }),
+      [{ type: "rejected", error: refused(["scenario", "names no scenario"]) }],
+      { busy: false, formError: "names no scenario" },
+    ],
+    [
+      "a rejected scope step that was not an API answer: not answering",
+      opened({ busy: true }),
       [{ type: "rejected", error: new TypeError("Failed to fetch") }],
-      { step: "files", busy: false, formError: "Sauron is not answering." },
-    ],
-    // The parameters step.
-    [
-      "next with a parameter blank: flagged, unless a default stands in",
-      filled({ step: "parameters", scanned, parameters: { replicas: " " } }),
-      [{ type: "next" }],
-      { step: "parameters", fieldErrors: { "parameters.replicas": ["needs a value"] } },
+      { formError: "Sauron is not answering." },
     ],
     [
-      "next with values their schemas refuse: the server's words",
-      filled({ step: "parameters", scanned, parameters: { environment: "qa", replicas: "9" } }),
-      [{ type: "next" }],
-      {
-        step: "parameters",
-        fieldErrors: {
-          "parameters.environment": ["not one of dev, staging, prod"],
-          "parameters.replicas": ["greater than 5"],
-        },
-      },
-    ],
-    [
-      "next keeps a server error over the wizard's own",
-      filled({
-        step: "parameters",
-        scanned,
-        parameters: { replicas: "9" },
-        fieldErrors: { "parameters.replicas": ["from the server"] },
-      }),
-      [{ type: "next" }],
-      { step: "parameters", fieldErrors: { "parameters.replicas": ["from the server"] } },
-    ],
-    [
-      "blur on a changed, refused value: its error",
-      filled({ step: "parameters", scanned }),
-      [
-        { type: "parameter", name: "replicas", value: "0" },
-        { type: "parameter-blur", name: "replicas" },
-      ],
-      { changedParameters: ["replicas"], fieldErrors: { "parameters.replicas": ["less than 1"] } },
-    ],
-    [
-      "blur on an unchanged value: no error yet",
-      filled({ step: "parameters", scanned }),
-      [{ type: "parameter-blur", name: "replicas" }],
-      { fieldErrors: {} },
-    ],
-    [
-      "blur on a taken value: no error",
-      filled({ step: "parameters", scanned, parameters: { replicas: "2" } }),
-      [
-        { type: "parameter", name: "replicas", value: "2" },
-        { type: "parameter-blur", name: "replicas" },
-      ],
-      { fieldErrors: {} },
-    ],
-    [
-      "blur keeps a server error",
-      filled({
-        step: "parameters",
-        scanned,
-        parameters: { replicas: "0" },
-        changedParameters: ["replicas"],
-        fieldErrors: { "parameters.replicas": ["from the server"] },
-      }),
-      [{ type: "parameter-blur", name: "replicas" }],
-      { fieldErrors: { "parameters.replicas": ["from the server"] } },
-    ],
-    [
-      "a value clears its parameter's error only",
-      filled({
-        step: "parameters",
-        scanned,
-        fieldErrors: { "parameters.environment": ["x"], "parameters.replicas": ["x"] },
-      }),
-      [{ type: "parameter", name: "replicas", value: "3" }],
-      { parameters: { replicas: "3" }, fieldErrors: { "parameters.environment": ["x"] } },
-    ],
-    [
-      "concurrency below 1 is flagged",
-      filled({ step: "parameters", scanned: [] }),
-      [{ type: "concurrency", value: 0 }, { type: "next" }],
-      {
-        step: "parameters",
-        fieldErrors: { maximumConcurrency: ["is a whole number of at least 1"] },
-      },
-    ],
-    [
-      "every value given: next moves to confirm",
-      filled({ step: "parameters", scanned, parameters: { environment: "prod", replicas: "1" } }),
-      [{ type: "next" }],
-      { step: "confirm", fieldErrors: {} },
-    ],
-    // Back.
-    [
-      "back walks the steps and keeps the fields",
+      "a refused name goes back to the scope",
       atConfirm(),
-      [
-        { type: "rejected", error: new ApiError(503, shuttingDown) },
-        { type: "back" },
-        { type: "back" },
-      ],
-      {
-        step: "files",
-        name: "Release check",
-        parameters: { environment: "staging", replicas: "3" },
-      },
-    ],
-    // Create rejected: each field on its step, the earliest shown.
-    [
-      "name, collection and maximumConcurrency: all kept, step moves to collection",
-      atConfirm(),
-      [{ type: "rejected", error: new ApiError(400, invalidRequest) }],
-      {
-        step: "collection",
-        busy: false,
-        fieldErrors: {
-          name: ["used by a live execution"],
-          collection: ["1 file has problems"],
-          maximumConcurrency: ["above the limit of 10"],
-        },
-        formError: undefined,
-        validation: invalidRequest.validation,
-      },
+      [{ type: "rejected", error: refused(["name", "used by a live execution"]) }],
+      { step: "scope", busy: false, fieldErrors: { name: ["used by a live execution"] } },
     ],
     [
-      "409 on name → collection",
+      "a refused parameter goes back to the parameters",
       atConfirm(),
-      [{ type: "rejected", error: new ApiError(409, nameTaken) }],
-      { step: "collection", fieldErrors: { name: ["used by a live execution"] } },
+      [{ type: "rejected", error: refused(["parameters.replicas", "is above 5"]) }],
+      { step: "parameters", busy: false, fieldErrors: { "parameters.replicas": ["is above 5"] } },
     ],
     [
-      "parameters.replicas → parameters",
+      "the earliest step with an error wins",
       atConfirm(),
-      [{ type: "rejected", error: refused(["parameters.replicas", "needs a value"]) }],
-      { step: "parameters", fieldErrors: { "parameters.replicas": ["needs a value"] } },
+      [{ type: "rejected", error: refused(["parameters.replicas", "x"], ["name", "y"]) }],
+      { step: "scope" },
     ],
     [
-      "parameters.region, not scanned → parameters, busy for the rescan",
+      "a parameter no input shows keeps it busy: the page scans again",
       atConfirm(),
-      [{ type: "rejected", error: refused(["parameters.region", "needs a value"]) }],
-      { step: "parameters", busy: true, fieldErrors: { "parameters.region": ["needs a value"] } },
-    ],
-    [
-      "a bare parameters error → parameters, busy for the rescan",
-      atConfirm(),
-      [{ type: "rejected", error: refused(["parameters", "is wrong"]) }],
+      [{ type: "rejected", error: refused(["parameters.region", "is not used"]) }],
       { step: "parameters", busy: true },
     ],
     [
-      "the rescan lists the name: still on parameters, its error kept",
+      "a commit that changed goes back to the scope and says to fetch again",
       atConfirm(),
-      [
-        { type: "rejected", error: refused(["parameters.region", "needs a value"]) },
-        {
-          type: "scanned",
-          parameters: [
-            ...scanned,
-            { name: "region", numberOfScenarios: 1, schema: { type: "string" } },
-          ],
-        },
-      ],
-      { step: "parameters", busy: false, fieldErrors: { "parameters.region": ["needs a value"] } },
-    ],
-    [
-      "tags.1 and description → collection",
-      atConfirm(),
-      [
-        {
-          type: "rejected",
-          error: refused(["tags.1", "is a duplicate"], ["description", "too long"]),
-        },
-      ],
+      [{ type: "rejected", error: commitChanged }],
       {
-        step: "collection",
-        fieldErrors: { "tags.1": ["is a duplicate"], description: ["too long"] },
+        step: "scope",
+        busy: false,
+        formError:
+          "The project changed after it was fetched. Fetch again to run its latest commit.",
       },
     ],
     [
-      "INVALID_COLLECTION with a validation → files",
+      "an invalid project carries its validation back",
       atConfirm(),
-      [
-        {
-          type: "rejected",
-          error: new ApiError(409, {
-            code: "INVALID_COLLECTION",
-            reason: "1 file has problems",
-            detail: [
-              { field: "collection", code: "INVALID_COLLECTION", reason: "1 file has problems" },
-            ],
-            validation: invalid,
-          }),
-        },
-      ],
-      { step: "files", validation: invalid },
+      [{ type: "rejected", error: new ApiError(400, invalidRequest) }],
+      { validation: invalidRequest.validation },
     ],
     [
-      "503 SHUTTING_DOWN → formError, stays",
+      "shutting down",
       atConfirm(),
       [{ type: "rejected", error: new ApiError(503, shuttingDown) }],
-      { step: "confirm", busy: false, formError: "Sauron is shutting down.", fieldErrors: {} },
+      { busy: false, formError: "Sauron is shutting down." },
     ],
-    ["submit off confirm is a no-op", filled(), [{ type: "submit" }], { busy: false }],
   ])("%s", (_, state, actions, expected) => {
-    // Arrange
-    const before = structuredClone(state);
+    // Arrange (in the row)
+
     // Act
-    const after = run(state, actions);
+    const got = run(state, actions);
+
     // Assert
-    for (const [key, value] of Object.entries(expected)) {
-      expect([key, after[key as keyof WizardState]]).toEqual([key, value]);
-    }
-    expect(state).toEqual(before);
+    expect(got).toMatchObject(expected);
+  });
+
+  test.each<[string, WizardState, WizardAction]>([
+    ["next while busy", opened({ busy: true }), { type: "next" }],
+    ["back while busy", opened({ busy: true, step: "parameters" }), { type: "back" }],
+    ["a choice while busy", opened({ busy: true }), { type: "select-all", on: false }],
+    ["select an unknown file", opened(), { type: "select-file", path: "nope.feature" }],
+  ])("%s changes nothing", (_, state, action) => {
+    // Arrange (in the row)
+
+    // Act
+    const got = wizardReducer(state, action);
+
+    // Assert
+    expect(got).toBe(state);
+  });
+
+  test.each<[string]>([["an input left with a bad value shows its error once it was changed"]])(
+    "%s",
+    () => {
+      // Arrange
+      const state = opened({ step: "parameters", scanned });
+
+      // Act
+      const got = run(state, [
+        { type: "parameter", name: "replicas", value: "9" },
+        { type: "parameter-blur", name: "replicas" },
+      ]);
+
+      // Assert
+      expect(got.fieldErrors["parameters.replicas"]).toHaveLength(1);
+    },
+  );
+
+  test.each<[string]>([["an input left untouched shows none"]])("%s", () => {
+    // Arrange
+    const state = opened({ step: "parameters", scanned, parameters: { replicas: "9" } });
+
+    // Act
+    const got = wizardReducer(state, { type: "parameter-blur", name: "replicas" });
+
+    // Assert
+    expect(got).toBe(state);
   });
 });
 
@@ -526,9 +356,11 @@ describe("TestFreeName", () => {
     ["taken with a gap", "billing", ["billing", "billing 3"], "billing 2"],
     ["taken twice", "billing", ["billing", "billing 2"], "billing 3"],
   ])("%s", (_, base, taken, expected) => {
-    // Arrange
+    // Arrange (in the row)
+
     // Act
     const name = freeName(base, taken);
+
     // Assert
     expect(name).toBe(expected);
   });
@@ -537,14 +369,16 @@ describe("TestFreeName", () => {
 describe("TestHoldsChoices", () => {
   test.each<[string, Partial<WizardState>, boolean]>([
     ["nothing chosen", {}, false],
-    ["a collection", { collection: "billing" }, true],
-    ["a tag being typed", { tagDraft: "re" }, true],
+    ["a name edited", { nameEdited: true }, true],
     ["a description", { description: "x" }, true],
+    ["past the scope", { step: "parameters" }, true],
   ])("%s", (_, overrides, expected) => {
     // Arrange
-    const state = { ...initialWizard(), ...overrides };
+    const state = { ...initialWizard("features"), ...overrides };
+
     // Act
     const holds = holdsChoices(state);
+
     // Assert
     expect(holds).toBe(expected);
   });
@@ -554,15 +388,27 @@ describe("TestStepsWithErrors", () => {
   test.each<[string, Partial<WizardState>, WizardStep[]]>([
     ["none", {}, []],
     [
-      "name, a parameter and an invalid validation",
-      { fieldErrors: { name: ["x"], "parameters.replicas": ["y"] }, validation: invalid },
-      ["collection", "parameters", "files"],
+      "a name and a parameter",
+      { fieldErrors: { name: ["x"], "parameters.replicas": ["y"] } },
+      ["scope", "parameters"],
+    ],
+    [
+      "a selected file with problems",
+      { validation: invalid, selection: { "approvals.feature": true } },
+      ["scope"],
+    ],
+    [
+      "the same file deselected",
+      { validation: invalid, selection: { "approvals.feature": [] } },
+      [],
     ],
   ])("%s", (_, overrides, expected) => {
     // Arrange
-    const state = filled(overrides);
+    const state = { ...initialWizard("features"), ...overrides };
+
     // Act
     const steps = stepsWithErrors(state);
+
     // Assert
     expect([...steps].sort()).toEqual([...expected].sort());
   });
@@ -571,146 +417,92 @@ describe("TestStepsWithErrors", () => {
 describe("TestToExecutionCreate", () => {
   test.each<[string, Partial<WizardState>, Record<string, unknown>]>([
     [
-      "only the scanned parameters, tags and the trimmed description",
+      "only the scanned parameters, the commit and the trimmed description",
       {
+        commit: "4f2a",
+        validation: ok,
+        selection: selectEverything(ok),
         scanned,
         parameters: { replicas: "3", environment: "staging", stale: "x" },
-        tags: ["release", "smoke"],
         description: "  The release candidate  ",
         maximumConcurrency: 4,
       },
       {
-        name: "Release check",
-        collection: "features",
+        name: "features",
+        project: "features",
+        commit: "4f2a",
         parameters: { environment: "staging", replicas: "3" },
-        tags: ["release", "smoke"],
         description: "The release candidate",
         maximumConcurrency: 4,
       },
     ],
     [
-      "nothing optional: no parameters, tags or description key",
+      "a partial selection becomes scenario entries",
+      {
+        validation: named,
+        selection: { "release.feature": ["Tag"] },
+      },
+      {
+        name: "features",
+        project: "features",
+        scenario: ["release.feature:Tag"],
+        maximumConcurrency: 1,
+      },
+    ],
+    [
+      "a local project has no commit; nothing optional adds a key",
       { parameters: { stale: "x" }, description: "  " },
-      { name: "Release check", collection: "features", maximumConcurrency: 1 },
+      { name: "features", project: "features", maximumConcurrency: 1 },
     ],
   ])("%s", (_, overrides, expected) => {
     // Arrange
-    const state = filled(overrides);
+    const state = { ...initialWizard("features"), ...overrides };
+
     // Act
     const body = toExecutionCreate(state);
+
     // Assert
     expect(body).toEqual(expected as never);
   });
 });
 
-describe("TestValidationTexts", () => {
-  test.each<[string, () => unknown, unknown]>([
-    ["OK summary", () => filesSummary(ok), "5 files, 27 scenarios. Every file is valid."],
-    [
-      "INVALID summary",
-      () => filesSummary(invalid),
-      "1 problem in 1 of 5 files. Fix the file, then check again.",
-    ],
-    [
-      "feature with a problem: its problems",
-      () =>
-        featureText({
-          path: "a.feature",
-          numberOfScenarios: 4,
-          problem: invalid.feature?.[1]?.problem,
-        }),
-      "1 problem",
-    ],
-    [
-      "feature without problems: its scenarios",
-      () => featureText({ path: "a.feature", numberOfScenarios: 1 }),
-      "1 scenario",
-    ],
-    [
-      "the parameters file without problems: no count",
-      () => featureText({ path: "parameters.json", numberOfScenarios: 0 }),
-      "",
-    ],
-    ["first file: the first with a problem", () => firstFile(invalid), "approvals.feature"],
-    ["first file: else the first", () => firstFile(ok), "gitlab/merge_request.feature"],
-    ["first file: none", () => firstFile({ state: "OK" }), undefined],
-    [
-      "problem lines carry the type, the line left out when absent",
-      () =>
-        problemLines({
-          state: "INVALID",
-          feature: [
-            {
-              path: "a.feature",
-              numberOfScenarios: 1,
-              problem: [
-                { type: "SYNTAX", line: 3, reason: "bad" },
-                { type: "GROUP", reason: "worse" },
-              ],
-            },
-          ],
-        }),
-      [
-        { type: "SYNTAX", path: "a.feature", line: 3, where: "a.feature:3", reason: "bad" },
-        { type: "GROUP", path: "a.feature", where: "a.feature", reason: "worse" },
-      ],
-    ],
-    ["the problem lines of one file", () => problemLinesOf(invalid, "approvals.feature"), [14]],
-    ["a file without problems has none", () => problemLinesOf(invalid, "release/tags.feature"), []],
-    [
-      "unlisted parameter errors: a bare one and a name not scanned",
-      () =>
-        unlistedParameterErrors(
-          filled({
-            scanned,
-            fieldErrors: {
-              parameters: ["a"],
-              "parameters.region": ["b"],
-              "parameters.replicas": ["c"],
-              maximumConcurrency: ["d"],
-            },
-          }),
-        ),
-      ["a", "b"],
-    ],
-    [
-      "filter collections by name, any case",
-      () =>
-        filterCollections(
-          [
-            { name: "billing", numberOfFeatures: 1 },
-            { name: "Deploy", numberOfFeatures: 2 },
-          ],
-          " DEP ",
-        ),
-      [{ name: "Deploy", numberOfFeatures: 2 }],
-    ],
-    [
-      "work directory from the configuration",
-      () =>
-        workDirectoryOf([{ key: "web.work_directory", value: "/home/dev/.sauron/collections" }]),
-      "/home/dev/.sauron/collections",
-    ],
-    ["work directory absent", () => workDirectoryOf([{ key: "other", value: "x" }]), undefined],
-    [
-      "filter files by path, any case",
-      () => filterFeatures(invalid, "GITLAB").map((f) => f.path),
-      ["gitlab/merge_request.feature", "gitlab/schedules.feature"],
-    ],
-    [
-      "errors under tags: tags and tags.<i>, not tagsx",
-      () =>
-        errorsUnder(
-          filled({ fieldErrors: { tags: ["a"], "tags.2": ["b"], tagsx: ["c"] } }),
-          "tags",
-        ),
-      ["a", "b"],
-    ],
-  ])("%s", (_, act, expected) => {
+describe("TestWizardErrors", () => {
+  test.each<[string]>([["unlisted parameter errors: a bare one and a name not scanned"]])(
+    "%s",
+    () => {
+      // Arrange
+      const state: WizardState = {
+        ...initialWizard("features"),
+        scanned,
+        fieldErrors: {
+          parameters: ["a"],
+          "parameters.region": ["b"],
+          "parameters.replicas": ["c"],
+          maximumConcurrency: ["d"],
+        },
+      };
+
+      // Act
+      const got = unlistedParameterErrors(state);
+
+      // Assert
+      expect(got).toEqual(["a", "b"]);
+    },
+  );
+
+  test.each<[string]>([
+    ["errors under parameters: parameters and parameters.<name>, not parametersx"],
+  ])("%s", () => {
     // Arrange
+    const state: WizardState = {
+      ...initialWizard("features"),
+      fieldErrors: { parameters: ["a"], "parameters.x": ["b"], parametersx: ["c"] },
+    };
+
     // Act
-    const value = act();
+    const got = errorsUnder(state, "parameters");
+
     // Assert
-    expect(value).toEqual(expected);
+    expect(got).toEqual(["a", "b"]);
   });
 });

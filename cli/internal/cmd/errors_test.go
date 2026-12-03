@@ -50,7 +50,7 @@ func TestIsUsage(t *testing.T) {
 			wantMsg: "config: read ",
 		},
 		{
-			name: "an invalid collection",
+			name: "an invalid project",
 			act: func(t *testing.T) error {
 				w := newValidWorkspace(t)
 				return executeRoot(t, "validate", "--config", w.cfg, w.undefinedStepFeature)

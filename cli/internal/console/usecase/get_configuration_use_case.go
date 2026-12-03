@@ -1,0 +1,83 @@
+package usecase
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
+)
+
+type GetConfigurationRequest struct {
+	appusecase.PageRequest
+}
+
+type GetConfigurationResult = appusecase.Page[appusecase.SettingEntry]
+
+type getConfigurationUseCase struct {
+	cfg  config.Configuration
+	mask *config.SecretMask
+}
+
+func newGetConfigurationUseCase(cfg config.Configuration, mask *config.SecretMask) appusecase.UseCase[GetConfigurationRequest, *GetConfigurationResult] {
+	return &getConfigurationUseCase{cfg: cfg, mask: mask}
+}
+
+func (u *getConfigurationUseCase) Execute(_ context.Context, req GetConfigurationRequest) (*GetConfigurationResult, error) {
+	all := u.configurationEntries(u.cfg, u.mask)
+	return appusecase.NewPage(all, req.PageRequest, ""), nil
+}
+
+// Keeps, of the engines, only the selected one, and names a token without reading it.
+// Every value goes through the mask, since a public one may hold a secret (a token in a URL).
+func (u *getConfigurationUseCase) configurationEntries(cfg config.Configuration, mask *config.SecretMask) []appusecase.SettingEntry {
+	public := cfg.Public()
+	engines, _ := public["engines"].(map[string]any)
+	delete(public, "engines")
+	if selected, ok := engines[cfg.EngineName]; ok {
+		public["engines"] = map[string]any{cfg.EngineName: selected}
+	}
+	var out []appusecase.SettingEntry
+	u.flatten("", public, mask, &out)
+	// Only the web app reads it, so it stays out of Public(), which the templates and the report read.
+	if c := cfg.Web.ExecutionCache; c.NumberOfRecords != 0 || c.MaximumDuration != 0 {
+		out = append(out,
+			appusecase.NewSettingEntry("web.execution_cache.number_of_records", int64(c.NumberOfRecords), false),
+			appusecase.NewSettingEntry("web.execution_cache.maximum_duration", mask.Mask(c.MaximumDuration.String()), false))
+	}
+	if cfg.Repository.Token != "" {
+		out = append(out, appusecase.NewSettingEntry("repository.token", nil, true))
+	}
+	if e, ok := cfg.Engine(); ok && e.Token != "" {
+		out = append(out, appusecase.NewSettingEntry("engines."+cfg.EngineName+".token", nil, true))
+	}
+	slices.SortFunc(out, func(a, b appusecase.SettingEntry) int { return cmp.Compare(a.Key, b.Key) })
+	return out
+}
+
+func (u *getConfigurationUseCase) flatten(prefix string, m map[string]any, mask *config.SecretMask, out *[]appusecase.SettingEntry) {
+	for k, v := range m {
+		key := prefix + k
+		if child, ok := v.(map[string]any); ok {
+			u.flatten(key+".", child, mask, out)
+			continue
+		}
+		*out = append(*out, appusecase.NewSettingEntry(key, u.maskValue(v, mask), false))
+	}
+}
+
+func (u *getConfigurationUseCase) maskValue(v any, mask *config.SecretMask) any {
+	switch t := v.(type) {
+	case string:
+		return mask.Mask(t)
+	case []string:
+		out := make([]string, len(t))
+		for i, s := range t {
+			out[i] = mask.Mask(s)
+		}
+		return out
+	default:
+		return v
+	}
+}

@@ -1,6 +1,6 @@
 +++
 title = "Configuration"
-description = "Every key of the configuration file, with its type, default and environment variable, what each part of the file declares, checks and refuses, and a collection's parameters file."
+description = "Every key of the configuration file, with its type, default and environment variable, what each part of the file declares, checks and refuses, and a project's index and values files."
 weight = 30
 
 [extra]
@@ -13,10 +13,10 @@ The operator writes the configuration file. How a value reaches a key, which key
 
 ## Configuration {#configuration}
 
-**The file** opens with a header, and every setting goes under `spec` ({{ <ref id="ADR-0021" /> }}):
+**The file** opens with a header, and every setting goes under `spec` ({{ <ref id="ADR-0003" /> }}):
 
 ```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Configuration
 spec:
   repository:
@@ -38,7 +38,6 @@ spec:
       enabled: true
   log:
     level: info
-  home: ~/.sauron
   types:
     environment:
       type: string
@@ -51,7 +50,7 @@ spec:
         url: https://deploy.example.com
 ```
 
-- A missing or other `apiVersion` or `kind` is an error naming the expected value (`config: invalid: <file>: apiVersion "<got>" is not sauron.raitonbl.github.io/v1alpha1`, `… kind "<got>" is not Configuration`).
+- A missing or other `apiVersion` or `kind` is an error naming the expected value (`config: invalid: <file>: apiVersion "<got>" is not sauron.raitonbl.github.io/v1`, `… kind "<got>" is not Configuration`).
 - A top-level key other than `apiVersion`, `kind` and `spec` is an error (`… <key> is not apiVersion, kind or spec: every setting goes under spec`); `spec` must be a mapping. A header with no `spec` gives the defaults.
 - The header and the `spec` level exist only in the file. Every key path on this page (`execution.scenario_timeout`, `types.<name>`) is relative to `spec`, and is the path the environment and `--set` use.
 
@@ -68,7 +67,7 @@ Exactly one, with `kind` (`gitlab` or `github`), `url` and `token`; only `run` r
 - GitHub with no `url`, `github.com` or `api.github.com` is the public service; any other url is GitHub Enterprise.
 - The `url` carries no credentials, from whichever source: one with a user or a password fails the load (`config: invalid: repository.url: holds credentials: set repository.token`), and one that does not parse too (`repository.url: not a URL`). Neither message quotes the URL, since the load fails before anything masks it. Its scheme and host are not checked.
 {% raw %}
-- `commit_message` is the message of the commit each scenario pushes, written as a [dynamic value](@/reference/language.md#dynamic-values) is, with the same functions. Its default is `test(sauron): change made by sauron-cli execution {{ .Execution.Name }} ({{ .Execution.ID }})`. It may name only `.Execution.Name` (the run's or the execution's name, see [`sauron run`](@/reference/commands.md#sauron-run)), `.Execution.ID`, `.Collection`, `.Feature.Name` and `.Scenario.Name`: never a parameter, a value a step saved or the configuration, since a commit's message stays in the repository's history, where nothing can mask it.
+- `commit_message` is the message of the commit each scenario pushes, written as a [dynamic value](@/reference/language.md#dynamic-values) is, with the same functions. Its default is `test(sauron): change made by sauron-cli execution {{ .Execution.Name }} ({{ .Execution.ID }})`. It may name only `.Execution.Name` (the run's or the execution's name, see [`sauron run`](@/reference/commands.md#sauron-run)), `.Execution.ID`, `.Project`, `.Feature.Name` and `.Scenario.Name`: never a parameter, a value a step saved or the configuration, since a commit's message stays in the repository's history, where nothing can mask it.
   - `run`, `validate` and `sauron` check it when they load the configuration: an empty one fails with `config: invalid: repository.commit_message: is empty`, and one that names another field or breaks the rules of a dynamic value with `config: invalid: repository.commit_message: runtime: dynamic value "<text>": <reason>`.
   - Each control character of a field's value, such as a line break or a tab, is written as a space, so a name cannot add a line to the message.
   - Should it still fail when a scenario starts, the scenario fails before it pushes anything: `integration: commit message: <reason>`, or `integration: commit message: renders empty` when the message holds nothing but spaces.
@@ -76,7 +75,7 @@ Exactly one, with `kind` (`gitlab` or `github`), `url` and `token`; only `run` r
 
 ## engines {#engines}
 
-Named. Each engine is either:
+Named. The scenarios of a command run on one engine: the one `--engine <name>` names (it must be configured), else the one marked `default: true` (any engine may, at most one), else the only engine configured. With none of these, `run` and `validate` fail (`config: invalid: engine: argo, gitlab-ci are configured and none is default: pass --engine or mark one default: true`, for two engines), and `show vocabulary` and `export vocabulary` fail with `vocabulary: the vocabulary depends on the engine; set --engine`. Each engine is either:
 - `$ref: repository`, the repository's own CI; or
 - `kind: argo-workflows`, with a required `url`, `namespace` and `refParameter` (the template parameter that receives the branch or commit SHA), and an optional `token`. The `url` carries no credentials, as the repository's (`engine "<name>": url: holds credentials: set token`, `engine "<name>": url: not a URL`, the URL never quoted); its scheme and host are not checked.
 
@@ -88,16 +87,11 @@ Named. Each engine is either:
 - `scenario_timeout`: how long a scenario may take.
 - `post_execution_cleanup.enabled`: whether the merge requests a scenario opened are closed once it has run; one it names with `the merge request {int} is open` is never closed. The rest of the cleanup always happens, passed or failed, timed out or interrupted: the new branches are deleted, and unfinished pipelines, workflow runs and Argo workflows are cancelled or stopped. A commit on an existing branch is never undone.
 
-## home {#home}
-
-`home` is Sauron's own directory. A leading `~` is expanded.
-
 ## web {#web}
 
-`web.work_directory` is the folder whose direct subdirectories are the collections the web app runs ([The work directory](@/concepts/web-app.md#work-directory)).
-- Empty, it is `<home>/collections`, made absolute.
-- A leading `~` or `~/` is expanded to the user's home. The path must then be absolute, or loading fails with `config: invalid: web.work_directory "<value>": not an absolute path or one under ~/`.
-- Only the web app uses it. `run` and `validate` take their own path and never make the folder.
+`web.execution_cache.number_of_records` and `web.execution_cache.maximum_duration` bound the executions the web app keeps for each project ([Executions kept](@/concepts/web-app.md#executions-kept)). Only the web app uses them; `run` and `validate` keep nothing.
+- `number_of_records` is the most finished executions kept for a project: 10 unless set, and at least 1, or loading fails with `config: invalid: web.execution_cache.number_of_records 0: must be at least 1`.
+- `maximum_duration` is the longest a finished execution is kept, written as a duration (`72h`): 72 hours, which is 3 days, unless set, and positive, or loading fails with `config: invalid: web.execution_cache.maximum_duration 0s: must be positive`.
 
 `web.port` is the port of `127.0.0.1` the web app listens on ([How it is reached](@/concepts/web-app.md#how-it-is-reached)).
 - 7878 unless set, so the address stays the same and can be bookmarked.
@@ -138,7 +132,7 @@ Sauron checks the settings an operator gave it against the schema before it send
 The custom placeholder types, by name, which plugins' sentences use as `{<name>}` ([Custom placeholders](@/reference/language.md#custom-placeholders)). Each is a subset of JSON Schema for one simple type:
 
 ```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Configuration
 spec:
   types:
@@ -166,50 +160,15 @@ spec:
   - lengths must not be negative, and bounds must be finite; bounds or lengths that leave no value (no integer, for `integer`) are an error (`exclusiveMinimum 3 and exclusiveMaximum 3 leave no value`);
   - `enum` must not be empty; each value must be of the type, not an empty string, and meet the type's other keywords; each of `examples` must be a value the type takes.
 - **Numbers** are compared exactly, but the bounds are 64-bit floats, so a bound beyond 2^53 is rounded.
+- A project's index may define types of its own, which apply only to its parameters ([The index file](#index-file)).
 - `--set types.<name>.<keyword>=<value>` works (`--set types.environment.enum=dev,prod`). Text given to `--set types.x.enum` stays text, so an integer type refuses it as not an integer.
-
-## The parameters file {#parameters-file}
-
-{% raw %}
-A collection may hold, directly inside it, a file that gives the type, the default and the description of the [parameters](@/concepts/configuration.md#parameters) its scenarios read as `{{ .Parameters.<name> }}`. It is `parameters.yaml` or `parameters.json`, never both; it is not part of the configuration, and a single feature file reads none. Its JSON Schema is [parameters.schema.json](../../api/parameters/v1alpha1/parameters.schema.json).
-{% endraw %}
-
-```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
-kind: Parameters
-spec:
-  environment:
-    $ref: environment       # a type of the configuration's types
-    default: dev
-    description: Where the release is deployed.
-  version:
-    type: string
-    pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
-  retries:
-    type: integer
-    minimum: 0
-    default: 3
-```
-
-- **The header** is that of the configuration file, with `kind: Parameters`, and every parameter goes under `spec`, by its name: letters, digits and underscores, not starting with a digit.
-- **A parameter** is either `$ref: <type>`, a type of the configuration's [`types`](#types), with only `default` and `description` beside it; or a type written in place, with `type` and the keywords of [`types`](#types), under the same rules, and `default`.
-- **`default`** is a value of the type, and the value a run takes when it is given none. `description` is text.
-- **A parameter the file does not declare,** or every parameter when there is no file, is a string with no default.
-- **A value** given to a run is checked against its parameter's type, and every failure names the parameter: `parameters.<name>: needs a value`, `not an integer`, `not a number`, `not a boolean`, `not one of …`, `does not match …`, `shorter than …`, `longer than …`, `less than …`, `greater than …`, `not greater than …` (an `exclusiveMinimum`) or `not less than …` (an `exclusiveMaximum`). When and where it is checked: [`sauron run`](@/reference/commands.md#sauron-run) and [Starting an execution](@/concepts/web-app.md#starting-an-execution); the web app checks it in the page too, save `pattern`, which only the server checks.
-- **A number** in a message, a default or an example is written in plain decimal, never with an exponent: `greater than 1000000`, `less than 0.00001`.
-
-**What validation reports.** `validate`, `run` and the web app list the file with the collection's feature files whenever it exists, with no scenarios, and report its problems as problems with no line ([`sauron validate`](@/reference/commands.md#sauron-validate)): `SYNTAX` when it is neither YAML nor JSON, or holds `more than one JSON value`, else one `INVALID-PARAMETERS` per error:
-
-- the header: `apiVersion "<got>" is not sauron.raitonbl.github.io/v1alpha1`, `kind "<got>" is not Parameters`, `<key> is not apiVersion, kind or spec: every setting goes under spec`, `spec is not a mapping`, `<key> has no value`;
-- a parameter, each prefixed `parameter "<name>": `: `has no definition: a mapping of keywords`, `a name holds letters, digits and underscores only, not starting with a digit`, `$ref takes only default and description beside it, not <key>`, `$ref <value> is not a type's name`, `$ref "<type>" names no type of the configuration's types`, `description <value> is not a text`, `default: <value>: <reason>`, and the errors of [`types`](#types), one problem each;
-- the file: `parameters.yaml and parameters.json both exist: keep one`, `not a regular file`, `cannot be opened inside the collection`, `the file is larger than 1 MiB`.
 
 ## http {#http}
 
 How Sauron reaches the network. TLS and proxy apply to every request the application makes through its one HTTP client; the rest is for the built-in file steps.
 
 ```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Configuration
 spec:
   http:
@@ -256,10 +215,10 @@ What an archive may expand to, checked on the bytes actually read, never on the 
 
 ## registries {#registries}
 
-Where the package and image sentences look. It holds no secret, so it is in the configuration's public view. Sauron reads a registry's credentials from the configuration or from the host's tool files itself, and runs no package client for any registry ({{ <ref id="ADR-0025" /> }}).
+Where the package and image sentences look. It holds no secret, so it is in the configuration's public view. Sauron reads a registry's credentials from the configuration or from the host's tool files itself, and runs no package client for any registry ({{ <ref id="ADR-0019" /> }}).
 
 ```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Configuration
 spec:
   registries:
@@ -277,7 +236,7 @@ spec:
 - **`max_attempts`** (at least 1) and **`backoff`** of `maven`, `npm` and `container` shape a registry's retries like `http.download`. The toolkit applies them.
 - **`maven.server`** and **`npm.server`** name an `http.servers` entry, which must be declared; its URL is the repository and its credentials apply.
   - Maven with none is Maven Central, unless `settings.xml` has a `<mirror>` whose `mirrorOf` lists `*` or `central` (and not `!central`): that mirror replaces Central, and the credentials of its `<server>` apply.
-  - npm with none reads the host's client configuration, chosen by **`npm.client`**: `auto`, `npm`, `pnpm` or `yarn`, anything else fails the load. Sauron never runs the client ({{ <ref id="ADR-0025" /> }}).
+  - npm with none reads the host's client configuration, chosen by **`npm.client`**: `auto`, `npm`, `pnpm` or `yarn`, anything else fails the load. Sauron never runs the client ({{ <ref id="ADR-0019" /> }}).
     - `npm` reads `~/.npmrc` (`NPM_CONFIG_USERCONFIG`; `NPM_CONFIG_REGISTRY` beats the file's `registry=`, never a scope's). `pnpm` reads that and then pnpm's global `rc` (`$XDG_CONFIG_HOME/pnpm/rc`, else `~/.config/pnpm/rc`; `~/Library/Preferences/pnpm/rc` on macOS). `yarn` reads `~/.yarnrc.yml` (`npmRegistryServer`, `npmScopes`, `npmRegistries`; `YARN_NPM_REGISTRY_SERVER`, `YARN_NPM_AUTH_TOKEN`), `~/.yarnrc` (`registry`; `YARN_REGISTRY`) and `.npmrc`. `auto` reads every file that exists, in the order `.npmrc`, pnpm `rc`, `.yarnrc.yml`, `.yarnrc`.
     - The registry is the `@scope:registry=` (Yarn: `npmScopes.<scope>.npmRegistryServer`), then `registry=`, else `registry.npmjs.org`. The credentials are the registry's `//host/path/:_authToken`, `_auth`, or `username` with `_password` (Yarn: `npmAuthToken`, `npmAuthIdent`), and `${ENV}` is expanded when the value is used (an unset variable is an error).
     - With several files, the first that sets a scope's registry, the default registry or a host's credential wins, each on its own. A debug log names the file that gave the registry (never the secret).
@@ -291,8 +250,82 @@ The programs and containers a scenario runs.
 - `environment` lists the host's variables a local run receives beside `PATH`, `HOME`, `TMPDIR`, `LANG` and `LC_ALL` (`JAVA_HOME` is how `jar` finds a JDK). A name must be an identifier, and one that starts with `SAURON_` (the binary's prefix) is refused at load; it is never passed, even listed.
 - `max_output` caps each output stream of a run; a run that writes more fails instead of being truncated.
 
+## home {#home}
+
+Sauron's home is the one directory that holds its projects, its executions and its plugins. It is not a key of the file: `SAURON_HOME` sets it, `~/.sauron` when unset, and a leading `~` is expanded.
+- The path must then be absolute, or the start fails with `SAURON_HOME "<value>": not an absolute path or one under ~/`.
+- `<home>/projects/` holds every [project](@/concepts/projects.md), `<home>/executions/` the web app's executions with their reports, and `<home>/plugin/` the plugins' files.
+- The web app shows it, read-only, on its configuration page.
+
+## The project's files {#project-files}
+
+A [project](@/concepts/projects.md) describes itself in two files directly inside its folder: the index and the values file. The web app finds a local project by its index; `run` and `validate` read the index when it is there, and a project with none has parameters that are strings with no default. The values file is optional. Neither is part of the configuration. Each is `.yaml` or `.json`, never both, and takes the header of the configuration file, with `apiVersion: sauron.raitonbl.github.io/v1`, its own `kind` and every setting under `spec`.
+
+### The index file {#index-file}
+
+`index.yaml` or `index.json`, of `kind: Project`. Its JSON Schema is [project.schema.json](../../api/project/v1/project.schema.json). Under `spec` it holds, all optional:
+
+- `name`, `description` and `tags`: what the web app shows for the project. A local project's name is its folder's name, and its description and tags are read live from the index.
+- `parameters`: the [parameters](@/concepts/configuration.md#parameters) the scenarios read (see [Parameters](#parameters)).
+- `types`: custom placeholder types of this project, with the keywords of [`types`](#types). They apply only to this project's parameters: a project's type wins over a configuration type of the same name there, and a name that is a built-in placeholder is refused. No sentence sees them.
+
+```yaml
+apiVersion: sauron.raitonbl.github.io/v1
+kind: Project
+spec:
+  description: Smoke scenarios of the release pipeline.
+  tags: [smoke]
+  types:
+    channel:
+      type: string
+      enum: [stable, beta]
+  parameters:
+    environment:
+      $ref: environment       # a type of the project's or of the configuration's types
+      default: dev
+      description: Where the release is deployed.
+    version:
+      type: string
+      pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+    retries:
+      type: integer
+      minimum: 0
+      default: 3
+```
+
+### Parameters {#parameters}
+
+{% raw %}
+Each entry of `parameters` gives the type, the default and the description of a parameter its scenarios read as `{{ .Parameters.<name> }}`.
+{% endraw %}
+
+- **A name** is letters, digits and underscores, not starting with a digit.
+- **A parameter** is either `$ref: <type>`, a type of the project's `types` or of the configuration's [`types`](#types), with only `default` and `description` beside it; or a type written in place, with `type` and the keywords of [`types`](#types), under the same rules, and `default`.
+- **`default`** is a value of the type, and the value a run takes when it is given none. `description` is text.
+- **A parameter the index does not declare,** or every parameter when there is no index, is a string with no default.
+- **A value** a run takes is the one given, else the values file's, else the default. It is checked against its parameter's type, and every failure names the parameter: `parameters.<name>: needs a value`, `not an integer`, `not a number`, `not a boolean`, `not one of …`, `does not match …`, `shorter than …`, `longer than …`, `less than …`, `greater than …`, `not greater than …` (an `exclusiveMinimum`) or `not less than …` (an `exclusiveMaximum`). When and where it is checked: [`sauron run`](@/reference/commands.md#sauron-run) and [Starting an execution](@/concepts/web-app.md#starting-an-execution); the web app checks it in the page too, save `pattern`, which only the server checks.
+- **A number** in a message, a default or an example is written in plain decimal, never with an exponent: `greater than 1000000`, `less than 0.00001`.
+
+### The values file {#values-file}
+
+`values.yaml` or `values.json`, of `kind: Values`. Its JSON Schema is [values.schema.json](../../api/project/v1/values.schema.json). `spec` maps a parameter's name to a string, a number or a boolean: non-secret values shared by every execution of the project, which prefill a new execution. A value changed for one execution is never written back; the project's [Parameters tab](@/concepts/web-app.md#projects) sets and removes shared values. For a Git project, a value set there wins over the repository's values file and lives outside it. A secret never goes in it: the web app shows the file's text with secret values masked.
+
+```yaml
+apiVersion: sauron.raitonbl.github.io/v1
+kind: Values
+spec:
+  environment: staging
+  retries: 5
+```
+
+**What validation reports.** `validate`, `run` and the web app always check the index and the values file, and list them with the project's feature files whenever they exist, with no scenarios. Their problems are problems with no line ([`sauron validate`](@/reference/commands.md#sauron-validate)): `SYNTAX` when a file is neither YAML nor JSON, or holds `more than one JSON value`, else one `INVALID-INDEX` per error of the index and one `INVALID-VALUES` per error of the values file, which includes a value its parameter's type refuses:
+
+- the header: `apiVersion "<got>" is not sauron.raitonbl.github.io/v1`, `kind "<got>" is not Project` (or `Values`), `<key> is not apiVersion, kind or spec: every setting goes under spec`, `spec is not a mapping`, `<key> has no value`;
+- a parameter, each prefixed `parameter "<name>": `: `has no definition: a mapping of keywords`, `a name holds letters, digits and underscores only, not starting with a digit`, `$ref takes only default and description beside it, not <key>`, `$ref <value> is not a type's name`, `$ref "<type>" names no type of the project's or the configuration's types`, `description <value> is not a text`, `default: <value>: <reason>`, and the errors of [`types`](#types), one problem each;
+- the file: `index.yaml and index.json both exist: keep one` (and the same for the values file), `not a regular file`, `cannot be opened inside the project`, `the file is larger than 1 MiB`.
+
 ## What's next
 
 - [What is masked](@/reference/telemetry.md#what-is-masked), for the credentials of the configuration in the logs and the traces
 - [Settings schema](@/reference/plugin-contract.md#settings-schema), for the settings a plugin declares
-- [Run a collection](@/tasks/run-a-collection.md), for how a collection and its groups use the run's concurrency
+- [Run a project](@/tasks/run-a-project.md), for how a project and its groups use the run's concurrency

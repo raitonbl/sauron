@@ -2,30 +2,33 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { join } from "node:path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { arr } from "../api/decode";
-import { decodeCollectionParameter, decodeInfo } from "../api/decoders";
-import type { CollectionParameter, Info } from "../api/types";
+import { decodeInfo, decodeProject, decodeProjectParameter } from "../api/decoders";
+import type { Info, ProjectParameter } from "../api/types";
 import { initialWizard, type WizardAction, type WizardState } from "../state/wizard";
 import { NewExecutionParameters } from "./new-execution-parameters";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
 const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 
 const info: Info = decodeInfo(await golden("info.json"));
-const scanned = arr(decodeCollectionParameter)(await golden("collection-parameter-list.json"));
+const project = decodeProject(await golden("project.json"));
+const scanned = arr(decodeProjectParameter)(await golden("project-parameter-list.json"));
 
 function renderStep(
-  parameters: readonly CollectionParameter[],
+  parameters: readonly ProjectParameter[],
   overrides: Partial<WizardState> = {},
   dispatch: (action: WizardAction) => void = () => {},
 ): void {
   const state: WizardState = {
-    ...initialWizard(),
+    ...initialWizard("ci"),
     step: "parameters",
     scanned: parameters,
     ...overrides,
   };
-  render(<NewExecutionParameters state={state} info={info} dispatch={dispatch} />);
+  render(
+    <NewExecutionParameters project={project} state={state} info={info} dispatch={dispatch} />,
+  );
 }
 
 function hintOf(input: HTMLElement): string {
@@ -41,14 +44,14 @@ const control = (name: string): HTMLInputElement | HTMLSelectElement =>
   screen.getByLabelText<HTMLInputElement | HTMLSelectElement>(new RegExp(`^${name}`));
 
 describe("TestNewExecutionParameters", () => {
-  test.each<[string, CollectionParameter[], string, string[]]>([
+  test.each<[string, ProjectParameter[], string, string[]]>([
     [
       "each scanned parameter: a required labelled input",
       scanned,
-      "The parameters this collection's scenarios use. All 2 need a value.",
+      "The parameters the scenarios to run use. All 2 need a value.",
       ["environment", "replicas"],
     ],
-    ["none: the step says so", [], "This collection's scenarios use no parameter.", []],
+    ["none: the step says so", [], "The scenarios to run use no parameter.", []],
   ])("%s", (_, parameters, lead, names) => {
     // Arrange
     // Act
@@ -72,12 +75,18 @@ describe("TestNewExecutionParameters", () => {
       "p",
       "Where it goes. Used in 1 scenario.",
     ],
+    [
+      "a value the values file gives: it says so",
+      "q",
+      "Used in 1 scenario. Filled in from the values file.",
+    ],
   ])("%s", (_, name, hint) => {
     // Arrange
     // Act
     renderStep([
       ...scanned,
       { name: "p", numberOfScenarios: 1, schema: { type: "string" }, description: "Where it goes" },
+      { name: "q", numberOfScenarios: 1, schema: { type: "string" }, value: "x" },
     ]);
     // Assert
     expect(hintOf(control(name))).toBe(hint);
@@ -126,6 +135,33 @@ describe("TestNewExecutionParameters", () => {
     expect([input.min, input.max, input.value]).toEqual(["1", "10", "1"]);
     expect(hintOf(input)).toBe(
       "Scenarios that may run at the same time. This machine allows up to 10.",
+    );
+  });
+
+  test.each<[string, Partial<WizardState>, string]>([
+    [
+      "a Git project: its ref and the commit the run is pinned at",
+      { commit: "0123abcdef0123abcdef" },
+      "Set on the project. Fetched when this execution was opened: it runs commit 0123abc, kept with the execution.",
+    ],
+  ])("%s", (_, overrides, text) => {
+    // Arrange
+    // Act
+    renderStep([], overrides);
+
+    // Assert
+    expect(document.body.textContent).toContain(text);
+    expect(document.body.textContent).toContain(project.ref ?? "never");
+  });
+
+  test.each<[string]>([["a value changed is never saved, and the step says so"]])("%s", () => {
+    // Arrange
+    // Act
+    renderStep(scanned);
+
+    // Assert
+    expect(document.body.textContent).toContain(
+      "A value changed here is used by this execution only. It is never saved to the project.",
     );
   });
 });

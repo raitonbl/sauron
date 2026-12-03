@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raitonbl.github.io/sauron/api/configuration-keys/v1/configuration-keys.schema.json",
+  "title": "ConfigurationKeys",
+  "description": "Every key a configuration file can set, with its type, default and environment variable, as sauron export configuration writes them. It carries no value of a configuration.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {"const": "sauron.raitonbl.github.io/v1"},
+    "kind": {"const": "ConfigurationKeys"},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cli"],
+      "properties": {
+        "cli": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "hash"],
+          "properties": {
+            "version": {"type": "string"},
+            "hash": {"type": "string"}
+          }
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["keys"],
+      "properties": {
+        "keys": {
+          "type": "array",
+          "description": "Sorted by path.",
+          "items": {"$ref": "#/$defs/key"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "type"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "description": "The key under spec, its segments joined by dots; <name> stands for an entry of a map."},
+        "type": {"enum": ["string", "boolean", "integer", "number", "duration", "size", "list", "object"]},
+        "default": {"description": "The declared default; absent when it is empty."},
+        "env": {"type": "string", "pattern": "^[A-Z_][A-Z0-9_<>]*$", "description": "The environment variable that sets the key; <NAME> stands for the map entry's name."},
+        "secret": {"const": true, "description": "The key holds a credential, so it never has a default."}
+      },
+      "if": {"required": ["secret"]},
+      "then": {"not": {"required": ["default"]}}
+    }
+  }
+}

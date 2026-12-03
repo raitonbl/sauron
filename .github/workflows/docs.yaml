@@ -1,6 +1,7 @@
-# The documentation site: checks, drift-checked diagrams, the Zola build and, when asked, the
-# deploy to GitHub Pages. ci.yaml calls it, deploying only from main; it also runs on its own
-# from the Actions tab. Every job is one Make target, so a failure reproduces with
+# The documentation site: the checks and the Zola build in one job, and the drift-checked diagrams
+# in parallel. ci.yaml calls it at once on every push and publishes the uploaded site with
+# pages.yaml once the CLI's build passed; run on its own from the Actions tab, it publishes it
+# itself when asked. Every job is one Make target, so a failure reproduces with
 # `make docs/<target>`.
 name: docs
 
@@ -8,7 +9,7 @@ on:
   workflow_call:
     inputs:
       deploy:
-        description: Publish the built site to GitHub Pages; ci.yaml sets it on main only.
+        description: Upload the built site as the GitHub Pages artifact for the caller to publish; ci.yaml sets it on main only.
         type: boolean
         default: false
   workflow_dispatch:
@@ -22,8 +23,12 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: [self-hosted, Linux, X64]
+  # One Make call in docs/ (the root Makefile would run each target in its own), so the CLI built
+  # from this tree compiles once and the vocabulary and reference documents it writes are
+  # generated once, for the checks and the build alike.
+  site:
+    runs-on: [Linux, X64]
+    timeout-minutes: 15
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,20 +37,25 @@ jobs:
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: zola@0.23.6
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The container runs as another user than the one owning the checkout, which git refuses
+      # as a repository unless it is marked safe; go build needs it for VCS stamping.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: ./.github/actions/go-cache
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-docs-check-${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
-          restore-keys: go-docs-check-
-      - run: make docs/check
+          name: docs-site
+          go-sum: ${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
+      - run: make -C docs check build
+      - if: inputs.deploy
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: docs/public
 
   # The committed SVGs must be what the pinned PlantUML image renders from the sources. The job
   # runs in that image (PLANTUML_IMAGE in docs/Makefile: bump both together) and calls PlantUML
   # itself instead of `docker run`. Root, because the image's own user cannot install git and make.
   diagrams:
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
+    timeout-minutes: 10
     container:
       image: plantuml/plantuml:1.2026.10@sha256:2cf2f097652701319e29b9e6a809e68d4ddb06fbeeb696705c097da8fa6d0507
       options: --user root
@@ -58,45 +68,12 @@ jobs:
       # A changed or uncommitted SVG prints a line and fails; check.py's R9 fails on one with no .puml.
       - run: test -z "$(git status --porcelain docs/static/diagrams | tee /dev/stderr)"
 
-  # The vocabulary documents come from the CLI built from this tree.
-  build:
-    needs: [check, diagrams]
-    runs-on: [self-hosted, Linux, X64]
-    container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-docs-build-${{ hashFiles('cli/go.sum', 'plugin-sdk/go.sum') }}
-          restore-keys: go-docs-build-
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
-        with:
-          tool: zola@0.23.6
-      - run: make docs/vocabulary docs/build
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: docs/public
-
-  # Only main is published, even when dispatched from another branch with deploy ticked.
+  # Only when run from the Actions tab; ci.yaml publishes with pages.yaml itself, after the CLI.
   deploy:
-    if: inputs.deploy && github.ref_name == 'main'
-    needs: build
-    runs-on: [self-hosted, Linux, X64]
-    container: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-    concurrency:
-      group: pages
-      cancel-in-progress: false
+    needs: [site, diagrams]
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy
     permissions:
+      contents: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+    uses: ./.github/workflows/pages.yaml

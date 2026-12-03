@@ -1,8 +1,8 @@
 # Sauron plugin SDK
 
-`github.com/raitonbl/sauron/plugin-sdk` is what a plugin author imports to write an extension, and what Sauron and a plugin agree on. What Sauron is and the other modules are in the root [README](../README.md), and the glossary is on the documentation site, under [Glossary](https://raitonbl.github.io/sauron/reference/glossary/); the rules this module follows are in [CONSTITUTION.md](CONSTITUTION.md), on top of the root [CONSTITUTION](../CONSTITUTION.md).
+`github.com/raitonbl/sauron/plugin-sdk` is what a plugin author imports to write an extension, and what Sauron and a plugin agree on. What Sauron is and the other modules: the root [README](../README.md); this module's rules: [CONSTITUTION.md](CONSTITUTION.md).
 
-An external extension is configured the way Terraform configures a provider. The plugin's side is this module; Sauron's side is `cli/internal/integration/plugin` ([cli/README.md](../cli/README.md#plugins-internalintegrationplugin)), and how a user declares a plugin is in its [configuration](https://raitonbl.github.io/sauron/reference/configuration/#configuration) (`plugins`).
+An external extension is configured the way Terraform configures a provider. The plugin's side is this module; Sauron's side is `cli/internal/execution/integration/plugin` ([cli/README.md](../cli/README.md#plugins-internalexecutionintegrationplugin)), and how a user declares a plugin is in its [configuration](https://raitonbl.github.io/sauron/reference/configuration/#configuration) (`plugins`).
 
 How to build a plugin, from a minimal one to describing, quoting and custom placeholders, is on the documentation site, under [Build a plugin](https://raitonbl.github.io/sauron/tutorials/build-a-plugin/); the settings schema, the protocol and versioning and releases are under [The plugin contract](https://raitonbl.github.io/sauron/reference/plugin-contract/).
 
@@ -40,10 +40,10 @@ Run them from the repo root (the root `Makefile` delegates to `plugin-sdk/Makefi
 ```sh
 make plugin-sdk/test        # go test -race ./...
 make plugin-sdk/cover       # coverage profile + total (mock packages are left out)
-make plugin-sdk/lint        # golangci-lint 2.14.0
-make plugin-sdk/proto       # buf lint + generate the plugin gRPC code from plugin-sdk/api/ (buf 1.50.0, via go run)
+make plugin-sdk/lint        # golangci-lint at GOLANGCI_LINT_VERSION
+make plugin-sdk/proto       # buf lint + generate the plugin gRPC code from plugin-sdk/api/ (buf at BUF_VERSION, via go run)
 ```
 
 ## CI
 
-`ci.yaml` calls `.github/workflows/plugin-sdk.yaml` (see the root [CI](../README.md#ci) for when): lint with a tidy check, test with coverage, and proto drift (`make proto`, then no diff).
+`.github/workflows/plugin-sdk.yaml` (when it runs: the root [CI](../README.md#ci)): lint with a tidy check, test with coverage, and proto drift (`make proto`, then no diff).

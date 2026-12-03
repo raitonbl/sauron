@@ -14,9 +14,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const parametersKind = "Parameters"
-
-// A parameter a collection's parameters file declares: its own definition, or the configuration's type its $ref
+// A parameter a project's index declares: its own definition, or the project's or the configuration's type its $ref
 // names, described by the description beside the $ref when there is one.
 type Parameter struct {
 	Type Type
@@ -24,50 +22,15 @@ type Parameter struct {
 	Default any
 }
 
-// The parameters file is not YAML or JSON.
+// The index or the values file is not YAML or JSON.
 type SyntaxError struct{ Err error }
 
 func (e *SyntaxError) Error() string { return e.Err.Error() }
 
 func (e *SyntaxError) Unwrap() error { return e.Err }
 
-// Decodes a collection's parameters file, in JSON when name ends in .json and in YAML otherwise, against the
-// configuration's types. It fails with one *SyntaxError, or with one error per problem of the file.
-func ReadParameters(name string, data []byte, types map[string]Type) (map[string]Parameter, error) {
-	doc, err := decodeParametersDocument(name, data)
-	if err != nil {
-		return nil, err
-	}
-	spec, err := documentSpec(doc, parametersKind)
-	if err == nil {
-		err = checkNoNullValues(nil, spec)
-	}
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]Parameter{}
-	var errs []error
-	for _, name := range slices.Sorted(maps.Keys(spec)) {
-		p, err := parameterOf(spec[name], types)
-		if err == nil && !ValidParameterName(name) {
-			err = errors.New("a name holds letters, digits and underscores only, not starting with a digit")
-		}
-		if err != nil {
-			for _, e := range leafErrors(err) {
-				errs = append(errs, fmt.Errorf("parameter %q: %w", name, e))
-			}
-			continue
-		}
-		out[name] = p
-	}
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// Fails with a *SyntaxError.
-func decodeParametersDocument(name string, data []byte) (map[string]any, error) {
+// In JSON when name ends in .json, in YAML otherwise. Fails with a *SyntaxError.
+func decodeDocument(name string, data []byte) (map[string]any, error) {
 	var doc map[string]any
 	if filepath.Ext(name) != ".json" {
 		if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -100,7 +63,7 @@ func parameterOf(definition any, types map[string]Type) (Parameter, error) {
 		}
 		p.Type = t
 	} else {
-		if err := decodeType(def, &p.Type); err != nil {
+		if err := decodeType(def, &p.Type, "default"); err != nil {
 			return Parameter{}, err
 		}
 		if err := p.Type.Validate(); err != nil {
@@ -131,7 +94,7 @@ func referencedType(def map[string]any, ref any, types map[string]Type) (Type, e
 	}
 	t, ok := types[name]
 	if !ok {
-		return Type{}, fmt.Errorf("$ref %q names no type of the configuration's types", name)
+		return Type{}, fmt.Errorf("$ref %q names no type of the project's or the configuration's types", name)
 	}
 	if description, ok := def["description"]; ok {
 		text, ok := description.(string)
@@ -143,8 +106,9 @@ func referencedType(def map[string]any, ref any, types map[string]Type) (Type, e
 	return t, nil
 }
 
-// Decoded as the configuration's file is, with no weak typing, and keywords matched as written.
-func decodeType(def map[string]any, t *Type) error {
+// Decoded as the configuration's file is, with no weak typing, and keywords matched as written; besides are keywords
+// of what holds the type, not unknown ones.
+func decodeType(def map[string]any, t *Type, besides ...string) error {
 	d, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
 		Result:     t,
 		DecodeHook: wholeNumbers,
@@ -156,7 +120,9 @@ func decodeType(def map[string]any, t *Type) error {
 	if err := d.Decode(maps.Clone(def)); err != nil {
 		return fmt.Errorf("decode: %w", err)
 	}
-	delete(t.Unknown, "default")
+	for _, key := range besides {
+		delete(t.Unknown, key)
+	}
 	if len(t.Unknown) == 0 {
 		t.Unknown = nil
 	}

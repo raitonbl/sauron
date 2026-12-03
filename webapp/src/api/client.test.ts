@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { type ApiClient, createApiClient, type FetchFn, isApiError } from "./client";
 import { DecodeError } from "./decode";
 
-const GOLDEN = join(import.meta.dir, "../../../cli/internal/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/web/rest/testdata/golden");
 
 interface Call {
   url: string;
@@ -82,27 +82,102 @@ describe("TestClientRequests", () => {
       url: "/api/v1/plugin",
     },
     {
-      name: "listCollections",
-      call: (c) => c.listCollections(),
-      answer: ok("collection-list.json"),
+      name: "listProjects",
+      call: (c) => c.listProjects(),
+      answer: ok("project-list.json"),
       method: "GET",
-      url: "/api/v1/collection",
+      url: "/api/v1/project",
     },
     {
-      name: "listCollectionParameters",
-      call: (c) => c.listCollectionParameters("smoke tests"),
-      answer: ok("collection-parameter-list.json"),
+      name: "getProject escapes the name",
+      call: (c) => c.getProject("a b"),
+      answer: ok("project.json"),
       method: "GET",
-      url: "/api/v1/collection/smoke%20tests/parameter",
+      url: "/api/v1/project/a%20b",
     },
     {
-      name: "readCollectionFile",
-      call: (c) => c.readCollectionFile("billing", "deploy/a b.feature"),
-      answer: ok("collection-file.txt"),
+      name: "addProject",
+      call: (c) => c.addProject({ uri: "https://x/y.git", ref: "main", name: "y" }),
+      answer: async () => ({ status: 201, body: await golden("project.json") }),
+      method: "POST",
+      url: "/api/v1/project",
+      headers: { "Content-Type": "application/json" },
+      body: '{"uri":"https://x/y.git","ref":"main","name":"y"}',
+    },
+    {
+      name: "updateProject sends the ref only",
+      call: (c) => c.updateProject("cli", "v2"),
+      answer: ok("project.json"),
+      method: "PATCH",
+      url: "/api/v1/project/cli",
+      headers: { "Content-Type": "application/json" },
+      body: '{"ref":"v2"}',
+    },
+    {
+      name: "removeProject resolves undefined on 204",
+      call: (c) => c.removeProject("cli"),
+      answer: async () => ({ status: 204 }),
+      method: "DELETE",
+      url: "/api/v1/project/cli",
+      resolves: undefined,
+    },
+    {
+      name: "fetchProject",
+      call: (c) => c.fetchProject("cli"),
+      answer: ok("project-fetch.json"),
+      method: "POST",
+      url: "/api/v1/project/cli/fetch",
+      resolves: { commit: "0123abcdef0123abcdef0123abcdef0123abcdef" },
+    },
+    {
+      name: "listProjectParameters names the commit and each scenario",
+      call: (c) =>
+        c.listProjectParameters("smoke tests", {
+          commit: "4f2a",
+          scenario: ["a.feature", "b.feature:It works"],
+        }),
+      answer: ok("project-parameter-list.json"),
       method: "GET",
-      url: "/api/v1/collection/billing/file?path=deploy%2Fa+b.feature",
+      url: "/api/v1/project/smoke%20tests/parameter?commit=4f2a&scenario=a.feature&scenario=b.feature%3AIt+works",
+    },
+    {
+      name: "listProjectParameters without a query",
+      call: (c) => c.listProjectParameters("billing"),
+      answer: ok("project-parameter-list.json"),
+      method: "GET",
+      url: "/api/v1/project/billing/parameter",
+    },
+    {
+      name: "listProjectTypes names the commit",
+      call: (c) => c.listProjectTypes("billing", "4f2a"),
+      answer: ok("project-type-list.json"),
+      method: "GET",
+      url: "/api/v1/project/billing/type?commit=4f2a",
+    },
+    {
+      name: "listProjectTypes without a commit",
+      call: (c) => c.listProjectTypes("billing"),
+      answer: ok("project-type-list.json"),
+      method: "GET",
+      url: "/api/v1/project/billing/type",
+    },
+    {
+      name: "readProjectFile",
+      call: (c) => c.readProjectFile("billing", "a b.feature", "4f2a"),
+      answer: ok("project-file.txt"),
+      method: "GET",
+      url: "/api/v1/project/billing/file?path=a+b.feature&commit=4f2a",
       resolves:
         'Feature: Deploy\n\n  Scenario: The pipeline passes\n    Given a pipeline for "{{ .Parameters.version }}"\n',
+    },
+    {
+      name: "browseRepository posts the uri and the ref",
+      call: (c) => c.browseRepository("https://x/y.git", "main"),
+      answer: ok("repository-tree.json"),
+      method: "POST",
+      url: "/api/v1/repository/tree",
+      headers: { "Content-Type": "application/json" },
+      body: '{"uri":"https://x/y.git","ref":"main"}',
     },
     {
       name: "getVocabulary",
@@ -123,12 +198,12 @@ describe("TestClientRequests", () => {
     },
     {
       name: "validate",
-      call: (c) => c.validate("billing"),
+      call: (c) => c.validate({ project: "billing", commit: "4f2a", scenario: ["a.feature"] }),
       answer: ok("validation-ok.json"),
       method: "POST",
       url: "/api/v1/validation",
       headers: { "Content-Type": "application/json" },
-      body: '{"collection":"billing"}',
+      body: '{"project":"billing","commit":"4f2a","scenario":["a.feature"]}',
     },
     {
       name: "listExecutions without limit",
@@ -138,13 +213,20 @@ describe("TestClientRequests", () => {
       url: "/api/v1/execution",
     },
     {
+      name: "listExecutions of a project in some states",
+      call: (c) => c.listExecutions({ project: "cli", state: ["STARTING", "RUNNING"] }),
+      answer: ok("execution-list.json"),
+      method: "GET",
+      url: "/api/v1/execution?project=cli&state=STARTING&state=RUNNING",
+    },
+    {
       name: "createExecution",
-      call: (c) => c.createExecution({ name: "n", collection: "billing" }),
+      call: (c) => c.createExecution({ name: "n", project: "billing" }),
       answer: async () => ({ status: 201, body: await golden("execution.json") }),
       method: "POST",
       url: "/api/v1/execution",
       headers: { "Content-Type": "application/json" },
-      body: '{"name":"n","collection":"billing"}',
+      body: '{"name":"n","project":"billing"}',
     },
     {
       name: "getExecution",
@@ -309,6 +391,63 @@ describe("TestClientReadsTheHeaders", () => {
     // Assert
     expect(snapshot.eventId).toBe(want);
     expect(snapshot.value.name).toBe("Release check");
+  });
+});
+
+describe("TestClientListProjectParametersAndTypes", () => {
+  interface Row {
+    name: string;
+    golden: string;
+    call: (
+      c: ApiClient,
+    ) => Promise<{ totalCount: number; resultCount: number; items: { name: string }[] }>;
+    headers: Record<string, string>;
+    want: { totalCount: number; resultCount: number; names: string[] };
+  }
+
+  test.each<Row>([
+    {
+      name: "parameters: the headers' counts",
+      golden: "project-parameter-list.json",
+      call: (c) => c.listProjectParameters("ci"),
+      headers: { "X-Total-Count": "9", "X-Result-Count": "2" },
+      want: { totalCount: 9, resultCount: 2, names: ["environment", "replicas"] },
+    },
+    {
+      name: "parameters, no headers: the counts are the page's",
+      golden: "project-parameter-list.json",
+      call: (c) => c.listProjectParameters("ci"),
+      headers: {},
+      want: { totalCount: 2, resultCount: 2, names: ["environment", "replicas"] },
+    },
+    {
+      name: "types: the headers' counts",
+      golden: "project-type-list.json",
+      call: (c) => c.listProjectTypes("ci"),
+      headers: { "X-Total-Count": "5", "X-Result-Count": "2" },
+      want: { totalCount: 5, resultCount: 2, names: ["version", "zone"] },
+    },
+    {
+      name: "types, no headers: the counts are the page's",
+      golden: "project-type-list.json",
+      call: (c) => c.listProjectTypes("ci"),
+      headers: {},
+      want: { totalCount: 2, resultCount: 2, names: ["version", "zone"] },
+    },
+  ])("$name", async ({ golden: file, call, headers, want }) => {
+    // Arrange
+    const { fetchFn } = fakeFetch({ body: await golden(file), headers });
+    const client = createApiClient(fetchFn);
+
+    // Act
+    const got = await call(client);
+
+    // Assert
+    expect({
+      totalCount: got.totalCount,
+      resultCount: got.resultCount,
+      names: got.items.map((i) => i.name),
+    }).toEqual(want);
   });
 });
 

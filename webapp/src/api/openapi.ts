@@ -51,7 +51,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/collection": {
+  "/project": {
     parameters: {
       query?: never;
       header?: never;
@@ -59,36 +59,96 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The collections of the work directory, sorted by name.
-     * @description Each directory directly inside the work directory, hidden directories, files and symbolic links left out.
+     * The projects of home, sorted by name, each with its latest execution and how many of its executions run.
+     * @description Every folder of `<home>/projects` that is a project: a Git project Sauron added, or a local folder that holds
+     *     an index file. Hidden folders are left out.
      */
-    get: operations["listCollections"];
+    get: operations["listProjects"];
     put?: never;
-    post?: never;
+    /**
+     * Clones a Git repository into home as a project.
+     * @description The clone is fetched at `ref` and must hold `subPath` as a folder. A name another project has is refused with
+     *     `PROJECT_NAME_TAKEN`, a 409 when it is the only problem; a failure of git is refused with `GIT_FAILED`.
+     */
+    post: operations["addProject"];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
     trace?: never;
   };
-  "/collection/{name}/parameter": {
+  "/project/{name}": {
     parameters: {
       query?: never;
       header?: never;
       path: {
-        /** @description The collection's name inside the work directory. */
-        name: components["parameters"]["collectionName"];
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    /** One project. */
+    get: operations["getProject"];
+    put?: never;
+    post?: never;
+    /**
+     * Deletes a project's executions, then its folder in home.
+     * @description For a local project, the folder is the user's own files in home. Refused with `PROJECT_RUNNING` while an
+     *     execution of the project runs.
+     */
+    delete: operations["removeProject"];
+    options?: never;
+    head?: never;
+    /**
+     * Changes a Git project's ref, its only change.
+     * @description The clone is fetched at the new ref before it is recorded; a failed fetch keeps the old ref. Every other member
+     *     is refused in `detail` with `ATTRIBUTE_NOT_PATCHABLE`, and so is the ref of a local project.
+     */
+    patch: operations["updateProject"];
+    trace?: never;
+  };
+  "/project/{name}/fetch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Fetches a Git project's ref and resets its clone to it.
+     * @description The commit it answers is the one New execution passes in every later request; a local project answers no
+     *     commit.
+     */
+    post: operations["fetchProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/project/{name}/parameter": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
       };
       cookie?: never;
     };
     /**
-     * The parameters the collection's scenarios use, sorted by name.
+     * The parameters the project's scenarios use, sorted by name.
      * @description Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
-     *     are expanded, with the number of scenarios that use it, typed as the collection's parameters file declares it.
-     *     A name the file declares and no scenario uses is left out. A feature file, a dynamic value or a parameters file
-     *     that cannot be read is skipped: validation reports it.
+     *     are expanded, with the number of scenarios that use it, typed as the project's index declares it. A name the
+     *     index declares and no scenario uses is left out. A feature file, a dynamic value or an index that cannot be read
+     *     is skipped: validation reports it.
      */
-    get: operations["listCollectionParameters"];
+    get: operations["listProjectParameters"];
     put?: never;
     post?: never;
     delete?: never;
@@ -97,24 +157,96 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/collection/{name}/file": {
+  "/project/{name}/type": {
     parameters: {
       query?: never;
       header?: never;
       path: {
-        /** @description The collection's name inside the work directory. */
-        name: components["parameters"]["collectionName"];
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
       };
       cookie?: never;
     };
     /**
-     * The text of one feature file of the collection, or of its parameters file.
-     * @description The file is read inside the collection: a path that leaves it, by `..`, as an absolute path or through a
+     * The custom types the project's index defines, sorted by name.
+     * @description Types that apply to the project's parameters only and win there over the configuration's type of the same
+     *     name. An index that cannot be read defines none: validation reports it.
+     */
+    get: operations["listProjectTypes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/project/{name}/value": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Sets or removes the project's shared values, all or none.
+     * @description Each member names a parameter the parameter list gives for the whole project: a text sets its shared value,
+     *     checked against its schema, and null removes it. Every refused member is in `detail` as `values.<name>`, and
+     *     nothing is saved. A local project's values file is edited in place, keeping its comments, and created as
+     *     `values.yaml` when absent; a Git project's values are kept with Sauron's mark of the clone, over the
+     *     repository's values file. A running execution keeps the values it started with.
+     */
+    patch: operations["saveProjectValues"];
+    trace?: never;
+  };
+  "/project/{name}/file": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The text of one feature file of the project, of its index or of its values file.
+     * @description The file is read inside the project: a path that leaves it, by `..`, as an absolute path or through a
      *     symbolic link, is refused. Secret values are masked.
      */
-    get: operations["readCollectionFile"];
+    get: operations["readProjectFile"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/repository/tree": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The folders of a Git repository at a ref, to pick a project's sub-path from.
+     * @description A `POST`, since it runs git against the URI. The repository is cloned into a temporary folder, with no working
+     *     tree, and removed once its folders are listed. A failure of git is refused with `GIT_FAILED`.
+     */
+    post: operations["browseRepository"];
     delete?: never;
     options?: never;
     head?: never;
@@ -151,11 +283,13 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Validates a collection of the work directory.
-     * @description An invalid feature file is reported in the result with the state `INVALID`. Only a collection that cannot be
-     *     resolved or opened is refused.
+     * Validates a project of home, at a commit for a Git project.
+     * @description An invalid file is reported in the result with the state `INVALID`: the index and the values file always, a
+     *     feature file only when the selection runs any of its scenarios; a deselected file's problems are listed as
+     *     notices. Only a project that cannot be resolved or opened, or a selection entry that names no file or
+     *     scenario, is refused. A commit the clone is no longer at is refused with `COMMIT_CHANGED`.
      */
-    post: operations["validateCollection"];
+    post: operations["validateProject"];
     delete?: never;
     options?: never;
     head?: never;
@@ -173,9 +307,11 @@ export interface paths {
     get: operations["listExecutions"];
     put?: never;
     /**
-     * Validates a collection of the work directory and starts an execution of it.
-     * @description The report goes to a new temporary folder the server makes once the request is accepted. Every problem of the request is reported together in `detail`, and an invalid collection's result in
-     *     `validation`. The answer is a 409 when every problem is a conflict with a live execution, else a 400.
+     * Validates a project of home and starts an execution of it.
+     * @description The execution reads the project at the commit its validation read, and keeps its record and report under
+     *     `<home>/executions/<project>/<id>/`. Every problem of the request is reported together in `detail`, and an
+     *     invalid project's result in `validation`. The answer is a 409 when every problem is a conflict with a kept
+     *     execution of the project, or when the clone is no longer at `commit` (`COMMIT_CHANGED`), else a 400.
      */
     post: operations["createExecution"];
     delete?: never;
@@ -198,7 +334,7 @@ export interface paths {
     get: operations["getExecution"];
     put?: never;
     post?: never;
-    /** Deletes a finished execution and its report directory. */
+    /** Deletes a finished execution, its record, its report directory and its worktree. */
     delete: operations["deleteExecution"];
     options?: never;
     head?: never;
@@ -352,11 +488,15 @@ export interface components {
       | "ATTRIBUTE_NOT_PATCHABLE"
       | "INVALID_STATE_TRANSITION"
       | "PATH_NOT_FOUND"
-      | "INVALID_COLLECTION"
+      | "INVALID_PROJECT"
       | "CONCURRENCY_ABOVE_LIMIT"
       | "INVALID_PARAMETER_NAME"
       | "NOT_FOUND"
       | "EXECUTION_NAME_TAKEN"
+      | "PROJECT_NAME_TAKEN"
+      | "PROJECT_RUNNING"
+      | "COMMIT_CHANGED"
+      | "GIT_FAILED"
       | "NOT_FINISHED"
       | "ALREADY_FINISHED"
       | "SHUTTING_DOWN"
@@ -383,6 +523,8 @@ export interface components {
     Info: {
       version: string;
       hash?: string;
+      /** @description The folder that holds the projects and the kept executions, masked. */
+      home: string;
       repository: {
         kind?: string;
       };
@@ -409,25 +551,120 @@ export interface components {
       kind?: string;
       setting?: components["schemas"]["SettingEntry"][];
     };
-    Collection: {
-      /** @description The directory's name inside the work directory. */
+    /** @description The members of a project, open, for the schemas that add to them. */
+    ProjectFields: {
+      /** @description The folder's name in `<home>/projects`. */
       name: string;
+      /** @enum {string} */
+      kind: "local" | "git";
+      /** @description The project's folder, which removing the project deletes. */
+      path: string;
+      description?: string;
+      /** @description Empty when the project has none. */
+      tags: string[];
       /** @description The `*.feature` files directly inside it, as a run finds them; they are not parsed. */
       numberOfFeatures: number;
+      /** @description A Git project's repository. */
+      uri?: string;
+      /** @description A Git project's branch, tag or commit. */
+      ref?: string;
+      /** @description A Git project's folder inside the repository; absent for the repository's root. */
+      subPath?: string;
+      /**
+       * Format: date-time
+       * @description When a Git project was added; absent for a local project.
+       */
+      addedAt?: string;
     };
-    CollectionParameter: {
+    /** @description A project, with its own path. */
+    ProjectResource: components["schemas"]["ProjectFields"] & {
+      href: string;
+    };
+    /** @description A project as Home's card shows it. */
+    ProjectItem: components["schemas"]["ProjectFields"] & {
+      href: string;
+      numberOfRunningExecutions: number;
+      latestExecution?: components["schemas"]["Execution"];
+    };
+    AddProjectRequest: {
+      /**
+       * @description Any URI git accepts, at most 2048 characters, without whitespace and not starting with `-`. An `http` or
+       *     `https` URI with user information is refused: credentials go in git's credential helper.
+       */
+      uri: string;
+      /**
+       * @description A branch, tag or commit; `main` when absent.
+       * @default main
+       */
+      ref: string;
+      /** @description The project's folder inside the repository, `/` separated; the root when absent. */
+      subPath?: string;
+      /** @description The project's folder name in home, fixed once added. */
+      name: string;
+      /** @description At most 280 characters, trimmed. */
+      description?: string;
+      /** @description Each trimmed and lowered, then 1 to 32 of `a-z`, `0-9` and `-`, with no tag twice. */
+      tags?: string[];
+    };
+    UpdateProjectRequest: {
+      /** @description The branch, tag or commit the project now reads. */
+      ref: string;
+    };
+    FetchResult: {
+      /** @description The commit the clone is at; absent for a local project. */
+      commit?: string;
+    };
+    BrowseRepositoryRequest: {
+      /** @description As `AddProjectRequest`'s. */
+      uri: string;
+      /**
+       * @description A branch, tag or commit; `main` when absent.
+       * @default main
+       */
+      ref: string;
+    };
+    RepositoryTree: {
+      commit: string;
+      folder: components["schemas"]["RepositoryFolder"][];
+    };
+    RepositoryFolder: {
+      /** @description `/` separated; empty for the repository's root. */
+      path: string;
+      numberOfFeatures: number;
+      /** @description Whether it holds an index file. */
+      index: boolean;
+      /** @description The index's name, to prefill the project's. */
+      name?: string;
+      description?: string;
+      tags?: string[];
+    };
+    /** @description A custom type of the project's index, which applies to the project's parameters only and wins there over the configuration's type of that name. */
+    ProjectType: {
+      name: string;
+      schema: components["schemas"]["ParameterSchema"];
+      description?: string;
+      /** @description Values it takes, written as text. */
+      examples?: string[];
+    };
+    /** @description By parameter name, its shared value as text, or null to remove it. */
+    SaveProjectValuesRequest: {
+      [key: string]: string | null;
+    };
+    ProjectParameter: {
       name: string;
       /** @description The scenarios that use it, each outline row counted as a scenario. */
       numberOfScenarios: number;
       schema: components["schemas"]["ParameterSchema"];
-      /** @description The value a create request takes when it gives none, written as text. */
+      /** @description The index's default, written as text. */
       default?: string;
+      /** @description The shared value, masked, to prefill the create request's; a Git project's set in the web app wins over its values file's. */
+      value?: string;
       description?: string;
       /** @description Values it takes, written as text. */
       examples?: string[];
     };
     /**
-     * @description What a value must be, as the parameters file declares it; a parameter it does not declare is `{type: string}`.
+     * @description What a value must be, as the project's index declares it; a parameter it does not declare is `{type: string}`.
      *     A value is sent as text: an integer is written as `-?[0-9]+`, a number as `-?[0-9]+(.[0-9]+)?`, a boolean as
      *     `true` or `false`. `format` is not checked.
      */
@@ -448,8 +685,12 @@ export interface components {
       format?: string;
     };
     ValidateRequest: {
-      /** @description A collection's name, never a path. */
-      collection: string;
+      /** @description A project's name, never a path. */
+      project: string;
+      /** @description As the `commit` query parameter. */
+      commit?: string;
+      /** @description As the `scenario` query parameter. */
+      scenario?: string[];
     };
     ValidateResult: {
       /** @enum {string} */
@@ -458,13 +699,23 @@ export interface components {
     };
     ValidateFeature: {
       /**
-       * @description The file's name inside the collection, the `path` the file endpoint takes: a feature file, or the
-       *     collection's parameters file, which has no scenario.
+       * @description The file's name inside the project, the `path` the file endpoint takes: a feature file, or the project's
+       *     index or values file, which have no scenario.
        */
       path: string;
       name?: string;
       numberOfScenarios: number;
       problem?: components["schemas"]["ValidateProblem"][];
+      /**
+       * @description Whether the selection runs any of its scenarios; always true for the index and the values file. A
+       *     deselected file's problems are notices: they leave the state `OK`.
+       */
+      selected: boolean;
+      /** @description Each scenario name of the file, once, at its first line. */
+      scenario?: {
+        name: string;
+        line: number;
+      }[];
     };
     ValidateProblem: {
       /** @enum {string} */
@@ -474,18 +725,23 @@ export interface components {
         | "UNDEFINED-STEP"
         | "UNSUPPORTED-STEP"
         | "INVALID-VALUE"
-        | "INVALID-PARAMETERS";
+        | "INVALID-INDEX"
+        | "INVALID-VALUES";
       line?: number;
       reason: string;
     };
     CreateExecutionRequest: {
-      /** @description Unique among the live executions. */
+      /** @description Unique among the project's kept executions. */
       name: string;
-      /** @description A collection's name inside the work directory, never a path. */
-      collection: string;
+      /** @description A project's name in home, never a path. */
+      project: string;
+      /** @description As the `commit` query parameter; the execution runs at the commit its validation read. */
+      commit?: string;
+      /** @description As the `scenario` query parameter; none runs every scenario. */
+      scenario?: string[];
       /**
-       * @description A value for each parameter the collection uses, none empty, which its schema takes; one given no value takes
-       *     its default. A parameter it does not use is dropped.
+       * @description A value for each parameter the selected scenarios use, which its schema takes; one given no value, or only
+       *     blanks, takes the values file's, else the index's default. A parameter they do not use is dropped.
        */
       parameters?: {
         [key: string]: string;
@@ -535,9 +791,13 @@ export interface components {
     ExecutionFields: {
       id: string;
       name: string;
-      /** @description The collection's absolute path, the work directory joined with its name. */
+      /** @description Where the project comes from: a local project's folder, or a Git project's URI. */
       path: string;
-      collection: string;
+      project: string;
+      /** @description The commit a Git project's execution read; absent for a local project. */
+      commit?: string;
+      /** @description The selection as given; empty runs every scenario. */
+      scenario: string[];
       parameters?: {
         [key: string]: string;
       };
@@ -546,7 +806,7 @@ export interface components {
       tags: string[];
       /** @description Absent when the execution has none. */
       description?: string;
-      /** @description The new temporary folder the server made for the report, deleted with the execution. */
+      /** @description `<home>/executions/<project>/<id>/report`, deleted with the execution. */
       reportDirectory: string;
       state: components["schemas"]["ExecutionState"];
       error?: string;
@@ -562,7 +822,7 @@ export interface components {
       id: string;
       name?: string;
       description?: string;
-      /** @description The file's path inside the collection. */
+      /** @description The file's path inside the project. */
       path: string;
       state: components["schemas"]["State"];
       /** Format: date-time */
@@ -738,7 +998,7 @@ export interface components {
         };
       };
     };
-    /** @description An execution was deleted. */
+    /** @description An execution was deleted, by a request, a prune or its project's removal. */
     ExecutionDeleteEvent: {
       eventId: string;
       /** Format: date-time */
@@ -852,7 +1112,7 @@ export interface components {
      */
     "vocabulary.schema": {
       /** @constant */
-      apiVersion: "sauron.raitonbl.github.io/v1alpha1";
+      apiVersion: "sauron.raitonbl.github.io/v1";
       /** @constant */
       kind: "Vocabulary";
       metadata: {
@@ -953,7 +1213,7 @@ export interface components {
         "application/json": components["schemas"]["Error"];
       };
     };
-    /** @description The request conflicts with the state of an execution. */
+    /** @description The request conflicts with the state of an execution or of a project. */
     Conflict: {
       headers: {
         [name: string]: unknown;
@@ -997,8 +1257,18 @@ export interface components {
     limit: number;
     /** @description The execution's id. */
     executionId: string;
-    /** @description The collection's name inside the work directory. */
-    collectionName: string;
+    /** @description The project's name in home, URL-escaped. */
+    projectName: string;
+    /**
+     * @description The commit New execution's fetch answered; a Git project's clone no longer at it is refused with
+     *     `COMMIT_CHANGED`. Absent reads the clone as it is; a local project ignores it.
+     */
+    commit: string;
+    /**
+     * @description The scenarios selected, one per entry: `<file>.feature` selects the file, `<file>.feature:<name>` its scenarios
+     *     of that name. None selects every scenario. An entry that names no file or no scenario is refused.
+     */
+    scenario: string[];
     /** @description The scenario's id. */
     scenarioId: string;
   };
@@ -1097,7 +1367,7 @@ export interface operations {
       500: components["responses"]["Internal"];
     };
   };
-  listCollections: {
+  listProjects: {
     parameters: {
       query?: {
         /** @description How many items to skip. */
@@ -1111,15 +1381,16 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The collections. */
+      /** @description The projects. */
       200: {
         headers: {
           "X-Total-Count": components["headers"]["X-Total-Count"];
           "X-Result-Count": components["headers"]["X-Result-Count"];
+          "X-Event-Id": components["headers"]["X-Event-Id"];
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Collection"][];
+          "application/json": components["schemas"]["ProjectItem"][];
         };
       };
       400: components["responses"]["Invalid"];
@@ -1127,9 +1398,162 @@ export interface operations {
       500: components["responses"]["Internal"];
     };
   };
-  listCollectionParameters: {
+  addProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddProjectRequest"];
+      };
+    };
+    responses: {
+      /** @description The project, added. */
+      201: {
+        headers: {
+          /** @description The project's path, its `href`. */
+          Location?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectResource"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      409: components["responses"]["Conflict"];
+      415: components["responses"]["UnsupportedMediaType"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  getProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The project. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectResource"];
+        };
+      };
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  removeProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      500: components["responses"]["Internal"];
+      503: components["responses"]["ShuttingDown"];
+    };
+  };
+  updateProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateProjectRequest"];
+        "application/merge-patch+json": components["schemas"]["UpdateProjectRequest"];
+      };
+    };
+    responses: {
+      /** @description The project, at its new ref. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectResource"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      415: components["responses"]["UnsupportedMediaType"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  fetchProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The commit the clone is at. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FetchResult"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  listProjectParameters: {
     parameters: {
       query?: {
+        /**
+         * @description The commit New execution's fetch answered; a Git project's clone no longer at it is refused with
+         *     `COMMIT_CHANGED`. Absent reads the clone as it is; a local project ignores it.
+         */
+        commit?: components["parameters"]["commit"];
+        /**
+         * @description The scenarios selected, one per entry: `<file>.feature` selects the file, `<file>.feature:<name>` its scenarios
+         *     of that name. None selects every scenario. An entry that names no file or no scenario is refused.
+         */
+        scenario?: components["parameters"]["scenario"];
         /** @description How many items to skip. */
         offset?: components["parameters"]["offset"];
         /** @description How many items to return at most; all of them when absent. */
@@ -1137,8 +1561,8 @@ export interface operations {
       };
       header?: never;
       path: {
-        /** @description The collection's name inside the work directory. */
-        name: components["parameters"]["collectionName"];
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
       };
       cookie?: never;
     };
@@ -1152,28 +1576,105 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["CollectionParameter"][];
+          "application/json": components["schemas"]["ProjectParameter"][];
         };
       };
       400: components["responses"]["Invalid"];
       403: components["responses"]["ForbiddenOrigin"];
       404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
       500: components["responses"]["Internal"];
     };
   };
-  readCollectionFile: {
+  listProjectTypes: {
     parameters: {
-      query: {
+      query?: {
         /**
-         * @description The name of a file directly inside the collection that a run reads: a feature file, which ends in
-         *     `.feature`, or the parameters file, `parameters.yaml` or `parameters.json`.
+         * @description The commit New execution's fetch answered; a Git project's clone no longer at it is refused with
+         *     `COMMIT_CHANGED`. Absent reads the clone as it is; a local project ignores it.
          */
-        path: string;
+        commit?: components["parameters"]["commit"];
+        /** @description How many items to skip. */
+        offset?: components["parameters"]["offset"];
+        /** @description How many items to return at most; all of them when absent. */
+        limit?: components["parameters"]["limit"];
       };
       header?: never;
       path: {
-        /** @description The collection's name inside the work directory. */
-        name: components["parameters"]["collectionName"];
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The types. */
+      200: {
+        headers: {
+          "X-Total-Count": components["headers"]["X-Total-Count"];
+          "X-Result-Count": components["headers"]["X-Result-Count"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectType"][];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  saveProjectValues: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveProjectValuesRequest"];
+        "application/merge-patch+json": components["schemas"]["SaveProjectValuesRequest"];
+      };
+    };
+    responses: {
+      /** @description The values are saved. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      415: components["responses"]["UnsupportedMediaType"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  readProjectFile: {
+    parameters: {
+      query: {
+        /**
+         * @description The name of a file directly inside the project that a run reads: a feature file, which ends in `.feature`,
+         *     the index, `index.yaml` or `index.json`, or the values file, `values.yaml` or `values.json`.
+         */
+        path: string;
+        /**
+         * @description The commit New execution's fetch answered; a Git project's clone no longer at it is refused with
+         *     `COMMIT_CHANGED`. Absent reads the clone as it is; a local project ignores it.
+         */
+        commit?: components["parameters"]["commit"];
+      };
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
       };
       cookie?: never;
     };
@@ -1191,7 +1692,36 @@ export interface operations {
       400: components["responses"]["Invalid"];
       403: components["responses"]["ForbiddenOrigin"];
       404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
       413: components["responses"]["FileTooLarge"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  browseRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BrowseRepositoryRequest"];
+      };
+    };
+    responses: {
+      /** @description The repository's folders at the ref's commit. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RepositoryTree"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      415: components["responses"]["UnsupportedMediaType"];
       500: components["responses"]["Internal"];
     };
   };
@@ -1218,7 +1748,7 @@ export interface operations {
       500: components["responses"]["Internal"];
     };
   };
-  validateCollection: {
+  validateProject: {
     parameters: {
       query?: never;
       header?: never;
@@ -1242,6 +1772,7 @@ export interface operations {
       };
       400: components["responses"]["Invalid"];
       403: components["responses"]["ForbiddenOrigin"];
+      409: components["responses"]["Conflict"];
       415: components["responses"]["UnsupportedMediaType"];
       500: components["responses"]["Internal"];
     };
@@ -1249,8 +1780,10 @@ export interface operations {
   listExecutions: {
     parameters: {
       query?: {
-        /** @description Only the executions in this state. */
-        state?: components["schemas"]["ExecutionState"];
+        /** @description Only the executions of this project. */
+        project?: string;
+        /** @description Only the executions in one of these states; repeat it for each. */
+        state?: components["schemas"]["ExecutionState"][];
         /** @description How many items to skip. */
         offset?: components["parameters"]["offset"];
         /** @description How many items to return at most; all of them when absent. */

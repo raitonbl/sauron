@@ -10,13 +10,13 @@ view = "state"
 diagram = "state-drain"
 +++
 
-Drain and cancel is what the [Sauron CLI](@/concepts/architecture/sauron-cli/_index.md) does when the operator sends `sauron run` a signal: it starts with the first SIGINT or SIGTERM, and ends when the application has stopped, or when a further signal ends the process. It acts on [Running a collection](@/concepts/architecture/sauron-cli/running-a-collection.md): the suites the run starts and the scenarios they run, whose steps run as in [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md). The plugins close as in [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md).
+Drain and cancel is what the [Sauron CLI](@/concepts/architecture/sauron-cli/_index.md) does when the operator sends `sauron run` a signal: it starts with the first SIGINT or SIGTERM, and ends when the application has stopped, or when a further signal ends the process. It acts on [Running a project](@/concepts/architecture/sauron-cli/running-a-project.md): the suites the run starts and the scenarios they run, whose steps run as in [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md). The plugins close as in [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md).
 
-The view below shows the states of one `sauron run` and the signal behind each transition. This workflow has no component view of its own: its components are drawn on Running a collection and Executing a step, and the table below the states lists them.
+The view below shows the states of one `sauron run` and the signal behind each transition. This workflow has no component view of its own: its components are drawn on Running a project and Executing a step, and the table below the states lists them.
 
 {{ <diagram src="state-drain" alt="A state diagram of sauron run. It starts in Starting, where the application starts and the plugins launch and are configured; a first SIGINT or a SIGTERM there cancels the command and it goes to Stopping. From Starting it goes to Running, where the use case runs and the run's suites run. A first SIGINT goes to Draining: no further scenario starts, and running scenarios finish their steps and clean up. A SIGTERM from Running, or a second SIGINT or a SIGTERM from Draining, goes to Cancelled: scenarios not started are skipped, the running step fails and cleanup still runs. Running, Draining and Cancelled each go to Stopping once their suites finish or return; Stopping stops the application and closes the plugins. From Starting or Stopping, a second signal, and from Cancelled, a further signal, kills the step programs still running and ends the process with status 130." /> }}
 
-**Signals.** {{ <ref id="cmp.run.main" /> }} turns signals into a drain and a cancel: the first SIGINT drains, the second SIGINT or any SIGTERM cancels, and the next signal ends the process: the step programs still running are killed first, and the exit status is 130 for any signal. {{ <ref id="cmp.run.cmd" /> }} hands the drain to every run. The web app has its own first signal: see [Signals](@/reference/commands.md#signals).
+**Signals.** {{ <ref id="cmp.run.main" /> }} turns signals into a drain and a cancel: the first SIGINT drains, the second SIGINT or any SIGTERM cancels, and the next signal ends the process, as [Signals](@/reference/commands.md#signals) says. {{ <ref id="cmp.run.cmd" /> }} hands the drain to every run.
 
 **Only a running run drains.** A first SIGINT while `run` starts and configures its plugins, while it stops, or in `validate` or a vocabulary command, cancels the command instead.
 
@@ -40,4 +40,4 @@ A skipped scenario has the outcome `skipped` with the reason `drained` or `cance
 
 The decision below shapes every transition of the states above.
 
-- {{ <ref id="ADR-0016" /> }}: **Signals**: the first SIGINT drains, the second SIGINT or any SIGTERM cancels, and the next signal ends the process, while every scenario that ran still cleans up.
+- {{ <ref id="ADR-0023" /> }}: **Signals**: the first SIGINT drains, the second SIGINT or any SIGTERM cancels, and the next signal ends the process, while every scenario that ran still cleans up.

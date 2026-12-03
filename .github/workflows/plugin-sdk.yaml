@@ -16,19 +16,17 @@ defaults:
 
 jobs:
   lint:
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
+    timeout-minutes: 15
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/go-cache
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-plugin-sdk-lint-${{ hashFiles('plugin-sdk/go.sum') }}
-          restore-keys: go-plugin-sdk-lint-
+          name: plugin-sdk-lint
+          go-sum: ${{ hashFiles('plugin-sdk/go.sum') }}
       - id: tools
         run: echo "golangci-lint=v$(make -s print-GOLANGCI_LINT_VERSION)" >> "$GITHUB_OUTPUT"
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -36,42 +34,40 @@ jobs:
           version: ${{ steps.tools.outputs.golangci-lint }}
           install-only: true
       - run: make lint
-      # go.mod and go.sum must already be tidy.
-      - run: |
-          go mod tidy
-          git diff --exit-code go.mod go.sum
+      # go.mod and go.sum must already be tidy; -diff prints what tidy would change, without git.
+      - run: go mod tidy -diff
 
   test:
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
+    timeout-minutes: 15
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/go-cache
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-plugin-sdk-test-${{ hashFiles('plugin-sdk/go.sum') }}
-          restore-keys: go-plugin-sdk-test-
+          name: plugin-sdk-test
+          go-sum: ${{ hashFiles('plugin-sdk/go.sum') }}
       - run: make cover
       - run: echo "Coverage \`$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}')\`" >> "$GITHUB_STEP_SUMMARY"
 
   # The generated gRPC code must be the committed one. buf runs through `go run`.
   proto:
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [Linux, X64]
+    timeout-minutes: 20
     container: golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/go-cache
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-plugin-sdk-proto-${{ hashFiles('plugin-sdk/go.sum') }}
-          restore-keys: go-plugin-sdk-proto-
+          name: plugin-sdk-proto
+          go-sum: ${{ hashFiles('plugin-sdk/go.sum') }}
       - run: make proto
-      - run: git diff --exit-code .
+      # The container runs as another user than the one owning the checkout, which git refuses
+      # as a repository unless it is marked safe.
+      - run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git diff --exit-code .

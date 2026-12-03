@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import type { CollectionParameter } from "../api/types";
+import type { ProjectParameter } from "../api/types";
 import { NewExecutionParameterInput } from "./new-execution-parameter-input";
 
 afterEach(cleanup);
 
 const parameter = (
-  schema: CollectionParameter["schema"],
-  more: Partial<CollectionParameter> = {},
-): CollectionParameter => ({ name: "p", numberOfScenarios: 1, schema, ...more });
+  schema: ProjectParameter["schema"],
+  more: Partial<ProjectParameter> = {},
+): ProjectParameter => ({ name: "p", numberOfScenarios: 1, schema, ...more });
 
 function renderInput(
-  p: CollectionParameter,
+  p: ProjectParameter,
   onChange: (value: string) => void = () => {},
 ): HTMLInputElement | HTMLSelectElement {
   const { container } = render(
@@ -27,7 +27,7 @@ function renderInput(
 }
 
 describe("TestNewExecutionParameterInput", () => {
-  test.each<[string, CollectionParameter, string, Record<string, string | null>, string[][]]>([
+  test.each<[string, ProjectParameter, string, Record<string, string | null>, string[][]]>([
     [
       "enum: a select of its values, an empty choice first",
       parameter({ type: "string", enum: ["dev", "prod"] }),
@@ -114,7 +114,7 @@ describe("TestNewExecutionParameterInput", () => {
     );
   });
 
-  test.each<[string, CollectionParameter, string]>([
+  test.each<[string, ProjectParameter, string]>([
     ["integer: unreadable text reaches the check as typed", parameter({ type: "integer" }), "1e3"],
     ["number: a fraction as typed", parameter({ type: "number" }), "0.50"],
   ])("%s", (_, p, typed) => {

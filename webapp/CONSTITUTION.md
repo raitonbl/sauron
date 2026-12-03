@@ -1,6 +1,6 @@
 # Web constitution
 
-The rules of `webapp/`, by the pillars of the root [CONSTITUTION](../CONSTITUTION.md), which they add to and, within `webapp/`, win over. What the code does and how it is laid out is in [README.md](README.md).
+The rules of `webapp/`, by the pillars of the root [CONSTITUTION](../CONSTITUTION.md). What the code does and how it is laid out is in [README.md](README.md).
 
 ## I. Security
 
@@ -74,9 +74,9 @@ Review.
 
 - **Fonts are imported from TypeScript, never from CSS** (review).
 - **Dependencies are exact versions** (review).
-- **`bun.lock` is committed and matches `package.json`** (`webapp.yaml`'s `lint` job, `git diff --exit-code bun.lock`).
-- **A runtime dependency is added only with its licence copied into `dist/licenses/`** (`scripts/bundle-check.test.ts`, the licence list; review).
+- **`bun.lock` is committed and matches `package.json`** (`make webapp/install`, `bun install --frozen-lockfile`, which fails on a stale lockfile; `webapp.yaml`'s lint, test and build jobs run it).
+- **A runtime dependency is added only with its licence copied into the bundle's `licenses/` (`cli/internal/console/web/app/static/licenses/`)** (`scripts/bundle-check.test.ts`, the licence list; review).
 
 ### Verification
 
-`webapp.yaml`'s `lint` job checks `bun.lock`; `make webapp/test` runs `scripts/bundle-check.test.ts`, in its `test` job. The rest is checked in review.
+`webapp.yaml`'s lint, test and build jobs check `bun.lock` as they install; `make webapp/test` runs `scripts/bundle-check.test.ts`, in its `test` job. The rest is checked in review.

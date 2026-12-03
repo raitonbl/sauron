@@ -5,7 +5,13 @@ describe("TestParseRoute", () => {
   test.each<[string, Route]>([
     ["/", { page: "home" }],
     ["/?tag=release", { page: "home", tag: "release" }],
-    ["/new", { page: "new" }],
+    ["/add-project", { page: "add-project" }],
+    ["/project/cli", { page: "project", name: "cli", tab: "executions" }],
+    ["/project/cli/files", { page: "project", name: "cli", tab: "files" }],
+    ["/project/cli/parameters", { page: "project", name: "cli", tab: "parameters" }],
+    ["/project/cli/settings", { page: "project", name: "cli", tab: "settings" }],
+    ["/project/cli/run", { page: "run", name: "cli" }],
+    ["/project/a%20b/run", { page: "run", name: "a b" }],
     ["/vocabulary", { page: "vocabulary" }],
     ["/vocabulary/types", { page: "vocabulary-types" }],
     ["/configuration", { page: "configuration" }],
@@ -37,6 +43,11 @@ describe("TestParseRoute", () => {
     ["/execution", { page: "not-found" }],
     ["/execution/01A/scenario", { page: "not-found" }],
     ["/execution/%E0%A4%A", { page: "not-found" }],
+    ["/new", { page: "not-found" }],
+    ["/project", { page: "not-found" }],
+    ["/project/cli/other", { page: "not-found" }],
+    ["/project/cli/run/more", { page: "not-found" }],
+    ["/project/cli/", { page: "project", name: "cli", tab: "executions" }],
   ])("%s parses", (path, route) => {
     // Arrange
     // Act

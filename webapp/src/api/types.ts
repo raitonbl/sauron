@@ -23,8 +23,17 @@ export type Plugin = Omit<Schemas["Plugin"], "setting"> & { setting?: Entry[] };
 export type Problem = Schemas["ValidateProblem"];
 export type ValidationFeature = Schemas["ValidateFeature"];
 export type Validation = Schemas["ValidateResult"];
-export type Collection = Schemas["Collection"];
-export type CollectionParameter = Schemas["CollectionParameter"];
+export type ProjectParameter = Schemas["ProjectParameter"];
+export type ProjectType = Schemas["ProjectType"];
+export type ProjectKind = Schemas["ProjectFields"]["kind"];
+export type Project = Schemas["ProjectResource"];
+// Home's card: the project with its latest execution and how many of its executions run.
+export type ProjectItem = Schemas["ProjectItem"];
+export type AddProject = Schemas["AddProjectRequest"];
+export type FetchResult = Schemas["FetchResult"];
+export type RepositoryFolder = Schemas["RepositoryFolder"];
+export type RepositoryTree = Schemas["RepositoryTree"];
+export type ValidateRequest = Schemas["ValidateRequest"];
 export type ParameterSchema = Schemas["ParameterSchema"];
 export type ExecutionCreate = Schemas["CreateExecutionRequest"];
 // A REST resource carries the link to itself; an event does not (the UI builds links from ids).
@@ -118,12 +127,16 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "ATTRIBUTE_NOT_PATCHABLE",
   "INVALID_STATE_TRANSITION",
   "PATH_NOT_FOUND",
-  "INVALID_COLLECTION",
+  "INVALID_PROJECT",
   "CONCURRENCY_ABOVE_LIMIT",
   "INVALID_PARAMETER_NAME",
   "NOT_FOUND",
   "FILE_TOO_LARGE",
   "EXECUTION_NAME_TAKEN",
+  "PROJECT_NAME_TAKEN",
+  "PROJECT_RUNNING",
+  "COMMIT_CHANGED",
+  "GIT_FAILED",
   "NOT_FINISHED",
   "ALREADY_FINISHED",
   "SHUTTING_DOWN",

@@ -86,7 +86,39 @@ export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+// The date in UTC, so that every viewer reads the same day.
+export function dateOf(iso: string): string {
+  return new Date(iso).toISOString().slice(0, 10);
+}
+
 export function timeOfDay(iso: string): string {
   const d = new Date(iso);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+// How long ago, in the coarsest unit that is not zero; a time in the future is "just now".
+export function ago(iso: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return `${plural(minutes, "minute", "minutes")} ago`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return `${plural(hours, "hour", "hours")} ago`;
+  }
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+// A Go duration such as 72h0m0s as days or hours when it is whole ones; any other is kept as written.
+export function durationText(duration: string): string {
+  const whole = /^(\d+)h0m0s$/.exec(duration);
+  const hours = whole?.[1] === undefined ? 0 : Number(whole[1]);
+  if (hours === 0) {
+    return duration;
+  }
+  return hours % 24 === 0 ? plural(hours / 24, "day", "days") : plural(hours, "hour", "hours");
 }

@@ -21,18 +21,18 @@ hide stereotype
 left to right direction
 title The mental model of sauron
 
-rectangle "**Collection**\nA directory of tests: the feature files directly inside it" as collection
+rectangle "**Project**\nA folder of tests in Sauron's home, or a Git repository: the feature files directly inside it" as project
 rectangle "**Feature**\nA Gherkin file (*.feature), a unit of its own with its own verdict" as feature
 rectangle "**Scenario**\nOne test in a feature file" as scenario
 rectangle "**Sentence**\nA step of the closed language, declared as an expression" as sentence
 rectangle "**Repository**\nThe Git host project a scenario changes: branches, staged files, commits, merge requests" as repository <<outside>>
 rectangle "**Engine**\nWhat runs workflows and is asserted on: jobs, logs, artifacts, status" as engine <<outside>>
-rectangle "**Run**\nsauron run: runs the scenarios of one feature file or collection" as run
+rectangle "**Run**\nsauron run: runs the scenarios of one feature file or project" as run
 rectangle "**Report**\nWhat a run writes to its report directory: overview, logs and traces" as report
 
-run --> collection : runs one
+run --> project : runs one
 run --> feature : or runs one
-collection --> feature : holds
+project --> feature : holds
 feature --> scenario : holds
 scenario --> sentence : steps are
 scenario --> repository : changes

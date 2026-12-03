@@ -42,7 +42,7 @@ page = "reference/plugin-contract.md#protocol"
 id = "cmp.sdk.api"
 name = "Wire spec"
 type = "Component"
-details = "Protocol Buffers, buf. Module `plugin-sdk/api`. `make plugin-sdk/proto` generates `protocol/extensionpb`."
+details = "Protocol Buffers, buf. Module `plugin-sdk/api`."
 role = "The protobuf contract, one buf module laid out by package under api/sauron/extension/v1. The gRPC code is generated where its go_package says, protocol/extensionpb."
 page = "reference/plugin-contract.md#protocol"
 
@@ -105,7 +105,7 @@ A schema is checked on both sides. Each attribute has a type (string, number, bo
 
 Each decision below shapes a step of the sequence above, named after its link.
 
-- {{ <ref id="ADR-0004" /> }}: **The call** reaches the plugin process over gRPC, at the operation's full path.
-- {{ <ref id="ADR-0005" /> }}: **Before `Configure`** the operations answer `FAILED_PRECONDITION`: a plugin declares its sentences and schema first, and gets its settings only with `Configure`.
-- {{ <ref id="ADR-0017" /> }}: **The request** carries the scenario's files by path with their folder, and **Applied** changes them before the step ends.
-- {{ <ref id="ADR-0015" /> }}: **Spans** go back to Sauron's relay, which ends them as its own.
+- {{ <ref id="ADR-0005" /> }}: **The call** reaches the plugin process over gRPC, at the operation's full path.
+- {{ <ref id="ADR-0007" /> }}: **Before `Configure`** the operations answer `FAILED_PRECONDITION`: a plugin declares its sentences and schema first, and gets its settings only with `Configure`.
+- {{ <ref id="ADR-0020" /> }}: **The request** carries the scenario's files by path with their folder, and **Applied** changes them before the step ends.
+- {{ <ref id="ADR-0008" /> }}: **Spans** go back to Sauron's relay, which ends them as its own.

@@ -1,6 +1,6 @@
 +++
 title = "Features"
-description = "The five capabilities Sauron offers its users, each with its user story, an example, its behaviour and the criteria it is accepted by."
+description = "The six capabilities Sauron offers its users, each with its user story, an example, its behaviour and the criteria it is accepted by."
 weight = 10
 
 [extra]
@@ -36,9 +36,16 @@ id = "FEAT-05"
 acceptance = ["REQ-F-007.1", "REQ-F-007.3", "REQ-F-007.4", "REQ-F-007.5", "REQ-F-007.6"]
 requirements = ["REQ-F-007", "NFR-PRF-001", "NFR-MNT-001"]
 elements = ["ctr.plugin", "cmp.host.registry", "cmp.host.launcher", "cmp.host.client", "cmp.int.catalog", "cmp.sdk.extension", "cmp.sdk.protocol", "cmp.sdk.api"]
+
+[[extra.records]]
+id = "FEAT-06"
+acceptance = ["REQ-F-017.2", "REQ-F-017.4", "REQ-F-018.1", "REQ-F-018.6", "REQ-F-019.1", "REQ-F-019.2", "REQ-F-020.2", "NFR-SEC-006.3"]
+requirements = ["REQ-F-017", "REQ-F-018", "REQ-F-019", "REQ-F-020", "NFR-SEC-006"]
+elements = ["ctr.cli", "cmp.run.cmd", "ctr.webapp", "ctr.report"]
+
 +++
 
-Sauron offers its users five features. Each section below is one feature: its user story, an example, how it behaves and the acceptance criteria of the requirements it satisfies.
+Sauron offers its users six features. Each section below is one feature: its user story, an example, how it behaves and the acceptance criteria of the requirements it satisfies.
 
 ## Run a feature {#feat-01}
 
@@ -82,7 +89,7 @@ The integration tests run this scenario against a local server that serves `app.
 
 ### Behaviour
 
-**You give a feature file, and a report directory if you choose one.** `sauron run <path> [<report-dir>]` requires the path. A file must end in `.feature`; any other file is an error. A directory is read as a collection. A report directory you give is made when it does not exist and refused, before anything runs, when it is not empty; without one, `run` makes a folder in the system's temporary folder and prints where it is.
+**You give a feature file, and a report directory if you choose one.** `sauron run <path> [<report-dir>]` requires the path. A file must end in `.feature`; any other file is an error. A directory is read as a project; `--type git` takes a Git repository's URI instead, and `--scenario` runs only the feature files or scenarios it names ([`sauron run`](@/reference/commands.md#sauron-run)). A report directory you give is made when it does not exist and refused, before anything runs, when it is not empty; without one, `run` makes a folder in the system's temporary folder and prints where it is.
 
 **The configuration says where.** It names exactly one repository, of kind `gitlab` or `github`, and the engines, each either the repository's own CI or Argo Workflows. The scenarios of a command run on one engine, chosen as [Which engine runs](@/concepts/configuration.md#which-engine-runs) says, and [Units of test](@/concepts/units-of-test.md) says what names the Git host and the engine. `run` needs the repository's token ([What a command needs](@/concepts/configuration.md#what-a-command-needs)).
 
@@ -111,22 +118,22 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a run happens"> %}
-The run is the `Runner` of `cli/internal/service/runner`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on the scenario runner. The integration's initializer binds each scenario's steps to the sentences. The closed vocabulary behind the sentences is {{ <ref id="ADR-0001" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0003" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0011" /> }}.
+The run is the `Runner` of `cli/internal/execution/service/runner`. It discovers the feature file, parses it before anything runs, plans its suites and runs them on the scenario runner. The integration's initializer binds each scenario's steps to the sentences. The closed vocabulary behind the sentences is {{ <ref id="ADR-0004" /> }}, the configuration's ownership of where and how a run happens is {{ <ref id="ADR-0002" /> }}, and the report directory as the machine contract is {{ <ref id="ADR-0010" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-01-acceptance}
 
-## Run a collection {#feat-02}
+## Run a project {#feat-02}
 
-Sauron runs each feature file of a collection in one command, in parallel where scenarios may overlap and in order where a group says so, stops by degrees on a signal and keeps each scenario's report, traces and logs in a folder of its own.
+Sauron runs each feature file of a project in one command, in parallel where scenarios may overlap and in order where a group says so, stops by degrees on a signal and keeps each scenario's report, traces and logs in a folder of its own.
 
-**As an** operator, **I want** to run every feature file of a collection in one command, **so that** I get the verdict of each file and the evidence of each scenario in one report directory.
+**As an** operator, **I want** to run every feature file of a project in one command, **so that** I get the verdict of each file and the evidence of each scenario in one report directory.
 
 ```sh
 sauron run --config sauron.yaml --parameter project=group/x --parameter version=1.4.0 smoke report
 ```
 
-The collection `smoke` is a directory with two feature files. The first:
+The project `smoke` is a directory with two feature files. The first:
 
 ```gherkin
 Feature: Merge request pipeline
@@ -180,14 +187,14 @@ report/
 ```
 
 {% <devlab.callout type="tip" title="Takeaways"> %}
-- A collection is a directory of feature files: one command runs them all, and each file gets its own verdict.
+- A project is a directory of feature files: one command runs them all, and each file gets its own verdict.
 - Scenarios in no group run in parallel, within the concurrency you give `run`; a group runs one scenario at a time, in the order written.
 - A signal stops a run by degrees, and every scenario that ran still cleans up. The report holds a folder per scenario, with its overview, its steps, its traces and its logs.
 {% </devlab.callout> %}
 
 ### Behaviour
 
-**`sauron run <path> [<report-dir>]` takes a feature file or a {{ <term id="collection" text="collection" /> }}.** How it judges each feature file, and the run, is in [Units of test](@/concepts/units-of-test.md#units-of-test). The command exits non-zero when a feature file did not pass, and the scenarios of every feature file of a collection run: in a collection of two feature files, the scenarios of both run ({{ <ref id="REQ-F-008.3" /> }}). A single feature file is the subject of {{ <ref id="FEAT-01" /> }}.
+**`sauron run <path> [<report-dir>]` takes a feature file or a {{ <term id="project" text="project" /> }}.** How it judges each feature file, and the run, is in [Units of test](@/concepts/units-of-test.md#units-of-test). The command exits non-zero when a feature file did not pass, and the scenarios of every feature file of a project run: in a project of two feature files, the scenarios of both run ({{ <ref id="REQ-F-008.3" /> }}). A single feature file is the subject of {{ <ref id="FEAT-01" /> }}.
 
 **Scenarios in no group run in parallel,** up to the run's N slots, which `run --concurrency <n>` sets ([`sauron run`](@/reference/commands.md#sauron-run)). With a concurrency of 2 and three scenarios in no group, at most two run at once ({{ <ref id="REQ-F-009.1" /> }}). How the scenarios share the slots, and what they may not assume of each other, is in [Units of test](@/concepts/units-of-test.md#units-of-test).
 
@@ -207,23 +214,23 @@ report/
 The rules are on these pages:
 
 - [`sauron run`](@/reference/commands.md#sauron-run), [Exit status](@/reference/commands.md#exit-status) and [Signals](@/reference/commands.md#signals): the arguments and flags of `run`, `--refresh` and `--concurrency`, what the command prints, its exit status and the signals.
-- [Units of test](@/concepts/units-of-test.md): a collection, a feature file, how many scenarios run at once and how a group runs.
+- [Units of test](@/concepts/units-of-test.md): a project, a feature file, how many scenarios run at once and how a group runs.
 - [Configuration](@/reference/configuration.md#configuration): `execution` (`scenario_timeout`) and `engines`.
 - [Report directory](@/reference/report-directory.md): every file of the report, the folder names and what is never written.
 - [Telemetry](@/reference/telemetry.md): the logs, what is masked, the traces and the spans.
 {% </devlab.details> %}
 
-{% <devlab.details summary="For engineers: where a collection runs"> %}
-The {{ <ref id="cmp.run.discovery" /> }} resolves the path into its feature files and parses each, recording each scenario's group. The {{ <ref id="cmp.run.execution" /> }} plans one suite for the scenarios in no group and one per group, starts the suites together, runs each scenario on the scenario runner once it holds one of the run's N slots, publishes the events of the run to the command and writes the {{ <ref id="ctr.report" /> }}. The {{ <ref id="cmp.run.main" /> }} turns the signals into a drain and a cancel for the {{ <ref id="ctr.cli" /> }}, and the {{ <ref id="cmp.run.cmd" /> }} drains a run only while its use case runs and cancels the command at any other time; `run` also prints its lines. The {{ <ref id="cmp.int.initializer" /> }} runs each scenario's cleanup, whatever its outcome. {{ <ref id="cmp.run.telemetry" /> }} records the spans and routes them and the log lines to the files of the scenario whose trace id they carry, and the {{ <ref id="cmp.host.logger" /> }} brings a plugin's log lines into Sauron's logger. The pipeline is on [Running a collection](@/concepts/architecture/sauron-cli/running-a-collection.md), and the signals are on [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md). How the scenarios share the run's slots is {{ <ref id="ADR-0010" /> }}; one trace per scenario is {{ <ref id="ADR-0013" /> }}; and the escalation of drain, cancel and kill is {{ <ref id="ADR-0016" /> }}.
+{% <devlab.details summary="For engineers: where a project runs"> %}
+The {{ <ref id="cmp.run.discovery" /> }} resolves the path into its feature files and parses each, recording each scenario's group. The {{ <ref id="cmp.run.execution" /> }} plans one suite for the scenarios in no group and one per group, starts the suites together, runs each scenario on the scenario runner once it holds one of the run's N slots, publishes the events of the run to the command and writes the {{ <ref id="ctr.report" /> }}. The {{ <ref id="cmp.run.main" /> }} turns the signals into a drain and a cancel for the {{ <ref id="ctr.cli" /> }}, and the {{ <ref id="cmp.run.cmd" /> }} drains a run only while its use case runs and cancels the command at any other time; `run` also prints its lines. The {{ <ref id="cmp.int.initializer" /> }} runs each scenario's cleanup, whatever its outcome. {{ <ref id="cmp.run.telemetry" /> }} records the spans and routes them and the log lines to the files of the scenario whose trace id they carry, and the {{ <ref id="cmp.host.logger" /> }} brings a plugin's log lines into Sauron's logger. The pipeline is on [Running a project](@/concepts/architecture/sauron-cli/running-a-project.md), and the signals are on [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md). How the scenarios share the run's slots is {{ <ref id="ADR-0022" /> }}; one trace per scenario is {{ <ref id="ADR-0026" /> }}; and the escalation of drain, cancel and kill is {{ <ref id="ADR-0023" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-02-acceptance}
 
 ## Validate {#feat-03}
 
-Sauron checks the feature files of a feature file or a collection before anything runs, with no credentials, and gives one verdict, so a mistake is found before it reaches the Git host or the engine.
+Sauron checks the feature files of a feature file or a project before anything runs, with no credentials, and gives one verdict, so a mistake is found before it reaches the Git host or the engine.
 
-**As an** operator, **I want** to check a feature file or a collection before I run it, **so that** a mistake in a scenario is found without touching the Git host or the engine, and without a token.
+**As an** operator, **I want** to check a feature file or a project before I run it, **so that** a mistake in a scenario is found without touching the Git host or the engine, and without a token.
 
 ```sh
 sauron validate --config sauron.yaml download.feature
@@ -259,7 +266,7 @@ merge_request.feature:3 UNDEFINED-STEP no sentence matches "something nobody def
 
 ### Behaviour
 
-**You give a feature file or a collection.** `sauron validate <path>` takes one path, a feature file or a collection, and checks every feature file of it. A second path is refused and the command exits non-zero ({{ <ref id="REQ-F-011.6" /> }}). The flags `--config`, `--set` and `--engine` apply as for `run`; the repository's flags and `--parameter` are rejected as unknown, since nothing is sent to the Git host.
+**You give a feature file or a project.** `sauron validate <path>` takes one path, a feature file or a project, and checks every feature file of it. A second path is refused and the command exits non-zero ({{ <ref id="REQ-F-011.6" /> }}). The flags `--config`, `--set` and `--engine` apply as for `run`; the repository's flags and `--parameter` are rejected as unknown, since nothing is sent to the Git host.
 
 **One verdict, and a line for each problem.** The command prints `OK` when every feature file is valid. When one is not, it prints `INVALID` and one line for each problem, `<file>:<line> <TYPE> <reason>`, such as `SYNTAX` for a file that does not parse. The command exits zero on `OK` and non-zero on `INVALID` ({{ <ref id="REQ-F-011.1" /> }}, {{ <ref id="REQ-F-011.2" /> }}).
 
@@ -267,7 +274,7 @@ merge_request.feature:3 UNDEFINED-STEP no sentence matches "something nobody def
 
 **It reports what `run` would trip on.** Besides a file that does not parse, it reports each Git-only step when the engine, the default one or the one `--engine` names, is not the repository's own CI, so the step `a workflow should be triggered` is reported when the default engine is Argo Workflows ({{ <ref id="REQ-F-011.4" /> }}). With GitHub's own CI it reports each step `the workflow is started on the merge request`, which GitHub cannot carry out. It also reports each literal value its placeholder's type refuses, whatever the type, built-in or custom, in Sauron's sentences or a plugin's ({{ <ref id="REQ-F-011.5" /> }}). A value that holds a dynamic value is not checked, and a step that no sentence matches is reported as `UNDEFINED-STEP`.
 
-**Plugins are launched.** To read a plugin's sentences and the schema of its settings, the command starts every declared plugin, so its binary must be there. It checks the settings against the schema as `run` does, but a required sensitive setting may be absent. A plugin that does not start, whose sentence names a type the configuration does not define, or whose settings the schema refuses, fails the command.
+**Plugins are launched.** To read a plugin's sentences and the schema of its settings, the command starts every declared plugin, so its binary must be there. It checks the settings against the schema as `run` does, but a required sensitive setting may be absent. A plugin that does not start, whose sentence names a type neither the configuration nor the project defines, or whose settings the schema refuses, fails the command.
 
 **Secrets are masked.** Each file's path and error are masked as the error output is, so a secret in a step or in a folder name reads `***`.
 
@@ -275,13 +282,13 @@ merge_request.feature:3 UNDEFINED-STEP no sentence matches "something nobody def
 The rules are on these pages:
 
 - [`sauron validate`](@/reference/commands.md#sauron-validate) and [Exit status](@/reference/commands.md#exit-status): the arguments and flags of `validate`, what it reports and its exit status.
-- [Units of test](@/concepts/units-of-test.md): what a feature file and a collection are.
+- [Units of test](@/concepts/units-of-test.md): what a feature file and a project are.
 - [The language](@/reference/language.md#the-language): the Git-only sentences, typed values and custom placeholders.
 - [Configuration](@/reference/configuration.md#configuration): the repository, the engines, `plugins` and `types`.
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where a check happens"> %}
-The {{ <ref id="cmp.run.cmd" /> }} runs `validate` and prints each file's verdict. The validate use case of the {{ <ref id="cmp.run.usecase" /> }} resolves and parses the feature files with the same discovery and parser as `run`, the {{ <ref id="cmp.run.discovery" /> }}, and passes every step to the {{ <ref id="cmp.int.catalog" /> }} (`SentenceCatalog.Check`), which reports a sentence the engine cannot carry out and a literal value its type refuses, without running the step. The {{ <ref id="cmp.host.registry" /> }} launches the plugins with the application and checks their settings against their schemas, without configuring them. The versioned, strictly decoded configuration, and the commands that declare which credentials they need, are {{ <ref id="ADR-0021" /> }}.
+The {{ <ref id="cmp.run.cmd" /> }} runs `validate` and prints each file's verdict. The validate use case of the {{ <ref id="cmp.run.usecase" /> }} resolves and parses the feature files with the same discovery and parser as `run`, the {{ <ref id="cmp.run.discovery" /> }}, and passes every step to the {{ <ref id="cmp.int.catalog" /> }} (`SentenceCatalog.Check`), which reports a sentence the engine cannot carry out and a literal value its type refuses, without running the step. The {{ <ref id="cmp.host.registry" /> }} launches the plugins with the application and checks their settings against their schemas, without configuring them. The versioned, strictly decoded configuration, and the commands that declare which credentials they need, are {{ <ref id="ADR-0003" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-03-acceptance}
@@ -337,7 +344,7 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where the vocabulary comes from"> %}
-Every built-in sentence is declared once in the {{ <ref id="cmp.int.vocabulary" /> }}, and the {{ <ref id="cmp.int.catalog" /> }} serves the vocabulary the same sentences that `run` binds (`SentenceCatalog.Definitions`), a plugin's read from the {{ <ref id="cmp.host.registry" /> }}, which launches the plugins and reads their sentences only. The vocabulary use case of the {{ <ref id="cmp.run.usecase" /> }} builds the vocabulary document, and the {{ <ref id="cmp.run.cmd" /> }} writes the document to a file or the standard output. The {{ <ref id="ctr.webapp" /> }} reads the same document and draws it on its Vocabulary pages. The vocabulary as a versioned document is {{ <ref id="ADR-0018" /> }}.
+Every built-in sentence is declared once in the {{ <ref id="cmp.int.vocabulary" /> }}, and the {{ <ref id="cmp.int.catalog" /> }} serves the vocabulary the same sentences that `run` binds (`SentenceCatalog.Definitions`), a plugin's read from the {{ <ref id="cmp.host.registry" /> }}, which launches the plugins and reads their sentences only. The vocabulary use case of the {{ <ref id="cmp.run.usecase" /> }} builds the vocabulary document, and the {{ <ref id="cmp.run.cmd" /> }} writes the document to a file or the standard output. The {{ <ref id="ctr.webapp" /> }} reads the same document and draws it on its Vocabulary pages. The vocabulary as a versioned document is {{ <ref id="ADR-0009" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-04-acceptance}
@@ -351,7 +358,7 @@ Where the configuration declares a plugin, Sauron adds the plugin's sentences to
 The operator declares the plugin in the configuration, with the settings it takes:
 
 ```yaml
-apiVersion: sauron.raitonbl.github.io/v1alpha1
+apiVersion: sauron.raitonbl.github.io/v1
 kind: Configuration
 spec:
   plugins:
@@ -386,7 +393,7 @@ The plugin is [Build a plugin](@/tutorials/build-a-plugin.md): one sentence and 
 
 **A matching step calls the plugin.** The step's values are checked against the types of their placeholders, dynamic values filled first, and the plugin receives each as that type, with a snapshot of the scenario's values, its files by path and, when recorded, its Git ref and workflow run. An error the plugin returns fails the step. The plugin changes the scenario only through its response, values then files, which Sauron applies before the step ends, so a later step reads what an earlier one set ({{ <ref id="REQ-F-007.3" /> }}).
 
-**A sentence may use a custom type.** The configuration defines it under `types`, such as `{environment}`, and the plugin receives the base value: a string, an integer, a number or a boolean. A sentence that names a type the configuration does not define fails every command that launches the plugins. A value the type refuses fails the step, naming the placeholder.
+**A sentence may use a custom type.** The configuration defines it under `types`, such as `{environment}`, and the plugin receives the base value: a string, an integer, a number or a boolean. A project's own types apply only to its parameters, never to a sentence. A sentence that names a type no configuration defines refuses its plugin when the plugin loads, naming the plugin, the sentence and the type, so every command that launches the plugins fails. A value the type refuses fails the step, naming the placeholder.
 
 **A plugin declares its settings.** Its schema gives each setting a type (string, number, bool, list of strings or object), says whether it is required and whether it is sensitive, and is the same whatever the settings. `run` and `validate` check the settings against it once every plugin has launched. Every failure is reported and the start fails before any feature file is read, naming the plugin and the path and never a value: `plugin "vault": settings: auth.tokn: unknown attribute` ({{ <ref id="REQ-F-007.4" /> }}).
 
@@ -408,7 +415,52 @@ The rules are on these pages:
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where plugins live"> %}
-The {{ <ref id="cmp.host.registry" /> }} launches the plugins, checks their settings and configures them; the {{ <ref id="cmp.host.launcher" /> }} starts each binary and the {{ <ref id="cmp.host.client" /> }} calls it. The {{ <ref id="cmp.int.catalog" /> }} reads the plugins' sentences with the rest. In the {{ <ref id="ctr.plugin" /> }}, {{ <ref id="cmp.sdk.extension" /> }} serves the operations, {{ <ref id="cmp.sdk.protocol" /> }} is what both sides agree on and {{ <ref id="cmp.sdk.api" /> }} holds the protobuf contract. The CLI's side is [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md), the plugin's [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md), and the plugin itself [Sauron plugin](@/concepts/architecture/sauron-plugin/_index.md). Plugins running out of process over gRPC are {{ <ref id="ADR-0004" /> }}, the settings schema and the rule that only a run configures a plugin are {{ <ref id="ADR-0005" /> }}, and custom types coming only from the configuration are {{ <ref id="ADR-0019" /> }}.
+The {{ <ref id="cmp.host.registry" /> }} launches the plugins, checks their settings and configures them; the {{ <ref id="cmp.host.launcher" /> }} starts each binary and the {{ <ref id="cmp.host.client" /> }} calls it. The {{ <ref id="cmp.int.catalog" /> }} reads the plugins' sentences with the rest. In the {{ <ref id="ctr.plugin" /> }}, {{ <ref id="cmp.sdk.extension" /> }} serves the operations, {{ <ref id="cmp.sdk.protocol" /> }} is what both sides agree on and {{ <ref id="cmp.sdk.api" /> }} holds the protobuf contract. The CLI's side is [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md), the plugin's [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md), and the plugin itself [Sauron plugin](@/concepts/architecture/sauron-plugin/_index.md). Plugins running out of process over gRPC are {{ <ref id="ADR-0005" /> }}, the settings schema and the rule that only a run configures a plugin are {{ <ref id="ADR-0007" /> }}, and custom types coming only from the configuration are {{ <ref id="ADR-0014" /> }}.
 {% </devlab.details> %}
 
 ### Acceptance {#feat-05-acceptance}
+
+## Use the web app {#feat-06}
+
+Sauron serves a web app on the loopback interface where you keep projects, start executions of them, watch each one live and read its report, and where it keeps a bounded history of what ran.
+
+**As an** operator, **I want** to keep my projects in one place and run and watch their executions in a browser, **so that** I see what ran, what failed and why without assembling a command line each time.
+
+```sh
+sauron --config sauron.yaml
+```
+
+```text
+http://127.0.0.1:7878/
+```
+
+Sauron prints the address and opens it in the default browser. A project is a local folder you place in Sauron's home or a Git repository you add; an execution is one run of its selected scenarios.
+
+{% <devlab.callout type="tip" title="Takeaways"> %}
+- Projects live in Sauron's home, local or cloned from Git, and an execution writes the same report a `run` does.
+- Each project keeps a bounded history of finished executions; a running one is never removed.
+- Only the computer that runs the web app can reach it, on loopback.
+{% </devlab.callout> %}
+
+### Behaviour
+
+**Projects live in Sauron's home.** A local project is a folder with an index file in `<home>/projects/`; a Git project is cloned there when you add it, with its URI, a ref and the folder of the repository that holds it ({{ <ref id="REQ-F-017.2" /> }}). Removing a project deletes its executions and its folder, and is refused while one of its executions runs ({{ <ref id="REQ-F-017.4" /> }}). [Projects](@/concepts/projects.md) says how each is added and removed.
+
+**Shared values are set in the web app.** A project's Parameters tab sets or removes the value each parameter takes in every new execution, checked against its type. A local project's go to its values file; a Git project's are kept outside the clone's files, so a fetch keeps them ({{ <ref id="REQ-F-020.2" /> }}).
+
+**An execution runs the selected scenarios.** You start one from a project's page in three steps: its name and the scenarios to run, its parameters, and a confirmation. It runs as `sauron run` does and shows its features, scenarios, steps, logs and traces as they happen ({{ <ref id="REQ-F-018.1" /> }}). An execution of a Git project runs at the commit it was opened on, so a later fetch never changes it ({{ <ref id="REQ-F-018.5" /> }}). One that had not ended when Sauron stopped is `ERRORED` after the restart and is not resumed ({{ <ref id="REQ-F-018.6" /> }}).
+
+**Each project keeps a bounded history.** A finished execution is kept until more recent ones fill the number the configuration allows, or until it is older than the duration it allows ({{ <ref id="REQ-F-019.1" /> }}, {{ <ref id="REQ-F-019.2" /> }}). One that runs is never removed. Removing an execution is whole: its record, its report directory and its checkout go.
+
+**Only its own computer can reach it.** The web app listens on `127.0.0.1`, answers only to its own host names and refuses a request that another site's page sends ({{ <ref id="NFR-SEC-006.3" /> }}). Any account or program on that computer can still use it, as {{ <ref id="THR-010" /> }} says.
+
+{% <devlab.details summary="Exact rules: keys, flags and pages"> %}
+The rules are on these pages:
+
+- [Web app](@/concepts/web-app.md): where it listens, who may reach it, its pages and the executions kept.
+- [Projects](@/concepts/projects.md): where projects live, how each is added and removed.
+- [`web`](@/reference/configuration.md#web) and [`home`](@/reference/configuration.md#home): the port, the history bounds and Sauron's home.
+- [The project's files](@/reference/configuration.md#project-files): the index file and the values file.
+{% </devlab.details> %}
+
+### Acceptance {#feat-06-acceptance}

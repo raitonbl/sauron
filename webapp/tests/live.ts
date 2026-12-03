@@ -5,11 +5,12 @@ import {
   decodeApiErrorBody,
   decodeExecution,
   decodeFeature,
+  decodeProject,
   decodeScenarioSummary,
 } from "../src/api/decoders";
 import type { Execution, Feature, ScenarioSummary } from "../src/api/types";
 
-const GOLDEN = join(import.meta.dir, "../../cli/internal/web/rest/testdata/golden");
+const GOLDEN = join(import.meta.dir, "../../cli/internal/console/web/rest/testdata/golden");
 
 export const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).json();
 
@@ -32,6 +33,14 @@ export class FakeSource {
 
   close(): void {
     this.readyState = 2;
+  }
+
+  // The browser gave up on the stream.
+  fail(): void {
+    this.readyState = 2;
+    for (const listener of this.listeners.get("error") ?? []) {
+      listener(new MessageEvent<string>("error"));
+    }
   }
 
   emit(type: string, envelope: unknown): void {
@@ -75,6 +84,7 @@ export function executionClient(overrides: Partial<ApiClient> = {}): ApiClient {
     listFeatures: async () => listed(await featureList()),
     listScenarios: async () => listed(await scenarioList()),
     cancelExecution: () => new Promise(() => {}),
+    getProject: async () => decodeProject(await golden("project.json")),
     ...overrides,
   } as unknown as ApiClient;
 }

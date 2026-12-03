@@ -25,7 +25,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
-var build = config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT"}
+var build = config.BuildInfo{Name: "sauron", Version: "1.0.0-SNAPSHOT"}
 
 func newConfiguration(level string) config.Configuration {
 	return config.Configuration{Log: config.Log{Level: level}}

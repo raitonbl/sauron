@@ -2,29 +2,19 @@ package cmd
 
 import "github.com/raitonbl/sauron/cli/pkg/procgroup"
 
-// A nil *drain is valid: the command never drains.
+// The default drain never drains: its channel is nil.
 type drain struct {
 	drainRequested <-chan struct{}
 	state          *ProcessState
 }
 
-// Publishes a until run returns, then Idle; run receives the drain channel, nil when there is no
-// drain.
+// Publishes a until run returns, then Idle; run receives the drain channel, nil when nothing can drain.
 func (d *drain) withActivity(a Activity, run func(stop <-chan struct{}) error) error {
-	if d == nil {
-		return run(nil)
-	}
-	if d.state != nil {
-		d.state.setActivity(a)
-		defer d.state.setActivity(Idle)
-	}
+	d.state.setActivity(a)
+	defer d.state.setActivity(Idle)
 	return run(d.drainRequested)
 }
 
 func (d *drain) stepGroups() *procgroup.Registry {
-	var s *ProcessState
-	if d != nil {
-		s = d.state
-	}
-	return s.StepGroups()
+	return d.state.StepGroups()
 }

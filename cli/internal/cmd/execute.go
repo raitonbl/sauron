@@ -31,6 +31,12 @@ func execute[T any](ctx context.Context, build config.BuildInfo, cfg config.Conf
 	return mask.MaskError(err)
 }
 
+// For an error raised before the command's graph exists (opening the source): the configuration's secrets are all
+// a mask holds yet.
+func maskBeforeGraph(cfg config.Configuration, err error) error {
+	return config.NewSecretMask(cfg).MaskError(err)
+}
+
 func invoke[T any](ctx context.Context, graph fx.Option, fn func(context.Context, T) error) error {
 	var (
 		t      T

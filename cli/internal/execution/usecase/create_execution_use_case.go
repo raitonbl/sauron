@@ -1,0 +1,182 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"go.uber.org/fx"
+
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration"
+	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
+)
+
+type CreateExecutionRequest struct {
+	Name    string `json:"name"`
+	Project string `json:"project"`
+	// The commit New execution's fetch read; "" for a local project.
+	Commit string `json:"commit"`
+	// As model.ParseSelection takes them; none runs every scenario.
+	Scenario           []string          `json:"scenario"`
+	Parameters         map[string]string `json:"parameters"`
+	MaximumConcurrency int               `json:"maximumConcurrency"`
+	Tags               []string          `json:"tags"`
+	Description        string            `json:"description"`
+}
+
+type CreateExecutionResult = Execution
+
+const createRefused = "the execution cannot be created"
+
+// Reports every problem at once. A request with a problem of its own is never scheduled, so it reserves no name:
+// its conflicts are only listed. The project is opened once, at the request's commit, for its validation and its
+// values; the execution then runs a checkout at the commit that validation read.
+// A parameter the selected scenarios use needs a value its schema takes: the one given, else the values file's, else
+// the index default; the others are dropped.
+func newCreateExecutionUseCase(in createExecutionUseCaseParams) appusecase.UseCase[CreateExecutionRequest, *CreateExecutionResult] {
+	validator := &validateUseCase{parser: in.Parser, discovery: in.Discovery, catalog: in.Catalog, mask: in.Mask}
+	reader := projectReader{parser: in.Parser, discovery: in.Discovery}
+	return appusecase.NewUseCase(func(ctx context.Context, req CreateExecutionRequest) (*CreateExecutionResult, error) {
+		req = normaliseCreateRequest(req)
+		details := createRequestDetails(req)
+		opened, err := openNamedProject(ctx, in.Resolver, req.Project, req.Commit)
+		if err != nil {
+			return nil, err
+		}
+		var checked projectCheck
+		if opened.refusal != nil {
+			details = append(details, *opened.refusal)
+		} else {
+			checked, err = checkProject(ctx, validator, reader, opened.source, req)
+			// Closed before Schedule: reading a Git project holds its clone's lock, which Checkout takes again.
+			_ = opened.source.Close()
+			if err != nil {
+				return nil, err
+			}
+			details = append(details, checked.detail...)
+		}
+		if len(details) > 0 {
+			conflicts, err := in.Executions.Conflicts(req.Project, req.Name)
+			if err != nil {
+				return nil, executionErrorOf("", err)
+			}
+			return nil, invalidRequest(createRefused, append(details, conflictDetails(conflicts)...), checked.validation)
+		}
+		return scheduleExecution(ctx, in.Executions, in.Resolver, opened.source.Project, req, checked.parameters)
+	})
+}
+
+type createExecutionUseCaseParams struct {
+	fx.In
+	Executions service.ExecutionService
+	Resolver   service.ProjectResolver
+	Parser     service.FeatureParser
+	Discovery  service.DiscoveryService
+	Catalog    integration.SentenceCatalog
+	Mask       *config.SecretMask
+}
+
+// Schedules a checkout of project at the commit its validation read.
+func scheduleExecution(ctx context.Context, executions service.ExecutionService, resolver service.ProjectResolver, project model.Project, req CreateExecutionRequest, parameters map[string]string) (*CreateExecutionResult, error) {
+	snapshot, err := executions.Schedule(ctx, service.ExecutionSpec{
+		Name:      req.Name,
+		Path:      project.Location(),
+		Project:   req.Project,
+		Commit:    project.Commit,
+		Scenarios: req.Scenario,
+		Open: func(ctx context.Context, dir string) (*service.ProjectSource, error) {
+			return resolver.Checkout(ctx, req.Project, project.Commit, dir)
+		},
+		Parameters:         parameters,
+		MaximumConcurrency: req.MaximumConcurrency,
+		Tags:               req.Tags,
+		Description:        req.Description,
+	})
+	if conflict, ok := errors.AsType[*model.ConflictError](err); ok {
+		return nil, invalidRequest(createRefused, conflictDetails(conflict.Conflicts), nil)
+	}
+	if errors.Is(err, service.ErrProjectNotFound) {
+		return nil, invalidRequest(createRefused, []appusecase.FieldError{{Field: "project", Code: appusecase.CodePathNotFound, Reason: reasonProjectNotFound}}, nil)
+	}
+	if err != nil {
+		return nil, executionErrorOf("", err)
+	}
+	execution := NewExecution(snapshot)
+	return &execution, nil
+}
+
+func normaliseCreateRequest(req CreateExecutionRequest) CreateExecutionRequest {
+	req.Name = strings.TrimSpace(req.Name)
+	req.Description = strings.TrimSpace(req.Description)
+	req.Tags = appusecase.NormaliseTags(req.Tags)
+	if req.MaximumConcurrency == 0 {
+		req.MaximumConcurrency = 1
+	}
+	return req
+}
+
+// validation is set only when the project has problems; parameters, the values of those the selected scenarios
+// use, only when it has none.
+type projectCheck struct {
+	detail     []appusecase.FieldError
+	validation *ValidateResult
+	parameters map[string]string
+}
+
+// The request's own problems, the project aside.
+func createRequestDetails(req CreateExecutionRequest) []appusecase.FieldError {
+	var details []appusecase.FieldError
+	if req.Name == "" {
+		details = append(details, appusecase.InvalidField("name", "is required"))
+	}
+	switch limit := config.MachineConcurrencyLimit(); {
+	case req.MaximumConcurrency < 0:
+		details = append(details, appusecase.InvalidField("maximumConcurrency", "must be at least 1"))
+	case req.MaximumConcurrency > limit:
+		details = append(details, appusecase.FieldError{Field: "maximumConcurrency", Code: appusecase.CodeConcurrencyAboveLimit, Reason: fmt.Sprintf("more than this machine's limit of %d", limit)})
+	}
+	for _, name := range slices.Sorted(maps.Keys(req.Parameters)) {
+		if !config.ValidParameterName(name) {
+			details = append(details, appusecase.FieldError{Field: "parameters." + name, Code: appusecase.CodeInvalidParameterName, Reason: "letters, digits and underscores only"})
+		}
+	}
+	details = append(details, appusecase.TagProblems(req.Tags)...)
+	return append(details, appusecase.DescriptionProblems(req.Description)...)
+}
+
+// A folder that cannot be read, a refused selection and an invalid project are the request's problems; the only error
+// is ctx's end.
+func checkProject(ctx context.Context, validator *validateUseCase, reader projectReader, src *service.ProjectSource, req CreateExecutionRequest) (projectCheck, error) {
+	v, err := validator.check(ctx, src, true, req.Scenario)
+	switch {
+	case err != nil:
+		return projectCheck{}, err
+	case v.refusal != nil:
+		return projectCheck{detail: v.refusal}, nil
+	case !v.result.Valid():
+		return projectCheck{detail: []appusecase.FieldError{{Field: "project", Code: appusecase.CodeInvalidProject, Reason: problemFileCountReason(v.result)}}, validation: v.result}, nil
+	}
+	// The check above refused a selection that does not parse.
+	selection, _ := model.ParseSelection(req.Scenario)
+	values, refusedValues := parameterValues(reader.usedParameters(ctx, src, selection), src.ParameterValues(req.Parameters))
+	return projectCheck{detail: refusedValues, parameters: values}, nil
+}
+
+func problemFileCountReason(result *ValidateResult) string {
+	n := 0
+	for _, f := range result.Feature {
+		if f.Selected && len(f.Problem) > 0 {
+			n++
+		}
+	}
+	if n == 1 {
+		return "1 file has problems"
+	}
+	return fmt.Sprintf("%d files have problems", n)
+}

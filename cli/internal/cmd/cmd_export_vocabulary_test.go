@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/raitonbl/sauron/cli/internal/usecase"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 )
 
 func TestNewExportVocabularyCmd(t *testing.T) {
@@ -47,7 +47,7 @@ func TestNewExportVocabularyCmd(t *testing.T) {
 			wantErr: fs.ErrNotExist,
 			wantMsg: "write " + filepath.Join(dir, "out", "v.json") + ": open " + filepath.Join(dir, "out", "v.json") + ": no such file or directory",
 		},
-		{name: "an unknown format is refused", args: []string{"--config", cfg, "--format", "html", filepath.Join(dir, "v.html")}, wantErr: usecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`},
+		{name: "an unknown format is refused", args: []string{"--config", cfg, "--format", "html", filepath.Join(dir, "v.html")}, wantErr: appusecase.ErrUnknownDocumentFormat, wantMsg: `unknown format "html": use json or yaml`},
 		{name: "two arguments are refused", args: []string{"--config", cfg, "a", "b"}, wantMsg: "accepts at most 1 arg(s), received 2"},
 	}
 	for _, tt := range tests {
@@ -117,15 +117,15 @@ func TestExportVocabularyWritesTheShownBytes(t *testing.T) {
 		out, written := newWriter(t, nil)
 
 		// Act
-		showErr := showVocabularyWith(t.Context(), out, newVocabularyUseCase(nil), usecase.DocumentFormatYAML)
-		exportErr := exportVocabularyWith(t.Context(), out, newVocabularyUseCase(nil), usecase.DocumentFormatYAML, path)
+		showErr := showVocabularyWith(t.Context(), out, newVocabularyUseCase(nil), appusecase.DocumentFormatYAML)
+		exportErr := exportVocabularyWith(t.Context(), out, newVocabularyUseCase(nil), appusecase.DocumentFormatYAML, path)
 
 		// Assert
 		require.NoError(t, showErr)
 		require.NoError(t, exportErr)
 		exported, err := os.ReadFile(path)
 		require.NoError(t, err)
-		want := encodedSample(t, usecase.DocumentFormatYAML)
+		want := encodedSample(t, appusecase.DocumentFormatYAML)
 		assert.Equal(t, want, written.String(), "export to a file writes nothing to the output")
 		assert.Equal(t, want, string(exported))
 	})
@@ -138,8 +138,8 @@ func TestExportVocabularyKeepsNoFileOnAFailedEncode(t *testing.T) {
 		format  string
 		wantErr error
 	}{
-		{name: "a use case error", ucErr: errBoom, format: usecase.DocumentFormatJSON, wantErr: errBoom},
-		{name: "an unknown format", format: "html", wantErr: usecase.ErrUnknownDocumentFormat},
+		{name: "a use case error", ucErr: errBoom, format: appusecase.DocumentFormatJSON, wantErr: errBoom},
+		{name: "an unknown format", format: "html", wantErr: appusecase.ErrUnknownDocumentFormat},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

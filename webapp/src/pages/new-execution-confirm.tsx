@@ -1,13 +1,20 @@
 import { type JSX, useId } from "react";
-import type { Info } from "../api/types";
-import { filesCount, parameterValue, type WizardState } from "../state/wizard";
+import type { Info, Project } from "../api/types";
+import { sourceText } from "../lib/project";
+import { selectionText } from "../state/files";
+import { parameterValue, type WizardState } from "../state/wizard";
 
 interface NewExecutionConfirmProps {
+  project: Project;
   state: WizardState;
   info: Info;
 }
 
-export function NewExecutionConfirm({ state, info }: NewExecutionConfirmProps): JSX.Element {
+export function NewExecutionConfirm({
+  project,
+  state,
+  info,
+}: NewExecutionConfirmProps): JSX.Element {
   const id = useId();
   const scanned = state.scanned ?? [];
   return (
@@ -16,6 +23,23 @@ export function NewExecutionConfirm({ state, info }: NewExecutionConfirmProps): 
         Summary
       </h2>
       <dl className="wizard-facts">
+        <div>
+          <dt>Project</dt>
+          <dd className="wizard-mono">{project.name}</dd>
+        </div>
+        <div>
+          <dt>Source</dt>
+          <dd>
+            <span className="wizard-mono">{sourceText(project)}</span>
+            {state.commit !== undefined && (
+              <>
+                {" "}
+                At commit <code title={state.commit}>{state.commit.slice(0, 7)}</code>, fetched when
+                this execution was opened.
+              </>
+            )}
+          </dd>
+        </div>
         <div>
           <dt>Name</dt>
           <dd>{state.name}</dd>
@@ -26,31 +50,10 @@ export function NewExecutionConfirm({ state, info }: NewExecutionConfirmProps): 
             <dd>{state.description.trim()}</dd>
           </div>
         )}
-        {state.tags.length > 0 && (
-          <div>
-            <dt>Tags</dt>
-            <dd>
-              <ul aria-label="Tags" className="tag-list">
-                {state.tags.map((t) => (
-                  <li key={t} className="tag">
-                    {t}
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt>Collection</dt>
-          <dd className="wizard-mono">{state.collection}</dd>
-        </div>
         {state.validation !== undefined && (
           <div>
-            <dt>Files</dt>
-            <dd>
-              {filesCount(state.validation)}{" "}
-              <span className="wizard-status-badge">{state.validation.state}</span>
-            </dd>
+            <dt>Scope</dt>
+            <dd>{selectionText(state.selection, state.validation)}</dd>
           </div>
         )}
         {scanned.length > 0 && (

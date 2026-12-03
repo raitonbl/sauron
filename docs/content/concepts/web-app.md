@@ -1,7 +1,7 @@
 +++
 title = "Web app"
 description = "The web app sauron serves with no command: where it listens, who may reach it, what it needs, how it stops, the pages it shows, and the contract of its API."
-weight = 60
+weight = 70
 
 [extra]
 kind = "concept"
@@ -15,49 +15,54 @@ audience = ["operator"]
 http://127.0.0.1:7878/
 ```
 
-Once the server listens, it opens that address in the default browser, unless `--no-browser` is given. When the browser cannot be opened, the web app logs `the browser cannot be opened: open the printed address` and keeps running; the address is always printed.
+Once the server listens, it opens that address in the default browser, unless `--no-browser` is given. When the browser cannot be opened, the web app logs it and keeps running; the address is always printed.
 
 ## How it is reached {#how-it-is-reached}
 
-- **Where it listens.** On the loopback interface only, on port 7878 unless [`--port`](@/reference/commands.md#sauron) or [`web.port`](@/reference/configuration.md#web) names another, from 1 to 65535; the flag wins over the key. When another program already uses the port, the web app does not start, never tries another, and fails with `the web app cannot start: port <port> of 127.0.0.1 is in use; choose another with --port or web.port`.
-- **Who may reach it.** Only the computer it runs on can reach the web app, and any account or program on that computer can use it.
-- **Who may ask.** The server answers only to the names `127.0.0.1` and `localhost` with its port, and refuses a request that comes from another site's page. A request that changes state (`POST`, `PATCH`, `PUT` or `DELETE`) with a body must send it as `application/json`, else it is refused with 415, so no other site can send it as a simple cross-origin request. The pages load nothing from another host.
-- **What it needs.** As `run`: the repository's token and an engine. An execution's parameters come from its own request, never the environment.
-- **How it stops.** On a signal, as [Signals](@/reference/commands.md#signals) says.
+- **Where it listens.** On the loopback interface only, on port 7878 unless [`--port`](@/reference/commands.md#sauron) or [`web.port`](@/reference/configuration.md#web) names another, from 1 to 65535; the flag wins over the key. When another program uses the port, the web app fails to start and never tries another.
+- **Who may reach it.** Only the computer it runs on, and any account or program on it. The server answers only to the names `127.0.0.1` and `localhost` with its port, refuses a request that comes from another site's page, and refuses with 415 a request that changes state with a body that is not `application/json`. The pages load nothing from another host.
+- **What it needs.** As `run`: the repository's token and an engine. An execution's parameters come from its own request, never the environment. It stops on a signal, as [Signals](@/reference/commands.md#signals) says.
 
-## The work directory {#work-directory}
+## Projects {#projects}
 
-The web app runs only the collections of one folder, its work directory: [`web.work_directory`](@/reference/configuration.md#web), by default the `collections` folder of Sauron's home ([`home`](@/reference/configuration.md#home), `~/.sauron` unless set), so `~/.sauron/collections`.
+The web app runs the [projects](@/concepts/projects.md) it keeps in Sauron's home. Its configuration page shows the home, read-only.
 
-- **A collection** is each directory directly inside it, and its name is the directory's name. The list leaves out hidden directories (named `.…`), files, symbolic links and anything deeper; a request may still name a hidden directory, or a symbolic link that stays inside.
-- **It is made when the web app starts,** with its parents, when it is missing. When the key names a file or the folder cannot be made, the web app does not start: `web.work_directory: the work directory cannot be made: mkdir <dir>: not a directory`, the system's reason at the end.
-- **The list** of collections is sorted by name, each with the number of `.feature` files directly inside it, counted unread. A request names a collection, never a path: a browser never gives a page a folder's full path.
-- **A file's text** is read one file at a time, by its name: a feature file a run of the collection reads, or its parameters file, secret values masked. Any other path is refused, as is a file over 1 MiB.
-- **A name is resolved inside the work directory,** and nothing can lead out of it. A name that holds `/` or `\`, or is `.` or `..`, is refused as `a collection's name, not a path`. A name that matches nothing is refused as `no such collection`, a file as `not a directory`, and the collection's own symbolic link that leads outside, or an entry that cannot be read, as `cannot be opened inside the work directory`. Every file of a collection is read inside the work directory too: a feature file that leads outside through symbolic links, at any depth and through any number of links, cannot be read, and validation reports it as a problem of that file.
-- **The report directory** is a folder the server makes for each execution when it creates it, in the system's temporary folder (`sauron-report-` and random digits), readable by your user only. A request never names it, and one that does is refused. Deleting the execution deletes its folder; when that fails, the execution stays, and deleting it again retries.
-- **On the command line,** `sauron run` and `sauron validate` still take any path, a feature file or a collection, wherever it is ([Commands](@/reference/commands.md)).
+- **A project's feature files** are the `.feature` files directly in its folder, counted unread; subfolders are not read. The list is sorted by name.
+- **A file's text** is read one file at a time, by its name: a feature file, the index or the values file, secret values masked. Any other path is refused, as is a file over 1 MiB. A request names a project and a file, never a path.
+- **Shared values are set on the project's Parameters tab.** Each parameter its scenarios use has one; empty is none. A value is checked as [Parameters](@/reference/configuration.md#parameters) says, and a save that refuses one names it and saves nothing. A local project's values file is edited in place, keeping its comments and order, or created as `values.yaml`. A Git project's are kept with Sauron's mark of the clone and win over the repository's values file, which a fetch never touches. An execution that runs keeps the values it started with.
+- **Nothing can lead out of a project.** A name that holds `/` or `\`, or is `.` or `..`, is refused, and so is a name that matches nothing. A symbolic link that leads outside the project cannot be read, at any depth: validation reports that file, and an execution fails before any scenario runs.
+
+## Executions kept {#executions-kept}
+
+- **The report directory** is the report: the web app generates nothing from it. It lives in the execution's folder in the home, so it survives a restart, and is written while the execution runs.
+- **Each project keeps a bounded history,** set by [`web.execution_cache.number_of_records`](@/reference/configuration.md#web) (10 unless set) and `web.execution_cache.maximum_duration` (3 days unless set). Only that number of the newest finished executions is kept, and one that finished longer ago than that duration is removed. It is checked when an execution finishes, when the web app starts and every hour. A running execution never counts and is never removed.
+- **Removing an execution is whole,** by that rule, by you or with its project: its record, its report directory and its checkout go.
+- **A restart interrupts** an execution that had not ended: it becomes ERRORED and is never resumed.
+- **An execution's name is unique within its project** among the kept executions, running or finished; the name of a removed one is free again.
+- **An execution records its parameter values** and, for a Git project, its commit, and runs in a worktree of its own at that commit, so a later fetch never changes its files. It keeps no copy of the files: a past execution of a local project shows the folder's current files.
 
 ## The pages {#the-pages}
 
-- **Executions** lists the executions live, each with its description and tags, with the choice to stop one or delete one, and shows a finished one's report. Clicking a tag lists only the executions that carry it; the tag is kept in the address, and a chip clears it.
-- **New execution**, a page with its own address, starts an execution in the [four steps](#starting-an-execution) below, and asks before you leave it with unused choices.
-- **An execution** shows its description, tags, features and scenarios live, lets you cancel it, and shows its collection's name and where its collection (`<work directory>/<name>`) and its report are: both absolute paths, each to copy.
-- **A feature** and **a scenario** show their steps and outcome, live.
-- **Logs** and **traces** show a scenario's log lines and its trace, and refresh while the scenario waits or runs.
-- **The vocabulary** lists the sentences, and **the vocabulary types** the placeholder types and dynamic values.
-- **The configuration** shows the configuration the app runs on, with a sensitive value drawn `****`.
-- **The plugins** shows each declared plugin.
+- **Home** lists the projects as cards, each with its latest execution, and **Running now**: the executions that run, in every project. Each card has a **Run** button, and a card or the **Add project** page adds a Git project.
+- **A project** shows its description, tags, feature files, parameters with their shared values and custom types, and executions, with **Run**, its settings (the ref of a Git project), a **Fetch** for a Git project and **Remove**.
+- **Executions** lists the executions live, with the choice to stop one or delete one; a tag lists only the executions that carry it.
+- **New execution** starts an execution in the [three steps](#starting-an-execution) below, and asks before you leave it with unused choices.
+- **An execution**, **a feature** and **a scenario** show their steps and outcome live, and an execution can be cancelled. Its **Report** button appears once it ends and shows the report directory's path.
+- **Logs** and **traces** show a scenario's log lines and its trace, and refresh while it runs.
+- **The vocabulary** lists the sentences, the placeholder types and the dynamic values; a project's own types are not listed.
+- **The configuration** shows the configuration the app runs on, with a sensitive value drawn `****`, and the home. **The plugins** shows each declared plugin.
 
 ## Starting an execution {#starting-an-execution}
 
-1. **Collection.** You choose a collection and name the execution, unique among the live executions; the name follows the collection's until you edit it, with ` 2`, ` 3` added when a listed execution has it. Optionally, up to five tags, each 1 to 32 lowercase letters, digits and `-`, none twice, and a description of at most 280 characters.
-2. **Files.** Each feature file shows its number of scenarios, or of problems when it does not validate, and its text on request. The [parameters file](@/reference/configuration.md#parameters-file) is listed too, and its problems keep **Next** disabled. **Check again** validates the collection once more.
-3. **Parameters.** The server finds the parameters the scenarios read as [dynamic values](@/reference/language.md#dynamic-values), each an input of its type with its default filled in. The page checks a value against its type, save its `pattern`, which only the server checks; the server checks it all and refuses the request naming the parameter ([how a value is checked](@/reference/configuration.md#parameters-file)). One the collection does not use is dropped. The step also sets the maximum concurrency.
-4. **Confirm** sums up the choices, and **Start** validates the collection and starts the execution.
+Opening **New execution** on a Git project fetches its ref. Validation, the scenarios offered and the run all use that commit, which the page shows and the execution records; **Fetch again** refreshes it and validates again.
+
+1. **Scope.** The project is the one whose page you came from. You name the execution, unique among the project's kept executions; the name follows the project's until you edit it, with ` 2`, ` 3` added when a kept execution has it. Optionally, up to five tags, each 1 to 32 lowercase letters, digits and `-`, none twice, and a description of at most 280 characters. The project's scenarios follow, one row each, grouped by feature file: everything is selected by default. Each feature file shows how many of its scenarios are selected, or its number of problems when it does not validate; a scenario shows its tags, its feature's included, and its own problems. A search over scenario names and file paths, and the tags, which show a scenario carrying any tag pressed, narrow the rows; **Select shown** selects the rows shown, **Clear** selects nothing. A scenario opens in place to be read. Problems in the [index and values files](@/reference/configuration.md#project-files), or in a selected feature file, keep **Next** disabled; a problem in an unselected file is only a notice. Picking a problem opens the scenario that holds it at its line, or its whole file when no scenario does.
+2. **Parameters.** The server finds the parameters the selected scenarios read as [dynamic values](@/reference/language.md#dynamic-values), each an input of its type, prefilled with its [shared value](#projects), else with its default. A value is checked as [Parameters](@/reference/configuration.md#parameters) says, and the server refuses the request naming the parameter. A change made here is for this execution and never saved. The step also sets the maximum concurrency.
+3. **Confirm** sums up the choices, and **Start** validates the project and starts the execution.
 
 ## The API {#the-api}
 
-The pages read and change everything through the web app's API, under `/api/v1`. Its contract is the OpenAPI 3.1 document [openapi.yaml](../../api/web/v1/openapi.yaml): every endpoint, its parameters, request and response bodies, the error body and its codes, and the event stream with each of its events. The tests check every sample request, response and event against it.
+The pages read and change everything through the web app's API, under `/api/v1`. Its contract is the OpenAPI 3.1 document [openapi.yaml](../../api/web/v1/openapi.yaml): every endpoint, its bodies, its error codes and the event stream.
 
 ## What's next
 

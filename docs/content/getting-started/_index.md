@@ -28,7 +28,7 @@ This page builds the `sauron` binary from Sauron's source tree and checks it, th
 1. Check the binary with `sauron version`, which prints its name, version and commit:
 
    ```text
-   sauron 0.0.1-SNAPSHOT (<commit>)
+   sauron 1.0.0-SNAPSHOT (<commit>)
    ```
 
 ## Where each audience starts {#who-it-is-for}
@@ -51,7 +51,7 @@ The table gives, for each audience, what its pages hold and the ones to start wi
 | Product manager | The same overview, the capabilities Sauron offers its users, and the people and systems around it. | [Overview](@/concepts/overview.md), {{ <ref id="FEAT-01" /> }}, [System context](@/concepts/architecture/system-context.md) |
 | Product owner | The requirements, each with its acceptance criteria and the features that deliver it. | [Requirements](@/specification/requirements/_index.md), {{ <ref id="REQ-F-001" /> }}, {{ <ref id="NFR-SEC-001" /> }}, {{ <ref id="FEAT-01" /> }} |
 | Operator | Guides to run Sauron, write scenarios, configure it and read the report; how a run behaves; the sentences a scenario can use. | [First run](@/tutorials/first-run.md), [The language](@/concepts/the-language.md), [Language](@/reference/language.md), {{ <ref id="FEAT-02" /> }} |
-| Developer | The systems Sauron works with, its containers and their workflows, and the decisions with the alternatives each one set aside. | [System context](@/concepts/architecture/system-context.md), [Containers](@/concepts/architecture/containers.md), [Running a collection](@/concepts/architecture/sauron-cli/running-a-collection.md), {{ <ref id="ADR-0001" /> }} (why a scenario is written only in the vocabulary's sentences) |
+| Developer | The systems Sauron works with, its containers and their workflows, and the decisions with the alternatives each one set aside. | [System context](@/concepts/architecture/system-context.md), [Containers](@/concepts/architecture/containers.md), [Running a project](@/concepts/architecture/sauron-cli/running-a-project.md), {{ <ref id="ADR-0004" /> }} (why a scenario is written only in the vocabulary's sentences) |
 | Plugin author | What a plugin is and how to build one, the contract between Sauron and a plugin, and where a plugin sits in the architecture. | [Plugins](@/concepts/plugins.md), [Build a plugin](@/tutorials/build-a-plugin.md), {{ <ref id="FEAT-05" /> }}, [Sauron plugin](@/concepts/architecture/sauron-plugin/_index.md) |
 | Security | The threats, the trust boundaries they cross, the controls that mitigate them, what stays open, and the security requirements. | [Threat model](@/concepts/threat-model.md), [Trust boundaries](@/concepts/threat-model.md#trust-boundaries), [Known gaps](@/specification/security/known-gaps.md), {{ <ref id="NFR-SEC-001" /> }} |
 

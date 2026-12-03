@@ -12,7 +12,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/app/telemetry"
 )
 
-var build = config.BuildInfo{Name: "sauron", Version: "0.0.1-SNAPSHOT"}
+var build = config.BuildInfo{Name: "sauron", Version: "1.0.0-SNAPSHOT"}
 
 func TestWithPondPools(t *testing.T) {
 	// Arrange

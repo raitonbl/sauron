@@ -57,7 +57,7 @@ The CLI shall ship as static binaries for macOS and Linux on amd64 and arm64, te
 Operating it: Sauron runs where CI runs, on a developer machine or a runner, by copying one file.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in {{ <ref id="ADR-0022" /> }}.
+The exact values are in {{ <ref id="ADR-0016" /> }}.
 {% </devlab.details> %}
 
 ## An SBOM, a vulnerability gate and a version for each binary {#nfr-sup-001}

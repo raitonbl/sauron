@@ -24,16 +24,17 @@ type Configuration struct {
 	// The one Load was given, so a message can name a variable it reads.
 	EnvPrefix string `mapstructure:"-"`
 	// The most scenarios one run executes at once: a run's, never the file's.
-	Concurrency int               `mapstructure:"-"`
-	Execution   Execution         `mapstructure:"execution"`
-	Home        string            `mapstructure:"home"`
-	Plugins     map[string]Plugin `mapstructure:"plugins"`
-	Types       map[string]Type   `mapstructure:"types"`
-	Log         Log               `mapstructure:"log"`
-	HTTP        HTTP              `mapstructure:"http"`
-	Archive     Archive           `mapstructure:"archive"`
-	Registries  Registries        `mapstructure:"registries"`
-	Web         Web               `mapstructure:"web"`
+	Concurrency int `mapstructure:"-"`
+	// <EnvPrefix>_HOME, absolute; never a key. Read by Load.
+	Home       string            `mapstructure:"-"`
+	Execution  Execution         `mapstructure:"execution"`
+	Plugins    map[string]Plugin `mapstructure:"plugins"`
+	Types      map[string]Type   `mapstructure:"types"`
+	Log        Log               `mapstructure:"log"`
+	HTTP       HTTP              `mapstructure:"http"`
+	Archive    Archive           `mapstructure:"archive"`
+	Registries Registries        `mapstructure:"registries"`
+	Web        Web               `mapstructure:"web"`
 }
 
 type Execution struct {

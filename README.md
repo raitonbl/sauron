@@ -1,6 +1,6 @@
 # Sauron
 
-Sauron is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the documentation site, https://raitonbl.github.io/sauron, built from [docs/](docs/README.md). Until GitHub Pages is enabled for the repository that address serves nothing: read the pages with `make docs/serve`, or in their source, `docs/content/<path>.md`.
+Sauron is a CLI that tests CI/CD workflows (GitHub, GitLab, Argo Workflows) with scenarios written in a closed Gherkin vocabulary. The product specification is the documentation site, https://raitonbl.github.io/sauron, built from [docs/](docs/README.md), which says how to read it locally.
 
 The terms the documentation uses are in its [Glossary](https://raitonbl.github.io/sauron/reference/glossary/).
 
@@ -20,16 +20,24 @@ There is no `go.work`: it is git-ignored, so create one locally if your IDE need
 
 ## Contributing
 
-The rules are in [CONSTITUTION.md](CONSTITUTION.md); commits follow Conventional Commits, as its [pillar X](CONSTITUTION.md#x-documentation-and-decision-traceability) says.
+Follow [CONSTITUTION.md](CONSTITUTION.md), commit messages included ([pillar X](CONSTITUTION.md#x-documentation-and-decision-traceability)).
 
 ## Commands
 
-Run them from the repo root; the root `Makefile` delegates `make <component>/<target>` to `<component>/Makefile` (`cli`, `plugin-sdk`, `integration-test`, `webapp`, `docs`), e.g. `make cli/build`, `make plugin-sdk/test`, `make integration-test/test`, `make webapp/build`, `make docs/build`. Each module's README lists its targets, and [docs/README.md](docs/README.md#commands) the site's. `make cli/build` and `make cli/dist` build the bundle first (`make webapp/build`, which needs Bun); `make cli/compile`, `make cli/test` and `make cli/lint` do not.
+Run them from the repo root; the root `Makefile` delegates `make <component>/<target>` to `<component>/Makefile` (`cli`, `plugin-sdk`, `integration-test`, `webapp`, `docs`), e.g. `make cli/build`, `make plugin-sdk/test`, `make integration-test/test`, `make webapp/build`, `make docs/build`. Each module's README lists its targets. `make cli/build` and `make cli/dist` build the bundle first (`make webapp/build`, which needs Bun); `make cli/compile`, `make cli/test` and `make cli/lint` do not.
 
 ## CI
 
-`.github/workflows/ci.yaml` filters the changed paths and calls the workflows below, each described in its module's README: `plugin-sdk.yaml`, `webapp.yaml`, `cli.yaml`, `integration-test.yaml` and `docs.yaml`, which checks, builds and (from `main`) deploys the site, described in [docs/README.md](docs/README.md#workflow). `webapp.yaml` is the web app's lint, tests, bundle and scan ([webapp/README.md](webapp/README.md#ci)). Every job runs on the self-hosted runners labelled `self-hosted`, `Linux`, `X64`, in a container pinned by digest.
+`.github/workflows/ci.yaml` runs once per push, on any branch; a pull request shows the run of its head commit. It filters the changed paths and calls one workflow per module; what each workflow does is in its module's README. `webapp.yaml` and `cli.yaml` are each called twice, once per stage: the check stage (lint, tests, scans) starts at once, and the build stage waits only for what it reads or must not outrun. `docs.yaml` is called once, at once, and `pages.yaml` publishes the site it built. Every job runs on any runner labelled `Linux`, `X64`, in a container pinned by digest. A change to a Markdown file alone (`**/*.md`) runs only `docs.yaml`, and on `main` `pages.yaml`.
 
-A change to `plugin-sdk/`, the root `Makefile` or `.github/` runs `plugin-sdk.yaml`; a change to any of those, to `cli/`, `webapp/`, `integration-test/` or `.trivyignore.yaml` runs `webapp.yaml`, in parallel with `plugin-sdk.yaml`, then `cli.yaml` once both pass (or `plugin-sdk.yaml` was not needed), which builds the web app's bundle into the binaries, and then the integration tests, which run on the `linux_amd64` binary `cli.yaml` built and scanned. Every change runs `docs.yaml`, after `cli.yaml` passes when that runs (the site's vocabulary documents come from the CLI), because the site's checker reads files anywhere in the tree (the links the READMEs, CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md` and `DECISIONS.md` make into the site, the `.proto` contract and `cli/package.json`), and the build generates the vocabulary documents with the CLI built from the tree; a documentation-only change (`**/*.md`) runs none of the others.
+| A change to | Runs |
+|---|---|
+| `plugin-sdk/`, the root `Makefile` or `.github/` | `plugin-sdk.yaml`, `docs.yaml` and the check stages of `webapp.yaml` and `cli.yaml` in parallel; the build stage of `webapp.yaml` after its checks; the build stage of `cli.yaml` after `plugin-sdk.yaml`, the web app's build and its own checks; then `integration-test.yaml` and, on `main`, `pages.yaml` |
+| `cli/`, `webapp/`, `integration-test/` or `.trivyignore.yaml` | the same, without `plugin-sdk.yaml` |
+| anything else | `docs.yaml`, then, on `main`, `pages.yaml` |
 
-The `gate` job is the one check to require on `main`, under the name `ci / gate (pull_request)`: the job is named after its event, so the push run of a branch with an open pull request, which skips everything, cannot meet the requirement while the pull request's run is still going. It runs whatever happened above, fails when a job it needs failed or was cancelled, and passes a job skipped on purpose.
+- `webapp.yaml` builds the bundle only once its lint, tests and scan passed, and uploads it as `webapp-bundle`; `cli.yaml`'s build downloads it into every binary and never rebuilds it.
+- `integration-test.yaml` runs on the `linux_amd64` binary `cli.yaml` built and scanned.
+- Every change runs `docs.yaml` at once: it compiles the CLI from the tree to generate the site's vocabulary and reference documents, and checks and builds the site from them in one job. On `main`, `pages.yaml` publishes that site after `cli.yaml`'s build stage when that runs, so no site is published from a tree whose CLI is red. Every change runs it because its checker reads files anywhere in the tree (the links the READMEs, CONSTITUTION files, `AGENTS.md`, `ARCHITECTURE.md` and `DECISIONS.md` make into the site, the `.proto` contract and `cli/package.json`).
+
+The `gate` job is the one check to require on `main`, under the name `ci / gate` ([CONSTITUTION.md, pillar IX](CONSTITUTION.md#ix-build-cicd-and-supply-chain-security)). It fails when a job it needs failed or was cancelled, and passes a job skipped on purpose.

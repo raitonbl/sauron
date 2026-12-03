@@ -1,45 +1,49 @@
 # Decisions
 
-One line per decision; the record holds the detail. A number is taken here, once, for either home.
+One line per decision, ascending by number; the record holds the detail, its status and its date. Where a record lives and how it is written is a rule of the documentation module, [docs/CONSTITUTION.md, "ADR or not"](docs/CONSTITUTION.md#adr-or-not); importance `CRITICAL` marks a decision that binds every change in its area (a boundary, the security chain, the supply chain), and any other is `normal`.
 
-Product and system records are on the documentation site, linked from their rows. Engineering records, and any record still Proposed, are unpublished: each is the file `docs/adr/NNNN-<slug>.md` of its number. How a record is written, in either home, is a rule of the documentation module's CONSTITUTION, under "ADR or not". Importance `CRITICAL` marks a decision that binds every change in its area (a boundary, the security chain, the supply chain); any other is `normal`.
+## System
 
-| ID | Importance | Status | Date | Decision | Record |
-|---|---|---|---|---|---|
-| ADR-0039 | normal | Accepted | 2026-11-30 | The web API's contract is one hand-written OpenAPI document that the tests hold the samples to | unpublished |
-| ADR-0038 | normal | Accepted | 2026-11-30 | The web app runs only the collections of one work directory, chosen by name | unpublished |
-| ADR-0037 | normal | Accepted | 2026-11-29 | One index over two homes of decision records, rewritten in place until the first release | unpublished |
-| ADR-0036 | CRITICAL | Accepted | 2026-11-29 | The web app is an upstream, scanned artifact of the CLI's build, behind one required check | unpublished |
-| ADR-0035 | normal | Accepted | 2026-11-29 | Measure before optimising: a change justified by performance carries its measurement | unpublished |
-| ADR-0034 | normal | Accepted | 2026-11-29 | One vocabulary: an execution is the scheduler's, a run is the runner's | unpublished |
-| ADR-0033 | normal | Accepted | 2026-11-29 | Every command exits 0, 1, 2 or 130, decided by one function | unpublished |
-| ADR-0032 | CRITICAL | Accepted | 2026-11-29 | The command layer is the only composition root, and every package offers one Fx entry point | unpublished |
-| ADR-0030 | normal | Accepted | 2026-11-29 | Executions and the server end through one stop, one owner of the signals and a bounded graph stop that leaves no step's program behind | unpublished |
-| ADR-0029 | normal | Accepted | 2026-11-29 | Rules live in pillar constitutions enforced by the linters already run, the architecture in one lean overview, and the agents' instructions in one file | unpublished |
-| ADR-0028 | normal | Accepted | 2026-11-29 | Executions are unbounded until a measurement shows a cost, and plugin processes are never shared between executions | unpublished |
-| ADR-0010 | normal | Accepted | 2026-11-29 | Scenarios bounded per process and per run, groups in order | [ADR-0010 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0010) |
-| ADR-0031 | normal | Accepted | 2026-11-28 | The service layer keeps no run result: the final state comes from the fold, and the contracts hold only what more than the runner uses | unpublished |
-| ADR-0027 | CRITICAL | Accepted | 2026-11-28 | The scheduler runs many executions, the runner one plan, and they stay apart behind one run call | unpublished |
-| ADR-0024 | normal | Accepted | 2026-11-26 | Telemetry stays local: no network export | [ADR-0024 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0024) |
-| ADR-0005 | normal | Accepted | 2026-11-26 | Plugins declare their sentences and settings before they are configured | [ADR-0005 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0005) |
-| ADR-0023 | normal | Accepted | 2026-11-25 | Engine facts recorded as soon as known | [ADR-0023 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0023) |
-| ADR-0025 | normal | Accepted | 2026-11-24 | The host's registry configuration reused; no package clients run | [ADR-0025 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0025) |
-| ADR-0016 | normal | Accepted | 2026-11-24 | Graceful interruption: drain, cancel, kill | [ADR-0016 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0016) |
-| ADR-0014 | CRITICAL | Accepted | 2026-11-24 | Secrets masked at every output | [ADR-0014 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0014) |
-| ADR-0013 | normal | Accepted | 2026-11-24 | A per-scenario report with its own traces and logs | [ADR-0013 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0013) |
-| ADR-0012 | normal | Accepted | 2026-11-24 | Event-driven run reporting | [ADR-0012 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0012) |
-| ADR-0011 | normal | Accepted | 2026-11-24 | Results for scripts in a versioned report directory | [ADR-0011 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0011) |
-| ADR-0009 | normal | Accepted | 2026-11-24 | Parallel execution with ordered groups | [ADR-0009 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0009) |
-| ADR-0017 | normal | Accepted | 2026-11-23 | Scenario files on disk, one folder per scenario | [ADR-0017 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0017) |
-| ADR-0021 | normal | Accepted | 2026-11-22 | A versioned, strict configuration | [ADR-0021 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0021) |
-| ADR-0019 | normal | Accepted | 2026-11-22 | Custom types belong to the configuration | [ADR-0019 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0019) |
-| ADR-0018 | normal | Accepted | 2026-11-22 | Versioned documents from the binary: the vocabulary, the commands and the configuration keys | [ADR-0018 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0018) |
-| ADR-0015 | CRITICAL | Accepted | 2026-11-22 | Plugins are isolated from Sauron's secrets | [ADR-0015 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0015) |
-| ADR-0008 | CRITICAL | Accepted | 2026-11-22 | A layered CLI whose service layer binds scenarios through one contract | [ADR-0008 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0008) |
-| ADR-0006 | normal | Accepted | 2026-11-22 | Built-in capabilities | [ADR-0006 on the site](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0006) |
-| ADR-0004 | CRITICAL | Accepted | 2026-11-22 | A gRPC-based plugin system | [ADR-0004 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0004) |
-| ADR-0003 | normal | Accepted | 2026-11-22 | Environment-neutral scenarios: the configuration chooses where and how | [ADR-0003 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0003) |
-| ADR-0002 | CRITICAL | Accepted | 2026-11-22 | A separate plugin SDK, versioned on its own | [ADR-0002 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0002) |
-| ADR-0026 | normal | Accepted | 2026-11-18 | Gherkin as the scenario language | [ADR-0026 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0026) |
-| ADR-0022 | CRITICAL | Accepted | 2026-11-18 | A verifiable supply chain; tested on Linux, macOS binaries built and not tested (decision 24) | [ADR-0022 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0022) |
-| ADR-0001 | normal | Accepted | 2026-11-18 | A built-in vocabulary, extended only by plugins | [ADR-0001 on the site](https://raitonbl.github.io/sauron/specification/decisions/#adr-0001) |
+| ID | Decision | Importance |
+|---|---|---|
+| ADR-0001 | [Gherkin as the scenario language](https://raitonbl.github.io/sauron/specification/decisions/#adr-0001) | normal |
+| ADR-0002 | [Environment-neutral scenarios: the configuration chooses where and how](https://raitonbl.github.io/sauron/specification/decisions/#adr-0002) | normal |
+| ADR-0003 | [A versioned, strict configuration](https://raitonbl.github.io/sauron/specification/decisions/#adr-0003) | normal |
+| ADR-0004 | [A built-in vocabulary, extended only by plugins](https://raitonbl.github.io/sauron/specification/decisions/#adr-0004) | normal |
+| ADR-0005 | [A gRPC-based plugin system](https://raitonbl.github.io/sauron/specification/decisions/#adr-0005) | CRITICAL |
+| ADR-0006 | [A separate plugin SDK, versioned on its own](https://raitonbl.github.io/sauron/specification/decisions/#adr-0006) | CRITICAL |
+| ADR-0007 | [Plugins declare their sentences and settings before they are configured](https://raitonbl.github.io/sauron/specification/decisions/#adr-0007) | normal |
+| ADR-0008 | [Plugins are isolated from Sauron's secrets](https://raitonbl.github.io/sauron/specification/decisions/#adr-0008) | CRITICAL |
+| ADR-0009 | [Versioned documents from the binary: the vocabulary, the commands and the configuration keys](https://raitonbl.github.io/sauron/specification/decisions/#adr-0009) | normal |
+| ADR-0010 | [Every run writes a versioned report directory](https://raitonbl.github.io/sauron/specification/decisions/#adr-0010) | normal |
+| ADR-0011 | [Every project lives in Sauron's home, one folder per project](https://raitonbl.github.io/sauron/specification/decisions/#adr-0011) | normal |
+| ADR-0012 | [Projects from Git repositories are cloned and fetched with the host's git](https://raitonbl.github.io/sauron/specification/decisions/#adr-0012) | CRITICAL |
+| ADR-0013 | [An execution keeps only its outcome, derived once from its events, and each project keeps a bounded history in Sauron's home](https://raitonbl.github.io/sauron/specification/decisions/#adr-0013) | normal |
+| ADR-0014 | [A custom type applies where it is defined: the configuration everywhere, a project's to its parameters](https://raitonbl.github.io/sauron/specification/decisions/#adr-0014) | normal |
+| ADR-0015 | [The web API's contract is one hand-written OpenAPI document that the tests hold the samples to](https://raitonbl.github.io/sauron/specification/decisions/#adr-0015) | normal |
+| ADR-0016 | [A verifiable supply chain](https://raitonbl.github.io/sauron/specification/decisions/#adr-0016) | CRITICAL |
+| ADR-0031 | [A project's shared values are set in the web app; a Git project's live with Sauron's mark, over its repository's file](https://raitonbl.github.io/sauron/specification/decisions/#adr-0031) | normal |
+
+## Sauron CLI
+
+| ID | Decision | Importance |
+|---|---|---|
+| ADR-0017 | [The CLI is modules that meet through services, each layered; the commands compose](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0017) | CRITICAL |
+| ADR-0018 | [Built-in capabilities](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0018) | normal |
+| ADR-0019 | [The host's registry configuration reused; no package clients run](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0019) | normal |
+| ADR-0020 | [Scenario files on disk, one folder per scenario](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0020) | normal |
+| ADR-0021 | [Parallel execution with ordered groups](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0021) | normal |
+| ADR-0022 | [Scenarios bounded per process and per run; executions unbounded](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0022) | normal |
+| ADR-0023 | [Graceful interruption: drain, cancel, kill](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0023) | normal |
+| ADR-0024 | [Secrets masked at every output](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0024) | CRITICAL |
+| ADR-0025 | [Event-driven run reporting](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0025) | normal |
+| ADR-0026 | [A per-scenario report with its own traces and logs](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0026) | normal |
+| ADR-0027 | [Engine facts recorded as soon as known](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0027) | normal |
+| ADR-0028 | [Telemetry stays local: no network export](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0028) | normal |
+
+## Unpublished
+
+| ID | Decision | Importance |
+|---|---|---|
+| ADR-0029 | [The scheduler runs many executions, the runner one plan, and they stay apart behind one run call](docs/adr/0029-scheduler-and-runner-kept-apart.md) | CRITICAL |
+| ADR-0030 | [Every command exits 0, 1, 2 or 130](docs/adr/0030-exit-statuses.md) | normal |

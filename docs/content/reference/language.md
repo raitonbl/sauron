@@ -8,13 +8,13 @@ kind = "reference"
 audience = ["operator", "developer"]
 +++
 
-A deployment's language is the sentences below for its Git host and engine, plus the sentences of every plugin its configuration declares, and the placeholder types below plus the custom types its configuration defines. `sauron show vocabulary --config <file>`, with `--engine <name>` when the configuration has no default engine, shows exactly that language (`sauron export vocabulary` writes it to a file, and the web app shows it on its vocabulary pages): its sentences, every placeholder type, and the dynamic values a sentence may read. Plugins and custom types are declared in [Configuration](@/reference/configuration.md#configuration) (`plugins`, `types`), and a plugin's sentences are written as [Build a plugin](@/tutorials/build-a-plugin.md) shows.
+A deployment's language is the sentences below for its Git host and engine, plus the sentences of every plugin its configuration declares, and the placeholder types below plus the custom types its configuration defines. A sentence of a plugin can name only a type the configuration defines: a project's types apply only to its parameters. `sauron show vocabulary --config <file>`, with `--engine <name>` when the configuration has no default engine, shows exactly that language (`sauron export vocabulary` writes it to a file, and the web app shows it on its vocabulary pages): its sentences, every placeholder type, and the dynamic values a sentence may read. Plugins and custom types are declared in [Configuration](@/reference/configuration.md#configuration) (`plugins`, `types`), and a plugin's sentences are written as [Build a plugin](@/tutorials/build-a-plugin.md) shows.
 
-The sentences, types and values on this page come from four [vocabulary documents](@/reference/vocabulary-document.md). The repository holds one configuration per Git host, with no token and no plugin, for GitLab and for GitHub. Each has two engines: `ci`, the repository's own CI (the default), and `argo`, Argo Workflows. The document of each of the four combinations is generated with the CLI built from the same tree as the site, and records the CLI version and hash that produced it. The flags and outputs of `show vocabulary` and `export vocabulary`, and the web app's vocabulary pages, are in [Commands](@/reference/commands.md#the-vocabulary).
+The sentences, types and values on this page come from four [vocabulary documents](@/reference/vocabulary-document.md): one for each Git host, GitLab and GitHub, and each of its engines, `ci` (the repository's own CI, the default) and `argo` (Argo Workflows). The flags and outputs of `show vocabulary` and `export vocabulary`, and the web app's vocabulary pages, are in [Commands](@/reference/commands.md#the-vocabulary).
 
 ## Sentences common to every Git host and engine
 
-These sentences are in all four documents. A placeholder links its type under [Placeholder types](@/reference/language.md#placeholder-types).
+These sentences are in all four documents. A placeholder links its type under [Placeholder types](#placeholder-types).
 
 {{ <vocabulary part="common" /> }}
 
@@ -32,7 +32,7 @@ A sentence below is in both documents of that Git host or of that engine, and in
 
 ### The repository's own CI
 
-These sentences need the repository's own CI as the engine; [The language](@/reference/language.md#the-language) says what `validate` reports when the engine is another.
+These sentences need the repository's own CI as the engine; [The language](#the-language) says what `validate` reports when the engine is another.
 
 {{ <vocabulary part="ci" /> }}
 
@@ -54,7 +54,7 @@ Every built-in type, with its JSON Schema. A configuration's custom types are ad
 
 ## Dynamic values {#dynamic-values}
 
-Every field a dynamic value may read. How a template is written in a step is in [The language](@/reference/language.md#the-language).
+Every field a dynamic value may read. How a template is written in a step is in [The language](#the-language).
 
 {{ <vocabulary part="values" /> }}
 
@@ -63,27 +63,38 @@ Every field a dynamic value may read. How a template is written in a step is in 
 {% raw %}
 Every sentence, with what it does, an example, its placeholders and their types, is listed by [`sauron show vocabulary`](@/reference/commands.md#the-vocabulary) for the configured repository, engine and plugins.
 
-**Engines and timing**
+### Engines and timing {#engines-and-timing}
+
 - What names the engine and the repository: see [Units of test](@/concepts/units-of-test.md).
 - There is no `within`. How long a workflow or a job may take is the scenario's to say (`should take at most`).
 - `execution.scenario_timeout` bounds each scenario. A scenario that runs out of time still cleans up.
 - A sentence that waits does so up to that timeout. `no workflow should be triggered` waits out the rest of it before it passes; `no job … should exist` checks once, after the workflow appears.
 
-**Jobs:** a job name covers every member of a matrix job, and `name[values]` names one member (`unit-test[linux, 18]`). A job `runs after` others when it started only once they had finished.
+### Jobs {#jobs}
 
-**Variables:** starting a workflow on the branch or the commit, and `a user triggers job`, each have a second sentence ending in `with the variables:` and a `| name | value |` table. GitHub dispatches them as inputs, GitLab as pipeline or job variables, Argo as the template's parameters or a suspended step's outputs. A push, a merge request and a start on the merge request take none.
+a job name covers every member of a matrix job, and `name[values]` names one member (`unit-test[linux, 18]`). A job `runs after` others when it started only once they had finished.
 
-**Quoting:** the sentence decides whether a value is quoted. Its declaration writes `"{string}"` for a quoted value and `{string}` for a bare one, and a step writes the value the same way.
+### Variables {#variables}
+
+starting a workflow on the branch or the commit, and `a user triggers job`, each have a second sentence ending in `with the variables:` and a `| name | value |` table. GitHub dispatches them as inputs, GitLab as pipeline or job variables, Argo as the template's parameters or a suspended step's outputs. A push, a merge request and a start on the merge request take none.
+
+### Quoting {#quoting}
+
+the sentence decides whether a value is quoted. Its declaration writes `"{string}"` for a quoted value and `{string}` for a bare one, and a step writes the value the same way.
 - Only the text types may be quoted: `{string}`, `{url}`, `{glob}`, `{regexp}` and `{[]string}`. Every other type is always bare: `{int}`, `{float}`, `{bool}`, `{status}`, `{duration}`, `{date}`, `{timestamp}`, `{size}`, an enum and the other lists. How a declaration, a plugin's too, writes its quotes is in [Quoting](@/reference/plugin-sdk.md#quoting).
 - Every text placeholder of Sauron's own sentences is quoted (`job "{string}" log should match "{regexp}"`), so their steps read `job "build" log should match "ok\s+\d+"`.
 - A quoted value may hold any text, a quote inside written `\"`; escapes apply only inside quotes. A bare value holds no whitespace, except inside a dynamic value, and no quote. A quoted list quotes each item (`"api", "web"`); a bare one does not (`api, web`).
 
-**Typed values:** a value is checked before the method runs, and a value that is not valid fails the step naming its placeholder (`{status} "DONE": service: unknown status: "DONE"`, `{glob} "…": …`).
+### Typed values {#typed-values}
+
+a value is checked before the method runs, and a value that is not valid fails the step naming its placeholder (`{status} "DONE": service: unknown status: "DONE"`, `{glob} "…": …`).
 - `{glob}` (`using workflow`, `a new branch matching`) is a glob: `*` matches any run of characters, `/` included, and `?` one character; `[`, `]` and `\` are refused. `using workflow ""` selects every run.
 - `{regexp}` must compile, `{url}` must be absolute, and `{status}` must be a known status.
 - The tables (variables, artifacts, jobs, archive entries, headers, labels) must have their header; a jobs table's start modes and statuses must be known, and an entries table's `entry` must be a glob, its `size` a size and its `sha256` 64 hex digits.
 
-**Dynamic values:** any value of a sentence, a table cell or a docstring may hold a Go template, filled when the step runs, before its value is converted.
+### Dynamic values {#dynamic-values-in-a-step}
+
+any value of a sentence, a table cell or a docstring may hold a Go template, filled when the step runs, before its value is converted.
 - Every value may hold one, quoted or bare and whatever its type, whole or in the middle of the value: `the project "{{ .Parameters.project }}"`, `at most {{ .Parameters.limit }}`, `at most 2026.{{ .Values.n }}s`, `status should be {{ .Values.status }}`. A list's items are filled one by one when quoted, the whole list when bare.
 - The template is filled before the value is converted. A bare value that held one must then still read as a value of its type, or the step fails, naming what it was filled as: `{duration} "2026.{{ .Values.n }}s": filled as "2026.xs": not a duration`, `{enum:AUTO,MANUAL} "{{ .Values.mode }}": filled as "LATER": not one of AUTO, MANUAL`.
 - `validate` parses every template, so one that does not parse, or calls a function that is not allowed, is reported beforehand; what it fills is known only when the step runs.
@@ -96,13 +107,17 @@ Every sentence, with what it does, an example, its placeholders and their types,
   - `.Files`, the absolute path of each of the scenario's files, by name, once a step or a plugin sets one.
 - No logic: only fields, each named outright (a parameter as `.Parameters.<name>`, never through parentheses), and the functions `trunc`, `lower`, `upper`, `replace`, `trimPrefix`, `trimSuffix`, `regexQuote` and `printf`. A missing value fails the step, naming it; there is no default. A literal `{{` is written `{{"{{"}}`.
 
-<a id="custom-placeholders"></a>**Custom placeholders:** a plugin's sentence may name a type the configuration defines (`spec.types`, see [Configuration](@/reference/configuration.md#configuration)), such as `the service is deployed to {environment}`; Sauron's own sentences use built-in placeholders only.
+### Custom placeholders {#custom-placeholders}
+
+a plugin's sentence may name a type the configuration defines (`types`, see [Configuration](@/reference/configuration.md#configuration)), such as `the service is deployed to {environment}`; a project's own types (`spec.types` of [the index file](@/reference/configuration.md#index-file)) apply only to that project's parameters, never to a sentence. Sauron's own sentences use built-in placeholders only.
 - A value is written as the built-in placeholder of its type: a `string` like `{string}`, quoted (`"{environment}"`) or bare as the sentence writes it; an `integer` like `{int}`, a `number` like `{float}`, a `boolean` like `{bool}`, always bare.
 - A `string` type with an `enum` is always bare, one of its values (`deployed to staging`) or a dynamic value that fills to one. A word outside the enum leaves the step undefined, which [`validate`](@/reference/commands.md#sauron-validate) reports beforehand; a dynamic value filled to one fails the step (`filled as "qa": not an environment`). Integer, number and boolean enums are written like `{int}`/`{float}`/`{bool}` and fail the step with `not one of …`.
 - The value is checked against the type once its dynamic values are filled, before the plugin is called; a value the type refuses fails the step naming the placeholder (`{replicas} "9": greater than 5`, `{environment} "Prod": does not match ^[a-z]+$`). `validate` reports a refused literal value beforehand.
-- What the plugin receives, and what a plugin's sentence that names a type the configuration does not define does: see [Custom placeholders](@/reference/plugin-sdk.md#custom-placeholders).
+- What the plugin receives, and what a plugin's sentence that names a type no configuration defines does: see [Custom placeholders](@/reference/plugin-sdk.md#custom-placeholders).
 
-**Packages, images and runs:** the built-in ecosystem sentences, with no plugin. Every text placeholder is quoted; the ecosystem is the bare word `maven` or `npm`; an argument list is written in brackets, `["--dry-run", "--verbose"]`. Authentication is what the host already has ([`registries`](@/reference/configuration.md#configuration)); Sauron stores no new secret.
+### Packages, images and runs {#packages-images-and-runs}
+
+the built-in ecosystem sentences, with no plugin. Every text placeholder is quoted; the ecosystem is the bare word `maven` or `npm`; an argument list is written in brackets, `["--dry-run", "--verbose"]`. Authentication is what the host already has ([`registries`](@/reference/configuration.md#configuration)); Sauron stores no new secret.
 - **Packages:** `the {enum:maven,npm} package "{string}" should exist`, `no {enum:maven,npm} package "{string}" should exist` and `the {enum:maven,npm} package "{string}" is downloaded as "{string}"`. The file it saves is an ordinary scenario file, so the `archive` and checksum sentences apply to it, and so do `file "{string}" should contain`, `should not contain`, `should match` and `should not match`.
   - **Coordinates:** Maven is `groupId:artifactId[:extension[:classifier]]:version` (extension `jar` by default); npm is `name@version`, split on the last `@`, the version being semver, so a dist-tag is refused. A coordinate that does not parse fails the step, naming the form. There is no version lookup (`RELEASE`, `LATEST`, ranges).
   - **SNAPSHOT:** a Maven `-SNAPSHOT` version resolves through the version's `maven-metadata.xml` to its newest build. The fetch key is the resolved URL, so a snapshot that moved is fetched anew; there is no `again` form, and the file keeps the registry's name.
@@ -115,9 +130,12 @@ Every sentence, with what it does, an example, its placeholders and their types,
   - **The last result:** every run replaces one result (exit code, output, error output) that belongs to the scenario. `the exit code should be {int}`, and `the output` and `the error output` `should contain`, `should not contain`, `should match` and `should not match` read it; with no run yet, or after a run that failed, they fail saying nothing has run.
 - **Containers:** `container "{string}" is run from the image "{string}"` (with an optional `with the arguments ["…"]`) is `run --rm --pull=always --quiet`, to completion, and its result is the last result. `container "{string}" is started from the image "{string}"` is `run -d --pull=always --quiet`, labelled `sauron.scenario=<id>` and named `sauron-<id>-<alias>`; `container "{string}" runs ["…"]` is `exec` in a started container, and an alias that was not started fails, naming it. A container gets none of the host's environment; the provider's CLI gets the engine variables the host sets (`DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`, `CONTAINER_HOST`, `CONTAINER_CONNECTION`, `XDG_RUNTIME_DIR`, `REGISTRY_AUTH_FILE`) beside the allowlist, and `--quiet` keeps the pull's progress out of the error output. Every started container is removed (`rm -f -v`) when the scenario ends, passed or failed.
 
-**Git-only sentences:** `the workflow is started on the merge request`, `a workflow should be triggered` and `no workflow should be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail when they run. `sauron validate` reports each of them beforehand, as an `UNSUPPORTED-STEP` problem, when the engine is not the repository's own CI: the one `--engine` names, else the default (`default: true`), else the only engine configured, as in `run`; an unknown name is an error. `the workflow is started on the merge request` also needs that CI to be GitLab's: GitHub cannot start a run on a pull request, so with GitHub's own CI the sentence fails when it runs, `sauron validate` reports it beforehand and `sauron show vocabulary` does not list it. Push a commit to the pull request instead.
+### Git-only sentences {#git-only-sentences}
 
-**What each built-in integration does not support**:
+`the workflow is started on the merge request`, `a workflow should be triggered` and `no workflow should be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail when they run. `sauron validate` reports each of them beforehand, as an `UNSUPPORTED-STEP` problem, when the engine is not the repository's own CI: the one `--engine` names, else the default (`default: true`), else the only engine configured, as in `run`; an unknown name is an error. `the workflow is started on the merge request` also needs that CI to be GitLab's: GitHub cannot start a run on a pull request, so with GitHub's own CI the sentence fails when it runs, `sauron validate` reports it beforehand and `sauron show vocabulary` does not list it. Push a commit to the pull request instead.
+
+### What each built-in integration does not support {#unsupported}
+
 - GitHub: no stage, no job artifacts, no start on a pull request, approvals without variables.
 - GitLab: no workflow artifacts.
 - Argo: no stage, no `CANCELED`, no artifact downloads; a start on the branch needs a named branch, as Argo has no default branch.

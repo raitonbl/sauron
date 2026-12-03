@@ -48,8 +48,9 @@ var defaults = map[string]any{
 	"registries.npm.backoff":                   "2s",
 	"registries.container.max_attempts":        3,
 	"registries.container.backoff":             "2s",
-	"web.work_directory":                       "",
 	"web.port":                                 DefaultWebPort,
+	"web.execution_cache.number_of_records":    10,
+	"web.execution_cache.maximum_duration":     "72h",
 }
 
 // Default to empty so the environment can set them (<PREFIX>_HTTP_SERVERS_<NAME>_SECURITY_PASSWORD).

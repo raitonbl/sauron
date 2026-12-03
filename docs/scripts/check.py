@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The docs checker: rules R1 to R19 of the plan, over content/, data/glossary.toml, config.toml, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
+"""The docs checker: rules R1 to R21 of the plan, over content/, data/glossary.toml, config.toml, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
 
 Prints "R<n> <file>: <message>" per violation and exits 1 on any; --list-ids prints every defined ID.
 Python 3.11+, standard library only.
@@ -84,7 +84,7 @@ ELEMENT_ID = re.compile(rf"^(?:ctx|ctr|cmp\.(?:run|int|host|sdk))\.{NAME}$")
 ELEMENT_FILES = {
     "ctx": "concepts/architecture/system-context.md",
     "ctr": "concepts/architecture/containers.md",
-    "cmp.run": "concepts/architecture/sauron-cli/running-a-collection.md",
+    "cmp.run": "concepts/architecture/sauron-cli/running-a-project.md",
     "cmp.int": "concepts/architecture/sauron-cli/executing-a-step.md",
     "cmp.host": "concepts/architecture/sauron-cli/hosting-plugins.md",
     "cmp.sdk": "concepts/architecture/sauron-plugin/serving-a-plugin-call.md",
@@ -190,7 +190,7 @@ def criteria_of(record: dict) -> list[dict]:
 
 
 # keys of a record that hold IDs, paths or a date, not text a reader reads
-NOT_TEXT = ("id", "date", "elements", "requirements", "threats", "supersedes")
+NOT_TEXT = ("id", "date", "elements", "requirements", "threats")
 
 
 def record_strings(record: dict) -> Iterator[str]:
@@ -418,11 +418,6 @@ def ids_1(v: object) -> str | None:
     return ids(v) or (None if v else "needs 1+ IDs")
 
 
-def strings(v: object) -> str | None:
-    ok = isinstance(v, str) or (isinstance(v, list) and all(isinstance(i, str) for i in v))
-    return None if ok else "must be a string or a list of strings"
-
-
 def stride(v: object) -> str | None:
     letters = [v] if isinstance(v, str) else v
     ok = isinstance(letters, list) and letters and all(i in tuple("STRIDE") for i in letters)
@@ -443,8 +438,8 @@ SPECS: dict[str, tuple[dict, dict]] = {
     "threat": ({}, {}),
     "control": ({}, {}),
 }
-# kind of a record page -> (required keys, optional keys) of each of its records. The ADR keys status, date and
-# dated_by are validated by R5, which owns them.
+# kind of a record page -> (required keys, optional keys) of each of its records. The ADR keys status and date are
+# validated by R5, which owns them.
 RECORD_SPECS: dict[str, tuple[dict, dict]] = {
     "requirement": (
         {
@@ -458,7 +453,7 @@ RECORD_SPECS: dict[str, tuple[dict, dict]] = {
     "feature": ({"id": text, "requirements": ids_1, "elements": ids_1}, {"acceptance": string_list}),  # R3 resolves them
     "adr": (
         {"id": text, "elements": ids_1},
-        {"status": anything, "date": anything, "dated_by": anything, "supersedes": strings, "requirements": ids},
+        {"status": anything, "date": anything, "requirements": ids},
     ),
     "threat": (
         {
@@ -836,10 +831,6 @@ def r3(site: Site) -> Iterator[Finding]:
         if p.kind == "feature":
             for record in p.records:
                 yield from acceptance(p, record, known)
-        for record in p.records:
-            for value in as_list(record.get("supersedes")):
-                if value not in known:
-                    yield p.file, f"{record.get('id')} supersedes: {value} is not defined by any page"
         for value in REF_CALL.findall(p.body):
             if value not in known:
                 yield p.file, f"<ref id=\"{value}\" />: no page defines {value}"
@@ -877,7 +868,7 @@ def r4(site: Site) -> Iterator[Finding]:
 
 # --- R5: ADRs ----------------------------------------------------------------------------------
 
-ADR_STATUS = ("proposed", "accepted", "deprecated", "superseded")
+ADR_STATUS = ("proposed", "accepted")
 
 
 def valid_date(v: object) -> bool:
@@ -891,9 +882,7 @@ def valid_date(v: object) -> bool:
 
 def r5(site: Site) -> Iterator[Finding]:
     """An ADR record, on either kind of page, has its keys and text under its four ### headings; no draft is exempt."""
-    adrs = site.by_kind("adr")
-    replaced = {i for _, record in record_pairs(adrs) for i in as_list(record.get("supersedes"))}
-    for p in adrs:
+    for p in site.by_kind("adr"):
         sections = {s.id: s for s in headed_sections(p.body, 2) if s.id}
         for e in p.records:
             label = e.get("id")
@@ -906,10 +895,6 @@ def r5(site: Site) -> Iterator[Finding]:
                 yield p.file, f"{label}: status must be one of {', '.join(ADR_STATUS)}"
             if not valid_date(e.get("date")):
                 yield p.file, f"{label}: date must be a date (YYYY-MM-DD)"
-            if e.get("dated_by") not in ("commit", "writing"):
-                yield p.file, f"{label}: dated_by must be \"commit\" or \"writing\""
-            if e.get("status") == "superseded" and label not in replaced:
-                yield p.file, f"{label} is superseded but no ADR names it in supersedes"
 
 
 # --- R6: the C4 model and its views ------------------------------------------------------------
@@ -1482,9 +1467,47 @@ def r19(site: Site) -> Iterator[Finding]:
                 yield SITE_STYLES, f"{prop} of @mixin {name} is {value}, {APP_TOKENS} has {app[selector][prop]}"
 
 
+# --- R20: one record per ADR number --------------------------------------------------------------------
+
+ADR_FILE = re.compile(r"(\d{4})-.+\.md")
+
+
+def r20(site: Site) -> Iterator[Finding]:
+    """A record ID the site defines has no docs/adr/NNNN-*.md file: adr/ holds only records never published."""
+    unpublished = {m.group(1): f.name for f in sorted((site.root / "adr").glob("*.md")) if (m := ADR_FILE.fullmatch(f.name))}
+    for p, record in record_pairs(site.by_kind("adr")):
+        number = str(record.get("id", "")).removeprefix("ADR-")
+        if number in unpublished:
+            yield p.file, f"{record['id']} is also adr/{unpublished[number]}: a number has one record, so rewrite a published one in place"
+
+
+# --- R21: a record cites only records before it ---------------------------------------------------------
+
+ADR_CITATION = re.compile(r"\badr-(\d{4})\b", re.IGNORECASE)
+
+
+def r21(site: Site) -> Iterator[Finding]:
+    """A record cites a record of its own number or a higher one: records read in order, so none cites forward."""
+    cases = [
+        (p.file, section.id.removeprefix("adr-"), section.text)
+        for p in site.by_kind("adr")
+        for section in headed_sections(p.body, 2)
+        if section.id and ADR_FILE.fullmatch(f"{section.id.removeprefix('adr-')}-x.md")
+    ]
+    cases += [
+        (f"adr/{f.name}", m.group(1), f.read_text(encoding="utf-8"))
+        for f in sorted((site.root / "adr").glob("*.md"))
+        if (m := ADR_FILE.fullmatch(f.name))
+    ]
+    for file, number, body in cases:
+        later = sorted({c for c in ADR_CITATION.findall(body) if c > number})
+        if later:
+            yield file, f"ADR-{number} cites {', '.join(f'ADR-{c}' for c in later)}: a record cites only records numbered before it"
+
+
 RULES: dict[str, Callable[..., Iterator[Finding]]] = {
     f"R{i}": rule
-    for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19), start=1)
+    for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19, r20, r21), start=1)
 }
 COMPLETE_ONLY = ("R4",)  # features arrive after the requirements they list
 
@@ -1500,7 +1523,7 @@ def run(root: Path, only: list[str] | None = None, complete: bool = False) -> li
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R19.")
+    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R21.")
     parser.add_argument("--only", help="comma-separated rules to run, e.g. R5,R6")
     parser.add_argument("--list-ids", action="store_true", help="print every defined ID, one per line, and exit")
     parser.add_argument("--complete", action="store_true", help=f"also run {', '.join(COMPLETE_ONLY)}: every requirement is delivered by a feature, control or ADR")

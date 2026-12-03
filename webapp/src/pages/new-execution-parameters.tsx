@@ -1,5 +1,6 @@
 import { type JSX, useId } from "react";
-import type { Info } from "../api/types";
+import type { Info, Project } from "../api/types";
+import { Icon } from "../components/icon";
 import { plural } from "../lib/format";
 import {
   parameterValue,
@@ -11,12 +12,14 @@ import { NewExecutionField } from "./new-execution-field";
 import { NewExecutionParameterInput } from "./new-execution-parameter-input";
 
 interface NewExecutionParametersProps {
+  project: Project;
   state: WizardState;
   info: Info;
   dispatch: (action: WizardAction) => void;
 }
 
 export function NewExecutionParameters({
+  project,
   state,
   info,
   dispatch,
@@ -27,8 +30,8 @@ export function NewExecutionParameters({
   const unlisted = state.busy ? [] : unlistedParameterErrors(state);
   const lead =
     scanned.length === 0
-      ? "This collection's scenarios use no parameter."
-      : `The parameters this collection's scenarios use. ${
+      ? "The scenarios to run use no parameter."
+      : `The parameters the scenarios to run use. ${
           scanned.length === 1 ? "It needs a value." : `All ${scanned.length} need a value.`
         }`;
   return (
@@ -49,7 +52,11 @@ export function NewExecutionParameters({
             label={p.name}
             mono
             required
-            hint={[p.description, `Used in ${plural(p.numberOfScenarios, "scenario", "scenarios")}`]
+            hint={[
+              p.description,
+              `Used in ${plural(p.numberOfScenarios, "scenario", "scenarios")}`,
+              p.value === undefined ? undefined : "Filled in from the values file",
+            ]
               .filter((s) => s !== undefined)
               .map((s) => (/[.!?]$/.test(s) ? s : `${s}.`))
               .join(" ")}
@@ -66,6 +73,11 @@ export function NewExecutionParameters({
             )}
           />
         ))}
+        {scanned.length > 0 && (
+          <p className="field-hint">
+            A value changed here is used by this execution only. It is never saved to the project.
+          </p>
+        )}
       </section>
       <section className="wizard-section" aria-labelledby={`${id}-configuration`}>
         <h2 id={`${id}-configuration`} className="wizard-section-title">
@@ -95,6 +107,19 @@ export function NewExecutionParameters({
             />
           )}
         />
+        {project.kind === "git" && (
+          <div className="wizard-field">
+            <p className="field-label">Git ref</p>
+            <p className="wizard-mono">
+              <Icon name="branch" size={16} /> {project.ref}
+            </p>
+            <p className="field-hint">
+              Set on the project. Fetched when this execution was opened: it runs commit{" "}
+              <code title={state.commit}>{state.commit?.slice(0, 7)}</code>, kept with the
+              execution.
+            </p>
+          </div>
+        )}
       </section>
     </div>
   );

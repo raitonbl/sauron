@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,8 +11,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/raitonbl/sauron/cli/internal/usecase"
-	usecasemock "github.com/raitonbl/sauron/cli/internal/usecase/mock"
+	"github.com/raitonbl/sauron/cli/internal/app/config"
+	usecasemock "github.com/raitonbl/sauron/cli/internal/app/usecase/mock"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
+	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
+	projectservice "github.com/raitonbl/sauron/cli/internal/project/service"
 )
 
 func TestNewValidateCmd(t *testing.T) {
@@ -23,19 +27,19 @@ func TestNewValidateCmd(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "reports a valid collection", args: []string{"--config", w.cfg, "--set", "log.level=error", w.collection}, want: "OK\n"},
+		{name: "reports a valid project", args: []string{"--config", w.cfg, "--set", "log.level=error", w.project}, want: "OK\n"},
 		{name: "reports a step no sentence matches", args: []string{"--config", w.cfg, "--set", "log.level=error", w.undefinedStepFeature}, want: "INVALID\nundefined.feature:3 UNDEFINED-STEP no sentence matches \"the moon is full\"\n", wantErr: errInvalidFeatures},
 		{name: "needs a path", wantMsg: "accepts 1 arg(s), received 0"},
-		{name: "takes one path", args: []string{w.collection, w.collection}, wantMsg: "accepts 1 arg(s), received 2"},
-		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.collection}, wantMsg: "unknown flag: --parameter"},
-		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.collection}, wantMsg: "unknown flag: --repository-url"},
-		{name: "a commit message that names a parameter fails when the configuration loads", args: []string{"--config", w.cfg, "--set", "repository.commit_message={{ .Parameters.token }}", w.collection}, wantMsg: `config: invalid: repository.commit_message: runtime: dynamic value "{{ .Parameters.token }}": .Parameters.token: map has no entry for key "Parameters"`},
-		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.collection}, wantMsg: "config: read /absent.yaml"},
+		{name: "takes one path", args: []string{w.project, w.project}, wantMsg: "accepts 1 arg(s), received 2"},
+		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.project}, wantMsg: "unknown flag: --parameter"},
+		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.project}, wantMsg: "unknown flag: --repository-url"},
+		{name: "a commit message that names a parameter fails when the configuration loads", args: []string{"--config", w.cfg, "--set", "repository.commit_message={{ .Parameters.token }}", w.project}, wantMsg: `config: invalid: repository.commit_message: runtime: dynamic value "{{ .Parameters.token }}": .Parameters.token: map has no entry for key "Parameters"`},
+		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.project}, wantMsg: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newValidateCmd(build)
+			c := newValidateCmd(build, newOptions(nil))
 
 			// Act
 			out, err := executeCommand(t, c, tt.args...)
@@ -63,8 +67,8 @@ type validWorkspace struct {
 func newValidWorkspace(t *testing.T) validWorkspace {
 	t.Helper()
 	w := validWorkspace{workspace: newWorkspace(t)}
-	require.NoError(t, os.WriteFile(filepath.Join(w.collection, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    When the workflow is started on the branch\n"), 0o600))
-	w.undefinedStepFeature = filepath.Join(filepath.Dir(w.collection), "undefined.feature")
+	require.NoError(t, os.WriteFile(filepath.Join(w.project, "deploy.feature"), []byte("Feature: x\n  Scenario: Deploy waits\n    When the workflow is started on the branch\n"), 0o600))
+	w.undefinedStepFeature = filepath.Join(filepath.Dir(w.project), "undefined.feature")
 	require.NoError(t, os.WriteFile(w.undefinedStepFeature, []byte("Feature: x\n  Scenario: y\n    Given the moon is full\n"), 0o600))
 	return w
 }
@@ -74,10 +78,10 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	noToken := newTokenlessConfig(t)
 	t.Run("no repository token", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build)
+		c := newValidateCmd(build, newOptions(nil))
 
 		// Act
-		out, err := executeCommand(t, c, "--config", noToken, w.collection)
+		out, err := executeCommand(t, c, "--config", noToken, w.project)
 
 		// Assert
 		require.NoError(t, err)
@@ -85,22 +89,22 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	})
 	t.Run("a bad override", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build)
+		c := newValidateCmd(build, newOptions(nil))
 		c.SilenceUsage = true
 
 		// Act
-		r := executeWithErrOut(t, c, "--set", "no-equals", w.collection)
+		r := executeWithErrOut(t, c, "--set", "no-equals", w.project)
 
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, `config: override "no-equals" is not key=value`)
 	})
 	t.Run("no engine is configured", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build)
+		c := newValidateCmd(build, newOptions(nil))
 		c.SilenceUsage = true
 
 		// Act
-		r := executeWithErrOut(t, c, "--config", writeConfig(t, specGitLab), w.collection)
+		r := executeWithErrOut(t, c, "--config", writeConfig(t, specGitLab), w.project)
 
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, "engine: none is configured: declare one under engines")
@@ -109,7 +113,7 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 
 func TestValidateFlags(t *testing.T) {
 	// Arrange
-	c := newValidateCmd(build)
+	c := newValidateCmd(build, newOptions(nil))
 	var got []string
 
 	// Act
@@ -138,7 +142,7 @@ func TestNewValidateCmdEngine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newValidateCmd(build)
+			c := newValidateCmd(build, newOptions(nil))
 
 			// Act
 			out, err := executeCommand(t, c, append(tt.args, feature)...)
@@ -158,10 +162,10 @@ func TestNewValidateCmdEngine(t *testing.T) {
 }
 
 func TestValidateWith(t *testing.T) {
-	valid := &usecase.ValidateResult{State: "OK", Feature: []usecase.ValidateFeature{{Path: "smoke/a.feature", NumberOfScenarios: 2}}}
+	valid := &executionusecase.ValidateResult{State: "OK", Feature: []executionusecase.ValidateFeature{{Path: "smoke/a.feature", NumberOfScenarios: 2}}}
 	tests := []struct {
 		name     string
-		result   *usecase.ValidateResult
+		result   *executionusecase.ValidateResult
 		err      error
 		writeErr error
 		want     string
@@ -175,16 +179,16 @@ func TestValidateWith(t *testing.T) {
 		},
 		{
 			name: "an invalid feature file makes the command invalid",
-			result: &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
-				{Path: "smoke/a.feature", Problem: []usecase.ValidateProblem{{Type: "SYNTAX", Line: 3, Reason: "parser errors"}}},
+			result: &executionusecase.ValidateResult{State: "INVALID", Feature: []executionusecase.ValidateFeature{
+				{Path: "smoke/a.feature", Problem: []executionusecase.ValidateProblem{{Type: "SYNTAX", Line: 3, Reason: "parser errors"}}},
 			}},
 			want:    "INVALID\nsmoke/a.feature:3 SYNTAX parser errors\n",
 			wantErr: errInvalidFeatures,
 		},
 		{
 			name: "each problem is one line",
-			result: &usecase.ValidateResult{State: "INVALID", Feature: []usecase.ValidateFeature{
-				{Path: "smoke/a.feature", NumberOfScenarios: 1, Problem: []usecase.ValidateProblem{
+			result: &executionusecase.ValidateResult{State: "INVALID", Feature: []executionusecase.ValidateFeature{
+				{Path: "smoke/a.feature", NumberOfScenarios: 1, Problem: []executionusecase.ValidateProblem{
 					{Type: "GROUP", Line: 4, Reason: "first"},
 					{Type: "UNDEFINED-STEP", Line: 5, Reason: `no sentence matches "x"`},
 				}},
@@ -198,8 +202,8 @@ func TestValidateWith(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			req := usecase.ValidateRequest{Path: "collections/smoke"}
-			uc := &usecasemock.MockBasedUseCase[usecase.ValidateRequest, *usecase.ValidateResult]{}
+			req := executionusecase.ValidateRequest{}
+			uc := &usecasemock.MockBasedUseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]{}
 			uc.On("Execute", mock.Anything, req).Return(tt.result, tt.err).Once()
 			out, written := newWriter(t, tt.writeErr)
 
@@ -219,4 +223,26 @@ func TestValidateWith(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNewValidateCmdFailedCloseAfterSuccessIsAFailure(t *testing.T) {
+	// Arrange
+	w := newValidWorkspace(t)
+	c := newValidateCmd(build, optionsWith(func(o *options) {
+		o.openLocal = func(path string, cfg config.Configuration) (*service.ProjectSource, error) {
+			src, err := projectservice.OpenLocal(path, cfg)
+			if err != nil {
+				return nil, err
+			}
+			return service.NewProjectSource(src.Project, src.Root, func() error { return errors.New("worktree: cannot remove") }), nil
+		}
+	}))
+	c.SilenceUsage = true
+
+	// Act
+	r := executeWithErrOut(t, c, "--config", w.cfg, "--set", "log.level=error", w.project)
+
+	// Assert
+	require.ErrorContains(t, r.err, "worktree: cannot remove")
+	assert.False(t, IsUsage(r.err), "the project was validated, so the exit status is 1")
 }

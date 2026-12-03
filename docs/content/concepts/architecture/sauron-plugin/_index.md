@@ -38,7 +38,7 @@ The plugin author builds the plugin, and the operator declares it in the configu
 A plugin declares its sentences and the schema of its settings before it gets any setting, and both are the same whatever the settings.
 
 - **A sentence** is an expression, with a description and an example that `sauron show vocabulary` shows, and the full gRPC path of the operation that carries it out. A plugin's sentence is always listed with the keyword `Then`, and a table it takes lists no columns.
-- **Its values** are checked against their types, dynamic values filled first, before the plugin is called. A sentence may name a custom type the configuration defines under `types`; one that names a type the configuration does not define fails every command that launches the plugins, naming the plugin and the sentence. The plugin receives the base value: a string, an int64, a float64 or a bool.
+- **Its values** are checked against their types, dynamic values filled first, before the plugin is called. A sentence may name a custom type the configuration defines under `types`; one that names a type the configuration does not define refuses the plugin at load, naming the plugin and the sentence. The plugin receives the base value: a string, an int64, a float64 or a bool.
 - **The schema** gives each setting its type (string, number, bool, list of strings, or object with its own attributes), whether it is required, whether it is sensitive, and a description. Only a string, a number or a bool may be sensitive. A schema that breaks the SDK's rules fails the launch, naming the plugin, in every command.
 
 The rules are in [Settings schema](@/reference/plugin-contract.md#settings-schema) and [Describing a sentence](@/reference/plugin-sdk.md#describing-a-sentence).
@@ -46,7 +46,7 @@ The rules are in [Settings schema](@/reference/plugin-contract.md#settings-schem
 ## Settings
 
 - **From the configuration.** `plugins.<name>.settings` holds them, and `--set plugins.<name>.settings.<key>=<value>` overrides one. Text is parsed to the declared type, whatever its source, and nothing has a default.
-- **From the environment.** A string, number or bool setting may be set by `SAURON_PLUGIN_<NAME>_<PATH>`, the plugin's name and the setting's dotted path in upper case (`vault`'s `auth.token` is `SAURON_PLUGIN_VAULT_AUTH_TOKEN`). It wins over the configuration. A list is set only in the configuration.
+- **From the environment.** A string, number or bool setting has a variable of its own, which wins over the configuration: see [Variables](@/reference/configuration.md#plugins). A list is set only in the configuration.
 - **Sensitive** settings come only from their variable, and their values are masked in every output. One found in the configuration is refused, and its value is masked all the same.
 - **The check** reports every failure, then fails the start before any feature file is read: first each variable two settings share or that names no setting of a declared plugin, then, by plugin and path, each unknown attribute, value of another type, sensitive setting in the configuration and absent required setting. No diagnostic prints a value.
 
@@ -69,18 +69,11 @@ Every diagnostic is in [Configuration](@/reference/configuration.md#configuratio
 
 **Spans.** When `run` records traces, configuring the plugin also hands it a channel back to Sauron. The plugin continues Sauron's trace from each call and sends each span as it ends, with no retries. Sauron ends those spans as its own: they land in the scenario's `traces.jsonl` and, with `OTEL_TRACES_EXPORTER=console`, on the error output. A plugin sends no span before it is configured, so its launch is not traced by it.
 
-**Log lines.** A line an operation writes with the SDK's logger reaches Sauron and is written with Sauron's own lines: at `log.level`, masked, and in `run`, in the `logs.jsonl` of the scenario whose trace it carries. A line with no trace, a panic for instance, goes to the run's file once the run has started; the lines of the plugin's start-up come before the run's file opens, so only the error output has them. Once the plugin serves, Sauron discards anything else the plugin writes to its error output: only `extension.Logger` still reaches Sauron. A plugin gets no level setting: Sauron drops the lines below its own.
+**Log lines.** A line an operation writes with the SDK's logger reaches Sauron and is written with Sauron's own, masked, in the `logs.jsonl` of the scenario whose trace it carries: see [Logs](@/reference/telemetry.md#logs). A plugin gets no level setting: Sauron drops the lines below its own.
 
 ## The protocol
 
-The contract is one gRPC service, `sauron.extension.v1.ExtensionService`; [The plugin contract](@/reference/plugin-contract.md#protocol) links the file that declares it, under Protocol. The calls come in the order Terraform reads a provider's schema before it configures it:
-
-1. After the handshake, `Capabilities` returns the sentences and the settings schema, with no settings. Every command that needs the sentences makes this call.
-2. Sauron checks the settings against the schema, with no call to the plugin.
-3. Only to run scenarios, `Configure` sends the checked settings once, with where to send spans; the settings the plugin rejects come back as diagnostics, and the first plugin that refuses its settings fails the start.
-4. Each operation is an RPC of the plugin's own service that the sentence names by its full path. It receives the step's values, a snapshot of the scenario's values, its files by path with their folder, and the last Git ref and workflow run when known. It returns the changes to the values, then to the files, which Sauron applies in order before the step ends, and an error, which fails the step. Until `Configure` succeeds, the operations answer `FAILED_PRECONDITION`.
-
-An operation sees the scenario only by snapshot and path, and changes it only through its response. The protocol's versions are in [Protocol](@/reference/plugin-contract.md#protocol).
+The contract is one gRPC service, `sauron.extension.v1.ExtensionService`. The calls come in this order: `Capabilities` returns the sentences and the settings schema with no settings, Sauron checks the settings against the schema, and only to run scenarios `Configure` sends them once; each operation is then an RPC of the plugin's own service that a sentence names by its full path. [The plugin contract](@/reference/plugin-contract.md#protocol) gives the order in full, the file that declares the contract and the protocol's version.
 
 ## Workflows
 

@@ -5,9 +5,8 @@ import {
   type ExecutionAction,
   executionActions,
   executionCountsText,
-  homeHeading,
   liveHeading,
-  reportStatus,
+  scopeText,
   totalOf,
 } from "./execution";
 
@@ -26,7 +25,8 @@ function execution(state: ExecutionState, overrides: Partial<Execution> = {}): E
     id: "01A",
     name: "Release check",
     path: "/features",
-    collection: "features",
+    project: "features",
+    scenario: [],
     maximumConcurrency: 1,
     tags: [],
     reportDirectory: "/reports",
@@ -80,37 +80,6 @@ describe("TestExecutionCountsText", () => {
     const got = executionCountsText(e);
     // Assert
     expect(got).toBe(expected);
-  });
-});
-
-describe("TestHomeHeading", () => {
-  test.each<[string, ExecutionState[], string, string]>([
-    ["none", [], "No executions running", "Nothing has run yet. Start one with New."],
-    [
-      "none running",
-      ["COMPLETE"],
-      "No executions running",
-      "1 in total. Open one to watch it live.",
-    ],
-    [
-      "one",
-      ["STARTING", "FAILED"],
-      "1 execution running",
-      "2 in total. Open one to watch it live.",
-    ],
-    [
-      "cancelling counts as running",
-      ["RUNNING", "CANCELLING", "STOPPED"],
-      "2 executions running",
-      "3 in total. Open one to watch it live.",
-    ],
-  ])("%s", (_, states, title, line) => {
-    // Arrange
-    const list = states.map((s) => execution(s));
-    // Act
-    const got = homeHeading(list);
-    // Assert
-    expect(got).toEqual({ title, line });
   });
 });
 
@@ -189,19 +158,19 @@ describe("TestLiveHeading", () => {
   });
 });
 
-describe("TestReportStatus", () => {
-  test.each<[ExecutionState, string]>([
-    ["STARTING", "The report is still being written."],
-    ["RUNNING", "The report is still being written."],
-    ["CANCELLING", "The report is still being written."],
-    ["COMPLETE", "The report is complete."],
-    ["FAILED", "The report is complete."],
-    ["STOPPED", "The report is complete."],
-  ])("%s", (state, want) => {
+describe("TestScopeText", () => {
+  test.each<[string, string[], string]>([
+    ["no entry runs every scenario", [], "Every scenario"],
+    ["one entry", ["a.feature"], "1 selection: a.feature"],
+    ["entries", ["a.feature", "b.feature:It works"], "2 selections: a.feature, b.feature:It works"],
+  ])("%s", (_, scenario, expected) => {
     // Arrange
+    const e = execution("RUNNING", { scenario });
+
     // Act
-    const got = reportStatus(state);
+    const got = scopeText(e);
+
     // Assert
-    expect(got).toBe(want);
+    expect(got).toBe(expected);
   });
 });

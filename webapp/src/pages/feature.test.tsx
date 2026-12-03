@@ -71,7 +71,7 @@ describe("TestFeature", () => {
         expect(
           screen.getByRole("heading", { level: 1, name: "Merge request pipelines" }),
         ).toBeDefined();
-        expect(screen.getByText("gitlab/merge_request.feature")).toBeDefined();
+        expect(screen.getByText("merge_request.feature")).toBeDefined();
         expect(rows()).toHaveLength(8);
       },
     ],

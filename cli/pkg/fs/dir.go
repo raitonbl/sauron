@@ -1,4 +1,4 @@
-// Package fs holds file-system checks any layer may use.
+// Package fs holds file-system helpers any layer may use.
 package fs
 
 import (

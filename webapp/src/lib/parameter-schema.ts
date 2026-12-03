@@ -1,4 +1,4 @@
-import type { CollectionParameter, ParameterSchema } from "../api/types";
+import type { ParameterSchema, ProjectParameter } from "../api/types";
 
 const INTEGER = /^-?\d+$/;
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
@@ -83,7 +83,7 @@ export function schemaValueError(schema: ParameterSchema, text: string): string 
 }
 
 // A blank value takes the parameter's default, as the server does.
-export function parameterValueError(p: CollectionParameter, value: string): string | undefined {
+export function parameterValueError(p: ProjectParameter, value: string): string | undefined {
   const text = value.trim() === "" ? (p.default ?? "") : value;
   return text.trim() === "" ? "needs a value" : schemaValueError(p.schema, text);
 }

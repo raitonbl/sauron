@@ -183,6 +183,42 @@ id = "NFR-SEC-005.2"
 given = "an npm package whose bytes do not match its `dist.integrity`"
 when = "it is downloaded"
 then = "the step fails"
+
+[[extra.records]]
+id = "NFR-SEC-006"
+area = "web-app"
+priority = "unset"
+
+[[extra.records.criteria]]
+id = "NFR-SEC-006.1"
+given = "`sauron` with no command"
+when = "it starts"
+then = "it listens on `127.0.0.1` only and prints that address"
+
+[[extra.records.criteria]]
+id = "NFR-SEC-006.2"
+given = "port 7878 used by another program"
+when = "`sauron` starts"
+then = "it fails with a message that says the port of `127.0.0.1` is in use, and tries no other port"
+
+[[extra.records.criteria]]
+id = "NFR-SEC-006.3"
+given = "a request whose `Host` is not `127.0.0.1` or `localhost` with the web app's port"
+when = "the web app receives it"
+then = "it is refused with status 403 and the code `FORBIDDEN_ORIGIN`"
+
+[[extra.records.criteria]]
+id = "NFR-SEC-006.4"
+given = "a request that carries the `Origin` of another site"
+when = "the web app receives it"
+then = "it is refused with status 403 and the code `FORBIDDEN_ORIGIN`"
+
+[[extra.records.criteria]]
+id = "NFR-SEC-006.5"
+given = "a request that changes state with a body that is not `application/json`"
+when = "the web app receives it"
+then = "it is refused with status 415 and the code `UNSUPPORTED_MEDIA_TYPE`"
+
 +++
 
 Each section below is one quality attribute: its title, the requirement in one sentence, why it is one, and its acceptance criteria, each with an anchor of its own. [Requirements](@/specification/requirements/_index.md) lists every requirement in one table, with its area, its priority and the features that deliver it.
@@ -194,7 +230,7 @@ The SDK's CI shall fail when the generated plugin gRPC code differs from the pro
 Extending the vocabulary is safe only while Sauron and a plugin agree on the wire.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [Protocol](@/reference/plugin-contract.md#protocol) and {{ <ref id="ADR-0004" /> }}.
+The exact values are in [Protocol](@/reference/plugin-contract.md#protocol) and {{ <ref id="ADR-0005" /> }}.
 {% </devlab.details> %}
 
 ## Structured logs, Sauron's and its plugins' {#nfr-obs-001}
@@ -275,4 +311,14 @@ Operating safely: an assertion on a package means nothing if the bytes checked a
 
 {% <devlab.details summary="Source"> %}
 The exact values are in [The language](@/reference/language.md#the-language).
+{% </devlab.details> %}
+
+## The web app answers only its own computer {#nfr-sec-006}
+
+The CLI shall serve the web app on the loopback interface only, and refuse a request whose host or origin is not the web app's own address.
+
+Operating safely: the web app starts executions that change real repositories with the repository's token, as the user who started it.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Web app](@/concepts/web-app.md#how-it-is-reached) and [`web`](@/reference/configuration.md#web).
 {% </devlab.details> %}

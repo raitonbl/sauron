@@ -1,11 +1,14 @@
 import { type JSX, useEffect, useReducer, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
-import type { Info } from "../api/types";
+import { openProject, validate } from "../api/open-project";
+import type { Info, Project } from "../api/types";
 import { Breadcrumb } from "../components/breadcrumb";
+import { ErrorNotice } from "../components/error-notice";
 import { Icon } from "../components/icon";
 import { Modal } from "../components/modal";
 import { useResource } from "../hooks/use-resource";
 import { useLeaveGuard, useRoute } from "../hooks/use-route";
+import { selectionEntries } from "../state/files";
 import {
   holdsChoices,
   initialWizard,
@@ -15,53 +18,89 @@ import {
   type WizardStep,
   wizardReducer,
 } from "../state/wizard";
-import { NewExecutionCollection } from "./new-execution-collection";
 import { NewExecutionConfirm } from "./new-execution-confirm";
-import { NewExecutionFiles } from "./new-execution-files";
 import { NewExecutionParameters } from "./new-execution-parameters";
+import { NewExecutionScope } from "./new-execution-scope";
 
 interface NewExecutionPageProps {
   client: ApiClient;
   info: Info;
+  // The project to run: its name, from the address.
+  name: string;
 }
 
 const STEP_LABEL: Readonly<Record<WizardStep, string>> = {
-  collection: "Collection",
-  files: "Files",
+  scope: "Scope",
   parameters: "Parameters",
   confirm: "Confirm",
 };
 
 const STEP_LEAD: Readonly<Record<WizardStep, string>> = {
-  collection: "Describe the execution and pick the collection to run.",
-  files:
-    "The files of the collection. Select one to read it. They are checked before anything runs.",
+  scope:
+    "Name the execution and choose what it runs. The files are checked before anything starts.",
   parameters: "Give every parameter a value and set how the execution runs.",
   confirm: "Check the choices. The execution starts as soon as you confirm.",
 };
 
-export function NewExecutionPage({ client, info }: NewExecutionPageProps): JSX.Element {
-  const [state, dispatch] = useReducer(wizardReducer, undefined, initialWizard);
+export function NewExecutionPage({ client, info, name }: NewExecutionPageProps): JSX.Element {
+  const project = useResource(`project:${name}`, () => client.getProject(name));
+  const crumbs = [
+    { label: "Home", to: { page: "home" } as const },
+    { label: name, to: { page: "project", name, tab: "executions" } as const },
+    { label: "New execution" },
+  ];
+  if (project.status !== "ready") {
+    return (
+      <div className="wizard-page">
+        <Breadcrumb items={crumbs} />
+        <div role="status">
+          {project.status === "loading" && <p className="muted">Loading the project…</p>}
+          {project.status === "failed" && <ErrorNotice error={project.error} alert={false} />}
+        </div>
+      </div>
+    );
+  }
+  return <Wizard key={name} client={client} info={info} project={project.value} crumbs={crumbs} />;
+}
+
+interface WizardProps {
+  client: ApiClient;
+  info: Info;
+  project: Project;
+  crumbs: React.ComponentProps<typeof Breadcrumb>["items"];
+}
+
+function Wizard({ client, info, project, crumbs }: WizardProps): JSX.Element {
+  const [state, dispatch] = useReducer(wizardReducer, project.name, initialWizard);
   const { navigate } = useRoute();
   const guard = useLeaveGuard(holdsChoices(state));
   // Each Check again reads the shown file again too.
   const [revision, setRevision] = useState(0);
-  const listed = useResource("executions", () => client.listExecutions());
-  useEffect(() => {
-    if (listed.status === "ready") {
-      dispatch({ type: "taken", names: listed.value.items.map((e) => e.name) });
-    }
-  }, [listed]);
-  const flagged = stepsWithErrors(state);
-  const current = WIZARD_STEPS.indexOf(state.step);
-  // A create answered after the user left must not take them to the live page.
+  const [fetchedAt, setFetchedAt] = useState<number>();
+  // The page opens fetched: the commit it shows is the one the execution runs.
   const gone = useRef(false);
   useEffect(() => {
     gone.current = false;
+    client.listExecutions({ project: project.name }).then(
+      (listed) =>
+        gone.current || dispatch({ type: "taken", names: listed.items.map((e) => e.name) }),
+      () => undefined,
+    );
+    openProject(client, project.name).then(
+      (opened) => {
+        if (!gone.current) {
+          setFetchedAt(opened.fetchedAt);
+          dispatch({ type: "opened", commit: opened.commit, validation: opened.validation });
+        }
+      },
+      (error: unknown) => gone.current || dispatch({ type: "rejected", error }),
+    );
     return () => {
       gone.current = true;
     };
-  }, []);
+  }, [client, project.name]);
+  const flagged = stepsWithErrors(state);
+  const current = WIZARD_STEPS.indexOf(state.step);
   // Once the answer to Next or Start settles, focus goes to the first field in error; a new step
   // with none focuses its heading, so the change is announced.
   const wizard = useRef<HTMLDivElement>(null);
@@ -86,17 +125,37 @@ export function NewExecutionPage({ client, info }: NewExecutionPageProps): JSX.E
     }
   });
 
-  const scan = (): void => {
-    client.listCollectionParameters(state.collection).then(
-      (parameters) => dispatch({ type: "scanned", parameters: parameters.items }),
-      // shortcut: a failed rescan keeps the old list, so the error shows as the step's own.
-      () => dispatch({ type: "scanned", parameters: state.scanned ?? [] }),
+  const scenario = (): readonly string[] =>
+    state.validation === undefined
+      ? []
+      : (selectionEntries(state.selection, state.validation) ?? []);
+
+  const scan = (onError?: (error: unknown) => void): void => {
+    client
+      .listProjectParameters(project.name, { commit: state.commit, scenario: scenario() })
+      .then(
+        (parameters) => dispatch({ type: "scanned", parameters: parameters.items }),
+        onError ?? (() => dispatch({ type: "scanned", parameters: state.scanned ?? [] })),
+      );
+  };
+
+  const fetchAgain = (): void => {
+    dispatch({ type: "check" });
+    setRevision((r) => r + 1);
+    openProject(client, project.name, scenario()).then(
+      (opened) => {
+        setFetchedAt(opened.fetchedAt);
+        dispatch({ type: "opened", commit: opened.commit, validation: opened.validation });
+      },
+      (error: unknown) => dispatch({ type: "rejected", error }),
     );
   };
 
-  const validate = (): void => {
-    client.validate(state.collection).then(
-      (validation) => dispatch({ type: "validated", validation }),
+  const check = (): void => {
+    dispatch({ type: "check" });
+    setRevision((r) => r + 1);
+    validate(client, project.name, state.commit, scenario()).then(
+      (validation) => dispatch({ type: "opened", commit: state.commit, validation }),
       (error: unknown) => dispatch({ type: "rejected", error }),
     );
   };
@@ -106,23 +165,9 @@ export function NewExecutionPage({ client, info }: NewExecutionPageProps): JSX.E
     const asks = !state.busy && wizardReducer(state, { type: "next" }).busy;
     answered.current = true;
     dispatch({ type: "next" });
-    if (!asks) {
-      return;
+    if (asks) {
+      scan((error) => dispatch({ type: "rejected", error }));
     }
-    if (state.step === "collection") {
-      validate();
-    } else {
-      client.listCollectionParameters(state.collection).then(
-        (parameters) => dispatch({ type: "scanned", parameters: parameters.items }),
-        (error: unknown) => dispatch({ type: "rejected", error }),
-      );
-    }
-  };
-
-  const check = (): void => {
-    dispatch({ type: "check" });
-    setRevision((r) => r + 1);
-    validate();
   };
 
   const start = (): void => {
@@ -146,10 +191,10 @@ export function NewExecutionPage({ client, info }: NewExecutionPageProps): JSX.E
     guard.leave();
   };
 
-  const filesBlocked = state.step === "files" && state.validation?.state !== "OK";
+  const blocked = state.step === "scope" && state.validation === undefined;
   return (
     <div className="wizard-page">
-      <Breadcrumb items={[{ label: "Home", to: { page: "home" } }, { label: "New execution" }]} />
+      <Breadcrumb items={crumbs} />
       <section className="wizard-head">
         <h1 className="page-title">New execution</h1>
         <ol className="wizard-steps">
@@ -195,30 +240,31 @@ export function NewExecutionPage({ client, info }: NewExecutionPageProps): JSX.E
         </h2>
       </section>
       <div className="wizard" aria-busy={state.busy} ref={wizard}>
-        {state.step === "collection" && (
-          <NewExecutionCollection client={client} state={state} dispatch={dispatch} />
-        )}
-        {state.step === "files" && state.validation !== undefined && (
-          <NewExecutionFiles
+        {state.step === "scope" && (
+          <NewExecutionScope
             client={client}
-            collection={state.collection}
-            validation={state.validation}
-            busy={state.busy}
+            project={project}
+            state={state}
+            dispatch={dispatch}
+            fetchedAt={fetchedAt}
             revision={revision}
+            onFetch={fetchAgain}
             onCheck={check}
           />
         )}
         {state.step === "parameters" && (
-          <NewExecutionParameters state={state} info={info} dispatch={dispatch} />
+          <NewExecutionParameters project={project} state={state} info={info} dispatch={dispatch} />
         )}
-        {state.step === "confirm" && <NewExecutionConfirm state={state} info={info} />}
+        {state.step === "confirm" && (
+          <NewExecutionConfirm project={project} state={state} info={info} />
+        )}
         {state.formError !== undefined && (
           <div role="alert" className="notice notice-error">
             <p className="notice-title">{state.formError}</p>
           </div>
         )}
         <div className="wizard-actions">
-          {state.step === "collection" ? (
+          {state.step === "scope" ? (
             <span />
           ) : (
             <button
@@ -232,12 +278,11 @@ export function NewExecutionPage({ client, info }: NewExecutionPageProps): JSX.E
             </button>
           )}
           <div className="wizard-actions-end">
-            {filesBlocked && (
-              <p id="wizard-blocked" className="wizard-blocked">
-                Fix the problems to continue
-              </p>
-            )}
-            <button type="button" className="button" onClick={() => navigate({ page: "home" })}>
+            <button
+              type="button"
+              className="button"
+              onClick={() => navigate({ page: "project", name: project.name, tab: "executions" })}
+            >
               Cancel
             </button>
             {state.step === "confirm" ? (
@@ -254,8 +299,7 @@ export function NewExecutionPage({ client, info }: NewExecutionPageProps): JSX.E
               <button
                 type="button"
                 className="button button-primary"
-                disabled={state.busy || filesBlocked}
-                aria-describedby={filesBlocked ? "wizard-blocked" : undefined}
+                disabled={state.busy || blocked}
                 onClick={next}
               >
                 Next

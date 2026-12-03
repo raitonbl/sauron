@@ -12,7 +12,7 @@ A group is for the scenarios that must run one after another.
 
 ## Before you begin
 
-A collection you can run, as in [Run a collection](@/tasks/run-a-collection.md).
+A project you can run, as in [Run a project](@/tasks/run-a-project.md).
 
 ## Put scenarios in a group
 
@@ -37,7 +37,7 @@ Where the tag may go, how a group orders its scenarios and shares the run's slot
 
 The steps read {% raw %}`{{ .Parameters.project }}`{% endraw %} and {% raw %}`{{ .Parameters.version }}`{% endraw %}, two of the run's [parameters](@/concepts/configuration.md#parameters); **Dynamic values** under [The language](@/reference/language.md#the-language) says what a missing one does. `validate` checks no dynamic value and takes no `--parameter`; `run` takes them:
 
-1. Run the collection with its parameters:
+1. Run the project with its parameters:
 
    ```sh
    sauron run --config sauron.yaml --parameter project=group/x --parameter version=1.4.0 smoke report

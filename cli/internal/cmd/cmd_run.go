@@ -13,11 +13,13 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
-	"github.com/raitonbl/sauron/cli/internal/integration/plugin"
-	"github.com/raitonbl/sauron/cli/internal/integration/runtime"
-	"github.com/raitonbl/sauron/cli/internal/service"
-	"github.com/raitonbl/sauron/cli/internal/usecase"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/plugin"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/runtime"
+	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
+	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
 )
 
 const defaultRefresh = 60 * time.Second
@@ -33,52 +35,62 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 		refresh time.Duration
 		name    string
 		flags   configFlags
+		source  runSource
 	)
 	c := &cobra.Command{
-		Use:   "run <path> [<report-dir>]",
-		Short: "Run the scenarios of a feature file (.feature) or of the feature files of a collection (a folder), and write their report to <report-dir>, or to a new temporary folder without one",
+		Use:   "run [--type local|git] <path|uri> [<report-dir>]",
+		Short: "Run the scenarios of a feature file (.feature), of the feature files of a project (a folder) or of a Git repository, and write their report to <report-dir>, or to a new temporary folder without one",
 		Args: cobra.MatchAll(cobra.RangeArgs(1, 2), func(_ *cobra.Command, args []string) error {
 			if len(args) == 2 && args[1] == "" {
 				return errNoReportDir
 			}
 			return nil
 		}),
-		RunE: func(c *cobra.Command, args []string) error {
+		RunE: func(c *cobra.Command, args []string) (err error) {
 			if refresh <= 0 {
 				return errRefreshNotPositive
+			}
+			if err := source.check(args[0]); err != nil {
+				return err
 			}
 			cfg, err := flags.load(build, config.Credentials, config.EngineSelected, runtime.CommitMessageRenders)
 			if err != nil {
 				return err
 			}
-			// Before the graph is built: the scenarios read the parameters from the configuration.
-			cfg.Parameters = usecase.CollectionParameterDefaults(args[0], cfg)
-			req := usecase.RunRequest{Path: args[0], Name: name}
+			src, err := source.open(c.Context(), cfg, args[0], o.openLocal, o.openGit)
+			if err != nil {
+				return asFailure(maskBeforeGraph(cfg, err))
+			}
+			defer func() { err = closeSource(cfg, src, err) }()
+			// Before the graph is built: the scenarios read the parameters.
+			cfg.Parameters = src.ParameterValues(cfg.Parameters)
+			req := executionusecase.RunRequest{Path: args[0], Source: src, Scenario: source.selection(args[0]), Name: name}
 			if len(args) == 2 {
 				req.ReportDirectory = args[1]
 			}
 			return run(c.Context(), c.OutOrStdout(), c.ErrOrStderr(), build, cfg, req, refresh, o.drain)
 		},
 	}
+	source.bind(c.Flags())
 	flags.bindSource(c.Flags(), build)
 	flags.bindTarget(c.Flags(), build)
 	flags.bindConcurrency(c.Flags())
-	c.Flags().StringVar(&name, "name", "", "the execution's name, which a commit message may hold; the last element of <path>'s absolute path without it")
+	c.Flags().StringVar(&name, "name", "", "the execution's name, which a commit message may hold; the last element of <path>'s absolute path without it (of the sub-path or the URI with --type git)")
 	c.Flags().DurationVar(&refresh, "refresh", defaultRefresh, "the longest silence on the error output before a line saying how the run is doing")
 	return c
 }
 
 type runDeps struct {
 	fx.In
-	Validate usecase.UseCase[usecase.ValidateRequest, *usecase.ValidateResult]
-	Run      usecase.UseCase[usecase.RunRequest, usecase.RunResult]
+	Validate appusecase.UseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]
+	Run      appusecase.UseCase[executionusecase.RunRequest, executionusecase.RunResult]
 	Mask     *config.SecretMask
 	Cfg      config.Configuration
 }
 
 // Running is published only while the run use case executes: before and after it, a first signal
 // cancels the command.
-func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req usecase.RunRequest, refresh time.Duration, d *drain, opts ...fx.Option) error {
+func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req executionusecase.RunRequest, refresh time.Duration, d *drain, opts ...fx.Option) error {
 	return asFailure(execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
 		return runWith(ctx, out, errOut, deps, req, refresh, d)
 	}, fx.Options(newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(d.stepGroups())), fx.Options(opts...)), app.WithTracing()))
@@ -86,8 +98,8 @@ func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg
 
 // Progress lines go to errOut; the closing line goes to out, once the run has started. Without a report directory,
 // it makes a temporary one, announces it on errOut, and removes it when the run never started.
-func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req usecase.RunRequest, refresh time.Duration, d *drain) error {
-	validation, err := deps.Validate.Execute(ctx, usecase.ValidateRequest{Path: req.Path})
+func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req executionusecase.RunRequest, refresh time.Duration, d *drain) error {
+	validation, err := deps.Validate.Execute(ctx, executionusecase.ValidateRequest{Source: req.Source, Scenario: req.Scenario})
 	if err != nil {
 		return err
 	}
@@ -107,7 +119,7 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	printer := newRunPrinter(errOut, refresh, deps.Mask)
 	defer printer.Close()
 	req.Observers = []service.Observer{printer.Consume}
-	var result usecase.RunResult
+	var result executionusecase.RunResult
 	err = d.withActivity(Running, func(stop <-chan struct{}) error {
 		req.Drain = stop
 		var runErr error
@@ -130,7 +142,7 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req useca
 	switch {
 	case err != nil || printErr != nil:
 		return errors.Join(err, printErr)
-	case result.FinalState != service.ExecutionStateComplete:
+	case result.FinalState != model.ExecutionStateComplete:
 		return errScenariosFailed
 	}
 	return nil
