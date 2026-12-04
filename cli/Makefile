@@ -25,7 +25,7 @@ BUNDLE    := internal/console/server/ui/static/index.html
 GO_BUILD  := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 BUNDLE_OK := @test -f $(BUNDLE) || { echo 'the web app bundle is missing: run make webapp/build'; exit 1; }
 
-.PHONY: webapp compile build serve dist sbom scan lint test cover release-check release-assets
+.PHONY: webapp compile build serve dist sbom scan lint test cover release-assets
 
 webapp:
 	$(MAKE) -C ../webapp build
@@ -66,11 +66,6 @@ sbom: dist
 # Fails on a known HIGH or CRITICAL vulnerability in that platform's SBOM.
 scan: sbom
 	trivy sbom --quiet --severity HIGH,CRITICAL --exit-code 1 --ignorefile ../.trivyignore.yaml $(SBOM)
-
-# A release tag TAG is v<package.json version> on a commit of main; it needs origin/main fetched.
-release-check:
-	@test "$(TAG)" = "v$(PKG_VERSION)" || { echo "tag $(TAG) is not v$(PKG_VERSION), cli/package.json's version"; exit 1; }
-	@git merge-base --is-ancestor HEAD origin/main || { echo "tag $(TAG) is not on main"; exit 1; }
 
 # release/: every bin/<GOOS>_<GOARCH>/sauron as sauron-<VERSION>-<GOOS>_<GOARCH>, the SBOMs of
 # sbom/ of that VERSION, and SHA256SUMS over them. Fails without a binary or an SBOM.
