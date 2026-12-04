@@ -188,7 +188,7 @@ None.
 - **The binary embeds the bundle the web app's workflow built and scanned;** the Go job installs no Bun (review).
 - **GitHub Actions are pinned by SHA** (review).
 - **Container images are pinned by digest** (review).
-- **A release is a tag `v<version>` on `main`, `<version>` being `cli/package.json`'s,** published as `<version>-RELEASE` with the four binaries, their SBOMs and `SHA256SUMS`, after every module's checks, builds, scans and integration tests passed; a branch push runs only `ci.yaml`, such a tag only `release.yaml` (`make cli/release-check`, `make cli/release-assets`).
+- **A release is a push to `main`,** tagged `v<version>`, `<version>` being `cli/package.json`'s, and published as `<version>-RELEASE` with the four binaries, their SBOMs and `SHA256SUMS`, after every module's checks, builds, scans and integration tests passed; `ci.yaml`'s `release` job does it (`make cli/release-assets`), and skips a version already tagged.
 - **Shared VS Code settings are versioned on purpose:** `.vscode/{settings,tasks,launch,extensions}.json` and `.vscode/*.code-snippets` are un-ignored. Everything else under `.vscode/`, and all of `.idea/`, is ignored (review).
 
 ### Recommended
@@ -201,7 +201,7 @@ None.
 
 ### Verification
 
-The Makefiles' `require` runs in every target that uses a pinned tool. `make cli/lint` and `make plugin-sdk/lint` run the linters, in the `lint` jobs of `cli.yaml` and `plugin-sdk.yaml`, which also check that `go.mod` and `go.sum` are tidy. `make cli/scan` runs in `cli.yaml`'s `scan` job, `make webapp/scan` in `webapp.yaml`'s. `make cli/release-check` runs in `release.yaml`'s `guard` job, `make cli/release-assets` in its `publish` job. The workflows, the images and `.gitignore` are checked in review.
+The Makefiles' `require` runs in every target that uses a pinned tool. `make cli/lint` and `make plugin-sdk/lint` run the linters, in the `lint` jobs of `cli.yaml` and `plugin-sdk.yaml`, which also check that `go.mod` and `go.sum` are tidy. `make cli/scan` runs in `cli.yaml`'s `scan` job, `make webapp/scan` in `webapp.yaml`'s. `make cli/release-assets` runs in `ci.yaml`'s `release` job. The workflows, the images and `.gitignore` are checked in review.
 
 ## X. Documentation and decision traceability
 
