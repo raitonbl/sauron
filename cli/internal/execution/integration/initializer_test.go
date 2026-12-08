@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/cucumber/godog"
+	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -743,6 +744,39 @@ func TestRenderCommitMessage(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, state.CommitMessage())
+		})
+	}
+}
+
+func TestFillScenarioParameters(t *testing.T) {
+	rc := runtime.RunContext{
+		Parameters:       map[string]string{"env": "local"},
+		PresetParameters: map[string]map[string]string{"dev": {"env": "dev"}, "staging": {"env": "staging"}},
+	}
+	tests := []struct {
+		name string
+		tags []string
+		want map[string]string
+	}{
+		{name: "no preset reads the run's values", tags: []string{"@smoke"}, want: map[string]string{"env": "local"}},
+		{name: "a preset reads its own", tags: []string{"@sauron_preset_dev"}, want: map[string]string{"env": "dev"}},
+		{name: "the nearest tag wins", tags: []string{"@sauron_preset_dev", "@sauron_preset_staging"}, want: map[string]string{"env": "staging"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			p := &godog.Scenario{}
+			for _, tag := range tt.tags {
+				p.Tags = append(p.Tags, &messages.PickleTag{Name: tag})
+			}
+			parameters := map[string]string{}
+
+			// Act
+			_, err := fillScenarioParameters(rc, parameters)(t.Context(), p)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, parameters)
 		})
 	}
 }

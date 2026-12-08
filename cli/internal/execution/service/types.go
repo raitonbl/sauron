@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/raitonbl/sauron/cli/pkg/event"
 
@@ -27,8 +28,9 @@ type FeatureParser interface {
 }
 
 type DiscoveryService interface {
-	// The *.feature files directly in src.Root, sorted, each with Project = src.Name, Root = src.Root and Path =
-	// src.Path joined with the file's name. Every read goes through src.Root, so a symbolic link out is never followed.
+	// The *.feature files in src.Root and in its folders one level down, hidden, linked and unreadable folders aside,
+	// sorted by Name, each with Project = src.Name, Root = src.Root, Dir = its folder ("" at the root) and Path =
+	// src.Path joined with Dir and the file's name. Every read goes through src.Root, so a symbolic link out is never followed.
 	Discover(ctx context.Context, src *ProjectSource) ([]model.FeatureSource, error)
 }
 
@@ -63,8 +65,12 @@ type ExecutionSpec struct {
 	// run reads. The execution closes the source when its run ends. Its error refuses the Schedule.
 	Open func(ctx context.Context, dir string) (*ProjectSource, error)
 	// "" has Schedule make a new temporary folder, which Remove deletes with the execution.
-	ReportDirectory    string
-	Parameters         map[string]string
+	ReportDirectory string
+	Parameters      map[string]string
+	// By preset name, the values of the scenarios tagged with it; Parameters are the others'.
+	PresetParameters map[string]map[string]string
+	// The execution's date, which its presets were filled with and every step's .Date reads; zero takes Schedule's.
+	Date               time.Time
 	MaximumConcurrency int
 	Tags               []string
 	Description        string
@@ -108,6 +114,13 @@ type ProjectResolver interface {
 	// Sets name's shared values, all or none: a Git project's in its marker, over its repository's values file; a
 	// local project's in its values file, edited in place and created as values.yaml when absent.
 	SaveValues(ctx context.Context, name string, changes []ValueChange) error
+	// Edits name's preset file in place, a Git project's in its clone, never committed; one absent is created as
+	// <preset>.preset.yaml.
+	SavePreset(ctx context.Context, name, preset string, changes []ValueChange) error
+	// ErrPresetNotFound when from has no file, ErrPresetExists when to has one; the extension is kept.
+	RenamePreset(ctx context.Context, name, from, to string) error
+	// ErrPresetNotFound when preset has no file.
+	RemovePreset(ctx context.Context, name, preset string) error
 }
 
 // One shared value: Value sets it, nil removes it. Type is its parameter's (config.TypeString, …), so that a file
@@ -133,5 +146,7 @@ type RunPlan struct {
 	Drain <-chan struct{}
 	// With MaximumConcurrency, configures the graph that runs the plan; the Runner reads both from its configuration.
 	Parameters         map[string]string
+	PresetParameters   map[string]map[string]string
+	Date               time.Time
 	MaximumConcurrency int
 }

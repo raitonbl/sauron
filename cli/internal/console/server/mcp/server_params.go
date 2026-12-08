@@ -25,6 +25,10 @@ type serverParams struct {
 	Features        appusecase.UseCase[executionusecase.ListFeaturesRequest, *executionusecase.ListFeaturesResult]
 	Scenarios       appusecase.UseCase[executionusecase.ListScenariosRequest, *executionusecase.ListScenariosResult]
 	Parameters      appusecase.UseCase[executionusecase.ListProjectParametersRequest, *executionusecase.ListProjectParametersResult]
+	Presets         appusecase.UseCase[executionusecase.ListProjectPresetsRequest, *executionusecase.ListProjectPresetsResult]
+	CreatePreset    appusecase.UseCase[executionusecase.CreateProjectPresetRequest, *executionusecase.CreateProjectPresetResult]
+	UpdatePreset    appusecase.UseCase[executionusecase.UpdateProjectPresetRequest, *executionusecase.UpdateProjectPresetResult]
+	RemovePreset    appusecase.UseCase[executionusecase.RemoveProjectPresetRequest, *executionusecase.RemoveProjectPresetResult]
 	Validate        appusecase.UseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]
 	StartExecution  appusecase.UseCase[executionusecase.CreateExecutionRequest, *executionusecase.CreateExecutionResult]
 	Execution       appusecase.UseCase[executionusecase.GetExecutionRequest, *executionusecase.GetExecutionResult]
@@ -57,6 +61,7 @@ func (in serverParams) addTools(s *mcp.Server) {
 			return executionusecase.ListPluginsRequest{PageRequest: p.pageRequest()}
 		}))
 	in.addProjectTools(s, readOnly, destructive)
+	in.addPresetTools(s, readOnly, destructive)
 	in.addExecutionTools(s, readOnly, destructive)
 }
 
@@ -68,7 +73,7 @@ func (in serverParams) addProjectTools(s *mcp.Server, readOnly, destructive *mcp
 			return consoleusecase.ListProjectsRequest{PageRequest: p.pageRequest()}
 		}))
 	mcp.AddTool(s, &mcp.Tool{Name: "get_project", Annotations: readOnly,
-		Description: "A project. A local project's path is where its .feature files are written; a Git project's path is Sauron's clone, which fetch_project and update_project hard-reset."},
+		Description: "A project. A local project's path is where its .feature files are written, directly in it or one folder down; a Git project's path is Sauron's clone, which fetch_project and update_project hard-reset."},
 		tool(in.Project, mask, func(p projectNameInput) projectusecase.GetProjectRequest {
 			return projectusecase.GetProjectRequest{Name: p.Name}
 		}))
@@ -76,7 +81,7 @@ func (in serverParams) addProjectTools(s *mcp.Server, readOnly, destructive *mcp
 		Description: "Clones a Git repository into Sauron's home as a project."},
 		tool(in.AddProject, mask, func(p addProjectInput) projectusecase.AddProjectRequest { return projectusecase.AddProjectRequest(p) }))
 	mcp.AddTool(s, &mcp.Tool{Name: "fetch_project",
-		Description: "Fetches a Git project's ref and hard-resets Sauron's clone to it: push your changes from your own checkout first."},
+		Description: "Fetches a Git project's ref and hard-resets Sauron's clone to it, discarding preset files written in it: push your changes from your own checkout first."},
 		tool(in.FetchProject, mask, func(p projectNameInput) projectusecase.FetchProjectRequest {
 			return projectusecase.FetchProjectRequest{Name: p.Name}
 		}))
@@ -104,6 +109,30 @@ func (in serverParams) addProjectTools(s *mcp.Server, readOnly, destructive *mcp
 		Description: "Checks a project's feature files against the vocabulary and its parameters, without running them."},
 		tool(in.Validate, mask, func(p validateInput) executionusecase.ValidateRequest {
 			return executionusecase.ValidateRequest{Project: p.Project, Commit: p.Commit, Scenario: p.Scenario}
+		}))
+}
+
+func (in serverParams) addPresetTools(s *mcp.Server, readOnly, destructive *mcp.ToolAnnotations) {
+	mask := in.Config.Mask
+	mcp.AddTool(s, &mcp.Tool{Name: "list_project_presets", Annotations: readOnly,
+		Description: "A project's presets: each one's file, tag, values and how many scenarios its @sauron_preset_<name> tag names."},
+		listTool(in.Presets, mask, func(p listProjectPresetsInput) executionusecase.ListProjectPresetsRequest {
+			return executionusecase.ListProjectPresetsRequest{Project: p.Project, Commit: p.Commit, Scenario: p.Scenario, PageRequest: p.pageRequest()}
+		}))
+	mcp.AddTool(s, &mcp.Tool{Name: "create_project_preset",
+		Description: "Writes a new preset file, <name>.preset.yaml, in the project. A Git project's file is written in Sauron's clone, never committed: a fetch discards it."},
+		tool(in.CreatePreset, mask, func(p createPresetInput) executionusecase.CreateProjectPresetRequest {
+			return executionusecase.CreateProjectPresetRequest{Project: p.Project, Name: p.Name, Values: p.Values}
+		}))
+	mcp.AddTool(s, &mcp.Tool{Name: "update_project_preset",
+		Description: "Renames a preset, replaces its values, or both. A rename leaves the scenarios tagged with the old name without a preset: list_project_presets says how many use it."},
+		tool(in.UpdatePreset, mask, func(p updatePresetInput) executionusecase.UpdateProjectPresetRequest {
+			return executionusecase.UpdateProjectPresetRequest{Project: p.Project, Preset: p.Preset, Name: p.Name, Values: p.Values}
+		}))
+	mcp.AddTool(s, &mcp.Tool{Name: "remove_project_preset", Annotations: destructive,
+		Description: "Deletes a preset's file, with no confirmation. The scenarios tagged with it are left without a preset: list_project_presets says how many use it."},
+		tool(in.RemovePreset, mask, func(p presetInput) executionusecase.RemoveProjectPresetRequest {
+			return executionusecase.RemoveProjectPresetRequest{Project: p.Project, Preset: p.Preset}
 		}))
 }
 

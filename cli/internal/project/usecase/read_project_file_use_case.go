@@ -19,7 +19,7 @@ type ReadProjectFileResult struct{ MaskedText string }
 func newReadProjectFileUseCase(projects service.ProjectService, mask *config.SecretMask) appusecase.UseCase[ReadProjectFileRequest, *ReadProjectFileResult] {
 	return appusecase.NewUseCase(func(ctx context.Context, req ReadProjectFileRequest) (*ReadProjectFileResult, error) {
 		if !service.IsProjectFile(req.Path) {
-			return nil, appusecase.InvalidRequest(readFileRefused, []appusecase.FieldError{appusecase.InvalidField("path", "not the path of a .feature file, the index or the values file directly inside the project")})
+			return nil, appusecase.InvalidRequest(readFileRefused, []appusecase.FieldError{appusecase.InvalidField("path", "not the path of a .feature file directly inside the project or one folder down, nor of the index, the values file or a preset file directly inside it")})
 		}
 		data, err := projects.ReadFile(ctx, req.Project, req.Commit, req.Path)
 		if err != nil {

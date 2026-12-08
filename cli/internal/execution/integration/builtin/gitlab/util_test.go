@@ -126,7 +126,7 @@ func newWorkflowEngine(t *testing.T) (*CI, *mockedGitLab) {
 // Acts as if an earlier test step had created testPipeline: nothing to undo.
 func startTestPipeline(t *testing.T, api *CI) {
 	t.Helper()
-	require.NoError(t, api.RunStarted(testPipeline, "", ""))
+	require.NoError(t, api.RunStarted(lifecycle.RunCandidate[int64]{ID: testPipeline}))
 	api.state.undo = lifecycle.UndoStack{}
 }
 

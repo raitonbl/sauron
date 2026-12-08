@@ -56,6 +56,23 @@ type listProjectParametersRequest struct {
 	pageRequest
 }
 
+type listProjectPresetsRequest struct {
+	Commit   string   `form:"commit"`
+	Scenario []string `form:"scenario"`
+	pageRequest
+}
+
+type createPresetRequest struct {
+	Name   string            `json:"name"`
+	Values map[string]string `json:"values"`
+}
+
+// An absent member keeps what the preset has.
+type updatePresetRequest struct {
+	Name   *string           `json:"name"`
+	Values map[string]string `json:"values"`
+}
+
 type listProjectTypesRequest struct {
 	Commit string `form:"commit"`
 	pageRequest
@@ -101,6 +118,11 @@ type projectResponse struct {
 
 type projectItemResponse struct {
 	consoleusecase.ProjectItem
+	Href string `json:"href"`
+}
+
+type presetResponse struct {
+	executionusecase.ProjectPreset
 	Href string `json:"href"`
 }
 

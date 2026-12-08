@@ -145,7 +145,7 @@ func TestNewMCPWritesOnlyTheProtocolToStdout(t *testing.T) {
 	assert.NotNil(t, initialized["result"])
 	result, ok := tools["result"].(map[string]any)
 	require.True(t, ok, "tools/list: %v", tools)
-	assert.Len(t, result["tools"], 21)
+	assert.Len(t, result["tools"], 25)
 	require.NoError(t, err, "a closed stdin is a normal end")
 	require.NoError(t, readErr)
 	assert.Empty(t, rest)

@@ -18,6 +18,10 @@ type Configuration struct {
 	Engines    map[string]Engine `mapstructure:"engines"`
 	EngineName string            `mapstructure:"-"`
 	Parameters map[string]string `mapstructure:"-"`
+	// By preset name, the values of the scenarios tagged with it; Parameters are the others'.
+	PresetParameters map[string]map[string]string `mapstructure:"-"`
+	// The execution's date, pinned once, before its presets are filled; zero reads the clock.
+	Date time.Time `mapstructure:"-"`
 	// Every <EnvPrefix>_PLUGIN_* variable; only the plugin host, which knows the schemas, resolves them.
 	PluginEnvironment map[string]string `mapstructure:"-"`
 	HostFiles         HostFiles         `mapstructure:"-"`

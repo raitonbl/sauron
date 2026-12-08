@@ -56,6 +56,31 @@ type listProjectParametersInput struct {
 	pageInput
 }
 
+type listProjectPresetsInput struct {
+	Project  string   `json:"project"            jsonschema:"the project's name"`
+	Commit   string   `json:"commit,omitempty"   jsonschema:"the commit to read; absent is the clone's current one"`
+	Scenario []string `json:"scenario,omitempty" jsonschema:"only these scenarios are counted, each as <file>[:<line>]"`
+	pageInput
+}
+
+type createPresetInput struct {
+	Project string            `json:"project"          jsonschema:"the project's name"`
+	Name    string            `json:"name"             jsonschema:"the preset's name: lowercase letters, digits and underscores"`
+	Values  map[string]string `json:"values,omitempty" jsonschema:"by parameter name, the preset's value as text"`
+}
+
+type updatePresetInput struct {
+	Project string            `json:"project"          jsonschema:"the project's name"`
+	Preset  string            `json:"preset"           jsonschema:"the preset's name"`
+	Name    *string           `json:"name,omitempty"   jsonschema:"the preset's new name; absent keeps it"`
+	Values  map[string]string `json:"values,omitempty" jsonschema:"the preset's values, every other one removed; absent keeps them"`
+}
+
+type presetInput struct {
+	Project string `json:"project" jsonschema:"the project's name"`
+	Preset  string `json:"preset"  jsonschema:"the preset's name"`
+}
+
 type validateInput struct {
 	Project  string   `json:"project"            jsonschema:"the project's name"`
 	Commit   string   `json:"commit,omitempty"   jsonschema:"the commit to read; absent is the clone's current one"`

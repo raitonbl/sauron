@@ -118,6 +118,10 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (m
 		return refuse(service.ErrShuttingDown)
 	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	now := s.now().UTC()
+	if spec.Date.IsZero() {
+		spec.Date = now
+	}
 	e := s.newExecution(model.ExecutionSnapshot{
 		ID:                 id,
 		Name:               spec.Name,
@@ -127,11 +131,12 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (m
 		Scenarios:          slices.Clone(spec.Scenarios),
 		ReportDirectory:    spec.ReportDirectory,
 		Parameters:         maps.Clone(spec.Parameters),
+		PresetParameters:   maps.Clone(spec.PresetParameters),
 		MaximumConcurrency: spec.MaximumConcurrency,
 		Tags:               slices.Clone(spec.Tags),
 		Description:        spec.Description,
 		State:              model.ExecutionStateStarting,
-		CreationDate:       s.now().UTC(),
+		CreationDate:       now,
 	}, cancel)
 	if err := s.save(e); err != nil {
 		cancel()
@@ -148,6 +153,8 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (m
 		ReportDirectory:    spec.ReportDirectory,
 		Drain:              e.drain,
 		Parameters:         maps.Clone(spec.Parameters),
+		PresetParameters:   maps.Clone(spec.PresetParameters),
+		Date:               spec.Date,
 		MaximumConcurrency: spec.MaximumConcurrency,
 	}
 	// Refused only while the graph stops: the execution is announced, so it ends errored.

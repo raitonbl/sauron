@@ -268,4 +268,7 @@ message MergeRequest {
 message Workflow {
   string id = 1;
   string url = 2;
+  // The run's number within its project (GitLab) or its workflow (GitHub); 0 when the
+  // engine numbers none (Argo Workflows).
+  int64 iid = 3;
 }

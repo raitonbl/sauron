@@ -68,4 +68,6 @@ type RunCandidate[ID comparable] struct {
 	ID   ID
 	Name string
 	URL  string
+	// The run's number within its project or workflow; 0 when the engine numbers none.
+	IID int64
 }

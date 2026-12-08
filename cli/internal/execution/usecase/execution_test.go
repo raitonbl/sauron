@@ -164,6 +164,9 @@ func TestScenarioOf(t *testing.T) {
 		Steps: []model.StepState{{Index: 0}, {Index: 1}}}
 	noMergeRequest := &model.ScenarioState{Scenario: planned, State: model.StateRunning, FailedStepIndex: -1,
 		Activity: model.EngineActivity{Branch: "b", MergeRequestURL: "u"}}
+	tagged := newTestScenario(testScenarioA, 3)
+	tagged.Pickle.Tags = append(tagged.Pickle.Tags, &messages.PickleTag{Name: "@sauron_preset_prod"}, &messages.PickleTag{Name: "@sauron_preset_staging"})
+	withPreset := &model.ScenarioState{Scenario: tagged, State: model.StatePending, FailedStepIndex: -1}
 
 	tests := []struct {
 		name       string
@@ -178,9 +181,16 @@ func TestScenarioOf(t *testing.T) {
 				assert.NotContains(t, got, "engine")
 				assert.Equal(t, []any{"@gitlab", "@slow"}, got["tag"])
 				assert.Equal(t, "gitlab", got["executionGroup"])
+				assert.NotContains(t, got, "preset")
 				assert.EqualValues(t, 3, got["line"])
 				assert.EqualValues(t, 2, got["stepCount"])
 				assert.EqualValues(t, 2, got["finishedStepCount"])
+			},
+		},
+		{
+			name: "the preset its nearest preset tag names", given: withPreset, scenarioOf: listedScenarioOf,
+			assert: func(t *testing.T, got map[string]any) {
+				assert.Equal(t, "staging", got["preset"])
 			},
 		},
 		{
@@ -271,6 +281,28 @@ func TestFeatureOf(t *testing.T) {
 	assert.True(t, got.CompletionDate.IsZero())
 }
 
+// A record kept before features could sit in a sub-folder has no Dir: its features list as they did.
+func TestFeatureOfARecordKeptBeforeSubFolders(t *testing.T) {
+	// Arrange
+	record := `{"ID":"` + testExecutionID + `","Name":"Release check","Path":"","State":"COMPLETE",` +
+		`"Features":[{"ID":"` + testFeatureID + `","Name":"F","Description":"",` +
+		`"Source":{"Path":"/c/gitlab/a.feature","Project":"gitlab","Root":null},"State":"PASSED"}],"Scenarios":[]}`
+	var state model.RunState
+
+	// Act
+	err := json.Unmarshal([]byte(record), &state)
+
+	// Assert
+	require.NoError(t, err)
+	require.Len(t, state.Features, 1)
+	got := featureOf(state.Features[0])
+	assert.Equal(t, testFeatureID, got.ID)
+	assert.Equal(t, "a.feature", got.Path)
+	again, err := json.Marshal(state)
+	require.NoError(t, err)
+	assert.NotContains(t, string(again), `"Dir"`, "a root-only record is written as it always was")
+}
+
 func TestNewExecution(t *testing.T) {
 	tests := []struct {
 		name string
@@ -282,7 +314,8 @@ func TestNewExecution(t *testing.T) {
 			in: model.ExecutionSnapshot{
 				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
 				Project: "features", Commit: "0123abc", Scenarios: []string{"deploy.feature"},
-				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2, Tags: []string{"release"}, Description: "Before the tag",
+				Parameters: map[string]string{"version": "1"}, PresetParameters: map[string]map[string]string{"prod": {"version": "2"}},
+				MaximumConcurrency: 2, Tags: []string{"release"}, Description: "Before the tag",
 				State: model.ExecutionStateFailed, Error: "run: boom",
 				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),
 				Count: model.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
@@ -290,7 +323,8 @@ func TestNewExecution(t *testing.T) {
 			want: Execution{
 				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", Project: "features", ReportDirectory: "/home/dev/report",
 				Commit: "0123abc", Scenario: []string{"deploy.feature"},
-				Parameters: map[string]string{"version": "1"}, MaximumConcurrency: 2, Tags: []string{"release"}, Description: "Before the tag",
+				Parameters: map[string]string{"version": "1"}, PresetParameters: map[string]map[string]string{"prod": {"version": "2"}},
+				MaximumConcurrency: 2, Tags: []string{"release"}, Description: "Before the tag",
 				State: model.ExecutionStateFailed, Error: "run: boom",
 				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),
 				ScenarioCount: model.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",

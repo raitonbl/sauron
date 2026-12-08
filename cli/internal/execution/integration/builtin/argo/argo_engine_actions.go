@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/service/lifecycle"
 )
 
 var (
@@ -45,7 +46,7 @@ func (e *Engine) submit(ctx context.Context, ref string, variables []service.Var
 	if err != nil {
 		return err
 	}
-	return e.RunStarted(wf.Metadata.Name, tmpl, e.workflowsURL+wf.Metadata.Name)
+	return e.RunStarted(lifecycle.RunCandidate[string]{ID: wf.Metadata.Name, Name: tmpl, URL: e.workflowsURL + wf.Metadata.Name})
 }
 
 // The one `using workflow` names, or the only one there is.

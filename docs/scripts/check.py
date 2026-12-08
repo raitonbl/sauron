@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The docs checker: rules R1 to R21 of the plan, over content/, data/glossary.toml, config.toml, diagrams/ and the links the READMEs and rule files make into the site (never the build output).
+"""The docs checker: rules R1 to R22 of the plan, over content/, data/glossary.toml, config.toml, diagrams/, the skill of skill/ and the links the READMEs, the rule files and the skill make into the site (never the build output).
 
 Prints "R<n> <file>: <message>" per violation and exits 1 on any; --list-ids prints every defined ID.
 Python 3.11+, standard library only.
@@ -15,10 +15,13 @@ import posixpath
 import re
 import sys
 import tomllib
+import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote
+
+import skill
 
 ROOT = Path(__file__).resolve().parent.parent  # docs/
 
@@ -94,6 +97,7 @@ SITE_LINKERS = (
     "README.md", "cli/README.md", "plugin-sdk/README.md", "integration-test/README.md",
     "CONSTITUTION.md", "cli/CONSTITUTION.md", "plugin-sdk/CONSTITUTION.md", "integration-test/CONSTITUTION.md",
     "AGENTS.md", "docs/README.md", "docs/CONSTITUTION.md", "ARCHITECTURE.md", "DECISIONS.md", "docs/adr/*.md",
+    "docs/skill/*/SKILL.md", "docs/skill/*/references/*.md",
 )
 
 # the glossary's terms, data the glossary and term components render (R1, R11, R15)
@@ -1505,9 +1509,118 @@ def r21(site: Site) -> Iterator[Finding]:
             yield file, f"ADR-{number} cites {', '.join(f'ADR-{c}' for c in later)}: a record cites only records numbered before it"
 
 
+# --- R22: the Claude skill ------------------------------------------------------------------------------
+
+SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+SKILL_RESERVED = re.compile(r"claude|anthropic")
+SKILL_FRONT = re.compile(r"\A---\n(.*?)\n---\n(.*)\Z", re.S)
+SKILL_DESCRIPTION_MAX = 1024  # characters, below
+SKILL_BODY_MAX = 5000  # words of SKILL.md's body, below
+SKILL_LINK = re.compile(r"\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|#)([^)\s]+)\)|`((?:references|assets)/[^`\s]+)`")
+SKILL_CODE = re.compile(r"`([a-z]+(?:_[a-z]+)+)`")
+SKILL_FENCE = re.compile(r"(?m)^[ \t]*(?:```|~~~)[ \t]*(?:gherkin|feature|cucumber)\b", re.I)
+MCP_TOOLS = "cli/internal/console/server/mcp/testdata/golden/tools.json"  # relative to the repository root; the server's test holds it to the binary
+
+
+def front_keys(front: str) -> dict[str, str]:
+    """The top-level `key: value` lines of a YAML frontmatter, as text; a nested key is left out."""
+    return {m.group(1): m.group(2).strip() for m in re.finditer(r"(?m)^([A-Za-z][\w-]*):[ \t]*(.*)$", front)}
+
+
+def skill_source(site: Site, folder: Path, tools: set[str]) -> Iterator[Finding]:
+    name = folder.name
+    rel = f"skill/{name}"
+    if not SKILL_NAME.fullmatch(name) or SKILL_RESERVED.search(name):
+        yield rel, "a skill's folder name is kebab-case and holds neither claude nor anthropic"
+    for f in sorted(folder.rglob("*")):
+        if f.name.lower() == "readme.md":
+            yield f"{rel}/{f.relative_to(folder).as_posix()}", "a skill holds no README.md: its documentation is SKILL.md and references/"
+    skill_md = folder / "SKILL.md"
+    if not skill_md.is_file():
+        yield rel, "a skill has a SKILL.md"
+        return
+    match = SKILL_FRONT.match(skill_md.read_text(encoding="utf-8"))
+    if not match:
+        yield f"{rel}/SKILL.md", "SKILL.md opens with a frontmatter between --- lines"
+        return
+    keys, body = front_keys(match.group(1)), match.group(2)
+    if keys.get("name") != name:
+        yield f"{rel}/SKILL.md", f"name {keys.get('name')!r} is not the folder's name {name!r}"
+    description = keys.get("description", "")
+    if not description:
+        yield f"{rel}/SKILL.md", "description, on one line, says what the skill does and when to use it"
+    if len(description) >= SKILL_DESCRIPTION_MAX:
+        yield f"{rel}/SKILL.md", f"description is {len(description)} characters: under {SKILL_DESCRIPTION_MAX}"
+    if re.search(r"[<>]", match.group(1)):
+        yield f"{rel}/SKILL.md", "the frontmatter holds no < or >"
+    if "metadata" not in keys:
+        yield f"{rel}/SKILL.md", "no metadata: in the frontmatter, under which the build stamps the version"
+    if (words := len(body.split())) >= SKILL_BODY_MAX:
+        yield f"{rel}/SKILL.md", f"the body is {words} words: under {SKILL_BODY_MAX}"
+    example = site.repo_root / skill.EXAMPLE
+    for f in sorted(folder.rglob("*.md")):
+        file = f"{rel}/{f.relative_to(folder).as_posix()}"
+        text = f.read_text(encoding="utf-8")
+        if SKILL_FENCE.search(text):
+            yield file, "a skill types no feature file: it reads the live vocabulary and points at assets/example-project/"
+        for linked, named in SKILL_LINK.findall(text):
+            # a Markdown link is relative to its file, a named `references/` or `assets/` path to the skill's folder
+            link = linked or named
+            base = f.parent.relative_to(folder).as_posix() if linked else ""
+            target = posixpath.normpath(posixpath.join(base, link.split("#")[0]))
+            exists = (
+                (example / target.removeprefix(skill.EXAMPLE_IN_SKILL).lstrip("/")).exists()
+                if target == skill.EXAMPLE_IN_SKILL or target.startswith(skill.EXAMPLE_IN_SKILL + "/")
+                else (folder / target).exists()
+            )
+            if not exists:
+                yield file, f"{link} names no file of the skill"
+        verbs = {t.split("_")[0] for t in tools}
+        for word in sorted(set(SKILL_CODE.findall(text))):
+            if word.split("_")[0] in verbs and word not in tools:
+                yield file, f"`{word}` is no MCP tool of Sauron's"
+
+
+def skill_zip(site: Site, out: Path, name: str) -> Iterator[Finding]:
+    rel = out.relative_to(site.root).as_posix()
+    with zipfile.ZipFile(out) as z:
+        paths = z.namelist()
+        if {p.split("/")[0] for p in paths} != {name}:
+            yield rel, f"the zip unzips to one folder, {name}"
+        if any(p.rsplit("/", 1)[-1].lower() == "readme.md" for p in paths):
+            yield rel, "the zip holds no README.md"
+        if f"{name}/SKILL.md" not in paths:
+            yield rel, f"the zip has no {name}/SKILL.md"
+            return
+        stamped = re.search(r'(?m)^  version: "?([^"\n]+)"?$', z.read(f"{name}/SKILL.md").decode("utf-8"))
+    package = site.repo_root / "cli" / "package.json"
+    if package.is_file() and (not stamped or stamped.group(1) != skill.version(site.repo_root)):
+        yield rel, f"metadata.version is {stamped.group(1) if stamped else 'missing'}, not cli/package.json's {skill.version(site.repo_root)}: run make docs/skill"
+
+
+def r22(site: Site) -> Iterator[Finding]:
+    """The skill of skill/<name>/: Anthropic's structure and frontmatter rules, files that exist, MCP tools the binary
+    serves and no typed feature file; and its zip, when built: one folder, no README.md, the version of cli/package.json."""
+    source = site.root / "skill"
+    folders = sorted(f for f in source.iterdir() if f.is_dir() and any(g.is_file() for g in f.rglob("*"))) if source.is_dir() else []
+    if not folders:
+        return
+    tools_file = site.repo_root / MCP_TOOLS
+    if not tools_file.is_file():
+        yield "skill", f"{MCP_TOOLS} does not exist: the skill's tool names are checked against it"
+        tools: set[str] = set()
+    else:
+        tools = {t["name"] for t in json.loads(tools_file.read_text(encoding="utf-8"))}
+    for folder in folders:
+        yield from skill_source(site, folder, tools)
+        out = site.root / "static" / "skills" / f"{folder.name}.zip"
+        if out.is_file():
+            yield from skill_zip(site, out, folder.name)
+
+
 RULES: dict[str, Callable[..., Iterator[Finding]]] = {
     f"R{i}": rule
-    for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19, r20, r21), start=1)
+    for i, rule in enumerate((r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19, r20, r21, r22), start=1)
 }
 COMPLETE_ONLY = ("R4",)  # features arrive after the requirements they list
 
@@ -1523,7 +1636,7 @@ def run(root: Path, only: list[str] | None = None, complete: bool = False) -> li
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check docs/content and docs/diagrams against rules R1 to R21.")
+    parser = argparse.ArgumentParser(description="Check docs/content, docs/diagrams and docs/skill against rules R1 to R22.")
     parser.add_argument("--only", help="comma-separated rules to run, e.g. R5,R6")
     parser.add_argument("--list-ids", action="store_true", help="print every defined ID, one per line, and exit")
     parser.add_argument("--complete", action="store_true", help=f"also run {', '.join(COMPLETE_ONLY)}: every requirement is delivered by a feature, control or ADR")

@@ -29,6 +29,13 @@ import (
 
 var errBoom = errors.New("boom")
 
+// What a preset's value is filled from: the nexus server, whose token no fill reaches.
+var presetConfig = config.Configuration{HTTP: config.HTTP{Servers: map[string]config.Server{
+	"nexus": {URL: "https://nexus.local", Security: config.Security{Type: config.SecurityBearer, Token: "s3cr3t"}},
+}}}
+
+const presetRunTimeReason = `parameter "branch": runtime: dynamic value "{{ .Git.Branch }}": .Git.Branch is known only to a run: a preset names only .Configuration, .HTTP.Servers and .Date`
+
 const (
 	unknownID        = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 	testScenarioADir = "gitlab/merge_request/" + testScenarioA

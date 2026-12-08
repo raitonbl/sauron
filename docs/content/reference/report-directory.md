@@ -19,7 +19,7 @@ audience = ["operator", "developer"]
 ├── overview.yaml                     ExecutionReport
 ├── traces.jsonl                      the spans of no scenario's trace
 ├── logs.jsonl                        the log lines of no scenario's trace
-└── [<project>/]<feature>/<scenario>/
+└── [<project>/][<folder>/]<feature>/<scenario>/
     ├── scenario.yaml                 ScenarioReport
     ├── bdd.txt
     ├── traces.jsonl                  the spans of the scenario's trace
@@ -28,11 +28,11 @@ audience = ["operator", "developer"]
 
 ## The run's overview.yaml {#run-overview}
 
-The run's `overview.yaml` (`apiVersion: sauron.raitonbl.github.io/v1`, `kind: ExecutionReport`) holds the run's id and `name` (the run's name, see [`sauron run`](@/reference/commands.md#sauron-run)), the CLI's version and commit, `status` (`running` until the run ends, then `finished`), `drained` and `drainedAt`, the `verdict` once it finished (`failed` when a scenario did not pass, the run failed or a report file could not be written, `passed` otherwise), the run's error (a report file that could not be written included), its times, the configuration without its secrets, the plugins (name and file), the totals, and every scenario in the order written with its feature file and line, group, folder, outcome and reason. This is what a script reads; the output is for people.
+The run's `overview.yaml` (`apiVersion: sauron.raitonbl.github.io/v1`, `kind: ExecutionReport`) holds the run's id and `name` (the run's name, see [`sauron run`](@/reference/commands.md#sauron-run)), the CLI's version and commit, `status` (`running` until the run ends, then `finished`), `drained` and `drainedAt`, the `verdict` once it finished (`failed` when a scenario did not pass, the run failed or a report file could not be written, `passed` otherwise), the run's error (a report file that could not be written included), its times, the configuration without its secrets, the plugins (name and file), the totals, and every scenario in the order written with its feature file and line, group, preset, folder, outcome and reason; `parameters` holds the values of the scenarios with no preset, and `presetParameters` those of each preset, by name. This is what a script reads; the output is for people.
 
 ## A scenario's scenario.yaml {#scenario-yaml}
 
-A scenario's `scenario.yaml` (`kind: ScenarioReport`) holds its name, feature file and line, tags, group, `status` (`pending`, `waiting`, `running`, `finished`), outcome, reason (`undefined`, `timed-out`, `no-steps`, `cancelled`, `drained`; an undefined or pending step, or a setup error, errors the scenario), error (when it failed or errored), when it waited, started and finished, its duration and trace id, where it ran in the engine, and each step with its keyword as written, its text, status, duration and error, and, when the step failed on a mismatch, what the check expected and what it found (`expected`, `actual`), masked as errors are.
+A scenario's `scenario.yaml` (`kind: ScenarioReport`) holds its name, feature file and line, tags, group, its `preset` and, with one, the `parameters` it ran with, `status` (`pending`, `waiting`, `running`, `finished`), outcome, reason (`undefined`, `timed-out`, `no-steps`, `cancelled`, `drained`; an undefined or pending step, or a setup error, errors the scenario), error (when it failed or errored), when it waited, started and finished, its duration and trace id, where it ran in the engine, and each step with its keyword as written, its text, status, duration and error, and, when the step failed on a mismatch, what the check expected and what it found (`expected`, `actual`), masked as errors are.
 
 Where it ran is each key left out until a step learns it: `branch`, `commit`, `commitMessage` (the commit message's first line), `commitUrl` (the commit's page on the Git host), `mergeRequest` (`id`, `url`), `gitEvent` (`push` or `merge_request`) and `gitEventDate`, and `workflow`, every run the scenario started or found, in order, each `{id, url}`. They are written as soon as the report has caught up with the run after a step changes them, and again when the step ends, so a run's URL is there while the step that found it still waits on it. Times are UTC.
 
@@ -50,11 +50,11 @@ Where it ran is each key left out until a step learns it: `branch`, `commit`, `c
 
 ## The folders {#folders}
 
-The folders are named after the feature file, without `.feature`, and the scenario, whose name has every run of characters other than letters, digits, `-`, `_` and `.` turned into one `-`, is cut to 100 bytes and loses a `-` or `.` at either end (`scenario` when nothing is left). A folder whose path is another's, letter case aside (another row of an outline whose name has no placeholder, say), gets `[2]`, then `[3]` and so on, in the order written.
+The folders are named after the feature file and the scenario. A feature file at the project's root names its folder without `.feature`: `a.feature`'s scenarios are in `[<project>/]a/<scenario>/`. A feature file one folder down keeps its folder and its extension: `sub/a.feature`'s scenarios are in `[<project>/]sub/a.feature/<scenario>/`, apart from the folders of a root file such as `sub.feature`, whose scenarios are in `[<project>/]sub/<scenario>/`. A scenario of `sub.feature` named `a.feature` would get the folder that holds `sub/a.feature`'s scenarios, so it gets `[2]` as below and neither folder holds the other. A project whose feature files are all at its root keeps the folders it always had. The scenario's name has every run of characters other than letters, digits, `-`, `_` and `.` turned into one `-`, is cut to 100 bytes and loses a `-` or `.` at either end (`scenario` when nothing is left). A folder whose path is another's, letter case aside (another row of an outline whose name has no placeholder, say), gets `[2]`, then `[3]` and so on, in the order written.
 
 ## What is not written {#what-is-not-written}
 
-Nothing that may be secret is written: no parameter, not even its name; the configuration without tokens, passwords or plugin settings; errors, and the spans' names, status, attributes, events and links, with the secrets masked as `***` (see [What is masked](@/reference/telemetry.md#what-is-masked)); a span's `url.full` without its query.
+Nothing that may be secret is written: the configuration without tokens, passwords or plugin settings; errors, and the spans' names, status, attributes, events and links, with the secrets masked as `***` (see [What is masked](@/reference/telemetry.md#what-is-masked)); a span's `url.full` without its query.
 
 ## A file that cannot be written {#write-errors}
 

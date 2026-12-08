@@ -35,14 +35,17 @@ func testDecoder() decoder {
 			}
 			return config.Index{Name: doc.Name, Description: doc.Description, Tags: doc.Tags}, nil
 		},
-		values: func(_ string, data []byte) (map[string]string, error) {
-			var doc map[string]string
-			if err := yaml.Unmarshal(data, &doc); err != nil {
-				return nil, &config.SyntaxError{Err: err}
-			}
-			return doc, nil
-		},
+		values: decodeTestValues,
+		preset: decodeTestValues,
 	}
+}
+
+func decodeTestValues(_ string, data []byte) (map[string]string, error) {
+	var doc map[string]string
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, &config.SyntaxError{Err: err}
+	}
+	return doc, nil
 }
 
 func newTestService(t *testing.T, home string, executions execservice.ExecutionService) *projectService {

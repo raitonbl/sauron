@@ -1,10 +1,10 @@
 package usecase
 
 import (
-	"path/filepath"
 	"time"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 // An alias so that rest names it without importing service.
@@ -17,18 +17,20 @@ type Execution struct {
 	Project string `json:"project"`
 	Commit  string `json:"commit,omitempty"`
 	// The selection as given; empty runs every scenario.
-	Scenario           []string             `json:"scenario"`
-	Parameters         map[string]string    `json:"parameters,omitempty"`
-	MaximumConcurrency int                  `json:"maximumConcurrency"`
-	Tags               []string             `json:"tags"`
-	Description        string               `json:"description,omitempty"`
-	ReportDirectory    string               `json:"reportDirectory"`
-	State              model.ExecutionState `json:"state"`
-	Error              string               `json:"error,omitempty"`
-	CreationDate       time.Time            `json:"creationDate"`
-	StartDate          time.Time            `json:"startDate,omitzero"`
-	CompletionDate     time.Time            `json:"completionDate,omitzero"`
-	ScenarioCount      model.ScenarioCount  `json:"scenarioCount"`
+	Scenario   []string          `json:"scenario"`
+	Parameters map[string]string `json:"parameters,omitempty"`
+	// By preset name, the values the scenarios tagged with it read; Parameters are the others'.
+	PresetParameters   map[string]map[string]string `json:"presetParameters,omitempty"`
+	MaximumConcurrency int                          `json:"maximumConcurrency"`
+	Tags               []string                     `json:"tags"`
+	Description        string                       `json:"description,omitempty"`
+	ReportDirectory    string                       `json:"reportDirectory"`
+	State              model.ExecutionState         `json:"state"`
+	Error              string                       `json:"error,omitempty"`
+	CreationDate       time.Time                    `json:"creationDate"`
+	StartDate          time.Time                    `json:"startDate,omitzero"`
+	CompletionDate     time.Time                    `json:"completionDate,omitzero"`
+	ScenarioCount      model.ScenarioCount          `json:"scenarioCount"`
 	// The last event this copy reflects.
 	EventID string `json:"-"`
 }
@@ -45,14 +47,16 @@ type Feature struct {
 }
 
 type Scenario struct {
-	ID             string              `json:"id"`
-	FeatureID      string              `json:"featureId"`
-	Name           string              `json:"name"`
-	Tag            []string            `json:"tag,omitempty"`
-	Line           int64               `json:"line"`
-	ExecutionGroup string              `json:"executionGroup,omitempty"`
-	State          model.State         `json:"state"`
-	Reason         model.OutcomeReason `json:"reason,omitempty"`
+	ID             string   `json:"id"`
+	FeatureID      string   `json:"featureId"`
+	Name           string   `json:"name"`
+	Tag            []string `json:"tag,omitempty"`
+	Line           int64    `json:"line"`
+	ExecutionGroup string   `json:"executionGroup,omitempty"`
+	// The preset its nearest preset tag names.
+	Preset string              `json:"preset,omitempty"`
+	State  model.State         `json:"state"`
+	Reason model.OutcomeReason `json:"reason,omitempty"`
 	// An error no step holds.
 	Error             string       `json:"error,omitempty"`
 	PendingDate       time.Time    `json:"pendingDate,omitzero"`
@@ -129,6 +133,7 @@ func NewExecution(s model.ExecutionSnapshot) Execution {
 		Commit:             s.Commit,
 		Scenario:           append([]string{}, s.Scenarios...),
 		Parameters:         s.Parameters,
+		PresetParameters:   s.PresetParameters,
 		MaximumConcurrency: s.MaximumConcurrency,
 		Tags:               tags,
 		Description:        s.Description,
@@ -151,7 +156,7 @@ func featureOf(f *model.FeatureState) Feature {
 		ID:             f.ID,
 		Name:           f.Name,
 		Description:    f.Description,
-		Path:           filepath.Base(f.Source.Path),
+		Path:           f.Source.Name(),
 		State:          f.State,
 		StartDate:      f.StartDate.UTC(),
 		CompletionDate: f.CompletionDate.UTC(),
@@ -176,7 +181,7 @@ func listedScenarioOf(s *model.ScenarioState) Scenario {
 		Tag:               s.Tags(),
 	}
 	if s.Pickle.Pickle != nil {
-		out.ID, out.Name = s.Pickle.Id, s.Pickle.Name
+		out.ID, out.Name, out.Preset = s.Pickle.Id, s.Pickle.Name, service.PresetOf(s.Pickle.Pickle)
 	}
 	return out
 }

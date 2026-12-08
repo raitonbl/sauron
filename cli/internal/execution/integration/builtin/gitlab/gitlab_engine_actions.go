@@ -8,6 +8,7 @@ import (
 	gl "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/service/lifecycle"
 )
 
 var (
@@ -27,7 +28,7 @@ func (e *CI) WorkflowIsStartedOnBranch(ctx context.Context, variables []service.
 	if err != nil {
 		return ctx, err
 	}
-	return ctx, e.RunStarted(p.ID, p.Name, p.WebURL)
+	return ctx, e.RunStarted(lifecycle.RunCandidate[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL, IID: p.IID})
 }
 
 // GitLab starts pipelines on a branch, not a commit: it creates one on the commit's
@@ -45,7 +46,7 @@ func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []service.
 	if err != nil {
 		return ctx, err
 	}
-	if err := e.RunStarted(p.ID, p.Name, p.WebURL); err != nil {
+	if err := e.RunStarted(lifecycle.RunCandidate[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL, IID: p.IID}); err != nil {
 		return ctx, err
 	}
 	return ctx, e.CheckHead(p.ID, p.SHA, ref.SHA)
@@ -64,7 +65,7 @@ func (e *CI) WorkflowIsStartedOnMergeRequest(ctx context.Context) (context.Conte
 	if err != nil {
 		return ctx, fmt.Errorf(providerName+": pipeline of merge request !%d: %w", ref.MergeRequest.ID, err)
 	}
-	return ctx, e.RunStarted(p.ID, p.Name, p.WebURL)
+	return ctx, e.RunStarted(lifecycle.RunCandidate[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL, IID: p.IID})
 }
 
 func (e *CI) createPipeline(ctx context.Context, project *gl.Project, branch string, variables []service.Variable) (*gl.Pipeline, error) {

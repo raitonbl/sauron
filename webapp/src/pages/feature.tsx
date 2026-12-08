@@ -11,7 +11,13 @@ import { useExecution } from "../hooks/use-execution";
 import { useNow } from "../hooks/use-now";
 import { displayName, featureName } from "../lib/execution";
 import { countsLabel, elapsedClock } from "../lib/format";
-import { filterChips, filterScenarios, type ScenarioFilter } from "../lib/scenario";
+import {
+  featurePreset,
+  filterChips,
+  filterScenarios,
+  PRESET_TAG,
+  type ScenarioFilter,
+} from "../lib/scenario";
 import { isFinished } from "../state/execution";
 import { ExecutionRemoved } from "./execution-removed";
 import { NotFound } from "./not-found";
@@ -51,6 +57,7 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
   const scenarios = view.scenarios.filter((s) => s.featureId === feature.id);
   const rows = filterScenarios(scenarios, filter, query);
   const took = elapsedClock(feature.startDate, feature.completionDate, now);
+  const preset = featurePreset(scenarios);
   return (
     <div className="page">
       <ConnectionBanner live={live} />
@@ -77,6 +84,16 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
           <span className="muted">{countsLabel(feature.scenarioCount)}</span>
           <span className="execution-clock">{took}</span>
         </div>
+        {preset !== undefined && (
+          <p className="feature-preset">
+            <span className="field-label">Feature preset</span>
+            <span className="preset-chip">preset: {preset}</span>
+            <span className="pill">
+              {PRESET_TAG}
+              {preset}
+            </span>
+          </p>
+        )}
       </section>
       <section className="live-section" aria-labelledby="feature-scenarios-title">
         <h2 id="feature-scenarios-title" className="visually-hidden">
@@ -103,7 +120,13 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
         </div>
         <ul className="scenario-rows" aria-labelledby="feature-scenarios-title">
           {rows.map((s) => (
-            <ScenarioRow key={s.id} executionId={executionId} scenario={s} now={now} />
+            <ScenarioRow
+              key={s.id}
+              executionId={executionId}
+              scenario={s}
+              featurePreset={preset}
+              now={now}
+            />
           ))}
         </ul>
       </section>

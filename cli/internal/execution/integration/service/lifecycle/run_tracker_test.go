@@ -97,7 +97,7 @@ func TestRunTrackerRequire(t *testing.T) {
 			recordGitRef(s, step.GitRef{Branch: "develop"})
 		}, wantErr: ErrNoWorkflow},
 		{name: "a run an action started", setup: func(t *testing.T, r *RunTracker[int64, step.GitRef], _ *servicemock.MockBasedEngineState) {
-			require.NoError(t, r.RunStarted(testRun, "ci", ""))
+			require.NoError(t, r.RunStarted(RunCandidate[int64]{ID: testRun, Name: "ci"}))
 		}},
 		{name: "a run a start expects", setup: func(_ *testing.T, r *RunTracker[int64, step.GitRef], _ *servicemock.MockBasedEngineState) {
 			r.SearchForRun(pushedRef)
@@ -160,11 +160,11 @@ func TestRunTrackerStarted(t *testing.T) {
 			recordGitRef(s, pushedRef)
 
 			// Act
-			err := r.RunStarted(testRun, tt.started, "https://ci/901")
+			err := r.RunStarted(RunCandidate[int64]{ID: testRun, Name: tt.started, URL: "https://ci/901", IID: 12})
 
 			// Assert
 			require.ErrorIs(t, err, tt.wantErr)
-			s.AssertCalled(t, "SetWorkflow", step.Workflow{ID: "901", URL: "https://ci/901"})
+			s.AssertCalled(t, "SetWorkflow", step.Workflow{ID: "901", URL: "https://ci/901", IID: 12})
 			id, known := r.KnownRun()
 			assert.Equal(t, testRun, id)
 			assert.True(t, known)
@@ -184,7 +184,7 @@ func TestRunTrackerCurrent(t *testing.T) {
 		want    int64
 		wantErr error
 	}{
-		{name: "the one run", runs: []RunCandidate[int64]{{ID: testRun, Name: "ci", URL: "https://ci/901"}}, want: testRun},
+		{name: "the one run", runs: []RunCandidate[int64]{{ID: testRun, Name: "ci", URL: "https://ci/901", IID: 12}}, want: testRun},
 		{name: "none yet", wantErr: errNotYet},
 		{name: "more than one", runs: []RunCandidate[int64]{{ID: 1, Name: "ci"}, {ID: 2, Name: "lint"}}, wantErr: ErrAmbiguousWorkflow},
 		{name: "more than one, one of them used", using: "c*", runs: []RunCandidate[int64]{{ID: testRun, Name: "ci"}, {ID: 2, Name: "lint"}}, want: testRun},
@@ -207,7 +207,7 @@ func TestRunTrackerCurrent(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 			if tt.wantErr == nil {
 				f.AssertCalled(t, "Record", testRun)
-				s.AssertCalled(t, "SetWorkflow", step.Workflow{ID: "901", URL: urlOf(tt.runs, testRun)})
+				s.AssertCalled(t, "SetWorkflow", workflowOf(tt.runs, testRun))
 			} else {
 				f.AssertNotCalled(t, "Record", mock.Anything)
 				s.AssertNotCalled(t, "SetWorkflow", mock.Anything)
@@ -216,13 +216,13 @@ func TestRunTrackerCurrent(t *testing.T) {
 	}
 }
 
-func urlOf(runs []RunCandidate[int64], id int64) string {
+func workflowOf(runs []RunCandidate[int64], id int64) step.Workflow {
 	for _, r := range runs {
 		if r.ID == id {
-			return r.URL
+			return step.Workflow{ID: "901", URL: r.URL, IID: r.IID}
 		}
 	}
-	return ""
+	return step.Workflow{}
 }
 
 func TestRunTrackerWorkflowThatCannotBeRecorded(t *testing.T) {
@@ -232,7 +232,7 @@ func TestRunTrackerWorkflowThatCannotBeRecorded(t *testing.T) {
 	restub(&s.Mock, "SetWorkflow", mock.Anything).Return(errSealed)
 
 	// Act
-	err := r.RunStarted(testRun, "ci", "")
+	err := r.RunStarted(RunCandidate[int64]{ID: testRun, Name: "ci"})
 
 	// Assert
 	require.ErrorIs(t, err, errSealed)
@@ -260,7 +260,7 @@ func TestRunTrackerCurrentFollowsANewEvent(t *testing.T) {
 	// Arrange
 	fx := newRunTracker(t)
 	r, f, s := fx.runs, fx.finder, fx.state
-	require.NoError(t, r.RunStarted(1, "ci", ""))
+	require.NoError(t, r.RunStarted(RunCandidate[int64]{ID: 1, Name: "ci"}))
 	next := step.GitRef{Branch: "develop", SHA: "a1b2c3d", Event: step.EventPush}
 	recordGitRef(s, next)
 	f.On("Find", mock.Anything, next).Return([]RunCandidate[int64]{{ID: 2}}, nil)
@@ -305,7 +305,7 @@ func TestRunTrackerWithoutAFinderKeepsTheStartedRun(t *testing.T) {
 	// Arrange
 	fx := newRunTrackerWithoutFinder(t)
 	r, rec, s := fx.runs, fx.recorder, fx.state
-	require.NoError(t, r.RunStarted("build-x7k2p", "build", ""))
+	require.NoError(t, r.RunStarted(RunCandidate[string]{ID: "build-x7k2p", Name: "build"}))
 	recordGitRef(s, pushedRef)
 
 	// Act

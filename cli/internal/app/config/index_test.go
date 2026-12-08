@@ -170,6 +170,36 @@ func TestReadValues(t *testing.T) {
 	}
 }
 
+func TestReadPreset(t *testing.T) {
+	tests := []struct {
+		name    string
+		data    string
+		want    map[string]string
+		wantErr string
+	}{
+		{
+			name: "every kind of value as text",
+			data: "apiVersion: sauron.raitonbl.github.io/v1\nkind: Preset\nspec:\n  env: dev\n  pods: 2\n  dry_run: true\n",
+			want: map[string]string{"env": "dev", "pods": "2", "dry_run": "true"},
+		},
+		{name: "a values file", data: "apiVersion: sauron.raitonbl.github.io/v1\nkind: Values\n", wantErr: `kind "Values" is not Preset`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got, err := ReadPreset("dev.preset.yaml", []byte(tt.data))
+
+			// Assert
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func compileSchema(t *testing.T, path string) *jsonschema.Schema {
 	t.Helper()
 	abs, err := filepath.Abs(path)
@@ -264,6 +294,42 @@ func TestValuesSchema(t *testing.T) {
 			// Act
 			schemaErr := schema.Validate(instance)
 			_, readErr := ReadValues("values.json", []byte(tt.document))
+
+			// Assert
+			if tt.wantSchema == "" {
+				require.NoError(t, schemaErr)
+				require.NoError(t, readErr)
+				return
+			}
+			assert.ErrorContains(t, schemaErr, tt.wantSchema)
+			assert.Error(t, readErr)
+		})
+	}
+}
+
+func TestPresetSchema(t *testing.T) {
+	header := `"apiVersion": "sauron.raitonbl.github.io/v1", "kind": "Preset"`
+	tests := []struct {
+		name       string
+		document   string
+		wantSchema string
+	}{
+		{name: "no spec", document: `{` + header + `}`},
+		{name: "a string, a number and a boolean", document: `{` + header + `, "spec": {"env": "dev", "pods": 2, "dry_run": false}}`},
+		{name: "another kind", document: `{"apiVersion": "sauron.raitonbl.github.io/v1", "kind": "Values"}`, wantSchema: "value must be 'Preset'"},
+		{name: "a name that is no parameter's", document: `{` + header + `, "spec": {"my-env": "dev"}}`, wantSchema: "does not match pattern"},
+		{name: "a list", document: `{` + header + `, "spec": {"env": ["dev"]}}`, wantSchema: "got array, want boolean or number or string"},
+	}
+	schema := compileSchema(t, "../../../api/project/v1/preset.schema.json")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			instance, err := jsonschema.UnmarshalJSON(strings.NewReader(tt.document))
+			require.NoError(t, err)
+
+			// Act
+			schemaErr := schema.Validate(instance)
+			_, readErr := ReadPreset("dev.preset.json", []byte(tt.document))
 
 			// Assert
 			if tt.wantSchema == "" {

@@ -102,7 +102,9 @@ any value of a sentence, a table cell or a docstring may hold a Go template, fil
   - `.Parameters` (the run's parameters);
   - `.Configuration`/`.Config`, the configuration's public view: the repository's `kind` and `url`, each engine's `kind`, `url`, `namespace`, `refParameter` and `$ref`, `execution` (without `poll` and `logs`) and `registries`. It never holds a token or plugin settings;
   - `.Repository` and `.Engine` (`Kind`, `URL`; the engine's `Name`, and `Namespace` for Argo);
-  - `.Git` (`Branch`, `Commit.SHA`/`ShortSHA`, `Event`, `At`), `.MergeRequest` (`ID`, `URL`) and `.Workflow` (`ID`, `URL`), once a step has produced them;
+  - `.Date` (`Day`, `Month`, `Year`): the execution's date, in UTC, as zero-padded text (`08`, `12`, `2026`). It is taken once, when the execution is created: when the web app or an AI tool creates it, or when `sauron run` starts, before it reads the presets. Its presets are filled with it, and every scenario and step of the execution sees it, even when the execution waits in the queue past midnight;
+  - `.HTTP.Servers.<name>.URL`, the URL of each `http.servers` entry; nothing else of a server, its `security` least of all, is reachable;
+  - `.Git` (`Branch`, `Commit.SHA`/`ShortSHA`, `Event`, `At`), `.MergeRequest` (`ID`, `URL`) and `.Workflow` (`ID`, `URL`, `IID`), once a step has produced them. `.Workflow.IID` is the run's number: GitLab's pipeline `iid`, counted per project, and GitHub's `run_number`, counted per workflow file, so two workflows of one repository each have a run 1. Argo Workflows numbers no run, so `.Workflow.IID` fails there, naming the field;
   - `.Values`/`.Execution.Values`, the scenario's shared values;
   - `.Files`, the absolute path of each of the scenario's files, by name, once a step or a plugin sets one.
 - No logic: only fields, each named outright (a parameter as `.Parameters.<name>`, never through parentheses), and the functions `trunc`, `lower`, `upper`, `replace`, `trimPrefix`, `trimSuffix`, `regexQuote` and `printf`. A missing value fails the step, naming it; there is no default. A literal `{{` is written `{{"{{"}}`.

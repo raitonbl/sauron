@@ -125,7 +125,7 @@ func TestNewDriverFactoryCapsJobLogs(t *testing.T) {
 		d := factory(s)
 		engine, ok := d.(externalEngineDriver).cleanableEngine.(*argo.Engine)
 		require.True(t, ok)
-		require.NoError(t, engine.RunStarted("ci-1", "ci", ""))
+		require.NoError(t, engine.RunStarted(lifecycle.RunCandidate[string]{ID: "ci-1", Name: "ci"}))
 
 		// Act
 		err = d.JobLogShouldContain(ctx, "build", "ok")
@@ -165,7 +165,7 @@ func TestNewDriverFactoryPollsOnTheConfiguredSchedule(t *testing.T) {
 		d := factory(s)
 		engine, ok := d.(externalEngineDriver).cleanableEngine.(*argo.Engine)
 		require.True(t, ok)
-		require.NoError(t, engine.RunStarted("ci-1", "ci", ""))
+		require.NoError(t, engine.RunStarted(lifecycle.RunCandidate[string]{ID: "ci-1", Name: "ci"}))
 
 		// Act
 		err = d.WorkflowStatusShouldBe(ctx, service.StatusSucceeded)

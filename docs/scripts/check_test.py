@@ -6,12 +6,14 @@ import io
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
 sys.dont_write_bytecode = True  # keeps __pycache__ out of the tree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
+import skill  # noqa: E402
 
 LEAD = 'description = "A lead sentence long enough to satisfy the schema."'
 SITE = "https://example.github.io/sauron"
@@ -194,8 +196,19 @@ GLOSSARY_TERMS = (
     'page = "@/specification/requirements/functional.md#req-f-001"\n'
     '[[terms]]\nid = "step"\nterm = "Step"\nshort = "One sentence of a scenario."\n'
 )
+SKILL_DIR = f"skill/{skill.NAME}"
+SKILL_MD = f"{SKILL_DIR}/SKILL.md"
+SKILL_GUIDE = f"{SKILL_DIR}/references/guide.md"
+SKILL_FRONT = (
+    f"---\nname: {skill.NAME}\ndescription: Does one thing. Use when asked for it. Do not use for anything else.\n"
+    "metadata:\n  mcp-server: sauron\n---\n"
+)
 VALID = {
     "config.toml": CONFIG,
+    SKILL_MD: SKILL_FRONT + "# Skill\n\nCall `get_info`, then follow [the guide](references/guide.md).\n",
+    SKILL_GUIDE: f"# Guide\n\nCopy `assets/example-project/index.yaml`, list with `list_projects`; see [Overview]({SITE}/concepts/overview/).\n",
+    f"../{check.MCP_TOOLS}": '[{"name": "get_info"}, {"name": "list_projects"}]\n',
+    f"../{skill.EXAMPLE}/index.yaml": "kind: Project\n",
     GLOSSARY: GLOSSARY_TERMS,
     "sass/site.scss": SITE_STYLES,
     "../webapp/src/styles/tokens.css": APP_TOKENS,
@@ -1464,6 +1477,69 @@ class TestRules(unittest.TestCase):
             self.tree.replace(VIEW, "See [the commands]", "```text\n## Legend\n```\n\nSee [the commands]")
             self.assertEqual(self.run_rules(["R17"]), [])
 
+    def test_r22(self):
+        cases = [
+            ("name differs from the folder", SKILL_MD, f"name: {skill.NAME}", "is not the folder's name", "name: other"),
+            ("description too long", SKILL_MD, "Does one thing.", "characters: under 1024", "x" * 1024),
+            ("angle brackets in the frontmatter", SKILL_MD, "Does one thing.", "holds no < or >", "Does <one> thing."),
+            ("no metadata", SKILL_MD, "metadata:\n  mcp-server: sauron\n", "no metadata:", ""),
+            ("no frontmatter", SKILL_MD, "---\nname", "opens with a frontmatter", "name"),
+            ("a link to no file", SKILL_MD, "references/guide.md", "references/nowhere.md names no file", "references/nowhere.md"),
+            ("an example file that does not exist", SKILL_GUIDE, "example-project/index.yaml", "names no file", "example-project/values.yaml"),
+            ("an MCP tool the binary lacks", SKILL_GUIDE, "`list_projects`", "`list_widgets` is no MCP tool", "`list_widgets`"),
+            ("a typed feature file", SKILL_GUIDE, "# Guide", "types no feature file", "# Guide\n\n```gherkin\nFeature: x\n```"),
+            ("a body too long", SKILL_MD, "# Skill", "words: under 5000", "# Skill\n" + "word " * 5000),
+        ]
+        self.assertCases("R22", cases)
+        with self.subTest("a README.md"):
+            self.setUp()
+            self.tree.write(f"{SKILL_DIR}/README.md", "# x\n")
+            self.assertFires("R22", f"{SKILL_DIR}/README.md", "holds no README.md")
+        with self.subTest("a reserved word in the folder's name"):
+            self.setUp()
+            self.tree.write("skill/claude-x/SKILL.md", SKILL_FRONT.replace(skill.NAME, "claude-x"))
+            self.assertFires("R22", "skill/claude-x", "neither claude nor anthropic")
+        with self.subTest("a link to a missing page of the site"):
+            self.setUp()
+            self.tree.replace(SKILL_GUIDE, "/concepts/overview/", "/nowhere/")
+            self.assertFires("R18", f"docs/{SKILL_GUIDE}", "names no page of content/")
+        with self.subTest("the built zip passes"):
+            self.setUp()
+            skill.build(self.docs)
+            self.assertEqual(self.run_rules(["R22"]), [])
+        with self.subTest("a zip of another version"):
+            self.setUp()
+            skill.build(self.docs)
+            self.tree.replace("../cli/package.json", '"1.0.0"', '"1.1.0"')
+            self.assertFires("R22", f"static/skills/{skill.NAME}.zip", "metadata.version is 1.0.0, not cli/package.json's 1.1.0")
+        with self.subTest("a zip with a README.md"):
+            self.setUp()
+            out = skill.build(self.docs)
+            with zipfile.ZipFile(out, "a") as z:
+                z.writestr(f"{skill.NAME}/README.md", "x")
+            self.assertFires("R22", f"static/skills/{skill.NAME}.zip", "holds no README.md")
+        with self.subTest("a tree with no skill passes"):
+            self.setUp()
+            self.tree.remove(SKILL_MD)
+            self.tree.remove(SKILL_GUIDE)
+            (self.docs / SKILL_DIR / "references").rmdir()
+            (self.docs / SKILL_DIR).rmdir()
+            (self.docs / "skill").rmdir()
+            self.assertEqual(self.run_rules(["R22"]), [])
+
+    def test_the_skill_zip_is_reproducible_and_stamped(self):
+        first = skill.build(self.docs).read_bytes()
+        self.assertEqual(skill.build(self.docs).read_bytes(), first)
+        with zipfile.ZipFile(self.docs / skill.OUTPUT) as z:
+            self.assertEqual(z.namelist(), sorted(z.namelist()))
+            self.assertIn(f"{skill.NAME}/{skill.EXAMPLE_IN_SKILL}/index.yaml", z.namelist())
+            self.assertIn('metadata:\n  version: "1.0.0"\n  mcp-server: sauron\n', z.read(f"{skill.NAME}/SKILL.md").decode())
+            self.assertTrue(all(i.date_time == skill.EPOCH for i in z.infolist()))
+        self.tree.write(f"{SKILL_DIR}/SKILL 2.md", "an iCloud copy")
+        self.assertEqual(skill.build(self.docs).read_bytes(), first)
+        with self.assertRaises(ValueError):
+            skill.stamp("---\nname: x\n---\nbody\n", "1.0.0")
+
     def test_r18(self):
         guide = "content/reference/commands.md"
         # a link into the site, in the root README; the file R18 reads is its own
@@ -1529,7 +1605,7 @@ class TestRules(unittest.TestCase):
                 self.setUp()
                 self.tree.write(f"../{name}", f"# T\n\n[x]({SITE}/nowhere/)\n")
                 self.assertFires("R18", name, "names no page of content/")
-        self.assertEqual(len(check.SITE_LINKERS), 14)  # thirteen files and the pattern docs/adr/*.md
+        self.assertEqual(len(check.SITE_LINKERS), 16)  # thirteen files and the patterns docs/adr/*.md and the skill's two
         with self.subTest("a file that is not one of the thirteen is not read"):
             self.setUp()
             self.tree.write("../NOTES.md", f"[x]({SITE}/nowhere/)\n")
@@ -1634,14 +1710,14 @@ class TestCommand(unittest.TestCase):
 
     def test_only_rejects_an_unknown_rule(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
-            self.main("--only", "R22")
+            self.main("--only", "R23")
         self.assertEqual(raised.exception.code, 2)
 
     def test_only_accepts_the_last_rules(self):
-        self.assertEqual(self.main("--only", "R12,R13,R14,R15,R16,R17,R18,R19,R20,R21"), (0, ""))
+        self.assertEqual(self.main("--only", "R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22"), (0, ""))
 
-    def test_there_are_twenty_one_rules(self):
-        self.assertEqual(list(check.RULES), [f"R{i}" for i in range(1, 22)])
+    def test_there_are_twenty_two_rules(self):
+        self.assertEqual(list(check.RULES), [f"R{i}" for i in range(1, 23)])
 
     def test_only_r4_needs_complete(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:

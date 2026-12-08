@@ -18,6 +18,7 @@ import {
   selectEverything,
   selectedCount,
   selectionEntries,
+  selectionOfEntries,
   selectionText,
   toggleFile,
   toggleScenario,
@@ -44,6 +45,7 @@ const release = feature("release.feature", ["Bump", "Tag", "Notes"]);
 const tag = feature("tag.feature", ["Tag starts"]);
 const index = feature("index.yaml", []);
 const values = feature("values.yaml", []);
+const staging = feature("staging.preset.yaml", []);
 
 const validation = (...features: ValidationFeature[]): Validation => ({
   state: features.some((f) => f.problem !== undefined) ? "INVALID" : "OK",
@@ -52,6 +54,7 @@ const validation = (...features: ValidationFeature[]): Validation => ({
 
 const ok = validation(tag, values, release, index);
 const invalid = validation(approvals, release, tag);
+const withPresets = validation(tag, staging, values, release, index);
 
 describe("TestFiles", () => {
   test.each<[string, () => unknown, unknown]>([
@@ -66,6 +69,11 @@ describe("TestFiles", () => {
       ["index.yaml", "values.yaml", "tag.feature", "release.feature"],
     ],
     [
+      "the presets after the values, before the features",
+      () => filterFiles(withPresets, "").map((f) => f.path),
+      ["index.yaml", "values.yaml", "staging.preset.yaml", "tag.feature", "release.feature"],
+    ],
+    [
       "filter by path, any case",
       () => filterFiles(ok, " REL ").map((f) => f.path),
       ["release.feature"],
@@ -77,6 +85,7 @@ describe("TestFiles", () => {
     ["text: scenarios", () => fileText(release), "3 scenarios"],
     ["text: the index", () => fileText(index), "Project"],
     ["text: the values", () => fileText(values), "Shared values"],
+    ["text: a preset", () => fileText(staging), "Preset"],
     [
       "problem lines carry the type, the line left out when absent",
       () =>
@@ -101,6 +110,11 @@ describe("TestFiles", () => {
       "summary: all valid",
       () => filesSummary(ok),
       "2 feature files, 4 scenarios. The index, the values and every feature file are valid.",
+    ],
+    [
+      "summary: all valid, with presets",
+      () => filesSummary(withPresets),
+      "2 feature files, 4 scenarios. The index, the values, the presets and every feature file are valid.",
     ],
     [
       "summary: a file with problems",
@@ -208,6 +222,66 @@ describe("TestSelection", () => {
 
     // Assert
     expect(got).toBe(want);
+  });
+});
+
+describe("TestSelectionOfEntries", () => {
+  const none = selectEverything(invalid, false);
+
+  test.each<[string, string[], Selection, string[]]>([
+    ["no entry is everything", [], selectEverything(invalid), []],
+    ["a file entry is the file whole", ["tag.feature"], { ...none, "tag.feature": true }, []],
+    [
+      "scenario entries are those scenarios",
+      ["release.feature:Notes", "release.feature:Bump"],
+      { ...none, "release.feature": ["Notes", "Bump"] },
+      [],
+    ],
+    [
+      "every scenario of a file is the file whole",
+      ["release.feature:Bump", "release.feature:Tag", "release.feature:Notes"],
+      { ...none, "release.feature": true },
+      [],
+    ],
+    [
+      "a whole file wins over its scenarios",
+      ["release.feature:Bump", "release.feature"],
+      { ...none, "release.feature": true },
+      [],
+    ],
+    [
+      "a file or a scenario that went is dropped",
+      ["gone.feature", "release.feature:Gone", "tag.feature"],
+      { ...none, "tag.feature": true },
+      ["gone.feature", "release.feature:Gone"],
+    ],
+  ])("%s", (_, entries, selection, dropped) => {
+    // Arrange (in the row)
+
+    // Act
+    const got = selectionOfEntries(entries, invalid);
+
+    // Assert
+    expect(got).toEqual({ selection, dropped });
+  });
+});
+
+describe("TestSelectionOfAFolderFile", () => {
+  test("a file one folder down is named by its path, apart from the root's file of that name", () => {
+    // Arrange
+    const sub = feature("payments/release.feature", ["Refund", "Capture"]);
+    const v = validation(release, sub);
+    const entries = ["payments/release.feature:Refund"];
+
+    // Act
+    const got = selectionOfEntries(entries, v);
+
+    // Assert
+    expect(got).toEqual({
+      selection: { "release.feature": [], "payments/release.feature": ["Refund"] },
+      dropped: [],
+    });
+    expect(selectionEntries(got.selection, v)).toEqual(entries);
   });
 });
 

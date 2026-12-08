@@ -273,7 +273,7 @@ spec:
           usage: repository URL, over the configuration
         - name: scenario
           type: stringArray
-          usage: a <file>.feature, or <file>.feature:<name> for the scenarios of that name, repeatable; every scenario runs without it
+          usage: a <file>.feature, or <folder>/<file>.feature for a file one folder down, either one followed by :<name> for its scenarios of that name, repeatable; every scenario runs without it
         - name: set
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)

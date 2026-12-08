@@ -1081,3 +1081,39 @@ func TestSchedulerSubscribe(t *testing.T) {
 		})
 	})
 }
+
+// A queued execution keeps the date it was created with, even when it starts the next day.
+func TestSchedulerScheduleKeepsTheExecutionDate(t *testing.T) {
+	created := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
+	tests := []struct {
+		name string
+		date time.Time
+		want time.Time
+	}{
+		{name: "a pinned date", date: created, want: created},
+		{name: "no date takes the creation's", want: created},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			received := make(chan service.RunPlan, 1)
+			s, _ := newTestScheduler(t, newMockBasedRunner(func(_ context.Context, plan service.RunPlan) error {
+				received <- plan
+				return nil
+			}))
+			clock := []time.Time{created, created.Add(time.Minute)}
+			var ticks atomic.Int32
+			s.now = func() time.Time { return clock[min(int(ticks.Add(1))-1, len(clock)-1)] }
+			given := spec(t, "Release check")
+			given.Date = tt.date
+
+			// Act
+			got, err := s.Schedule(t.Context(), given)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, created, got.CreationDate)
+			assert.Equal(t, tt.want, (<-received).Date)
+		})
+	}
+}

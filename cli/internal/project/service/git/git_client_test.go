@@ -431,6 +431,46 @@ func TestClientShow(t *testing.T) {
 	}
 }
 
+func TestClientChanged(t *testing.T) {
+	r := newRemote(t)
+	tests := []struct {
+		name    string
+		edit    func(t *testing.T, dir string)
+		want    []string
+		wantErr bool
+	}{
+		{name: "a clean working tree", edit: func(*testing.T, string) {}},
+		{name: "an edited, a removed, an untracked and a renamed file", edit: func(t *testing.T, dir string) {
+			writeFile(t, filepath.Join(dir, "a.feature"), "edited\n")
+			require.NoError(t, os.Remove(filepath.Join(dir, "index.yaml")))
+			writeFile(t, filepath.Join(dir, "sub", "c.preset.yaml"), "c\n")
+			gitIn(t, dir, "mv", "sub/b.feature", "sub/d.feature")
+		}, want: []string{"sub/d.feature", "a.feature", "index.yaml", "sub/c.preset.yaml"}},
+		{name: "fails outside a repository", edit: func(t *testing.T, dir string) {
+			require.NoError(t, os.RemoveAll(filepath.Join(dir, ".git")))
+		}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := r.clone(t, "main")
+			require.NoError(t, New().Reset(t.Context(), dir, r.second))
+			tt.edit(t, dir)
+
+			// Act
+			got, err := New().Changed(t.Context(), dir)
+
+			// Assert
+			if tt.wantErr {
+				assert.ErrorIs(t, err, ErrGit)
+				return
+			}
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tt.want, got)
+		})
+	}
+}
+
 func TestClientIgnoresRepositoryEnvironment(t *testing.T) {
 	// Arrange
 	r := newRemote(t)

@@ -64,6 +64,9 @@ type GitRef struct {
 type Workflow struct {
 	ID  string
 	URL string
+	// IID is the run's number within its project (GitLab's iid) or its workflow (GitHub's
+	// run_number); 0 when the engine numbers none, as Argo Workflows does not.
+	IID int64
 }
 
 // Values are the values the steps and plugins of a scenario share. Keys are flat and

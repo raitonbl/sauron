@@ -121,6 +121,13 @@ describe("TestExecutionLive", () => {
       () => {
         expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
         expect(screen.getByRole("button", { name: "Report" })).toBeDefined();
+        expect(
+          screen
+            .getByRole("link", {
+              name: /^Retry: open New execution with the scenarios, parameter values and concurrency of ./,
+            })
+            .getAttribute("href"),
+        ).toBe(`/project/features/run?from=${EXECUTION_ID}`);
         expect(screen.queryByText("LIVE")).toBeNull();
         expect(screen.getByRole("heading", { level: 1, name: "STOPPED" })).toBeDefined();
         expect(document.querySelector(".live-status .badge")?.textContent).toBe("STOPPED");

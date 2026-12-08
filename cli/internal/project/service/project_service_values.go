@@ -75,9 +75,15 @@ func (s *projectService) saveValuesFile(name string, changes []execservice.Value
 	if err != nil {
 		return fmt.Errorf("project: %s: %w", name, err)
 	}
+	return editValueFile(dir, name, file, valuesFiles[0], newValuesFile, changes)
+}
+
+// Writes file in dir with changes applied, a .json file as JSON, else as YAML; file "" creates create from empty.
+func editValueFile(dir *os.Root, name, file, create, empty string, changes []execservice.ValueChange) error {
 	var data []byte
+	var err error
 	if file == "" {
-		file, data = valuesFiles[0], []byte(newValuesFile)
+		file, data = create, []byte(empty)
 	} else if data, err = readFile(dir, file); err != nil {
 		return err
 	}

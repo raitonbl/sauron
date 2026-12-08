@@ -13,4 +13,7 @@ type Summary struct {
 	NumberOfFeatures int
 	// The marker's addedAt; zero for a local project.
 	AddedAt time.Time
+	// Whether a Git project's clone holds preset files that differ from its commit's, which a fetch discards; Get's
+	// only.
+	PresetsChanged bool
 }

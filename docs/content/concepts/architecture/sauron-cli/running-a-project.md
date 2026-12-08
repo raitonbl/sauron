@@ -62,7 +62,7 @@ details = "Go. Package `internal/execution/service`. The contracts are `Runner`,
 id = "cmp.run.discovery"
 name = "Discovery and parser"
 type = "Component"
-role = "Resolves one path into its feature files, the file itself or the .feature files directly inside a project, and parses each, recording each scenario's group and each step's keyword as written."
+role = "Resolves one path into its feature files, the file itself or the .feature files directly inside a project and one folder down, and parses each, recording each scenario's group and each step's keyword as written."
 details = "Go, Gherkin. Package `internal/execution/service/discovery`, which holds the `DiscoveryService` and the `FeatureParser`."
 
 [[extra.elements]]

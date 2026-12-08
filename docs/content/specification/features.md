@@ -15,8 +15,8 @@ elements = ["ctr.cli", "cmp.run.cmd", "cmp.run.discovery", "cmp.run.execution", 
 
 [[extra.records]]
 id = "FEAT-02"
-acceptance = ["REQ-F-008.3", "REQ-F-009.1", "REQ-F-009.2", "REQ-F-015.1", "REQ-F-014.1", "REQ-F-016.3"]
-requirements = ["REQ-F-008", "REQ-F-009", "REQ-F-014", "REQ-F-015", "REQ-F-016", "NFR-OBS-001"]
+acceptance = ["REQ-F-008.3", "REQ-F-009.1", "REQ-F-009.2", "REQ-F-022.1", "REQ-F-015.1", "REQ-F-014.1", "REQ-F-016.3"]
+requirements = ["REQ-F-008", "REQ-F-009", "REQ-F-014", "REQ-F-015", "REQ-F-016", "REQ-F-022", "NFR-OBS-001"]
 elements = ["ctr.cli", "cmp.run.main", "cmp.run.cmd", "cmp.run.discovery", "cmp.run.execution", "cmp.int.initializer", "cmp.run.telemetry", "cmp.host.logger", "ctr.report"]
 
 [[extra.records]]
@@ -105,7 +105,7 @@ The integration tests run this scenario against a local server that serves `app.
 
 **The file gets one verdict.** While the run goes, the error output carries one plain line when it starts and one for each scenario that finishes, with its outcome in capitals. At the end the output holds the totals line, with the passed and failed counts, then `Report: <report-dir>`. The feature file passes when every one of its scenarios passes, and the command exits with status 1 when it does not ([Exit status](@/reference/commands.md#exit-status)). What is printed is for people; a script reads the report's `overview.yaml`.
 
-**Each scenario leaves its evidence.** Its report is in a folder of its own, `<report-dir>/<feature>/<scenario>/` ({{ <ref id="REQ-F-014.2" /> }}). No parameter is written to the report, and the configuration's credentials and the values of sensitive plugin settings read `***` in it ({{ <ref id="NFR-SEC-001" /> }}).
+**Each scenario leaves its evidence.** Its report is in a folder of its own, `<report-dir>/<feature>/<scenario>/` ({{ <ref id="REQ-F-014.2" /> }}), under its folder for a feature file one folder down ({{ <ref id="REQ-F-014.7" /> }}). Its `scenario.yaml` names its preset and, with one, the parameter values it ran with ([Report directory](@/reference/report-directory.md#scenario-yaml), {{ <ref id="REQ-F-022.4" /> }}), and the configuration's credentials and the values of sensitive plugin settings read `***` in it ({{ <ref id="NFR-SEC-001" /> }}).
 
 {% <devlab.details summary="Exact rules: flags, keys and defaults"> %}
 The rules are on these pages:
@@ -199,6 +199,8 @@ report/
 **Scenarios in no group run in parallel,** up to the run's N slots, which `run --concurrency <n>` sets ([`sauron run`](@/reference/commands.md#sauron-run)). With a concurrency of 2 and three scenarios in no group, at most two run at once ({{ <ref id="REQ-F-009.1" /> }}). How the scenarios share the slots, and what they may not assume of each other, is in [Units of test](@/concepts/units-of-test.md#units-of-test).
 
 **A group runs one scenario at a time,** in the order written, across the feature files of the run; [Units of test](@/concepts/units-of-test.md#units-of-test) says how a scenario joins a group and how a group shares the run's slots. When two scenarios of the group `release` are in two feature files, the one written first, in the file that comes first by path, finishes before the other starts ({{ <ref id="REQ-F-009.2" /> }}).
+
+**A preset gives its scenarios their own values.** A scenario tagged `@sauron_preset_<name>` reads the parameter values of the project's preset file `<name>.preset.yaml`, after those given to the run and before the project's; [Units of test](@/concepts/units-of-test.md#presets) says how the nearest tag wins. With `staging.preset.yaml` setting `environment: staging`, a tagged scenario reads `staging` while an untagged one reads the project's value, in one run ({{ <ref id="REQ-F-022.1" /> }}).
 
 **You watch the run on the error output.** It carries one plain line, with no colour and no table: one when the run starts, one for each scenario that finishes, with its outcome, name, location, how many have finished out of how many there are and how long it took, and one when the run starts draining and when it is cancelled. After `--refresh` of silence (1 minute by default, greater than zero) a line of the same form says how the run is doing, so a long wait never leaves the log silent. At the end the output holds the totals line, `sauron: <STATE>  <passed> passed, <failed> failed  <duration>`, where the state is `COMPLETE`, `FAILED`, `ERRORED` or `STOPPED`, then `Report: <report-dir>`. The lines are in [`sauron run`](@/reference/commands.md#sauron-run).
 
@@ -444,11 +446,11 @@ Sauron prints the address and opens it in the default browser. A project is a lo
 
 ### Behaviour
 
-**Projects live in Sauron's home.** A local project is a folder with an index file in `<home>/projects/`; a Git project is cloned there when you add it, with its URI, a ref and the folder of the repository that holds it ({{ <ref id="REQ-F-017.2" /> }}). Removing a project deletes its executions and its folder, and is refused while one of its executions runs ({{ <ref id="REQ-F-017.4" /> }}). [Projects](@/concepts/projects.md) says how each is added and removed.
+**Projects live in Sauron's home.** A local project is a folder with an index file in `<home>/projects/`; a Git project is cloned there when you add it, with its URI, a ref and the folder of the repository that holds it ({{ <ref id="REQ-F-017.2" /> }}). A project's feature files sit in its folder or one folder down, each named by its path ({{ <ref id="REQ-F-017.6" /> }}). Removing a project deletes its executions and its folder, and is refused while one of its executions runs ({{ <ref id="REQ-F-017.4" /> }}). [Projects](@/concepts/projects.md) says how each is added and removed.
 
 **Shared values are set in the web app.** A project's Parameters tab sets or removes the value each parameter takes in every new execution, checked against its type. A local project's go to its values file; a Git project's are kept outside the clone's files, so a fetch keeps them ({{ <ref id="REQ-F-020.2" /> }}).
 
-**An execution runs the selected scenarios.** You start one from a project's page in three steps: its name and the scenarios to run, its parameters, and a confirmation. It runs as `sauron run` does and shows its features, scenarios, steps, logs and traces as they happen ({{ <ref id="REQ-F-018.1" /> }}). An execution of a Git project runs at the commit it was opened on, so a later fetch never changes it ({{ <ref id="REQ-F-018.5" /> }}). One that had not ended when Sauron stopped is `ERRORED` after the restart and is not resumed ({{ <ref id="REQ-F-018.6" /> }}).
+**An execution runs the selected scenarios.** You start one from a project's page in three steps: its name and the scenarios to run, its parameters, and a confirmation. It runs as `sauron run` does and shows its features, scenarios, steps, logs and traces as they happen ({{ <ref id="REQ-F-018.1" /> }}). An execution of a Git project runs at the commit it was opened on, so a later fetch never changes it ({{ <ref id="REQ-F-018.5" /> }}). One that had not ended when Sauron stopped is `ERRORED` after the restart and is not resumed ({{ <ref id="REQ-F-018.6" /> }}). A finished execution can be retried: the three steps open filled with what it was given, at the project's current commit ({{ <ref id="REQ-F-018.7" /> }}).
 
 **Each project keeps a bounded history.** A finished execution is kept until more recent ones fill the number the configuration allows, or until it is older than the duration it allows ({{ <ref id="REQ-F-019.1" /> }}, {{ <ref id="REQ-F-019.2" /> }}). One that runs is never removed. Removing an execution is whole: its record, its report directory and its checkout go.
 

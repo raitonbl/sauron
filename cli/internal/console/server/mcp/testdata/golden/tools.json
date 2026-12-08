@@ -61,6 +61,9 @@
         "path": {
           "type": "string"
         },
+        "presetsChanged": {
+          "type": "boolean"
+        },
         "ref": {
           "type": "string"
         },
@@ -141,6 +144,15 @@
         },
         "path": {
           "type": "string"
+        },
+        "presetParameters": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "type": "object"
         },
         "project": {
           "type": "string"
@@ -226,6 +238,86 @@
     }
   },
   {
+    "description": "Writes a new preset file, \u003cname\u003e.preset.yaml, in the project. A Git project's file is written in Sauron's clone, never committed: a fetch discards it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "the preset's name: lowercase letters, digits and underscores",
+          "type": "string"
+        },
+        "project": {
+          "description": "the project's name",
+          "type": "string"
+        },
+        "values": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "by parameter name, the preset's value as text",
+          "type": "object"
+        }
+      },
+      "required": [
+        "project",
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "create_project_preset",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "numberOfScenarios": {
+          "type": "integer"
+        },
+        "parameters": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "resolvedValue": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value",
+              "resolvedValue"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "tag": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "file",
+        "tag",
+        "numberOfScenarios",
+        "parameters"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
@@ -252,7 +344,7 @@
     }
   },
   {
-    "description": "Fetches a Git project's ref and hard-resets Sauron's clone to it: push your changes from your own checkout first.",
+    "description": "Fetches a Git project's ref and hard-resets Sauron's clone to it, discarding preset files written in it: push your changes from your own checkout first.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -332,6 +424,15 @@
         },
         "path": {
           "type": "string"
+        },
+        "presetParameters": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "type": "object"
         },
         "project": {
           "type": "string"
@@ -479,7 +580,7 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
-    "description": "A project. A local project's path is where its .feature files are written; a Git project's path is Sauron's clone, which fetch_project and update_project hard-reset.",
+    "description": "A project. A local project's path is where its .feature files are written, directly in it or one folder down; a Git project's path is Sauron's clone, which fetch_project and update_project hard-reset.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -514,6 +615,9 @@
         },
         "path": {
           "type": "string"
+        },
+        "presetsChanged": {
+          "type": "boolean"
         },
         "ref": {
           "type": "string"
@@ -630,6 +734,15 @@
               },
               "path": {
                 "type": "string"
+              },
+              "presetParameters": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
               },
               "project": {
                 "type": "string"
@@ -1106,6 +1219,120 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
+    "description": "A project's presets: each one's file, tag, values and how many scenarios its @sauron_preset_\u003cname\u003e tag names.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "description": "the commit to read; absent is the clone's current one",
+          "type": "string"
+        },
+        "limit": {
+          "description": "the most items to return; absent or 0 returns all",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "how many items to skip",
+          "type": "integer"
+        },
+        "project": {
+          "description": "the project's name",
+          "type": "string"
+        },
+        "scenario": {
+          "description": "only these scenarios are counted, each as \u003cfile\u003e[:\u003cline\u003e]",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "type": "object"
+    },
+    "name": "list_project_presets",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "numberOfScenarios": {
+                "type": "integer"
+              },
+              "parameters": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "resolvedValue": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "value",
+                    "resolvedValue"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "tag": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "file",
+              "tag",
+              "numberOfScenarios",
+              "parameters"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "total": {
+          "description": "how many items there are before offset and limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
     "description": "The projects in Sauron's home, by name, each with its latest execution.",
     "inputSchema": {
       "additionalProperties": false,
@@ -1173,6 +1400,15 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "presetParameters": {
+                    "additionalProperties": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "type": "object"
                   },
                   "project": {
                     "type": "string"
@@ -1270,6 +1506,9 @@
               },
               "path": {
                 "type": "string"
+              },
+              "presetsChanged": {
+                "type": "boolean"
               },
               "ref": {
                 "type": "string"
@@ -1474,6 +1713,9 @@
                 "type": "string"
               },
               "pendingDate": {
+                "type": "string"
+              },
+              "preset": {
                 "type": "string"
               },
               "reason": {
@@ -1722,6 +1964,37 @@
     }
   },
   {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Deletes a preset's file, with no confirmation. The scenarios tagged with it are left without a preset: list_project_presets says how many use it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "description": "the preset's name",
+          "type": "string"
+        },
+        "project": {
+          "description": "the project's name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "preset"
+      ],
+      "type": "object"
+    },
+    "name": "remove_project_preset",
+    "outputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    }
+  },
+  {
     "description": "Starts running a project's scenarios against the real repository and pipelines; wait_execution waits for it.",
     "inputSchema": {
       "additionalProperties": false,
@@ -1814,6 +2087,15 @@
         },
         "path": {
           "type": "string"
+        },
+        "presetParameters": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "type": "object"
         },
         "project": {
           "type": "string"
@@ -1940,6 +2222,9 @@
         "path": {
           "type": "string"
         },
+        "presetsChanged": {
+          "type": "boolean"
+        },
         "ref": {
           "type": "string"
         },
@@ -1965,6 +2250,93 @@
         "path",
         "tags",
         "numberOfFeatures"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Renames a preset, replaces its values, or both. A rename leaves the scenarios tagged with the old name without a preset: list_project_presets says how many use it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "the preset's new name; absent keeps it",
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "preset": {
+          "description": "the preset's name",
+          "type": "string"
+        },
+        "project": {
+          "description": "the project's name",
+          "type": "string"
+        },
+        "values": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "the preset's values, every other one removed; absent keeps them",
+          "type": "object"
+        }
+      },
+      "required": [
+        "project",
+        "preset"
+      ],
+      "type": "object"
+    },
+    "name": "update_project_preset",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "numberOfScenarios": {
+          "type": "integer"
+        },
+        "parameters": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "resolvedValue": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value",
+              "resolvedValue"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "tag": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "file",
+        "tag",
+        "numberOfScenarios",
+        "parameters"
       ],
       "type": "object"
     }
@@ -2151,6 +2523,15 @@
         },
         "path": {
           "type": "string"
+        },
+        "presetParameters": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "type": "object"
         },
         "project": {
           "type": "string"

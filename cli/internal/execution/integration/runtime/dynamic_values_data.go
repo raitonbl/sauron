@@ -56,6 +56,11 @@ var dynamicValueFieldDescriptions = map[string]string{
 	".MergeRequest.URL":                                       "The address of that merge request.",
 	".Workflow.ID":                                            "The workflow run the last action started or caused.",
 	".Workflow.URL":                                           "The address of that workflow run.",
+	".Workflow.IID":                                           "The number of that workflow run within its project (GitLab) or its workflow (GitHub); absent on Argo Workflows.",
+	".Date.Day":                                               "The day the execution was created, in UTC, as two digits.",
+	".Date.Month":                                             "The month the execution was created, in UTC, as two digits.",
+	".Date.Year":                                              "The year the execution was created, in UTC, as four digits.",
+	".HTTP.Servers.<name>.URL":                                "The URL of an http.servers entry; its security is never reachable.",
 	".Execution.Values.<key>":                                 "A value the scenario's steps and plugins share, written out in the notation.",
 	".Files.<name>":                                           "The absolute path of a file the scenario's steps and plugins share, once one sets it.",
 }
@@ -69,6 +74,7 @@ func DynamicValueFields() []DynamicValueField {
 		Parameters:    map[string]string{"<name>": ""},
 		Configuration: config.Configuration{Engines: map[string]config.Engine{"<name>": {}}}.PublicWithEmpty(),
 		Engine:        Engine{Namespace: "-"},
+		HTTPServers:   map[string]string{"<name>": ""},
 	}
 	d, err := templateData(completeSource{}, rc)
 	if err != nil {
@@ -99,7 +105,9 @@ func (completeSource) GitRef() (step.GitRef, bool) {
 	}, true
 }
 
-func (completeSource) Workflow() (step.Workflow, bool) { return step.Workflow{ID: "-", URL: "-"}, true }
+func (completeSource) Workflow() (step.Workflow, bool) {
+	return step.Workflow{ID: "-", URL: "-", IID: 1}, true
+}
 
 func (completeSource) Files() map[string]string { return map[string]string{"<name>": "-"} }
 
@@ -122,6 +130,11 @@ func templateData(s DynamicValueSource, rc RunContext) (map[string]any, error) {
 	if configuration == nil {
 		configuration = map[string]any{}
 	}
+	servers := make(map[string]any, len(rc.HTTPServers))
+	for name, url := range rc.HTTPServers {
+		servers[name] = map[string]any{"URL": url}
+	}
+	date := rc.Date.UTC()
 	out := map[string]any{
 		"Parameters":    parameters,
 		"Configuration": configuration,
@@ -130,6 +143,8 @@ func templateData(s DynamicValueSource, rc RunContext) (map[string]any, error) {
 		"Engine":        engine,
 		"Execution":     map[string]any{"Values": values},
 		"Values":        values,
+		"Date":          map[string]any{"Day": date.Format("02"), "Month": date.Format("01"), "Year": date.Format("2006")},
+		"HTTP":          map[string]any{"Servers": servers},
 	}
 	if ref, ok := s.GitRef(); ok {
 		out["Git"] = gitData(ref)
@@ -138,7 +153,11 @@ func templateData(s DynamicValueSource, rc RunContext) (map[string]any, error) {
 		}
 	}
 	if w, ok := s.Workflow(); ok {
-		out["Workflow"] = map[string]any{"ID": w.ID, "URL": w.URL}
+		workflow := map[string]any{"ID": w.ID, "URL": w.URL}
+		if w.IID != 0 {
+			workflow["IID"] = w.IID
+		}
+		out["Workflow"] = workflow
 	}
 	if files := s.Files(); len(files) > 0 {
 		paths := make(map[string]any, len(files))

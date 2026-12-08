@@ -51,6 +51,7 @@ func NewWriter(path string, plugins []model.Plugin, build config.BuildInfo, cfg 
 		scenariosDue: map[*model.ScenarioState]bool{},
 		settings: reportSettings{
 			Parameters:         cfg.Parameters,
+			PresetParameters:   cfg.PresetParameters,
 			MaximumConcurrency: cfg.Concurrency,
 			Sauron:             reportBuild{Version: build.Version, Hash: build.Hash},
 			Plugins:            reported,

@@ -120,6 +120,41 @@ describe("TestFixtureResponse", () => {
       body: async (r) => expect(await r.json()).toEqual(await read("project-parameter-list.json")),
     },
     {
+      name: "project presets: the fixture, counted",
+      request: () => new Request(`${API}/project/ci/preset`),
+      status: 200,
+      headers: { "X-Total-Count": "2", "X-Result-Count": "2" },
+      body: async (r) => expect(await r.json()).toEqual(await read("project-preset-list.json")),
+    },
+    {
+      name: "create a preset: 201, the fixture and its Location",
+      request: () =>
+        new Request(`${API}/project/ci/preset`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "staging" }),
+        }),
+      status: 201,
+      headers: { Location: "/api/v1/project/features/preset/staging" },
+      body: async (r) => expect(await r.json()).toEqual(await read("project-preset.json")),
+    },
+    {
+      name: "change a preset: the fixture",
+      request: () =>
+        new Request(`${API}/project/ci/preset/staging`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "stage" }),
+        }),
+      status: 200,
+      body: async (r) => expect(await r.json()).toEqual(await read("project-preset.json")),
+    },
+    {
+      name: "remove a preset: 204",
+      request: () => new Request(`${API}/project/ci/preset/staging`, { method: "DELETE" }),
+      status: 204,
+    },
+    {
       name: "project types: the fixture, counted",
       request: () => new Request(`${API}/project/ci/type`),
       status: 200,
@@ -137,6 +172,11 @@ describe("TestFixtureResponse", () => {
     {
       name: "project file: the index and the values are read too",
       request: () => new Request(`${API}/project/ci/file?path=values.yaml`),
+      status: 200,
+    },
+    {
+      name: "project file: a preset file is read too",
+      request: () => new Request(`${API}/project/ci/file?path=staging.preset.yaml`),
       status: 200,
     },
     {

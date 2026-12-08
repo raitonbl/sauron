@@ -75,6 +75,7 @@ func TestValidateUseCaseExecute(t *testing.T) {
 	errGroup := fmt.Errorf("%w: scenario is in two groups: a.feature:6: @sauron_group_a and @sauron_group_b", service.ErrGroupTag)
 	approvals := model.FeatureSource{Path: "/work/smoke/approvals.feature", Project: "smoke"}
 	deploy := model.FeatureSource{Path: "/work/smoke/deploy.feature", Project: "smoke"}
+	teamDeploy := model.FeatureSource{Path: "/work/smoke/team/deploy.feature", Project: "smoke", Dir: "team"}
 	secret := model.FeatureSource{Path: "/work/glpat-x/login.feature", Project: "glpat-x"}
 	fourScenarios := func(moon testStep) model.FeatureFile {
 		return parsedFeature(approvals, "Manual approvals",
@@ -108,6 +109,18 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			want: &ValidateResult{State: validationOK, Feature: []ValidateFeature{
 				{Path: "smoke/approvals.feature", Name: "Manual approvals", NumberOfScenarios: 4},
 				{Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1},
+			}},
+		},
+		{
+			name:    "a feature file one folder down is named by its path",
+			sources: []model.FeatureSource{deploy, teamDeploy},
+			features: map[string]model.FeatureFile{
+				deploy.Path:     parsedFeature(deploy, "Deploy", testScenario{line: 2, steps: []testStep{{text: "a pipeline", line: 3}}}),
+				teamDeploy.Path: parsedFeature(teamDeploy, "Team deploy", testScenario{line: 2, steps: []testStep{{text: "a pipeline", line: 3}}}),
+			},
+			want: &ValidateResult{State: validationOK, Feature: []ValidateFeature{
+				{Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1},
+				{Path: "smoke/team/deploy.feature", Name: "Team deploy", NumberOfScenarios: 1},
 			}},
 		},
 		{
@@ -272,7 +285,7 @@ func folderSource(t *testing.T, project model.Project) *service.ProjectSource {
 }
 
 func newTestValidateUseCase(parser service.FeatureParser, discovery service.DiscoveryService, catalog integration.SentenceCatalog, mask *config.SecretMask, resolver service.ProjectResolver) appusecase.UseCase[ValidateRequest, *ValidateResult] {
-	return newValidateUseCase(validateUseCaseParams{Parser: parser, Discovery: discovery, Catalog: catalog, Mask: mask, Resolver: resolver})
+	return newValidateUseCase(validateUseCaseParams{Parser: parser, Discovery: discovery, Catalog: catalog, Mask: mask, Resolver: resolver, Cfg: presetConfig})
 }
 
 func TestValidateResultValid(t *testing.T) {
@@ -485,6 +498,38 @@ func TestValidateUseCaseReportsTheIndexAndTheValues(t *testing.T) {
 			want:    []ValidateFeature{{Path: "smoke/values.yaml", Selected: true, Problem: []ValidateProblem{{Type: problemInvalidValues, Reason: "spec: not a map"}}}},
 		},
 		{
+			name: "a preset with no problem, an undeclared parameter included, and a preset value its parameter's schema refuses",
+			project: model.Project{Name: "smoke", Parameters: replicas, Presets: map[string]model.Preset{
+				"dev":  {File: "dev.preset.yaml", Values: map[string]string{"replicas": "2", "other": "x"}},
+				"prod": {File: "prod.preset.json", Values: map[string]string{"replicas": "9"}},
+			}},
+			want: []ValidateFeature{
+				{Path: "smoke/dev.preset.yaml", Selected: true},
+				{Path: "smoke/prod.preset.json", Selected: true, Problem: []ValidateProblem{{Type: problemInvalidPreset, Reason: `parameter "replicas": greater than 5`}}},
+			},
+		},
+		{
+			name: "preset values filled before their type's check, and one that names a run-time field",
+			project: model.Project{Name: "smoke", Parameters: map[string]config.Parameter{
+				"url":      {Type: config.Type{Type: config.TypeString, Pattern: "^https://"}},
+				"replicas": replicas["replicas"],
+			}, Presets: map[string]model.Preset{
+				"dev":  {File: "dev.preset.yaml", Values: map[string]string{"url": "{{ .HTTP.Servers.nexus.URL }}/repo"}},
+				"prod": {File: "prod.preset.yaml", Values: map[string]string{"replicas": "{{ .HTTP.Servers.nexus.URL }}"}},
+				"qa":   {File: "qa.preset.yaml", Values: map[string]string{"branch": "{{ .Git.Branch }}"}},
+			}},
+			want: []ValidateFeature{
+				{Path: "smoke/dev.preset.yaml", Selected: true},
+				{Path: "smoke/prod.preset.yaml", Selected: true, Problem: []ValidateProblem{{Type: problemInvalidPreset, Reason: `parameter "replicas": not an integer`}}},
+				{Path: "smoke/qa.preset.yaml", Selected: true, Problem: []ValidateProblem{{Type: problemInvalidPreset, Reason: presetRunTimeReason}}},
+			},
+		},
+		{
+			name:    "a preset file's problem",
+			project: model.Project{Name: "smoke", Problems: map[string]error{"values.preset.yaml": errors.New("spec: not a map")}},
+			want:    []ValidateFeature{{Path: "smoke/values.preset.yaml", Selected: true, Problem: []ValidateProblem{{Type: problemInvalidPreset, Reason: "spec: not a map"}}}},
+		},
+		{
 			name:    "both index files",
 			project: model.Project{Name: "smoke", IndexFile: "index.json", Problems: map[string]error{"index.yaml": errors.New("index.json and index.yaml both exist: keep one")}},
 			want: []ValidateFeature{
@@ -534,4 +579,52 @@ func allSelected(want *ValidateResult) *ValidateResult {
 		want.Feature[i].Selected = true
 	}
 	return want
+}
+
+func TestValidateUseCaseReportsThePresetTags(t *testing.T) {
+	const feature = "@sauron_preset_dev\nFeature: Deploy\n  Scenario: Feature's\n    Given a\n\n  @sauron_preset_qa\n  Scenario: Own\n    Given a\n\n  @sauron_preset_Prod\n  Scenario: Invalid\n    Given a\n\n  @sauron_preset_broken\n  Scenario: Broken file\n    Given a\n"
+	tests := []struct {
+		name    string
+		project model.Project
+		want    []ValidateProblem
+	}{
+		{
+			name: "every preset found",
+			project: model.Project{Name: "smoke", Presets: map[string]model.Preset{
+				"dev": {File: "dev.preset.yaml"}, "qa": {File: "qa.preset.yaml"},
+			}, Problems: map[string]error{"broken.preset.json": errors.New("spec: not a map")}},
+			want: []ValidateProblem{{Type: problemPreset, Line: 11, Reason: "@sauron_preset_Prod: a preset's name holds lowercase letters, digits and underscores only"}},
+		},
+		{
+			name:    "no preset file: each tag names no preset, with its scenario's line",
+			project: model.Project{Name: "smoke"},
+			want: []ValidateProblem{
+				{Type: problemPreset, Line: 3, Reason: "@sauron_preset_dev names no preset: the project holds no dev.preset.yaml or dev.preset.json"},
+				{Type: problemPreset, Line: 7, Reason: "@sauron_preset_qa names no preset: the project holds no qa.preset.yaml or qa.preset.json"},
+				{Type: problemPreset, Line: 11, Reason: "@sauron_preset_Prod: a preset's name holds lowercase letters, digits and underscores only"},
+				{Type: problemPreset, Line: 15, Reason: "@sauron_preset_broken names no preset: the project holds no broken.preset.yaml or broken.preset.json"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"smoke/deploy.feature": feature})
+			root, err := os.OpenRoot(filepath.Join(dir, "smoke"))
+			require.NoError(t, err)
+			src := service.NewProjectSource(tt.project, root, nil)
+			t.Cleanup(func() { _ = src.Close() })
+			discovery, parser := featureServices(t)
+
+			// Act
+			got, err := newTestValidateUseCase(parser, discovery, catalogOf(nil), new(config.SecretMask), nil).Execute(t.Context(), ValidateRequest{Source: src})
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, "smoke/deploy.feature", got.Feature[0].Path)
+			assert.Equal(t, tt.want, got.Feature[0].Problem)
+			assert.False(t, got.Valid())
+		})
+	}
 }

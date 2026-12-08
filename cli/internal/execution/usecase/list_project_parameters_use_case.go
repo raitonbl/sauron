@@ -3,7 +3,8 @@ package usecase
 import (
 	"cmp"
 	"context"
-	"path/filepath"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -107,35 +108,64 @@ func (u *listProjectParametersUseCase) Execute(ctx context.Context, req ListProj
 // declares it, with the values file's value; unmasked. A feature file or a template that cannot be read is skipped:
 // validation reports it.
 func (r projectReader) usedParameters(ctx context.Context, src *service.ProjectSource, selection model.Selection) []ProjectParameter {
-	scenarios := r.scenarioCounts(ctx, src, selection)
+	scenarios := map[string]int{}
+	for _, counts := range r.scenarioCounts(ctx, src, selection) {
+		for name, n := range counts {
+			scenarios[name] += n
+		}
+	}
+	return r.parametersOf(scenarios, src.Project)
+}
+
+// As usedParameters, by the preset of the scenarios that use them, "" for the scenarios with none.
+func (r projectReader) usedParametersByPreset(ctx context.Context, src *service.ProjectSource, selection model.Selection) map[string][]ProjectParameter {
+	out := map[string][]ProjectParameter{}
+	for preset, counts := range r.scenarioCounts(ctx, src, selection) {
+		out[preset] = r.parametersOf(counts, src.Project)
+	}
+	return out
+}
+
+func (r projectReader) parametersOf(scenarios map[string]int, project model.Project) []ProjectParameter {
 	all := make([]ProjectParameter, 0, len(scenarios))
 	for name, n := range scenarios {
-		all = append(all, r.parameterOf(name, n, src.Project))
+		all = append(all, r.parameterOf(name, n, project))
 	}
 	slices.SortFunc(all, func(a, b ProjectParameter) int { return cmp.Compare(a.Name, b.Name) })
 	return all
 }
 
-// By parameter name, how many selected scenarios use it.
-func (r projectReader) scenarioCounts(ctx context.Context, src *service.ProjectSource, selection model.Selection) map[string]int {
+// By the preset of the selected scenarios ("" for none), then by parameter name, how many of them use it. Every
+// preset of a selected scenario has an entry, even when its scenarios use no parameter.
+func (r projectReader) scenarioCounts(ctx context.Context, src *service.ProjectSource, selection model.Selection) map[string]map[string]int {
+	scenarios := map[string]map[string]int{}
+	r.eachSelected(ctx, src, selection, func(p *messages.Pickle) {
+		preset := service.PresetOf(p)
+		if scenarios[preset] == nil {
+			scenarios[preset] = map[string]int{}
+		}
+		for name := range r.namesOf(p) {
+			scenarios[preset][name]++
+		}
+	})
+	return scenarios
+}
+
+// Yields each selected scenario, after its outline is expanded; a feature file that cannot be read yields none.
+func (r projectReader) eachSelected(ctx context.Context, src *service.ProjectSource, selection model.Selection, yield func(p *messages.Pickle)) {
 	sources, _ := r.discovery.Discover(ctx, src)
-	scenarios := map[string]int{}
 	for _, fs := range sources {
-		file := filepath.Base(fs.Path)
+		file := fs.Name()
 		if !selection.SelectsFile(file) {
 			continue
 		}
 		feature, _ := r.parser.Parse(ctx, fs)
 		for _, p := range feature.Pickles {
-			if !selection.Selects(file, p.Name) {
-				continue
-			}
-			for name := range r.namesOf(p) {
-				scenarios[name]++
+			if selection.Selects(file, p.Name) {
+				yield(p)
 			}
 		}
 	}
-	return scenarios
 }
 
 func (r projectReader) parameterOf(name string, scenarios int, project model.Project) ProjectParameter {
@@ -257,4 +287,32 @@ func parameterValues(used []ProjectParameter, given map[string]string) (map[stri
 		details = append(details, appusecase.InvalidField("parameters."+p.Name, reason))
 	}
 	return values, details
+}
+
+// What the scenarios of an execution read: Parameters for those with no preset, PresetParameters by preset name.
+type scenarioParameters struct {
+	Parameters       map[string]string
+	PresetParameters map[string]map[string]string
+}
+
+// As parameterValues, for the scenarios of each preset of used ("" for those with none), given valuesOf(preset). A
+// refused value of a preset's scenarios names the preset, after those of the scenarios with none.
+func presetParameterValues(used map[string][]ProjectParameter, valuesOf func(preset string) map[string]string) (scenarioParameters, []appusecase.FieldError) {
+	values, details := parameterValues(used[""], valuesOf(""))
+	out := scenarioParameters{Parameters: values}
+	for _, preset := range slices.Sorted(maps.Keys(used)) {
+		if preset == "" {
+			continue
+		}
+		values, refused := parameterValues(used[preset], valuesOf(preset))
+		for _, d := range refused {
+			d.Reason = fmt.Sprintf("preset %q: %s", preset, d.Reason)
+			details = append(details, d)
+		}
+		if out.PresetParameters == nil {
+			out.PresetParameters = map[string]map[string]string{}
+		}
+		out.PresetParameters[preset] = values
+	}
+	return out, details
 }

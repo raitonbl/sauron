@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 
 	messages "github.com/cucumber/messages/go/v34"
@@ -12,16 +13,24 @@ type FeatureSource struct {
 	Path string
 	// Empty for a feature file given directly.
 	Project string
-	// When set, the file is read through it by its name: a project's feature files sit directly in its root.
+	// The project's sub-folder that holds the file, "" at its root. Left out of a kept execution's record when
+	// empty, so a record of a root-only project reads as it always did.
+	Dir string `json:",omitempty"`
+	// When set, the file is read through it by its Name.
 	Root *os.Root
 }
 
-// "[<project>/]<file name>".
+// The file's path in its project, '/' separated: "a.feature" at its root, "sub/a.feature" in a sub-folder.
+func (s FeatureSource) Name() string {
+	return path.Join(s.Dir, filepath.Base(s.Path))
+}
+
+// "[<project>/]<name>".
 func (s FeatureSource) DisplayPath() string {
 	if s.Project == "" {
-		return filepath.Base(s.Path)
+		return s.Name()
 	}
-	return s.Project + "/" + filepath.Base(s.Path)
+	return s.Project + "/" + s.Name()
 }
 
 type FeatureFile struct {

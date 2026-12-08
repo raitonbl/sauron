@@ -17,7 +17,7 @@ import (
 
 func TestReadProjectFileUseCase(t *testing.T) {
 	boom := errors.New("boom")
-	notReadable := []appusecase.FieldError{{Field: "path", Code: appusecase.CodeInvalidRequest, Reason: "not the path of a .feature file, the index or the values file directly inside the project"}}
+	notReadable := []appusecase.FieldError{{Field: "path", Code: appusecase.CodeInvalidRequest, Reason: "not the path of a .feature file directly inside the project or one folder down, nor of the index, the values file or a preset file directly inside it"}}
 	tests := []struct {
 		name       string
 		path       string
@@ -36,9 +36,14 @@ func TestReadProjectFileUseCase(t *testing.T) {
 		{name: "index.json", path: "index.json", data: []byte("{}"), want: &ReadProjectFileResult{MaskedText: "{}"}, wantRead: true},
 		{name: "values.yaml", path: "values.yaml", data: []byte("a: b"), want: &ReadProjectFileResult{MaskedText: "a: b"}, wantRead: true},
 		{name: "values.json", path: "values.json", data: []byte("{}"), want: &ReadProjectFileResult{MaskedText: "{}"}, wantRead: true},
+		{name: "a preset file, masked", path: "dev.preset.yaml", data: []byte("token: s3cr3t"), want: &ReadProjectFileResult{MaskedText: "token: ***"}, wantRead: true},
+		{name: "a preset file in a folder", path: "sub/x.preset.yaml", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
 		{name: "the old parameters file", path: "parameters.yaml", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
 		{name: "another file", path: "notes.txt", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
-		{name: "a file in a folder, which a run does not read", path: "nested/smoke.feature", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
+		{name: "a feature file one folder down, which a run reads", path: "nested/smoke.feature", data: []byte("Feature: N\n"), want: &ReadProjectFileResult{MaskedText: "Feature: N\n"}, wantRead: true},
+		{name: "a feature file two folders down, which a run does not read", path: "a/b/smoke.feature", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
+		{name: "an index in a folder", path: "nested/index.yaml", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
+		{name: "a feature file in a hidden folder", path: ".git/smoke.feature", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
 		{name: "a path out of the project", path: "../other/x.feature", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
 		{name: "an absolute path", path: "/etc/x.feature", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},
 		{name: "no path", path: "", wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest, wantDetail: notReadable},

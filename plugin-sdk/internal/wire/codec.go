@@ -180,12 +180,12 @@ func encodeWorkflow(w *step.Workflow) *extensionpb.Workflow {
 	if w == nil {
 		return nil
 	}
-	return &extensionpb.Workflow{Id: w.ID, Url: w.URL}
+	return &extensionpb.Workflow{Id: w.ID, Url: w.URL, Iid: w.IID}
 }
 
 func decodeWorkflow(w *extensionpb.Workflow) *step.Workflow {
 	if w == nil {
 		return nil
 	}
-	return &step.Workflow{ID: w.GetId(), URL: w.GetUrl()}
+	return &step.Workflow{ID: w.GetId(), URL: w.GetUrl(), IID: w.GetIid()}
 }

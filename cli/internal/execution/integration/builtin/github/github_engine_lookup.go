@@ -60,7 +60,7 @@ func (f runFinder) Find(ctx context.Context, t runQuery) ([]lifecycle.RunCandida
 		if t.workflow != 0 && r.GetWorkflowID() != t.workflow || r.GetCreatedAt().Before(t.after) {
 			continue
 		}
-		found = append(found, lifecycle.RunCandidate[int64]{ID: r.GetID(), Name: r.GetName(), URL: r.GetHTMLURL()})
+		found = append(found, lifecycle.RunCandidate[int64]{ID: r.GetID(), Name: r.GetName(), URL: r.GetHTMLURL(), IID: int64(r.GetRunNumber())})
 	}
 	return found, nil
 }

@@ -45,6 +45,8 @@ func projectRouteCases(t *testing.T) []routeCase {
 		},
 		{Name: "zone", Schema: executionusecase.ParameterSchema{Type: "string", Enum: []any{"eu", "us"}}},
 	}
+	gotProject := gitProject
+	gotProject.PresetsChanged = true
 	localProject := projectusecase.Project{Name: "features", Kind: "local", Path: "/home/dev/.sauron/projects/features", Tags: []string{}, NumberOfFeatures: 3}
 	items := projectItems(t, gitProject, localProject)
 	addBody := string(goldenFile(t, addProjectBodyFixture))
@@ -104,9 +106,9 @@ func projectRouteCases(t *testing.T) []routeCase {
 		{
 			name: "get", method: http.MethodGet, target: BasePath + "/project/ci",
 			arrange: func(m *fixtureMocks) {
-				m.GetProject.On("Execute", mock.Anything, projectusecase.GetProjectRequest{Name: "ci"}).Return(&gitProject, nil).Once()
+				m.GetProject.On("Execute", mock.Anything, projectusecase.GetProjectRequest{Name: "ci"}).Return(&gotProject, nil).Once()
 			},
-			wantStatus: http.StatusOK, assertBody: goldenBody("project.json"),
+			wantStatus: http.StatusOK, assertBody: goldenBody("project-get.json"),
 		},
 		{
 			name: "get a project that does not exist", method: http.MethodGet, target: BasePath + "/project/missing",

@@ -48,7 +48,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			if tt.ref != nil {
 				require.NoError(t, s.SetGitRef(*tt.ref))
 			}
-			tc.pipelines.On("CreatePipeline", testProject.ID, tt.want, mock.Anything).Return(&gl.Pipeline{ID: testPipeline}, &gl.Response{}, nil).Once()
+			tc.pipelines.On("CreatePipeline", testProject.ID, tt.want, mock.Anything).Return(&gl.Pipeline{ID: testPipeline, IID: 12}, &gl.Response{}, nil).Once()
 
 			// Act
 			_, err := api.WorkflowIsStartedOnBranch(t.Context(), tt.variables)
@@ -57,6 +57,8 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, api.RequireRun())
 			assert.Equal(t, testPipeline, pipelineOf(t, api), "the started workflow spends the earlier event")
+			w, _ := s.Workflow()
+			assert.Equal(t, int64(12), w.IID, "the pipeline's iid, with no other call")
 			expectCanceled(tc)
 			require.NoError(t, api.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup cancels the started pipeline")
 		})
@@ -141,7 +143,7 @@ func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
 	s := openState(t)
 	api, tc := newEngineOn(t, s)
 	require.NoError(t, s.SetGitRef(step.GitRef{Branch: "feature", MergeRequest: step.MergeRequest{ID: 42}}))
-	tc.mergeRequests.On("CreateMergeRequestPipeline", testProject.ID, int64(42), mock.Anything).Return(&gl.PipelineInfo{ID: testPipeline}, &gl.Response{}, nil).Once()
+	tc.mergeRequests.On("CreateMergeRequestPipeline", testProject.ID, int64(42), mock.Anything).Return(&gl.PipelineInfo{ID: testPipeline, IID: 12}, &gl.Response{}, nil).Once()
 
 	// Act
 	_, err := api.WorkflowIsStartedOnMergeRequest(t.Context())
@@ -149,6 +151,8 @@ func TestEngineWorkflowIsStartedOnMergeRequest(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, testPipeline, pipelineOf(t, api))
+	w, _ := s.Workflow()
+	assert.Equal(t, int64(12), w.IID)
 }
 
 func TestEngineWorkflowIsStartedOnMergeRequestRejectsNone(t *testing.T) {

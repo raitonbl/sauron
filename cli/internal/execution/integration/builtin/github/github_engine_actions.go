@@ -8,6 +8,7 @@ import (
 	gh "github.com/google/go-github/v93/github"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/integration/service"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/service/lifecycle"
 )
 
 // How far before a dispatch a run it caused may be stamped, when GitHub does not return the run and
@@ -38,35 +39,40 @@ func (e *CI) WorkflowIsStartedOnCommit(ctx context.Context, variables []service.
 		return ctx, err
 	}
 	run, err := e.dispatch(ctx, ref.Branch, ref.SHA, variables)
-	if err != nil || run == 0 {
+	if err != nil || run == nil {
 		return ctx, err
 	}
-	r, _, err := e.client.Actions.GetWorkflowRunByID(ctx, e.state.owner, e.state.name, run)
-	if err != nil {
-		return ctx, fmt.Errorf(providerName+": run %d: %w", run, err)
-	}
-	return ctx, e.CheckHead(run, r.GetHeadSHA(), ref.SHA)
+	return ctx, e.CheckHead(run.GetID(), run.GetHeadSHA(), ref.SHA)
 }
 
-// GitHub returns the run; an older Enterprise Server does not, and the run is then found by its
-// workflow, branch and, when known, commit, and dispatch returns 0.
-func (e *CI) dispatch(ctx context.Context, branch, sha string, variables []service.Variable) (int64, error) {
+// GitHub returns the run's ID, which is read for its number; an older Enterprise Server returns none,
+// and the run is then found by its workflow, branch and, when known, commit, and dispatch returns nil.
+func (e *CI) dispatch(ctx context.Context, branch, sha string, variables []service.Variable) (*gh.WorkflowRun, error) {
 	wf, err := e.workflowToDispatch(ctx)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	sent := time.Now()
 	body := gh.CreateWorkflowDispatchEventRequest{Ref: branch, Inputs: e.inputsOf(variables), ReturnRunDetails: new(true)}
 	details, _, err := e.client.Actions.CreateWorkflowDispatchEventByID(ctx, e.state.owner, e.state.name, wf.GetID(), body)
 	if err != nil {
-		return 0, fmt.Errorf(providerName+": dispatch %q on %q: %w", wf.GetName(), branch, err)
+		return nil, fmt.Errorf(providerName+": dispatch %q on %q: %w", wf.GetName(), branch, err)
 	}
-	if run := details.GetWorkflowRunID(); run != 0 {
-		return run, e.RunStarted(run, wf.GetName(), details.GetHTMLURL())
+	id := details.GetWorkflowRunID()
+	if id == 0 {
+		e.SearchForRun(runQuery{event: eventDispatch, sha: sha, branch: branch, workflow: wf.GetID(), after: sent.Add(-dispatchSlack)})
+		return nil, nil
 	}
-	t := runQuery{event: eventDispatch, sha: sha, branch: branch, workflow: wf.GetID(), after: sent.Add(-dispatchSlack)}
-	e.SearchForRun(t)
-	return 0, nil
+	run, _, readErr := e.client.Actions.GetWorkflowRunByID(ctx, e.state.owner, e.state.name, id)
+	// Recorded even when it could not be read, so cleanup still cancels it.
+	started := lifecycle.RunCandidate[int64]{ID: id, Name: wf.GetName(), URL: details.GetHTMLURL(), IID: int64(run.GetRunNumber())}
+	if err := e.RunStarted(started); err != nil {
+		return nil, err
+	}
+	if readErr != nil {
+		return nil, fmt.Errorf(providerName+": run %d: %w", id, readErr)
+	}
+	return run, nil
 }
 
 func (e *CI) workflowToDispatch(ctx context.Context) (*gh.Workflow, error) {

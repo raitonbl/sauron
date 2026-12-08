@@ -437,6 +437,18 @@
         "description": "The repository's address."
       },
       {
+        "path": ".Date.Day",
+        "description": "The day the execution was created, in UTC, as two digits."
+      },
+      {
+        "path": ".Date.Month",
+        "description": "The month the execution was created, in UTC, as two digits."
+      },
+      {
+        "path": ".Date.Year",
+        "description": "The year the execution was created, in UTC, as four digits."
+      },
+      {
         "path": ".Engine.Kind",
         "description": "The engine's kind; the repository's kind for its own CI."
       },
@@ -481,6 +493,10 @@
         "description": "The last Git event the scenario caused: push or merge_request."
       },
       {
+        "path": ".HTTP.Servers.<name>.URL",
+        "description": "The URL of an http.servers entry; its security is never reachable."
+      },
+      {
         "path": ".MergeRequest.ID",
         "description": "The merge request the scenario works on or opened."
       },
@@ -507,6 +523,10 @@
       {
         "path": ".Workflow.ID",
         "description": "The workflow run the last action started or caused."
+      },
+      {
+        "path": ".Workflow.IID",
+        "description": "The number of that workflow run within its project (GitLab) or its workflow (GitHub); absent on Argo Workflows."
       },
       {
         "path": ".Workflow.URL",

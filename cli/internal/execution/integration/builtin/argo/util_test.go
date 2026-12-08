@@ -68,7 +68,7 @@ func newEngineOn(t *testing.T, s *runtime.State) (*Engine, *MockBasedClient) {
 
 func newWorkflowEngine(t *testing.T) (*Engine, *MockBasedClient) {
 	e, c := newEngine(t)
-	require.NoError(t, e.RunStarted(testWorkflow, "", ""))
+	require.NoError(t, e.RunStarted(lifecycle.RunCandidate[string]{ID: testWorkflow}))
 	e.state.undo = lifecycle.UndoStack{} // as if an earlier test step had created it
 	return e, c
 }

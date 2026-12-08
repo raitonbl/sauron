@@ -16,7 +16,7 @@ func TestEncodeRequest(t *testing.T) {
 	at := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
 	const path = "/acme.registry.v1.RegistryService/ImageShouldExist"
 	ref := &step.GitRef{Branch: "main", SHA: "abc", MergeRequest: step.MergeRequest{ID: 7, URL: "https://git/mr/7"}, Event: step.EventPush, At: at}
-	workflow := &step.Workflow{ID: "42", URL: "https://ci/42"}
+	workflow := &step.Workflow{ID: "42", URL: "https://ci/42", IID: 7}
 	tests := []struct {
 		name    string
 		req     Request

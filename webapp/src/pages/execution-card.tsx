@@ -84,6 +84,16 @@ export function ExecutionCard({
             Report
           </button>
         )}
+        {actions.includes("retry") && (
+          <Link
+            to={{ page: "run", name: execution.project, from: execution.id }}
+            ariaLabel={`Retry: open New execution with the scenarios, parameter values and concurrency of ${execution.name}`}
+            className="button"
+          >
+            <Icon name="retry" />
+            Retry
+          </Link>
+        )}
         {actions.includes("stop") && (
           <button type="button" className="button button-danger" onClick={onStop}>
             <Icon name="stop" />

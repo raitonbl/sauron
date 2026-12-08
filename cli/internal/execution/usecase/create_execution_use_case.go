@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"go.uber.org/fx"
 
@@ -37,12 +38,20 @@ const createRefused = "the execution cannot be created"
 // Reports every problem at once. A request with a problem of its own is never scheduled, so it reserves no name:
 // its conflicts are only listed. The project is opened once, at the request's commit, for its validation and its
 // values; the execution then runs a checkout at the commit that validation read.
-// A parameter the selected scenarios use needs a value its schema takes: the one given, else the values file's, else
-// the index default; the others are dropped.
+// A parameter the selected scenarios use needs a value its schema takes: the one given, else the scenario's preset's,
+// else the values file's, else the index default; the others are dropped.
+// The execution's date is pinned here, at creation: its presets are filled with it, and every step's .Date reads it,
+// however long the execution waits before it starts.
 func newCreateExecutionUseCase(in createExecutionUseCaseParams) appusecase.UseCase[CreateExecutionRequest, *CreateExecutionResult] {
-	validator := &validateUseCase{parser: in.Parser, discovery: in.Discovery, catalog: in.Catalog, mask: in.Mask}
+	return newClockedCreateExecutionUseCase(in, time.Now)
+}
+
+func newClockedCreateExecutionUseCase(in createExecutionUseCaseParams, now func() time.Time) appusecase.UseCase[CreateExecutionRequest, *CreateExecutionResult] {
 	reader := projectReader{parser: in.Parser, discovery: in.Discovery}
 	return appusecase.NewUseCase(func(ctx context.Context, req CreateExecutionRequest) (*CreateExecutionResult, error) {
+		cfg := in.Cfg
+		cfg.Date = now().UTC()
+		validator := &validateUseCase{parser: in.Parser, discovery: in.Discovery, catalog: in.Catalog, mask: in.Mask, cfg: cfg}
 		req = normaliseCreateRequest(req)
 		details := createRequestDetails(req)
 		opened, err := openNamedProject(ctx, in.Resolver, req.Project, req.Commit)
@@ -68,7 +77,7 @@ func newCreateExecutionUseCase(in createExecutionUseCaseParams) appusecase.UseCa
 			}
 			return nil, invalidRequest(createRefused, append(details, conflictDetails(conflicts)...), checked.validation)
 		}
-		return scheduleExecution(ctx, in.Executions, in.Resolver, opened.source.Project, req, checked.parameters)
+		return scheduleExecution(ctx, in.Executions, in.Resolver, opened.source.Project, req, checked.parameters, cfg.Date)
 	})
 }
 
@@ -80,10 +89,11 @@ type createExecutionUseCaseParams struct {
 	Discovery  service.DiscoveryService
 	Catalog    integration.SentenceCatalog
 	Mask       *config.SecretMask
+	Cfg        config.Configuration
 }
 
 // Schedules a checkout of project at the commit its validation read.
-func scheduleExecution(ctx context.Context, executions service.ExecutionService, resolver service.ProjectResolver, project model.Project, req CreateExecutionRequest, parameters map[string]string) (*CreateExecutionResult, error) {
+func scheduleExecution(ctx context.Context, executions service.ExecutionService, resolver service.ProjectResolver, project model.Project, req CreateExecutionRequest, parameters scenarioParameters, date time.Time) (*CreateExecutionResult, error) {
 	snapshot, err := executions.Schedule(ctx, service.ExecutionSpec{
 		Name:      req.Name,
 		Path:      project.Location(),
@@ -93,7 +103,9 @@ func scheduleExecution(ctx context.Context, executions service.ExecutionService,
 		Open: func(ctx context.Context, dir string) (*service.ProjectSource, error) {
 			return resolver.Checkout(ctx, req.Project, project.Commit, dir)
 		},
-		Parameters:         parameters,
+		Parameters:         parameters.Parameters,
+		PresetParameters:   parameters.PresetParameters,
+		Date:               date,
 		MaximumConcurrency: req.MaximumConcurrency,
 		Tags:               req.Tags,
 		Description:        req.Description,
@@ -126,7 +138,7 @@ func normaliseCreateRequest(req CreateExecutionRequest) CreateExecutionRequest {
 type projectCheck struct {
 	detail     []appusecase.FieldError
 	validation *ValidateResult
-	parameters map[string]string
+	parameters scenarioParameters
 }
 
 // The request's own problems, the project aside.
@@ -165,7 +177,14 @@ func checkProject(ctx context.Context, validator *validateUseCase, reader projec
 	}
 	// The check above refused a selection that does not parse.
 	selection, _ := model.ParseSelection(req.Scenario)
-	values, refusedValues := parameterValues(reader.usedParameters(ctx, src, selection), src.ParameterValues(req.Parameters))
+	presets := src.PresetParameterValues(req.Parameters)
+	valuesOf := func(preset string) map[string]string {
+		if preset == "" {
+			return src.ParameterValues(req.Parameters)
+		}
+		return presets[preset]
+	}
+	values, refusedValues := presetParameterValues(reader.usedParametersByPreset(ctx, src, selection), valuesOf)
 	return projectCheck{detail: refusedValues, parameters: values}, nil
 }
 

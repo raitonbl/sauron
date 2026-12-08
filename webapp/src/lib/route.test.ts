@@ -9,9 +9,11 @@ describe("TestParseRoute", () => {
     ["/project/cli", { page: "project", name: "cli", tab: "executions" }],
     ["/project/cli/files", { page: "project", name: "cli", tab: "files" }],
     ["/project/cli/parameters", { page: "project", name: "cli", tab: "parameters" }],
+    ["/project/cli/presets", { page: "project", name: "cli", tab: "presets" }],
     ["/project/cli/settings", { page: "project", name: "cli", tab: "settings" }],
     ["/project/cli/run", { page: "run", name: "cli" }],
     ["/project/a%20b/run", { page: "run", name: "a b" }],
+    ["/project/cli/run?from=01A", { page: "run", name: "cli", from: "01A" }],
     ["/vocabulary", { page: "vocabulary" }],
     ["/vocabulary/types", { page: "vocabulary-types" }],
     ["/configuration", { page: "configuration" }],
@@ -47,6 +49,8 @@ describe("TestParseRoute", () => {
     ["/project", { page: "not-found" }],
     ["/project/cli/other", { page: "not-found" }],
     ["/project/cli/run/more", { page: "not-found" }],
+    ["/project/cli/run?from=", { page: "run", name: "cli" }],
+    ["/project/cli/files?from=01A", { page: "project", name: "cli", tab: "files" }],
     ["/project/cli/", { page: "project", name: "cli", tab: "executions" }],
   ])("%s parses", (path, route) => {
     // Arrange

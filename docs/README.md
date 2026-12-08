@@ -20,16 +20,18 @@ docs/
 ├── adr/                  unpublished decision records, indexed by the root DECISIONS.md; Zola never reads them
 ├── static/diagrams/      the rendered SVGs, committed
 ├── static/fonts/         the latin faces and their licences; static/logo.png, static/favicon.png: the mark and the favicon
+├── static/skills/        sauron-cli-project-management.zip, the Claude skill's zip, built (see The skill)
 ├── static/api/           the CLI's JSON Schemas and the web API's OpenAPI contract (web/v1/openapi.yaml), copied from cli/api/ so each is served at its $id, generated (see Commands)
 ├── vocabulary/           gitlab.yaml, github.yaml: credential-free configurations for `sauron export vocabulary`
 ├── data/glossary.toml    the glossary's terms, which the glossary and term components render (see Components in content)
 ├── data/vocabulary/      the four vocabulary documents the Language reference is built from, generated (see Vocabulary)
 ├── data/reference/       commands.yaml and configuration.yaml, which the Commands and Configuration references are built
 │                         from, generated (see Commands and configuration)
-└── scripts/              check.py (the checker) and check_test.py
+├── skill/                sauron-cli-project-management/: the Claude skill's source, SKILL.md and references/ (see The skill)
+└── scripts/              check.py (the checker), check_test.py, and skill.py (zips the skill)
 ```
 
-Generated and git-ignored: `public/` (the built site), `data/vocabulary/` (the vocabulary documents), `data/reference/` (the commands and configuration documents), `static/api/` (the CLI's schemas and the web API's contract) and `scripts/__pycache__/` (the bytecode Python writes for the checker's tests).
+Generated and git-ignored: `public/` (the built site), `data/vocabulary/` (the vocabulary documents), `data/reference/` (the commands and configuration documents), `static/api/` (the CLI's schemas and the web API's contract), `static/skills/` (the skill's zip) and `scripts/__pycache__/` (the bytecode Python writes for the checker's tests).
 
 ## Commands
 
@@ -43,9 +45,10 @@ make docs/diagrams     # every view in diagrams/ to static/diagrams/<view>.svg (
 make docs/vocabulary   # builds the CLI with `make cli/compile` (no web app), then the four vocabulary documents
 make docs/reference    # builds the CLI the same way, then the commands and the configuration documents
 make docs/api          # clears static/api/, then copies cli/api/ into it as it is
+make docs/skill        # zips skill/sauron-cli-project-management/ into static/skills/ (Python only)
 ```
 
-`build`, `serve` and `check` run `vocabulary` and `reference` first, because the Language reference loads the vocabulary documents, the Commands and Configuration references load the reference documents, and Zola fails without them; so the three need Go as well, to build the CLI. They run `api` too: Zola copies `static/` to the site's root, so each schema under `cli/api/` is served at its `$id`, and the Vocabulary document and Commands references link them; the web API's contract, `cli/api/web/v1/openapi.yaml`, is served at `api/web/v1/openapi.yaml`, and the Web app page links it. They refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
+`build`, `serve` and `check` run `vocabulary` and `reference` first, because the Language reference loads the vocabulary documents, the Commands and Configuration references load the reference documents, and Zola fails without them; so the three need Go as well, to build the CLI. They run `api` too: Zola copies `static/` to the site's root, so each schema under `cli/api/` is served at its `$id`, and the Vocabulary document and Commands references link them; the web API's contract, `cli/api/web/v1/openapi.yaml`, is served at `api/web/v1/openapi.yaml`, and the Web app page links it. They run `skill` too, since Install the Sauron skill links its zip, and `check` then validates the skill's example project with the binary. They refuse any Zola but the pinned one. `ZOLA` names the binary when the pinned one is not `zola` on the `PATH`: `make docs/build ZOLA=/path/to/zola-0.23.6`.
 
 ### The checker
 
@@ -74,6 +77,7 @@ make docs/api          # clears static/api/, then copies cli/api/ into it as it 
 | R19 | A custom property of the `app-dark`, `app-light` or `app-base` mixins of `sass/site.scss` whose value differs from `webapp/src/styles/tokens.css` |
 | R20 | A record the site publishes that also has a file under `adr/` |
 | R21 | A record that cites a record of its own number or a higher one |
+| R22 | A skill under `skill/` whose folder name is not kebab-case or holds `claude` or `anthropic`; with a `README.md`, no `SKILL.md`, a frontmatter `name` other than the folder's, a `description` of 1,024 characters or more or none, a `<` or `>` in the frontmatter, no `metadata`, or a body of 5,000 words or more; a link or a named `references/` or `assets/` path to no file; a backquoted tool name the MCP server's golden `tools.json` lacks; a `gherkin` block. A built zip that is not one folder, holds a `README.md`, or whose `metadata.version` is not `cli/package.json`'s |
 
 ## Pinned versions
 
@@ -141,7 +145,7 @@ The top bar shows Home and the collections in that order (Home, Getting started,
 | Collection | Its sidebar, in order |
 |---|---|
 | Concepts | Overview, Units of test, The language, Configuration, Plugins, Projects, Web app, AI agents, Threat model, then the group Architecture (System context, Containers, and the groups Sauron CLI and Sauron plugin with their pages) |
-| Tasks | Run a project, Run scenarios in order, Find a scenario's outcome, Set a plugin's settings, Connect an MCP client |
+| Tasks | Run a project, Run scenarios in order, Find a scenario's outcome, Set a plugin's settings, Connect an MCP client, Install the Sauron skill |
 | Tutorials | First run, Build a plugin |
 | Reference | Glossary, Commands, Configuration, Language, Vocabulary document, Report directory, Telemetry, Plugin SDK, Plugin contract, Permissions |
 | Specification | Features, then the groups Requirements (Functional requirements, Quality attributes, Constraints), Decisions (the system decisions, Sauron CLI) and Security (Threats, Controls, Known gaps, Reporting a vulnerability) |
@@ -186,7 +190,8 @@ content/
 │                        architecture/sauron-plugin/ _index.md (the container page), its workflow (C3):
 │                        serving-a-plugin-call.md
 ├── tasks/               _index.md (cards); run-a-project.md, run-scenarios-in-order.md,
-│                        find-a-scenarios-outcome.md, set-a-plugins-settings.md, connect-an-mcp-client.md
+│                        find-a-scenarios-outcome.md, set-a-plugins-settings.md, connect-an-mcp-client.md,
+│                        install-the-sauron-skill.md
 ├── tutorials/           _index.md (cards); first-run.md, build-a-plugin.md
 ├── reference/           _index.md (cards); glossary.md (its terms from data/glossary.toml), commands.md and
 │                        configuration.md (their generated parts from the binary, see Commands and
@@ -229,6 +234,7 @@ The page that holds each user-facing fact ([CONSTITUTION.md](CONSTITUTION.md#whi
 | The web app the root command serves | [Web app](https://raitonbl.github.io/sauron/concepts/web-app/) | `content/concepts/web-app.md` |
 | The MCP tools and how an AI agent reaches them | [AI agents](https://raitonbl.github.io/sauron/concepts/ai-agents/) | `content/concepts/ai-agents.md` |
 | How to connect an MCP client | [Connect an MCP client](https://raitonbl.github.io/sauron/tasks/connect-an-mcp-client/) | `content/tasks/connect-an-mcp-client.md` |
+| The Claude skill and how to install it | [Install the Sauron skill](https://raitonbl.github.io/sauron/tasks/install-the-sauron-skill/) | `content/tasks/install-the-sauron-skill.md`; the skill's source is `skill/` |
 | Units of test | [Units of test](https://raitonbl.github.io/sauron/concepts/units-of-test/) | `content/concepts/units-of-test.md` |
 | The language, with custom placeholders | [The language](https://raitonbl.github.io/sauron/reference/language/#the-language) | `content/reference/language.md` |
 | The sentences, placeholder types and dynamic values | [Language](https://raitonbl.github.io/sauron/reference/language/) | `content/reference/language.md`, generated from the vocabulary documents |
@@ -342,7 +348,13 @@ A page: copy the exemplar of its kind. A record: add its `[[extra.records]]` tab
 | requirement (a record) | the first record of `specification/requirements/functional.md`, `quality-attributes.md` or `constraints.md` there | Add an `NFR` to the page of its set (its `<q>`); write the statement as the lead and 1+ `[[extra.records.criteria]]`, numbered from 1; write no Acceptance section and no link list. Link a `REQ-F` from a feature and an `NFR` from a feature, control or ADR, never from itself |
 | feature (a record) | the first record of `specification/features.md` | List the requirements it satisfies and the elements that realise it, and in `acceptance` the criteria it is accepted by; write its lead, its user story, an example, its own Takeaways callout and `### Behaviour`, and, when it has `acceptance`, end its section with `### Acceptance {#<its ID in lower case>-acceptance}` (the rules are in [CONSTITUTION.md](CONSTITUTION.md#features)) |
 | view | `concepts/architecture/system-context.md` | Add the `.puml` view and render it (see Diagrams); define the elements at that level in `[[extra.elements]]`, or, when it only reuses elements defined elsewhere (`concepts/architecture/sauron-cli/_index.md`), write the Elements table in Markdown with the same four columns and each element by `ref`. A view that does both (Containers) writes the rows of the elements it shows and does not define in Markdown right after the prose, and the generated table of those it defines closes the page ([CONSTITUTION.md](CONSTITUTION.md#views)) |
-| workflow page | `concepts/architecture/sauron-cli/running-a-project.md` | Put it in its container's section (`concepts/architecture/<container>/`, whose `_index.md` is the container page); kind `view`, `view = "c3"` and its C3 view as `diagram`, its sequence under `## The sequence`, its components in `[[extra.elements]]` under a `cmp.<view>.` prefix of their own, which needs the steps of a new element prefix below (the shape is in [CONSTITUTION.md](CONSTITUTION.md#views)); end its body with `## Decisions this workflow follows {#decisions}`, one list item per decision its sequence follows, by `ref`; add a line for it to the container page's `## Workflows` |
+| workflow page | `concepts/architecture/sauron-cli/running-a-project.md` | Put it in its container's section (`concepts/architecture/<container>/`, whose `_index.md` is the container page); kind `view`, `view = "c3"` and its C3 view as `diagram`, its sequence under `## The sequence`, its components in `[[extra.elements]]` under a `cmp.<view>.` prefix of their own, which needs the steps of a new element prefix below (the shape is in [CONSTITUTION.md](CONSTITUTION.md#views)); end its body with `## Decisions this workflow follows {#decisions}`, one list item per decision its sequence follows, by `ref`; add a line for it to the container page's `## The skill
+
+`skill/sauron-cli-project-management/` is the source of the Claude skill that Install the Sauron skill offers: `SKILL.md` (the frontmatter, the critical rules, the workflow) and `references/` (one file per step). It is procedure, and restates only what [CONSTITUTION.md](CONSTITUTION.md#which-source-wins) allows; every other fact is a link to its page, which R18 resolves. It follows Anthropic's guide to building skills: a kebab-case folder named as the frontmatter's `name`, no `README.md`, a `description` under 1,024 characters with no angle brackets that says what the skill does, when to use it and when not to, and a body under 5,000 words.
+
+`make docs/skill` runs `scripts/skill.py`, which writes `static/skills/sauron-cli-project-management.zip`: one folder, the source, `assets/example-project/` copied from `integration-test/testdata/project/smoke/`, and `metadata.version` stamped from `cli/package.json`. Entries are sorted, dated 1980-01-01 and of mode 0644, so the same tree gives the same bytes. Zola serves it at `skills/sauron-cli-project-management.zip`, and `make cli/release-assets` attaches it to each GitHub Release as `sauron-cli-project-management-<VERSION>.zip`. `make docs/check` validates the example project with the binary and `vocabulary/gitlab.yaml`, and R22 checks the source and the zip.
+
+## Workflows` |
 | adr (a record) | the first record of `specification/decisions/_index.md` | Choose its page by [CONSTITUTION.md](CONSTITUTION.md#adr-or-not). Date it from the introducing commit (`git log --reverse --date=short --format='%ad' -S'<symbol>' -- <path> \| head -1`), otherwise the writing date; write it once the user has given its alternatives. Its Decision states the rule it sets in its own words and links pages of the site only, never a repository file ([CONSTITUTION.md](CONSTITUTION.md#adr-template)). A container's first such record also needs the page: `specification/decisions/<container>.md`, kind `adr`, and its path added to the three lists of ADR pages in `templates/macros.html` (in `home`, and in `linkers` for the kinds `adr` and `any`) |
 | threat (a record) | the first record of `specification/security/threats.md` | Name the boundary and the elements; with no control, `status = "accepted-gap"` and a line on `specification/security/known-gaps.md` |
 | control (a record) | the first record of `specification/security/controls.md` | List the threats it mitigates (1+) and the components that implement it in `elements` (1+) |

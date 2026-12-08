@@ -35,7 +35,7 @@ Three layers, each testable without the one above:
 | `/` | home; `/?tag=<tag>` lists only the projects with that tag |
 | `/add-project` | add a Git project |
 | `/project/<name>` | a project, on its Executions tab |
-| `/project/<name>/files`, `/parameters`, `/settings` | the project's other tabs |
+| `/project/<name>/files`, `/parameters`, `/presets`, `/settings` | the project's other tabs |
 | `/project/<name>/run` | new execution of the project |
 | `/vocabulary` | vocabulary |
 | `/vocabulary/types` | vocabulary types |
@@ -107,8 +107,8 @@ make webapp/fixtures
 - Every GET answers its fixture with `X-Event-Id: 01JE0000000000000000000000`, which is below every event fixture's id. Lists honour `offset`, `limit`, `state` (executions and scenarios) and `featureId` (scenarios), and answer `X-Total-Count` (the items that match) and `X-Result-Count` (the items in the page).
 - `GET …/scenario/{sid}` answers `scenario-failed.json` when `sid` is that fixture's id, and `scenario.json` for any other id.
 - `GET /vocabulary` with `Accept: application/yaml` answers the same document as YAML.
-- `GET /project` answers `project-list.json`, `GET /project/{name}` and `PATCH` answer `project.json`, `DELETE` answers 204, `POST /project` answers 201 `project.json` with a `Location` (409 `PROJECT_NAME_TAKEN` when the name is `taken`), `POST /project/{name}/fetch` answers `project-fetch.json` `GET /project/{name}/parameter` answers `project-parameter-list.json` and `GET /project/{name}/type` answers `project-type-list.json`.
-- `GET /project/{name}/file` answers `project-file.txt` as text, 400 `INVALID_REQUEST` when the path is neither a feature file nor an index or values file, and 413 `FILE_TOO_LARGE` when it contains `large`.
+- `GET /project` answers `project-list.json`, `GET /project/{name}` and `PATCH` answer `project.json`, `DELETE` answers 204, `POST /project` answers 201 `project.json` with a `Location` (409 `PROJECT_NAME_TAKEN` when the name is `taken`), `POST /project/{name}/fetch` answers `project-fetch.json` `GET /project/{name}/parameter` answers `project-parameter-list.json` `GET /project/{name}/type` answers `project-type-list.json`, `GET /project/{name}/preset` answers `project-preset-list.json`, `POST` answers 201 `project-preset.json` with a `Location`, `PATCH /project/{name}/preset/{preset}` answers `project-preset.json` and `DELETE` answers 204.
+- `GET /project/{name}/file` answers `project-file.txt` as text, 400 `INVALID_REQUEST` when the path is neither a feature file nor an index, values or `<name>.preset.yaml|json` file, and 413 `FILE_TOO_LARGE` when it contains `large`.
 - `POST /repository/tree` answers `repository-tree.json`, and 400 `GIT_FAILED` when the URI contains `missing`.
 - `POST /validation` answers `validation-invalid.json` when the project contains `invalid`, 400 `PATH_NOT_FOUND` when it contains `missing`, and `validation-ok.json` for any other.
 - An id `unknown` anywhere in the path answers 404 `NOT_FOUND`.

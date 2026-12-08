@@ -2,6 +2,7 @@ import type { JSX } from "react";
 import { Breadcrumb } from "../components/breadcrumb";
 import { CountsBar } from "../components/counts-bar";
 import { Icon } from "../components/icon";
+import { Link } from "../components/link";
 import { Logo } from "../components/logo";
 import { StateBadge } from "../components/state-badge";
 import { TagList } from "../components/tag-list";
@@ -72,6 +73,16 @@ export function ExecutionOverview({
                 <Icon name="logs" />
                 Report
               </button>
+            )}
+            {executionActions(execution.state).includes("retry") && (
+              <Link
+                to={{ page: "run", name: execution.project, from: execution.id }}
+                ariaLabel={`Retry: open New execution with the scenarios, parameter values and concurrency of ${execution.name}`}
+                className="button button-primary"
+              >
+                <Icon name="retry" />
+                Retry
+              </Link>
             )}
             {executionActions(execution.state).includes("stop") && (
               <button type="button" className="button button-danger" onClick={onStop}>

@@ -21,6 +21,7 @@ import {
 import { ProjectExecutions } from "./project-executions";
 import { ProjectFiles } from "./project-files";
 import { ProjectParameters } from "./project-parameters";
+import { ProjectPresets } from "./project-presets";
 import { ProjectSettings } from "./project-settings";
 
 interface ProjectPageProps {
@@ -33,6 +34,7 @@ const TAB_LABEL: Readonly<Record<ProjectTab, string>> = {
   executions: "Executions",
   files: "Files",
   parameters: "Parameters",
+  presets: "Presets",
   settings: "Settings",
 };
 
@@ -109,6 +111,7 @@ export function ProjectPage({ client, name, tab }: ProjectPageProps): JSX.Elemen
           )}
           {tab === "files" && <ProjectFiles client={client} project={p} />}
           {tab === "parameters" && <ProjectParameters client={client} project={p} />}
+          {tab === "presets" && <ProjectPresets client={client} project={p} />}
           {tab === "settings" && (
             <ProjectSettings
               client={client}

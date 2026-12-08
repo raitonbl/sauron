@@ -207,7 +207,7 @@ spec:
   - The credential is set on the request, so a redirect to another domain drops it.
   - A server must be declared in the file before the environment can fill its secret: `SAURON_HTTP_SERVERS_<NAME>_SECURITY_TOKEN` sets the `token` of a declared server, written or not; it does not create the server.
 - **Step headers:** `with the headers {table}` adds columns `header | value` to a download. `Authorization`, `Proxy-Authorization`, `Cookie` and any header the matched server's security sets are refused: credentials belong to `servers`.
-- Plugins do not get this transport: each runs in its own process, with its own network and whatever its `settings` give it. Nothing under `http` or `archive` reaches a plugin or the template data's configuration.
+- Plugins do not get this transport: each runs in its own process, with its own network and whatever its `settings` give it. Nothing under `http` or `archive` reaches a plugin or the template data's configuration, but for each server's `url`, which a dynamic value reads as `.HTTP.Servers.<name>.URL` ([Dynamic values](@/reference/language.md#dynamic-values-in-a-step)); a server's `security` is never reachable.
 
 ## archive {#archive}
 
@@ -260,7 +260,7 @@ Sauron's home is the one directory that holds its projects, its executions and i
 
 ## The project's files {#project-files}
 
-A [project](@/concepts/projects.md) describes itself in two files directly inside its folder: the index and the values file. The web app finds a local project by its index; `run` and `validate` read the index when it is there, and a project with none has parameters that are strings with no default. The values file is optional. Neither is part of the configuration. Each is `.yaml` or `.json`, never both, and takes the header of the configuration file, with `apiVersion: sauron.raitonbl.github.io/v1`, its own `kind` and every setting under `spec`.
+A [project](@/concepts/projects.md) describes itself in files directly inside its folder: the index, the values file and its preset files. The web app finds a local project by its index; `run` and `validate` read the index when it is there, and a project with none has parameters that are strings with no default. The values file and the preset files are optional. None is part of the configuration. Each is `.yaml` or `.json`, never both, and takes the header of the configuration file, with `apiVersion: sauron.raitonbl.github.io/v1`, its own `kind` and every setting under `spec`.
 
 ### The index file {#index-file}
 
@@ -304,7 +304,7 @@ Each entry of `parameters` gives the type, the default and the description of a 
 - **A parameter** is either `$ref: <type>`, a type of the project's `types` or of the configuration's [`types`](#types), with only `default` and `description` beside it; or a type written in place, with `type` and the keywords of [`types`](#types), under the same rules, and `default`.
 - **`default`** is a value of the type, and the value a run takes when it is given none. `description` is text.
 - **A parameter the index does not declare,** or every parameter when there is no index, is a string with no default.
-- **A value** a run takes is the one given, else the values file's, else the default. It is checked against its parameter's type, and every failure names the parameter: `parameters.<name>: needs a value`, `not an integer`, `not a number`, `not a boolean`, `not one of …`, `does not match …`, `shorter than …`, `longer than …`, `less than …`, `greater than …`, `not greater than …` (an `exclusiveMinimum`) or `not less than …` (an `exclusiveMaximum`). When and where it is checked: [`sauron run`](@/reference/commands.md#sauron-run) and [Starting an execution](@/concepts/web-app.md#starting-an-execution); the web app checks it in the page too, save `pattern`, which only the server checks.
+- **A value** a run takes is the one given, else the scenario's [preset](#preset-files)'s, else the values file's (a Git project's value set in the web app first), else the default. It is checked against its parameter's type, and every failure names the parameter: `parameters.<name>: needs a value`, `not an integer`, `not a number`, `not a boolean`, `not one of …`, `does not match …`, `shorter than …`, `longer than …`, `less than …`, `greater than …`, `not greater than …` (an `exclusiveMinimum`) or `not less than …` (an `exclusiveMaximum`). When and where it is checked: [`sauron run`](@/reference/commands.md#sauron-run) and [Starting an execution](@/concepts/web-app.md#starting-an-execution); the web app checks it in the page too, save `pattern`, which only the server checks.
 - **A number** in a message, a default or an example is written in plain decimal, never with an exponent: `greater than 1000000`, `less than 0.00001`.
 
 ### The values file {#values-file}
@@ -319,11 +319,36 @@ spec:
   retries: 5
 ```
 
-**What validation reports.** `validate`, `run` and the web app always check the index and the values file, and list them with the project's feature files whenever they exist, with no scenarios. Their problems are problems with no line ([`sauron validate`](@/reference/commands.md#sauron-validate)): `SYNTAX` when a file is neither YAML nor JSON, or holds `more than one JSON value`, else one `INVALID-INDEX` per error of the index and one `INVALID-VALUES` per error of the values file, which includes a value its parameter's type refuses:
+### Preset files {#preset-files}
 
-- the header: `apiVersion "<got>" is not sauron.raitonbl.github.io/v1`, `kind "<got>" is not Project` (or `Values`), `<key> is not apiVersion, kind or spec: every setting goes under spec`, `spec is not a mapping`, `<key> has no value`;
+`<name>.preset.yaml` or `<name>.preset.json`, of `kind: Preset`, directly inside the project's folder. Its JSON Schema is [preset.schema.json](../../api/project/v1/preset.schema.json). `<name>` holds lowercase letters, digits and underscores. `spec` maps a parameter's name to a string, a number or a boolean, as the values file does: the values of the scenarios tagged `@sauron_preset_<name>` (see [Units of test](@/concepts/units-of-test.md#presets)). A preset may set a parameter the index does not declare, which is then a string. A preset file no scenario names is fine. The web app's [Presets tab](@/concepts/web-app.md#projects) and the [AI tools](@/concepts/ai-agents.md#the-tools) create, change, rename and remove them, in a Git project's clone too, where a fetch discards them.
+
+```yaml
+apiVersion: sauron.raitonbl.github.io/v1
+kind: Preset
+spec:
+  environment: staging
+  retries: 1
+```
+
+{% raw %}
+**A preset's value may be filled when the project is read.** It may hold a [dynamic value](@/reference/language.md#dynamic-values) that names only what is known before any run: the public configuration (`.Configuration`, or `.Config`), the URL of an `http.servers` entry (`.HTTP.Servers.<name>.URL`) and the date (`.Date`): the execution's date, taken when it is created, which its steps see too ([the language](@/reference/language.md#dynamic-values-in-a-step)), else, when no execution is created (`validate`, the Presets tab), the day the project is read. It is filled once, when `validate`, `run`, the web app or an AI tool reads the project, and the filled value is the one checked against the parameter's type, run with, and kept in the execution's history and its report; a server's `security` is never reachable. A field only a run knows (`.Git`, `.MergeRequest`, `.Workflow`, `.Values`, `.Files`, `.Parameters`, and `.Repository` and `.Engine`, which a preset reads from `.Configuration`) is an `INVALID-PRESET` problem of the preset file that names the parameter and the field: `parameter "repo": runtime: dynamic value "{{ .Git.Branch }}": .Git.Branch is known only to a run: a preset names only .Configuration, .HTTP.Servers and .Date`. The [Presets tab](@/concepts/web-app.md#projects) shows each value as the file holds it and what it is filled to.
+
+```yaml
+apiVersion: sauron.raitonbl.github.io/v1
+kind: Preset
+spec:
+  repository_url: "{{ .HTTP.Servers.nexus.URL }}/repository/releases"
+```
+{% endraw %}
+
+A scenario with a preset reads, for each parameter, the value given to the run (`--parameter`, or the execution's request), else its preset's, else the values file's, else the default; a scenario with none reads them as before. Each scenario's values are checked against the parameter's type before the run starts, and a refused value of a preset's scenarios names the preset: `parameters.retries: preset "staging": not an integer`.
+
+**What validation reports.** `validate`, `run` and the web app always check the index, the values file and the preset files, and list them with the project's feature files whenever they exist, with no scenarios. Their problems are problems with no line ([`sauron validate`](@/reference/commands.md#sauron-validate)): `SYNTAX` when a file is neither YAML nor JSON, or holds `more than one JSON value`, else one `INVALID-INDEX` per error of the index, one `INVALID-VALUES` per error of the values file and one `INVALID-PRESET` per error of a preset file, each of the last two including a value its parameter's type refuses:
+
+- the header: `apiVersion "<got>" is not sauron.raitonbl.github.io/v1`, `kind "<got>" is not Project` (or `Values`, or `Preset`), `<key> is not apiVersion, kind or spec: every setting goes under spec`, `spec is not a mapping`, `<key> has no value`;
 - a parameter, each prefixed `parameter "<name>": `: `has no definition: a mapping of keywords`, `a name holds letters, digits and underscores only, not starting with a digit`, `$ref takes only default and description beside it, not <key>`, `$ref <value> is not a type's name`, `$ref "<type>" names no type of the project's or the configuration's types`, `description <value> is not a text`, `default: <value>: <reason>`, and the errors of [`types`](#types), one problem each;
-- the file: `index.yaml and index.json both exist: keep one` (and the same for the values file), `not a regular file`, `cannot be opened inside the project`, `the file is larger than 1 MiB`.
+- the file: `index.yaml and index.json both exist: keep one` (and the same for the values file and a preset's files), `a preset's name holds lowercase letters, digits and underscores only`, `not a regular file`, `cannot be opened inside the project`, `the file is larger than 1 MiB`.
 
 ## What's next
 

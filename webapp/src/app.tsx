@@ -35,7 +35,15 @@ function pageOf(route: Route, client: ApiClient, info: Info): JSX.Element {
     case "project":
       return <ProjectPage key={route.name} client={client} name={route.name} tab={route.tab} />;
     case "run":
-      return <NewExecutionPage key={route.name} client={client} info={info} name={route.name} />;
+      return (
+        <NewExecutionPage
+          key={`${route.name}/${route.from ?? ""}`}
+          client={client}
+          info={info}
+          name={route.name}
+          from={route.from}
+        />
+      );
     case "execution":
       return (
         <ExecutionLive key={route.executionId} client={client} executionId={route.executionId} />

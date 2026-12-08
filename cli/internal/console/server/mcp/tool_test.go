@@ -29,6 +29,12 @@ func TestTools(t *testing.T) {
 	const executionJSON = `{"creationDate":"0001-01-01T00:00:00Z","id":"` + testID + `","maximumConcurrency":0,"name":"nightly","path":"","project":"checkout",` +
 		`"reportDirectory":"","scenario":[],"scenarioCount":{"CANCELLED":0,"ERRORED":0,"FAILED":0,"PASSED":0,"PENDING":0,"RUNNING":0,"SKIPPED":0},` +
 		`"state":"RUNNING","tags":[]}`
+	preset := executionusecase.ProjectPreset{
+		Name: "staging", File: "staging.preset.yaml", Tag: "@sauron_preset_staging", NumberOfScenarios: 2,
+		Parameters: []executionusecase.PresetParameter{{Name: "env", Value: "staging", ResolvedValue: "staging"}},
+	}
+	const presetJSON = `{"file":"staging.preset.yaml","name":"staging","numberOfScenarios":2,` +
+		`"parameters":[{"name":"env","resolvedValue":"staging","value":"staging"}],"tag":"@sauron_preset_staging"}`
 	tests := []struct {
 		name  string
 		tool  string
@@ -80,6 +86,23 @@ func TestTools(t *testing.T) {
 				expect(t, &in.Parameters, executionusecase.ListProjectParametersRequest{Project: "checkout", Commit: "abc", Scenario: []string{"a.feature"}},
 					&executionusecase.ListProjectParametersResult{Items: []executionusecase.ProjectParameter{{Name: "env", Schema: executionusecase.ParameterSchema{Type: "string"}}}, Total: 1}, nil)
 			}, want: `{"items":[{"name":"env","numberOfScenarios":0,"schema":{"type":"string"}}],"total":1}`},
+		{name: "list_project_presets", tool: "list_project_presets", args: map[string]any{"project": "checkout", "scenario": []string{"a.feature"}},
+			setup: func(t *testing.T, in *serverParams) {
+				expect(t, &in.Presets, executionusecase.ListProjectPresetsRequest{Project: "checkout", Scenario: []string{"a.feature"}},
+					&executionusecase.ListProjectPresetsResult{Items: []executionusecase.ProjectPreset{preset}, Total: 1}, nil)
+			}, want: `{"items":[` + presetJSON + `],"total":1}`},
+		{name: "create_project_preset", tool: "create_project_preset", args: map[string]any{"project": "checkout", "name": "staging", "values": map[string]string{"env": "staging"}},
+			setup: func(t *testing.T, in *serverParams) {
+				expect(t, &in.CreatePreset, executionusecase.CreateProjectPresetRequest{Project: "checkout", Name: "staging", Values: map[string]string{"env": "staging"}}, &preset, nil)
+			}, want: presetJSON},
+		{name: "update_project_preset", tool: "update_project_preset", args: map[string]any{"project": "checkout", "preset": "stage", "name": "staging"},
+			setup: func(t *testing.T, in *serverParams) {
+				expect(t, &in.UpdatePreset, executionusecase.UpdateProjectPresetRequest{Project: "checkout", Preset: "stage", Name: new("staging")}, &preset, nil)
+			}, want: presetJSON},
+		{name: "remove_project_preset", tool: "remove_project_preset", args: map[string]any{"project": "checkout", "preset": "staging"},
+			setup: func(t *testing.T, in *serverParams) {
+				expect(t, &in.RemovePreset, executionusecase.RemoveProjectPresetRequest{Project: "checkout", Preset: "staging"}, &executionusecase.RemoveProjectPresetResult{}, nil)
+			}, want: `{}`},
 		{name: "validate", tool: "validate", args: map[string]any{"project": "checkout", "scenario": []string{"a.feature"}}, setup: func(t *testing.T, in *serverParams) {
 			expect(t, &in.Validate, executionusecase.ValidateRequest{Project: "checkout", Scenario: []string{"a.feature"}}, &executionusecase.ValidateResult{State: "OK"}, nil)
 		}, want: `{"state":"OK"}`},

@@ -10,6 +10,7 @@ import (
 const (
 	projectKind = "Project"
 	valuesKind  = "Values"
+	presetKind  = "Preset"
 )
 
 var indexMembers = []string{"name", "description", "tags", "parameters", "types"}
@@ -70,11 +71,20 @@ func ReadIndex(name string, data []byte, types map[string]Type) (Index, error) {
 
 // The values file (kind Values): spec maps a parameter name to a string, number or boolean, returned as text.
 func ReadValues(name string, data []byte) (map[string]string, error) {
+	return readValueDocument(name, data, valuesKind)
+}
+
+// A preset file (kind Preset), read as the values file is.
+func ReadPreset(name string, data []byte) (map[string]string, error) {
+	return readValueDocument(name, data, presetKind)
+}
+
+func readValueDocument(name string, data []byte, kind string) (map[string]string, error) {
 	doc, err := decodeDocument(name, data)
 	if err != nil {
 		return nil, err
 	}
-	spec, err := documentSpec(doc, valuesKind)
+	spec, err := documentSpec(doc, kind)
 	if err != nil {
 		return nil, err
 	}

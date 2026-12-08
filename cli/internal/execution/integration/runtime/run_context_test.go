@@ -1,10 +1,12 @@
 package runtime
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
@@ -25,6 +27,9 @@ func TestNewRunContext(t *testing.T) {
 			Npm:       config.NpmRegistry{Registry: config.Registry{PullWait: time.Minute}, Client: config.ClientAuto},
 			Container: config.ContainerRegistry{Provider: config.ProviderDocker, PullWait: time.Minute, Platform: "linux/amd64"},
 		},
+		HTTP: config.HTTP{Servers: map[string]config.Server{
+			"nexus": {URL: "https://nexus.local", Security: config.Security{Type: config.SecurityBearer, Token: "secret"}},
+		}},
 		Plugins:    map[string]config.Plugin{"registry": {Settings: map[string]any{"token": "secret"}}},
 		Parameters: map[string]string{"version": "1.2.3"},
 	}
@@ -58,17 +63,78 @@ func TestNewRunContext(t *testing.T) {
 			// Arrange
 			c := cfg
 			c.EngineName = tt.engine
+			before := time.Now()
 
 			// Act
 			got := NewRunContext(c)
 
 			// Assert
+			assert.WithinRange(t, got.Date, before, time.Now())
+			assert.Equal(t, time.UTC, got.Date.Location())
 			assert.Equal(t, RunContext{
 				Parameters:    map[string]string{"version": "1.2.3"},
 				Configuration: configuration,
 				Repository:    Repository{Kind: "gitlab", URL: "https://gitlab.local"},
 				Engine:        tt.want,
+				Date:          got.Date,
+				HTTPServers:   map[string]string{"nexus": "https://nexus.local"},
 			}, got)
+		})
+	}
+}
+
+func TestNewRunContextKeepsThePinnedDate(t *testing.T) {
+	// Arrange
+	pinned := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
+
+	// Act
+	got := NewRunContext(config.Configuration{Date: pinned})
+
+	// Assert
+	assert.Equal(t, pinned, got.Date)
+}
+
+func TestNewRunContextReachesNoSecret(t *testing.T) {
+	// Arrange
+	cfg := config.Configuration{
+		Repository: config.Repository{Kind: config.KindGitLab, URL: "https://gitlab.local", Token: "s3cr3t"},
+		HTTP: config.HTTP{Servers: map[string]config.Server{
+			"basic":  {URL: "https://a.local", Security: config.Security{Type: config.SecurityBasic, Username: "u", Password: "s3cr3t"}},
+			"bearer": {URL: "https://b.local", Security: config.Security{Type: config.SecurityBearer, Token: "s3cr3t"}},
+			"header": {URL: "https://c.local", Security: config.Security{Type: config.SecurityHeader, Header: "X-Key", Value: "s3cr3t"}},
+		}},
+	}
+
+	// Act
+	got, err := templateData(NewState(), NewRunContext(cfg))
+
+	// Assert
+	require.NoError(t, err)
+	assert.NotContains(t, fmt.Sprint(got), "s3cr3t")
+	assert.Equal(t, map[string]any{"URL": "https://b.local"}, got["HTTP"].(map[string]any)["Servers"].(map[string]any)["bearer"])
+}
+
+func TestRunContextParametersOf(t *testing.T) {
+	rc := NewRunContext(config.Configuration{
+		Parameters:       map[string]string{"env": "local"},
+		PresetParameters: map[string]map[string]string{"dev": {"env": "dev"}},
+	})
+	tests := []struct {
+		name   string
+		preset string
+		want   map[string]string
+	}{
+		{name: "no preset", preset: "", want: map[string]string{"env": "local"}},
+		{name: "a preset", preset: "dev", want: map[string]string{"env": "dev"}},
+		{name: "a preset the run has no values of", preset: "qa", want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := rc.ParametersOf(tt.preset)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

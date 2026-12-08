@@ -62,8 +62,11 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 				return asFailure(maskBeforeGraph(cfg, err))
 			}
 			defer func() { err = closeSource(cfg, src, err) }()
-			// Before the graph is built: the scenarios read the parameters.
-			cfg.Parameters = src.ParameterValues(cfg.Parameters)
+			// Before the graph is built: the scenarios read the parameters, a preset's filled once, here, with the
+			// execution's date, pinned now for every step too.
+			cfg.Date = time.Now().UTC()
+			src.FillPresets(c.Context(), runtime.NewPresetResolver(cfg))
+			cfg.Parameters, cfg.PresetParameters = src.ParameterValues(cfg.Parameters), src.PresetParameterValues(cfg.Parameters)
 			req := executionusecase.RunRequest{Path: args[0], Source: src, Scenario: source.selection(args[0]), Name: name}
 			if len(args) == 2 {
 				req.ReportDirectory = args[1]

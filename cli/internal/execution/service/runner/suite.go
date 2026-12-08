@@ -60,7 +60,7 @@ type suitePlan struct {
 // A file is in every suite that holds one of its scenarios, in path order, with only that suite's scenarios.
 func (s *planRunner) planSuites(features []model.FeatureFile) suitePlan {
 	sorted := slices.SortedFunc(slices.Values(features), func(a, b model.FeatureFile) int {
-		return strings.Compare(a.Source.Path, b.Source.Path)
+		return strings.Compare(a.Source.Name(), b.Source.Name())
 	})
 	byGroup := map[string][]model.FeatureFile{}
 	for _, f := range sorted {

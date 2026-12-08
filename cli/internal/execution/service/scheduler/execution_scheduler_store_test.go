@@ -252,9 +252,13 @@ func TestSchedulerRemoveLeavesAFolderThePurgeCannotDelete(t *testing.T) {
 	// Arrange
 	dir := t.TempDir()
 	s, _ := newTestStoreScheduler(t, refusingRunner(nil), testCache, dir)
+	pool := pond.NewPool(0)
+	s.submitToAppPondPool = pool.Go
+	scheduled := finishedStoreExecution(t, s)
+	// Wait returns before the run's own prune: its purge would race the one under test and log a second time.
+	pool.StopAndWait()
 	core, logs := observer.New(zapcore.WarnLevel)
 	s.logger = zap.New(core)
-	scheduled := finishedStoreExecution(t, s)
 	locked := filepath.Join(scheduled.ReportDirectory, "scenario")
 	require.NoError(t, os.MkdirAll(locked, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(locked, "bdd.txt"), []byte("x"), 0o600))

@@ -17,7 +17,7 @@ const Path = "/mcp"
 const cancelling executionusecase.ExecutionState = "CANCELLING"
 
 const instructions = `Sauron runs Gherkin feature files against real repositories and CI pipelines.
-A local project's path is the folder where you write its .feature files. A Git project's path is Sauron's clone: edit your own checkout, push, then call fetch_project.
+A local project's path is the folder where you write its .feature files, directly in it or one folder down. A Git project's path is Sauron's clone: edit your own checkout, push, then call fetch_project.
 fetch_project and update_project hard-reset that clone.
 remove_project, delete_execution and cancel_execution act at once, with no confirmation.`
 

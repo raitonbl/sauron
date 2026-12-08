@@ -105,6 +105,17 @@ describe("TestFeature", () => {
       },
     ],
     [
+      "a scenario with a preset: the preset's chip; the others none",
+      () => {},
+      () => {
+        const chips = rows().map((r) => r.querySelector(".preset-chip")?.textContent);
+        expect(chips.filter((c) => c !== undefined)).toEqual(["preset: staging"]);
+        expect(row("A draft merge request starts no pipeline").textContent).toContain(
+          "preset: staging",
+        );
+      },
+    ],
+    [
       "a running row shows its step bar, a pending row an empty one",
       () => {},
       () => {
@@ -124,6 +135,44 @@ describe("TestFeature", () => {
     act(act_);
     // Assert
     check();
+  });
+
+  test.each<[string]>([
+    ["a feature preset: told in the header; a scenario whose own tag names another overrides it"],
+  ])("%s", async () => {
+    // Arrange
+    const items = (await scenarios()).map((s) =>
+      s.featureId !== MERGE_REQUESTS
+        ? s
+        : s.name === TAGGED
+          ? {
+              ...s,
+              tag: ["@sauron_preset_prod", ...(s.tag ?? []), "@sauron_preset_staging"],
+              preset: "staging",
+            }
+          : { ...s, tag: ["@sauron_preset_prod", ...(s.tag ?? [])], preset: "prod" },
+    );
+    const client = executionClient({ listScenarios: async () => listed(items) });
+
+    // Act
+    render(<FeaturePage client={client} executionId={EXECUTION_ID} featureId={MERGE_REQUESTS} />);
+    await screen.findByRole("heading", { level: 1 });
+
+    // Assert
+    expect(document.querySelector(".feature-preset")?.textContent).toBe(
+      "Feature presetpreset: prod@sauron_preset_prod",
+    );
+    const marked = rows().filter((r) => r.querySelector(".scenario-row-preset") !== null);
+    expect(marked.map((r) => r.querySelector(".scenario-row-preset")?.textContent)).toEqual([
+      "preset: stagingoverrides prod@sauron_preset_staging",
+    ]);
+    expect([...row(TAGGED).querySelectorAll(".tags .pill")].map((p) => p.textContent)).toEqual([
+      "@gitlab",
+      "@deploy",
+      "@manual",
+      "@approval",
+      "+2",
+    ]);
   });
 
   test.each<[string]>([["unknown featureId: not found"]])("%s", async () => {

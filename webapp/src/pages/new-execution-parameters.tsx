@@ -1,21 +1,63 @@
 import { type JSX, useId } from "react";
-import type { Info, Project } from "../api/types";
+import type { Info, Project, ProjectParameter } from "../api/types";
 import { Icon } from "../components/icon";
 import { plural } from "../lib/format";
 import {
+  parameterCovered,
   parameterValue,
+  presetValues,
   unlistedParameterErrors,
   type WizardAction,
   type WizardState,
 } from "../state/wizard";
 import { NewExecutionField } from "./new-execution-field";
 import { NewExecutionParameterInput } from "./new-execution-parameter-input";
+import { NewExecutionPresets } from "./new-execution-presets";
 
 interface NewExecutionParametersProps {
   project: Project;
   state: WizardState;
   info: Info;
   dispatch: (action: WizardAction) => void;
+}
+
+const COVERED = "Override for every scenario";
+
+// What a parameter left empty gives each scenario, and the hint that says which value is used.
+function sources(state: WizardState, p: ProjectParameter): { hint: string; details?: JSX.Element } {
+  if (!parameterCovered(state, p)) {
+    return {
+      hint: "No preset or shared value sets it. Typed for this execution, for every scenario.",
+    };
+  }
+  const project = p.value ?? p.default;
+  const rows = [
+    ...presetValues(state, p.name).map((v) => [v.preset, v.value] as const),
+    ...(project === undefined
+      ? []
+      : [
+          [
+            p.value === undefined ? "Project, its default" : "Project, its shared value",
+            project,
+          ] as const,
+        ]),
+  ];
+  return {
+    hint:
+      parameterValue(state, p.name).trim() === ""
+        ? "Empty: each scenario uses its value below."
+        : "Overrides every scenario. The values below are not used.",
+    details: (
+      <dl className="preset-values" aria-label={`What ${p.name} is without a value`}>
+        {rows.map(([source, value]) => (
+          <div key={source} className="preset-value">
+            <dt>{source}</dt>
+            <dd className="wizard-mono">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    ),
+  };
 }
 
 export function NewExecutionParameters({
@@ -31,11 +73,10 @@ export function NewExecutionParameters({
   const lead =
     scanned.length === 0
       ? "The scenarios to run use no parameter."
-      : `The parameters the scenarios to run use. ${
-          scanned.length === 1 ? "It needs a value." : `All ${scanned.length} need a value.`
-        }`;
+      : "The parameters the scenarios to run use. Leave a field empty and each scenario keeps its preset's value, else the project's shared value, else the default. A value typed here beats them all, for every scenario.";
   return (
     <div className="wizard-body">
+      <NewExecutionPresets state={state} />
       <section className="wizard-section" aria-labelledby={`${id}-parameters`}>
         <h2 id={`${id}-parameters`} className="wizard-section-title">
           Parameters
@@ -46,33 +87,39 @@ export function NewExecutionParameters({
             <p className="notice-title">{unlisted.join(" ")}</p>
           </div>
         )}
-        {scanned.map((p) => (
-          <NewExecutionField
-            key={p.name}
-            label={p.name}
-            mono
-            required
-            hint={[
-              p.description,
-              `Used in ${plural(p.numberOfScenarios, "scenario", "scenarios")}`,
-              p.value === undefined ? undefined : "Filled in from the values file",
-            ]
-              .filter((s) => s !== undefined)
-              .map((s) => (/[.!?]$/.test(s) ? s : `${s}.`))
-              .join(" ")}
-            errors={state.fieldErrors[`parameters.${p.name}`]}
-            announce
-            input={(props) => (
-              <NewExecutionParameterInput
-                parameter={p}
-                field={props}
-                value={parameterValue(state, p.name)}
-                onChange={(value) => dispatch({ type: "parameter", name: p.name, value })}
-                onBlur={() => dispatch({ type: "parameter-blur", name: p.name })}
-              />
-            )}
-          />
-        ))}
+        {scanned.map((p) => {
+          const covered = parameterCovered(state, p);
+          const { hint, details } = sources(state, p);
+          return (
+            <NewExecutionField
+              key={p.name}
+              label={p.name}
+              mono
+              required={!covered}
+              hint={[
+                p.description,
+                `Used in ${plural(p.numberOfScenarios, "scenario", "scenarios")}`,
+                hint,
+              ]
+                .filter((s) => s !== undefined)
+                .map((s) => (/[.!?]$/.test(s) ? s : `${s}.`))
+                .join(" ")}
+              details={details}
+              errors={state.fieldErrors[`parameters.${p.name}`]}
+              announce
+              input={(props) => (
+                <NewExecutionParameterInput
+                  parameter={p}
+                  field={props}
+                  value={parameterValue(state, p.name)}
+                  optional={covered ? COVERED : undefined}
+                  onChange={(value) => dispatch({ type: "parameter", name: p.name, value })}
+                  onBlur={() => dispatch({ type: "parameter-blur", name: p.name })}
+                />
+              )}
+            />
+          );
+        })}
         {scanned.length > 0 && (
           <p className="field-hint">
             A value changed here is used by this execution only. It is never saved to the project.
