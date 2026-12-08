@@ -1,0 +1,4 @@
+apiVersion: sauron.raitonbl.github.io/v1
+kind: Preset
+spec:
+  project: Group/App

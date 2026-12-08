@@ -1,0 +1,35 @@
+[
+  {
+    "name": "production",
+    "file": "production.preset.json",
+    "tag": "@sauron_preset_production",
+    "numberOfScenarios": 8,
+    "parameters": [
+      {
+        "name": "environment",
+        "value": "prod",
+        "resolvedValue": "prod"
+      }
+    ],
+    "href": "/api/v1/project/features/preset/production"
+  },
+  {
+    "name": "staging",
+    "file": "staging.preset.yaml",
+    "tag": "@sauron_preset_staging",
+    "numberOfScenarios": 14,
+    "parameters": [
+      {
+        "name": "environment",
+        "value": "staging",
+        "resolvedValue": "staging"
+      },
+      {
+        "name": "repositoryUrl",
+        "value": "{{ .HTTP.Servers.nexus.URL }}/repo",
+        "resolvedValue": "https://nexus.example/repo"
+      }
+    ],
+    "href": "/api/v1/project/features/preset/staging"
+  }
+]
