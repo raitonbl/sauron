@@ -1,5 +1,11 @@
 import { isApiError } from "../api/client";
-import type { ExecutionCreate, ProjectParameter, Validation } from "../api/types";
+import type {
+  Execution,
+  ExecutionCreate,
+  Preset,
+  ProjectParameter,
+  Validation,
+} from "../api/types";
 import { parameterValueError } from "../lib/parameter-schema";
 import { fieldErrorsOf } from "../lib/project";
 import {
@@ -10,11 +16,24 @@ import {
   scopeProblems,
   selectEverything,
   selectionEntries,
+  selectionOfEntries,
   toggleFile,
   toggleScenario,
 } from "./files";
 
 export type WizardStep = "scope" | "parameters" | "confirm";
+// The finished execution a retry copies. Its entries become the selection once the project is
+// opened; its tags are not copied, as the wizard has no tags input to show them.
+export interface WizardRetry {
+  id: string;
+  name: string;
+  scenario: readonly string[];
+  // Set once the project is opened: the entries it no longer has, the ones it still has in the
+  // source's order, and the selection they made.
+  dropped?: readonly string[];
+  kept?: readonly string[];
+  seeded?: Selection;
+}
 export interface WizardState {
   step: WizardStep;
   project: string;
@@ -28,8 +47,13 @@ export interface WizardState {
   commit?: string;
   validation?: Validation;
   selection: Selection;
-  // The parameters the selected scenarios use, once scanned; parameters holds their values.
+  // The parameters the selected scenarios use, and the project's presets with the selected
+  // scenarios each names, once scanned. parameters holds the values typed: a blank one is not sent,
+  // so each scenario keeps its preset's value, else the shared value, else the default.
   scanned?: readonly ProjectParameter[];
+  presets?: readonly Preset[];
+  // Why the presets could not be read: the parameters step still shows, without them.
+  presetsError?: unknown;
   parameters: Readonly<Record<string, string>>;
   // The parameters the user has changed: only these show an error on leaving their input.
   changedParameters: readonly string[];
@@ -37,6 +61,7 @@ export interface WizardState {
   busy: boolean;
   fieldErrors: Readonly<Record<string, readonly string[]>>;
   formError?: string;
+  retry?: WizardRetry;
 }
 export type WizardAction =
   | { type: "name"; value: string }
@@ -55,7 +80,12 @@ export type WizardAction =
   | { type: "next" }
   | { type: "check" }
   | { type: "submit" }
-  | { type: "scanned"; parameters: readonly ProjectParameter[] }
+  | {
+      type: "scanned";
+      parameters: readonly ProjectParameter[];
+      presets?: readonly Preset[];
+      presetsError?: unknown;
+    }
   | { type: "rejected"; error: unknown };
 
 export const WIZARD_STEPS: readonly WizardStep[] = ["scope", "parameters", "confirm"];
@@ -68,9 +98,10 @@ const COMMIT_CHANGED =
   "The project changed after it was fetched. Fetch again to run its latest commit.";
 const REQUIRED = "is required";
 
-// maximumConcurrency starts at 1, as `sauron run` does.
-export function initialWizard(project: string): WizardState {
-  return {
+// maximumConcurrency starts at 1, as `sauron run` does. A retry starts from the values its source
+// was given, so they override every scenario again.
+export function initialWizard(project: string, source?: Execution): WizardState {
+  const fresh: WizardState = {
     step: "scope",
     project,
     name: project,
@@ -84,6 +115,54 @@ export function initialWizard(project: string): WizardState {
     busy: false,
     fieldErrors: {},
   };
+  return source === undefined
+    ? fresh
+    : {
+        ...fresh,
+        name: source.name,
+        description: source.description ?? "",
+        parameters: givenValues(source),
+        maximumConcurrency: Math.max(1, source.maximumConcurrency),
+        retry: { id: source.id, name: source.name, scenario: source.scenario },
+      };
+}
+
+// The values the source was given. It keeps only what its scenarios read, so a value its scenarios
+// with no preset read and a preset's scenarios read otherwise came from that preset, not the request:
+// resent, it would override the preset.
+function givenValues(source: Execution): Record<string, string> {
+  const presets = Object.values(source.presetParameters ?? {});
+  return Object.fromEntries(
+    Object.entries(source.parameters ?? {}).filter(([name, value]) =>
+      presets.every((values) => !Object.hasOwn(values, name) || values[name] === value),
+    ),
+  );
+}
+
+// The presets the selected scenarios name that set the parameter, each with its value.
+export function presetValues(
+  state: WizardState,
+  name: string,
+): readonly { preset: string; value: string }[] {
+  return (state.presets ?? []).flatMap((preset) => {
+    const set = preset.parameters.find((p) => p.name === name);
+    return preset.numberOfScenarios > 0 && set !== undefined
+      ? [{ preset: preset.name, value: set.resolvedValue }]
+      : [];
+  });
+}
+
+// Whether a scenario has a value when none is typed: from a preset, the shared value or the default.
+export function parameterCovered(state: WizardState, p: ProjectParameter): boolean {
+  return p.value !== undefined || p.default !== undefined || presetValues(state, p.name).length > 0;
+}
+
+// Why the value typed is refused; a blank one is refused only when nothing else gives one.
+function typedValueError(state: WizardState, p: ProjectParameter): string | undefined {
+  const value = parameterValue(state, p.name);
+  return value.trim() === "" && parameterCovered(state, p)
+    ? undefined
+    : parameterValueError(p, value);
 }
 
 export function stepOfField(field: string): WizardStep {
@@ -93,7 +172,7 @@ export function stepOfField(field: string): WizardStep {
   return "scope";
 }
 
-// The project's name, or the first of "name 2", "name 3"… no kept execution has.
+// The project's name (a retry's source's), or the first of "name 2", "name 3"… no kept execution has.
 export function freeName(base: string, taken: readonly string[]): string {
   if (!taken.includes(base)) {
     return base;
@@ -199,7 +278,7 @@ function scopeErrors(state: WizardState): Record<string, string[]> {
 function parameterErrors(state: WizardState): Record<string, string[]> {
   const errors: Record<string, string[]> = {};
   for (const p of state.scanned ?? []) {
-    const error = parameterValueError(p, parameterValue(state, p.name));
+    const error = typedValueError(state, p);
     if (error !== undefined) {
       errors[`parameters.${p.name}`] = [error];
     }
@@ -208,18 +287,6 @@ function parameterErrors(state: WizardState): Record<string, string[]> {
     errors.maximumConcurrency = ["is a whole number of at least 1"];
   }
   return errors;
-}
-
-// The values file's value fills a parameter the user has not touched, else its default.
-function withDefaults(
-  values: WizardState["parameters"],
-  scanned: readonly ProjectParameter[],
-): WizardState["parameters"] {
-  const defaults = scanned.flatMap((p) => {
-    const value = p.value ?? p.default;
-    return value === undefined || Object.hasOwn(values, p.name) ? [] : [[p.name, value]];
-  });
-  return { ...Object.fromEntries(defaults), ...values };
 }
 
 // The value typed, or "" for none; a name like constructor is never read off the prototype.
@@ -234,7 +301,7 @@ function parameterBlurred(state: WizardState, name: string): WizardState {
   const error =
     p === undefined || !state.changedParameters.includes(name)
       ? undefined
-      : parameterValueError(p, parameterValue(state, name));
+      : typedValueError(state, p);
   return error === undefined || state.fieldErrors[field] !== undefined
     ? state
     : { ...state, fieldErrors: { ...state.fieldErrors, [field]: [error] } };
@@ -323,21 +390,40 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       return {
         ...state,
         takenNames: action.names,
-        name: state.nameEdited ? state.name : freeName(state.project, action.names),
+        name: state.nameEdited
+          ? state.name
+          : freeName(state.retry?.name ?? state.project, action.names),
       };
     case "opened": {
       // A new commit is scanned again when the user moves on.
       const sameCommit = action.commit === state.commit;
+      const first = state.validation === undefined;
+      const retried =
+        first && state.retry !== undefined
+          ? selectionOfEntries(state.retry.scenario, action.validation)
+          : undefined;
       return {
         ...state,
         busy: false,
         commit: action.commit,
         validation: action.validation,
         selection:
-          state.validation === undefined
+          retried?.selection ??
+          (first
             ? selectEverything(action.validation)
-            : reconcile(state.selection, action.validation),
+            : reconcile(state.selection, action.validation)),
+        retry:
+          retried === undefined || state.retry === undefined
+            ? state.retry
+            : {
+                ...state.retry,
+                dropped: retried.dropped,
+                kept: state.retry.scenario.filter((e) => !retried.dropped.includes(e)),
+                seeded: retried.selection,
+              },
         scanned: sameCommit ? state.scanned : undefined,
+        presets: sameCommit ? state.presets : undefined,
+        presetsError: sameCommit ? state.presetsError : undefined,
         formError: undefined,
         fieldErrors: without(state.fieldErrors, (f) => f === "scenario"),
       };
@@ -399,7 +485,8 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         busy: false,
         step: state.step === "scope" ? "parameters" : state.step,
         scanned: action.parameters,
-        parameters: withDefaults(state.parameters, action.parameters),
+        presets: action.presets,
+        presetsError: action.presetsError,
       };
     case "rejected":
       return state.step === "scope"
@@ -420,15 +507,40 @@ export function stepsWithErrors(state: WizardState): ReadonlySet<WizardStep> {
   return steps;
 }
 
+// A retry whose selection is still the one its source's entries made sends those entries as the
+// source wrote them, in its order, instead of their shortest equivalent.
+function untouchedRetry(state: WizardState): boolean {
+  const seeded = state.retry?.seeded;
+  return seeded !== undefined && sameSelection(seeded, state.selection);
+}
+
+function sameSelection(a: Selection, b: Selection): boolean {
+  const key = (s: Selection): string =>
+    JSON.stringify(
+      Object.keys(s)
+        .sort()
+        .map((k) => {
+          const v = s[k];
+          return [k, v === true ? true : [...(v ?? [])].sort()];
+        }),
+    );
+  return key(a) === key(b);
+}
+
 export function toExecutionCreate(state: WizardState): ExecutionCreate {
   const parameters = Object.fromEntries(
-    (state.scanned ?? []).map((p) => [p.name, parameterValue(state, p.name)]),
+    (state.scanned ?? []).flatMap((p) => {
+      const value = parameterValue(state, p.name);
+      return value.trim() === "" ? [] : [[p.name, value]];
+    }),
   );
   const description = state.description.trim();
   const scenario =
     state.validation === undefined
       ? []
-      : (selectionEntries(state.selection, state.validation) ?? []);
+      : untouchedRetry(state)
+        ? (state.retry?.kept ?? [])
+        : (selectionEntries(state.selection, state.validation) ?? []);
   return {
     name: state.name,
     project: state.project,

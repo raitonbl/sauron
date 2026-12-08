@@ -1,10 +1,12 @@
 import { type JSX, useEffect, useReducer, useRef, useState } from "react";
-import type { ApiClient } from "../api/client";
+import { type ApiClient, isApiError } from "../api/client";
 import { openProject, validate } from "../api/open-project";
-import type { Info, Project } from "../api/types";
+import type { Execution, Info, Project } from "../api/types";
 import { Breadcrumb } from "../components/breadcrumb";
 import { ErrorNotice } from "../components/error-notice";
+import { FetchWarning } from "../components/fetch-warning";
 import { Icon } from "../components/icon";
+import { Link } from "../components/link";
 import { Modal } from "../components/modal";
 import { useResource } from "../hooks/use-resource";
 import { useLeaveGuard, useRoute } from "../hooks/use-route";
@@ -22,12 +24,15 @@ import {
 import { NewExecutionConfirm } from "./new-execution-confirm";
 import { NewExecutionParameters } from "./new-execution-parameters";
 import { NewExecutionScope } from "./new-execution-scope";
+import { NotFound } from "./not-found";
 
 interface NewExecutionPageProps {
   client: ApiClient;
   info: Info;
   // The project to run: its name, from the address.
   name: string;
+  // The finished execution a retry copies, from the address.
+  from?: string;
 }
 
 const STEP_LABEL: Readonly<Record<WizardStep, string>> = {
@@ -43,36 +48,81 @@ const STEP_LEAD: Readonly<Record<WizardStep, string>> = {
   confirm: "Check the choices. The execution starts as soon as you confirm.",
 };
 
-export function NewExecutionPage({ client, info, name }: NewExecutionPageProps): JSX.Element {
+export function NewExecutionPage({ client, info, name, from }: NewExecutionPageProps): JSX.Element {
   const project = useResource(`project:${name}`, () => client.getProject(name));
+  const source = useResource(`execution:${from ?? ""}`, () =>
+    from === undefined
+      ? Promise.resolve(undefined)
+      : client.getExecution(from).then((snapshot) => snapshot.value),
+  );
+  // Opening fetches a Git project: preset files changed in Sauron are discarded only once the user says so.
+  const [discard, setDiscard] = useState(false);
+  const { navigate } = useRoute();
   const crumbs = [
     { label: "Home", to: { page: "home" } as const },
     { label: name, to: { page: "project", name, tab: "executions" } as const },
     { label: "New execution" },
   ];
-  if (project.status !== "ready") {
+  // A source pruned since, or of another project, is no page to retry from.
+  if (
+    (source.status === "failed" && isApiError(source.error, "NOT_FOUND")) ||
+    (source.status === "ready" && source.value !== undefined && source.value.project !== name)
+  ) {
+    return <NotFound />;
+  }
+  if (project.status !== "ready" || source.status !== "ready") {
     return (
       <div className="wizard-page">
         <Breadcrumb items={crumbs} />
         <div role="status">
-          {project.status === "loading" && <p className="muted">Loading the project…</p>}
+          {(project.status === "loading" || source.status === "loading") && (
+            <p className="muted">Loading the project…</p>
+          )}
           {project.status === "failed" && <ErrorNotice error={project.error} alert={false} />}
+          {source.status === "failed" && <ErrorNotice error={source.error} alert={false} />}
         </div>
       </div>
     );
   }
-  return <Wizard key={name} client={client} info={info} project={project.value} crumbs={crumbs} />;
+  if (project.value.kind === "git" && project.value.presetsChanged === true && !discard) {
+    return (
+      <div className="wizard-page">
+        <Breadcrumb items={crumbs} />
+        <p className="muted" role="status">
+          Not fetched: the local preset files differ from the repository.
+        </p>
+        <FetchWarning
+          open
+          onFetch={() => setDiscard(true)}
+          onCancel={() => navigate({ page: "project", name, tab: "presets" })}
+        />
+      </div>
+    );
+  }
+  return (
+    <Wizard
+      key={name}
+      client={client}
+      info={info}
+      project={project.value}
+      source={source.value}
+      crumbs={crumbs}
+    />
+  );
 }
 
 interface WizardProps {
   client: ApiClient;
   info: Info;
   project: Project;
+  source?: Execution;
   crumbs: React.ComponentProps<typeof Breadcrumb>["items"];
 }
 
-function Wizard({ client, info, project, crumbs }: WizardProps): JSX.Element {
-  const [state, dispatch] = useReducer(wizardReducer, project.name, initialWizard);
+function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Element {
+  const [state, dispatch] = useReducer(wizardReducer, undefined, () =>
+    initialWizard(project.name, source),
+  );
   const { navigate } = useRoute();
   const guard = useLeaveGuard(holdsChoices(state));
   // Check again re-reads a local project's files; a Git project's commit already keys them.
@@ -111,12 +161,26 @@ function Wizard({ client, info, project, crumbs }: WizardProps): JSX.Element {
       : (selectionEntries(state.selection, state.validation) ?? []);
 
   const scan = (onError?: (error: unknown) => void): void => {
-    client
-      .listProjectParameters(project.name, { commit: state.commit, scenario: scenario() })
-      .then(
-        (parameters) => dispatch({ type: "scanned", parameters: parameters.items }),
-        onError ?? (() => dispatch({ type: "scanned", parameters: state.scanned ?? [] })),
-      );
+    const query = { commit: state.commit, scenario: scenario() };
+    Promise.all([
+      client.listProjectParameters(project.name, query),
+      // The presets failing does not stop the step: it says so in their section.
+      client.listPresets(project.name, query).then(
+        (presets) => ({ presets: presets.items }),
+        (presetsError: unknown) => ({ presetsError }),
+      ),
+    ]).then(
+      ([parameters, presets]) =>
+        dispatch({ type: "scanned", parameters: parameters.items, ...presets }),
+      onError ??
+        (() =>
+          dispatch({
+            type: "scanned",
+            parameters: state.scanned ?? [],
+            presets: state.presets,
+            presetsError: state.presetsError,
+          })),
+    );
   };
 
   const reread = (): void => {
@@ -224,6 +288,26 @@ function Wizard({ client, info, project, crumbs }: WizardProps): JSX.Element {
           <span className="visually-hidden">{STEP_LABEL[state.step]}: </span>
           {STEP_LEAD[state.step]}
         </h2>
+        {state.retry !== undefined && (
+          <div role="note" aria-label="Retry" className="wizard-status retry-note">
+            <span className="wizard-status-badge retry-note-badge">
+              <Icon name="retry" size={13} />
+              RETRY
+            </span>
+            <span className="wizard-status-text retry-note-text">
+              <span className="retry-note-title">
+                Retrying{" "}
+                <Link to={{ page: "execution", executionId: state.retry.id }}>
+                  {state.retry.name}
+                </Link>
+              </span>
+              <span className="muted">
+                Its selection, parameter values, concurrency and description are filled in. It runs
+                on the current commit.
+              </span>
+            </span>
+          </div>
+        )}
       </section>
       <div className="wizard" aria-busy={state.busy} ref={wizard}>
         {state.step === "scope" && (

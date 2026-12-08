@@ -358,6 +358,142 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/Internal"
+  /project/{name}/preset:
+    parameters:
+      - $ref: "#/components/parameters/projectName"
+    get:
+      operationId: listProjectPresets
+      summary: The project's presets, sorted by name.
+      description: |
+        Each `<name>.preset.yaml` or `<name>.preset.json` directly inside the project that reads without a problem, with
+        its values, masked, and the number of selected scenarios whose nearest `@sauron_preset_<name>` tag names it. A
+        preset file with a problem is left out: validation reports it.
+      parameters:
+        - $ref: "#/components/parameters/commit"
+        - $ref: "#/components/parameters/scenario"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The presets.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PresetResource"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+    post:
+      operationId: createProjectPreset
+      summary: Writes a new preset file, `<name>.preset.yaml`.
+      description: |
+        Each value is checked against its parameter's schema; a parameter the index does not declare is a string. Every
+        problem is in `detail`, as `name` or `values.<name>`, and nothing is written; a name a preset file already has
+        is refused with `PRESET_NAME_TAKEN`, a 409 when it is the only problem. A Git project's file is written in its
+        clone, never committed or pushed: a fetch or a change of ref discards it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePresetRequest"
+      responses:
+        "201":
+          description: The preset.
+          headers:
+            Location:
+              description: The preset's path.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetResource"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /project/{name}/preset/{preset}:
+    parameters:
+      - $ref: "#/components/parameters/projectName"
+      - name: preset
+        in: path
+        required: true
+        description: The preset's name.
+        schema:
+          type: string
+    patch:
+      operationId: updateProjectPreset
+      summary: Renames a preset, sets its values, or both.
+      description: |
+        `values`, when present, become the preset's values, each checked as on create, and every value it leaves out
+        is removed; the file keeps its comments and its format. `name`, when present, renames the file, keeping its
+        extension: the scenarios tagged with the old name are then left without a preset, and validation reports
+        their tags. A name another preset file has is refused with `PRESET_NAME_TAKEN`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePresetRequest"
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/UpdatePresetRequest"
+      responses:
+        "200":
+          description: The preset, as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetResource"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: removeProjectPreset
+      summary: Deletes a preset's file.
+      description: |
+        The scenarios tagged with it are left without a preset, and validation reports their tags.
+      responses:
+        "204":
+          description: Removed.
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
   /project/{name}/file:
     parameters:
       - $ref: "#/components/parameters/projectName"
@@ -372,8 +508,10 @@ paths:
           in: query
           required: true
           description: |
-            The name of a file directly inside the project that a run reads: a feature file, which ends in `.feature`,
-            the index, `index.yaml` or `index.json`, or the values file, `values.yaml` or `values.json`.
+            The `/` separated path inside the project of a file that a run reads: a feature file, which ends in
+            `.feature`, directly inside the project or in a folder one level down that is not hidden (`sub/a.feature`),
+            or, directly inside the project, the index, `index.yaml` or `index.json`, the values file, `values.yaml`
+            or `values.json`, or a preset file, `<name>.preset.yaml` or `<name>.preset.json`.
           schema:
             type: string
         - $ref: "#/components/parameters/commit"
@@ -874,7 +1012,9 @@ components:
       in: query
       description: |
         The scenarios selected, one per entry: `<file>.feature` selects the file, `<file>.feature:<name>` its scenarios
-        of that name. None selects every scenario. An entry that names no file or no scenario is refused.
+        of that name; a file one folder down is named by its path, `<folder>/<file>.feature`, and a bare name names
+        only the file directly inside the project. None selects every scenario. An entry that names no file or no
+        scenario is refused.
       schema:
         type: array
         items:
@@ -963,6 +1103,7 @@ components:
         - NOT_FOUND
         - EXECUTION_NAME_TAKEN
         - PROJECT_NAME_TAKEN
+        - PRESET_NAME_TAKEN
         - PROJECT_RUNNING
         - COMMIT_CHANGED
         - GIT_FAILED
@@ -1090,7 +1231,9 @@ components:
         numberOfFeatures:
           type: integer
           minimum: 0
-          description: The `*.feature` files directly inside it, as a run finds them; they are not parsed.
+          description: |
+            The `*.feature` files directly inside it and in its folders one level down, as a run finds them; they are
+            not parsed.
         uri:
           type: string
           description: A Git project's repository.
@@ -1104,6 +1247,11 @@ components:
           type: string
           format: date-time
           description: When a Git project was added; absent for a local project.
+        presetsChanged:
+          type: boolean
+          description: |
+            On `GET /project/{name}` only: true when a Git project's clone holds preset files that differ from its
+            commit's, which a fetch or a change of ref discards; absent otherwise.
     ProjectResource:
       description: A project, with its own path.
       allOf:
@@ -1208,6 +1356,9 @@ components:
         numberOfFeatures:
           type: integer
           minimum: 0
+          description: |
+            The `*.feature` files a project of this folder would run: directly inside it and in its folders one level
+            down that are not hidden.
         index:
           type: boolean
           description: Whether it holds an index file.
@@ -1245,6 +1396,71 @@ components:
         pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
       additionalProperties:
         type: [string, "null"]
+    PresetResource:
+      type: object
+      additionalProperties: false
+      required: [name, file, tag, numberOfScenarios, parameters, href]
+      properties:
+        name:
+          type: string
+          pattern: "^[a-z0-9_]+$"
+        file:
+          type: string
+          description: The preset's file, directly inside the project.
+        tag:
+          type: string
+          description: The tag a scenario names the preset with, `@sauron_preset_<name>`.
+        numberOfScenarios:
+          type: integer
+          minimum: 0
+          description: The selected scenarios whose nearest preset tag names it, each outline row counted as a scenario.
+        parameters:
+          type: array
+          description: The values the preset sets, by parameter name.
+          items:
+            $ref: "#/components/schemas/PresetParameter"
+        href:
+          type: string
+    PresetParameter:
+      type: object
+      additionalProperties: false
+      required: [name, value, resolvedValue]
+      properties:
+        name:
+          type: string
+        value:
+          type: string
+          description: The value as the file holds it, masked; it may hold a dynamic value, filled when the project is read.
+        resolvedValue:
+          type: string
+          description: The value once filled, which a scenario of the preset reads, masked.
+    CreatePresetRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: Lowercase letters, digits and underscores.
+        values:
+          $ref: "#/components/schemas/PresetValues"
+    UpdatePresetRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          description: The preset's new name; lowercase letters, digits and underscores.
+        values:
+          $ref: "#/components/schemas/PresetValues"
+    PresetValues:
+      type: object
+      description: By parameter name, the preset's value as text.
+      propertyNames:
+        pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
+      additionalProperties:
+        type: string
     ProjectParameter:
       type: object
       additionalProperties: false
@@ -1348,8 +1564,8 @@ components:
         path:
           type: string
           description: |
-            The file's name inside the project, the `path` the file endpoint takes: a feature file, or the project's
-            index or values file, which have no scenario.
+            The file's `/` separated path inside the project, the `path` the file endpoint takes: a feature file, or
+            the project's index or values file, which have no scenario.
         name:
           type: string
         numberOfScenarios:
@@ -1382,7 +1598,7 @@ components:
       properties:
         type:
           type: string
-          enum: [SYNTAX, GROUP, UNDEFINED-STEP, UNSUPPORTED-STEP, INVALID-VALUE, INVALID-INDEX, INVALID-VALUES]
+          enum: [SYNTAX, GROUP, UNDEFINED-STEP, UNSUPPORTED-STEP, INVALID-VALUE, INVALID-INDEX, INVALID-VALUES, PRESET, INVALID-PRESET]
         line:
           type: integer
         reason:
@@ -1501,8 +1717,16 @@ components:
             type: string
         parameters:
           type: object
+          description: The values the scenarios with no preset read.
           additionalProperties:
             type: string
+        presetParameters:
+          type: object
+          description: By preset name, the values the scenarios tagged with it read; absent when no scenario has a preset.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: string
         maximumConcurrency:
           type: integer
         tags:
@@ -1590,6 +1814,9 @@ components:
           type: integer
         executionGroup:
           type: string
+        preset:
+          type: string
+          description: The preset the scenario's nearest `@sauron_preset_<name>` tag names; absent when it has none.
         state:
           $ref: "#/components/schemas/State"
         reason:

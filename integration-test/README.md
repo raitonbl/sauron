@@ -11,7 +11,7 @@
 
 ## `testdata/`
 
-- `testdata/project/<name>/` holds local projects (a folder with an `index.yaml`); a Git project is a bare repository the test builds from one with the host `git`;
+- `testdata/project/<name>/` holds local projects (a folder with an `index.yaml`), whose feature files sit directly in it or in a folder one level down (`folders/sub/a.feature`); a Git project is a bare repository the test builds from one with the host `git`;
 - `testdata/singleton/` holds single feature files such as `broken.feature` (a syntax error) and `undefined.feature` (a step no sentence matches);
 - `testdata/sauron.yaml` is the configuration every `run` takes: its repository is a local port nothing listens on, so no test reaches the network.
 

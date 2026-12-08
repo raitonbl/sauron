@@ -80,6 +80,7 @@ func TestFeatureSourceDisplayPath(t *testing.T) {
 	}{
 		{name: "in a project", source: FeatureSource{Path: "/a/smoke/x.feature", Project: "smoke"}, want: "smoke/x.feature"},
 		{name: "given directly", source: FeatureSource{Path: "/a/smoke/x.feature"}, want: "x.feature"},
+		{name: "in a sub-folder", source: FeatureSource{Path: "/a/smoke/sub/x.feature", Project: "smoke", Dir: "sub"}, want: "smoke/sub/x.feature"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

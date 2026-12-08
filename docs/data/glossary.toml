@@ -17,6 +17,12 @@ short = "One test in a feature file."
 page = "@/concepts/units-of-test.md#units-of-test"
 
 [[terms]]
+id = "preset"
+term = "Preset"
+short = "A named set of parameter values, a file of the project, which the scenarios tagged with its name read over the project's values."
+page = "@/concepts/units-of-test.md#presets"
+
+[[terms]]
 id = "step"
 term = "Step"
 short = "One sentence of a scenario, with its block (a table or a doc string)."
@@ -59,7 +65,7 @@ page = "@/reference/language.md#the-language"
 [[terms]]
 id = "project"
 term = "Project"
-short = "A folder of tests: the feature files directly inside it, described by an index file. The web app keeps each in Sauron's home, local or cloned from Git."
+short = "A folder of tests: the feature files directly inside it and one folder down, described by an index file. The web app keeps each in Sauron's home, local or cloned from Git."
 page = "@/concepts/units-of-test.md#units-of-test"
 
 [[terms]]

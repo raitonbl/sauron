@@ -88,6 +88,7 @@ func (e *execution) cutError(err error) error {
 func (e *execution) snapshotLocked() model.ExecutionSnapshot {
 	s := e.snapshot
 	s.Parameters = maps.Clone(s.Parameters)
+	s.PresetParameters = maps.Clone(s.PresetParameters)
 	s.Scenarios = slices.Clone(s.Scenarios)
 	s.Tags = slices.Clone(s.Tags)
 	s.Count = e.runState.Count

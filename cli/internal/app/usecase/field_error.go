@@ -10,6 +10,7 @@ const (
 	CodeNotFound               = "NOT_FOUND"
 	CodeExecutionNameTaken     = "EXECUTION_NAME_TAKEN"
 	CodeProjectNameTaken       = "PROJECT_NAME_TAKEN"
+	CodePresetNameTaken        = "PRESET_NAME_TAKEN"
 	CodeProjectRunning         = "PROJECT_RUNNING"
 	CodeCommitChanged          = "COMMIT_CHANGED"
 	CodeGitFailed              = "GIT_FAILED"

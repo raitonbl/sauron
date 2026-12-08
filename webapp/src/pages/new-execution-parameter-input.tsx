@@ -7,6 +7,8 @@ interface NewExecutionParameterInputProps {
   parameter: ProjectParameter;
   field: FieldInputProps;
   value: string;
+  // What an empty value means when one may be left empty; without it, a value is required.
+  optional?: string;
   onChange: (value: string) => void;
   onBlur: () => void;
 }
@@ -22,6 +24,7 @@ export function NewExecutionParameterInput({
   parameter,
   field,
   value,
+  optional,
   onChange,
   onBlur,
 }: NewExecutionParameterInputProps): JSX.Element {
@@ -37,12 +40,14 @@ export function NewExecutionParameterInput({
       <select
         {...field}
         className="input input-mono"
-        required
+        required={optional === undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onBlur={onBlur}
       >
-        {parameter.default === undefined && <option value="">Choose a value</option>}
+        {(optional !== undefined || parameter.default === undefined) && (
+          <option value="">{optional ?? "Choose a value"}</option>
+        )}
         {choices.map(([v, label]) => (
           <option key={v} value={v}>
             {label}
@@ -58,9 +63,9 @@ export function NewExecutionParameterInput({
       type="text"
       inputMode={mode}
       className={mode === undefined ? "input input-mono" : "input input-mono wizard-number"}
-      required
+      required={optional === undefined}
       autoComplete="off"
-      placeholder={examples?.[0]}
+      placeholder={optional ?? examples?.[0]}
       {...(mode === undefined ? { minLength: schema.minLength, maxLength: schema.maxLength } : {})}
       value={value}
       onChange={(e) => onChange(e.target.value)}

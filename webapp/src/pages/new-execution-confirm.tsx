@@ -62,7 +62,13 @@ export function NewExecutionConfirm({
             <dd className="wizard-mono">
               {scanned.map((p) => (
                 <span key={p.name} className="wizard-parameter-line">
-                  {p.name} = {parameterValue(state, p.name)}
+                  {parameterValue(state, p.name).trim() === "" ? (
+                    <>
+                      {p.name} <span className="muted">: each scenario's own value</span>
+                    </>
+                  ) : (
+                    `${p.name} = ${parameterValue(state, p.name)}`
+                  )}
                 </span>
               ))}
             </dd>

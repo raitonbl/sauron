@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -152,9 +154,9 @@ func TestCreateExecutionUseCase(t *testing.T) {
 			features: []testFeature{{file: "deploy.feature", steps: []string{"{{ .Parameters.version }}"}}},
 			setup: func(_ *testing.T, src *service.ProjectSource, _ CreateExecutionRequest, executions *servicemock.MockBasedExecutionService) {
 				executions.On("Schedule", mock.Anything, mock.MatchedBy(func(spec service.ExecutionSpec) bool {
-					open := spec.Open
-					spec.Open = nil
-					return open != nil && closedSource(src) && assert.ObjectsAreEqual(service.ExecutionSpec{
+					open, date := spec.Open, spec.Date
+					spec.Open, spec.Date = nil, time.Time{}
+					return open != nil && !date.IsZero() && closedSource(src) && assert.ObjectsAreEqual(service.ExecutionSpec{
 						Name:               "Release check",
 						Path:               "https://example.com/features.git",
 						Project:            "features",
@@ -582,4 +584,74 @@ func TestCreateExecutionUseCaseRefusesAMovedClone(t *testing.T) {
 	e := requireRefusal(t, err, appusecase.ErrorKindConflict)
 	assert.Equal(t, appusecase.CodeCommitChanged, e.Code)
 	executions.AssertNotCalled(t, "Schedule", mock.Anything, mock.Anything)
+}
+
+// The date is pinned at creation: the presets are filled with it and the execution carries it, so a queued execution
+// that starts after midnight keeps it.
+func TestCreateExecutionUseCasePinsTheExecutionDate(t *testing.T) {
+	// Arrange
+	const feature = "Feature: Deploy\n  @sauron_preset_prod\n  Scenario: Prod\n    Given {{ .Parameters.stage }}\n"
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"features/deploy.feature": feature})
+	root, err := os.OpenRoot(filepath.Join(dir, "features"))
+	require.NoError(t, err)
+	src := service.NewProjectSource(model.Project{
+		Name: "features", Path: dir,
+		Presets: map[string]model.Preset{"prod": {File: "prod.preset.yaml", Values: map[string]string{"stage": "{{ .Date.Year }}-{{ .Date.Month }}-{{ .Date.Day }}"}}},
+	}, root, nil)
+	t.Cleanup(func() { _ = src.Close() })
+	resolver := &servicemock.MockBasedProjectResolver{}
+	resolver.On("Open", mock.Anything, "features", "").Return(src, nil).Once()
+	executions := &servicemock.MockBasedExecutionService{}
+	var spec service.ExecutionSpec
+	executions.On("Schedule", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { spec = args.Get(1).(service.ExecutionSpec) }).
+		Return(model.ExecutionSnapshot{ID: testExecutionID}, nil).Once()
+	discovery, parser := featureServices(t)
+	created := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
+	uc := newClockedCreateExecutionUseCase(createExecutionUseCaseParams{
+		Executions: executions, Resolver: resolver, Parser: parser, Discovery: discovery, Catalog: catalogOf(nil), Mask: new(config.SecretMask),
+	}, func() time.Time { return created })
+
+	// Act
+	_, err = uc.Execute(t.Context(), validCreate("Release check"))
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, created, spec.Date)
+	assert.Equal(t, map[string]map[string]string{"prod": {"stage": "2026-12-31"}}, spec.PresetParameters)
+}
+
+func TestCreateExecutionUseCaseGivesEachPresetItsValues(t *testing.T) {
+	// Arrange
+	const feature = "Feature: Deploy\n  Scenario: Local\n    Given {{ .Parameters.stage }}\n\n  @sauron_preset_prod\n  Scenario: Prod\n    Given {{ .Parameters.stage }} {{ .Parameters.region }}\n"
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"features/deploy.feature": feature})
+	root, err := os.OpenRoot(filepath.Join(dir, "features"))
+	require.NoError(t, err)
+	src := service.NewProjectSource(model.Project{
+		Name: "features", Path: dir, Values: map[string]string{"stage": "dev", "region": "eu"},
+		Presets: map[string]model.Preset{"prod": {File: "prod.preset.yaml", Values: map[string]string{"stage": "{{ .HTTP.Servers.nexus.URL }}/prod"}}},
+	}, root, nil)
+	t.Cleanup(func() { _ = src.Close() })
+	resolver := &servicemock.MockBasedProjectResolver{}
+	resolver.On("Open", mock.Anything, "features", "").Return(src, nil).Once()
+	executions := &servicemock.MockBasedExecutionService{}
+	var spec service.ExecutionSpec
+	executions.On("Schedule", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { spec = args.Get(1).(service.ExecutionSpec) }).
+		Return(model.ExecutionSnapshot{ID: testExecutionID}, nil).Once()
+	discovery, parser := featureServices(t)
+	uc := newCreateExecutionUseCase(createExecutionUseCaseParams{
+		Executions: executions, Resolver: resolver, Parser: parser, Discovery: discovery, Catalog: catalogOf(nil), Mask: new(config.SecretMask), Cfg: presetConfig,
+	})
+	req := validCreate("Release check")
+	req.Parameters = map[string]string{"region": "us"}
+
+	// Act
+	_, err = uc.Execute(t.Context(), req)
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"stage": "dev"}, spec.Parameters)
+	// The history keeps the preset's value as it was filled.
+	assert.Equal(t, map[string]map[string]string{"prod": {"stage": "https://nexus.local/prod", "region": "us"}}, spec.PresetParameters)
 }

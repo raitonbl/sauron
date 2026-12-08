@@ -67,6 +67,7 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 				require.NoError(t, s.SetGitRef(*tt.ref))
 			}
 			expectDispatch(t, f, tt.want, tt.inputs, testRun)
+			f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun, "run_number": 12, "status": "in_progress"})
 
 			// Act
 			_, err := e.WorkflowIsStartedOnBranch(t.Context(), tt.variables)
@@ -75,6 +76,8 @@ func TestEngineWorkflowIsStartedOnBranch(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, e.RequireRun())
 			assert.Equal(t, testRun, runOf(t, e), "the started run spends the earlier event")
+			w, _ := s.Workflow()
+			assert.Equal(t, step.Workflow{ID: "901", IID: 12}, w, "the run's number is its IID")
 			expectCanceled(f)
 			require.NoError(t, e.Cleanup(t.Context(), lifecycle.UndoOptions{}), "cleanup cancels the started run")
 		})
@@ -92,6 +95,7 @@ func TestEngineWorkflowIsStartedOnBranchReadsEveryPageOfWorkflows(t *testing.T) 
 	f.respond("POST", "/actions/workflows/8/dispatches", func(r *http.Request) (*http.Response, error) {
 		return jsonResponse(http.StatusOK, map[string]any{"workflow_run_id": testRun})(r)
 	})
+	f.on("GET", "/actions/runs/901", http.StatusOK, map[string]any{"id": testRun})
 
 	// Act
 	_, err := e.WorkflowIsStartedOnBranch(t.Context(), nil)

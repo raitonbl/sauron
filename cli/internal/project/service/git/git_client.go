@@ -139,6 +139,27 @@ func (c *client) Show(ctx context.Context, dir, commit, path string) ([]byte, er
 	return c.run(ctx, dir, "cat-file", "blob", commit+":"+path)
 }
 
+func (c *client) Changed(ctx context.Context, dir string) ([]string, error) {
+	out, err := c.run(ctx, dir, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	entries := strings.Split(string(out), "\x00")
+	for i := 0; i < len(entries); i++ {
+		entry := entries[i]
+		if len(entry) < 4 {
+			continue
+		}
+		paths = append(paths, entry[3:])
+		// A rename or a copy is followed by the path it came from.
+		if entry[0] == 'R' || entry[0] == 'C' {
+			i++
+		}
+	}
+	return paths, nil
+}
+
 func (c *client) revParse(ctx context.Context, dir, rev string) (string, error) {
 	out, err := c.run(ctx, dir, "rev-parse", "--verify", "--quiet", rev)
 	if err != nil {

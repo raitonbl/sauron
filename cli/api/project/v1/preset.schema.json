@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raitonbl.github.io/sauron/api/project/v1/preset.schema.json",
+  "title": "Preset",
+  "description": "A preset file, <name>.preset.yaml or <name>.preset.json: the parameter values of the scenarios tagged @sauron_preset_<name>.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind"],
+  "properties": {
+    "apiVersion": {"const": "sauron.raitonbl.github.io/v1"},
+    "kind": {"const": "Preset"},
+    "spec": {
+      "type": "object",
+      "description": "By parameter name, as {{ .Parameters.<name> }} names it.",
+      "propertyNames": {"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+      "additionalProperties": {"type": ["string", "number", "boolean"]}
+    }
+  }
+}

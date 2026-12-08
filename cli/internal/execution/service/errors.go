@@ -15,4 +15,6 @@ var (
 	ErrProjectNotFound = errors.New("service: no such project")
 	ErrProjectRunning  = errors.New("service: an execution of the project runs")
 	ErrCommitChanged   = errors.New("service: the project was fetched again: its clone is no longer at that commit")
+	ErrPresetNotFound  = errors.New("service: no such preset")
+	ErrPresetExists    = errors.New("service: a preset of that name exists")
 )

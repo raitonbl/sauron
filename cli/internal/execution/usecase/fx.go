@@ -26,6 +26,10 @@ func NewFxOption() fx.Option {
 		newListProjectParametersUseCase,
 		newListProjectTypesUseCase,
 		newSaveProjectValuesUseCase,
+		newListProjectPresetsUseCase,
+		newCreateProjectPresetUseCase,
+		newUpdateProjectPresetUseCase,
+		newRemoveProjectPresetUseCase,
 		func() service.APIEventEncoder { return encodeExecutionChange },
 		newRunUseCase,
 	)

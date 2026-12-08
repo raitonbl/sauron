@@ -9,6 +9,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
+	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
 const reportAPIVersion = "sauron.raitonbl.github.io/v1"
@@ -18,6 +19,7 @@ const maxOverviewErrorBytes = 300
 // What the run state does not hold; written last in overview.yaml.
 type reportSettings struct {
 	Parameters         map[string]string
+	PresetParameters   map[string]map[string]string
 	MaximumConcurrency int
 	Sauron             reportBuild
 	Plugins            []reportPlugin
@@ -25,23 +27,25 @@ type reportSettings struct {
 }
 
 type executionReport struct {
-	APIVersion         string               `yaml:"apiVersion"`
-	Kind               string               `yaml:"kind"`
-	ID                 string               `yaml:"id"`
-	Name               string               `yaml:"name,omitempty"`
-	State              model.ExecutionState `yaml:"state"`
-	Error              string               `yaml:"error,omitempty"`
-	ScenarioCount      model.ScenarioCount  `yaml:"scenarioCount,flow"`
-	StartDate          time.Time            `yaml:"startDate,omitempty"`
-	DrainDate          time.Time            `yaml:"drainDate,omitempty"`
-	CompletionDate     time.Time            `yaml:"completionDate,omitempty"`
-	Feature            []reportFeature      `yaml:"feature,omitempty"`
-	Path               string               `yaml:"path,omitempty"`
-	Parameters         map[string]string    `yaml:"parameters,omitempty,flow"`
-	MaximumConcurrency int                  `yaml:"maximumConcurrency,omitempty"`
-	Sauron             reportBuild          `yaml:"sauron,flow"`
-	Plugin             []reportPlugin       `yaml:"plugin,omitempty"`
-	Configuration      map[string]any       `yaml:"configuration,omitempty"`
+	APIVersion     string               `yaml:"apiVersion"`
+	Kind           string               `yaml:"kind"`
+	ID             string               `yaml:"id"`
+	Name           string               `yaml:"name,omitempty"`
+	State          model.ExecutionState `yaml:"state"`
+	Error          string               `yaml:"error,omitempty"`
+	ScenarioCount  model.ScenarioCount  `yaml:"scenarioCount,flow"`
+	StartDate      time.Time            `yaml:"startDate,omitempty"`
+	DrainDate      time.Time            `yaml:"drainDate,omitempty"`
+	CompletionDate time.Time            `yaml:"completionDate,omitempty"`
+	Feature        []reportFeature      `yaml:"feature,omitempty"`
+	Path           string               `yaml:"path,omitempty"`
+	Parameters     map[string]string    `yaml:"parameters,omitempty,flow"`
+	// By preset name, the values of the scenarios tagged with it.
+	PresetParameters   map[string]map[string]string `yaml:"presetParameters,omitempty"`
+	MaximumConcurrency int                          `yaml:"maximumConcurrency,omitempty"`
+	Sauron             reportBuild                  `yaml:"sauron,flow"`
+	Plugin             []reportPlugin               `yaml:"plugin,omitempty"`
+	Configuration      map[string]any               `yaml:"configuration,omitempty"`
 }
 
 type reportBuild struct {
@@ -79,6 +83,7 @@ type overviewScenario struct {
 	Name           string              `yaml:"name,omitempty"`
 	Directory      string              `yaml:"directory,omitempty"`
 	ExecutionGroup string              `yaml:"executionGroup,omitempty"`
+	Preset         string              `yaml:"preset,omitempty"`
 	Error          string              `yaml:"error,omitempty"`
 }
 
@@ -89,16 +94,19 @@ func (s overviewScenario) MarshalYAML() (any, error) {
 }
 
 type scenarioReport struct {
-	APIVersion     string              `yaml:"apiVersion"`
-	Kind           string              `yaml:"kind"`
-	ID             string              `yaml:"id"`
-	ExecutionID    string              `yaml:"executionId,omitempty"`
-	FeatureID      string              `yaml:"featureId,omitempty"`
-	Name           string              `yaml:"name,omitempty"`
-	Path           string              `yaml:"path,omitempty"`
-	Line           int64               `yaml:"line,omitempty"`
-	Tag            []string            `yaml:"tag,omitempty,flow"`
-	ExecutionGroup string              `yaml:"executionGroup,omitempty"`
+	APIVersion     string   `yaml:"apiVersion"`
+	Kind           string   `yaml:"kind"`
+	ID             string   `yaml:"id"`
+	ExecutionID    string   `yaml:"executionId,omitempty"`
+	FeatureID      string   `yaml:"featureId,omitempty"`
+	Name           string   `yaml:"name,omitempty"`
+	Path           string   `yaml:"path,omitempty"`
+	Line           int64    `yaml:"line,omitempty"`
+	Tag            []string `yaml:"tag,omitempty,flow"`
+	ExecutionGroup string   `yaml:"executionGroup,omitempty"`
+	Preset         string   `yaml:"preset,omitempty"`
+	// The values the scenario read, when it has a preset; overview.yaml's are the others'.
+	Parameters     map[string]string   `yaml:"parameters,omitempty,flow"`
 	State          model.State         `yaml:"state"`
 	Reason         model.OutcomeReason `yaml:"reason,omitempty"`
 	FailedStep     *int                `yaml:"failedStep,omitempty"`
@@ -162,6 +170,7 @@ func (w *Writer) executionReportOf(s *model.RunState, settings reportSettings) e
 		CompletionDate:     w.reportTime(s.CompletionDate),
 		Path:               s.Path,
 		Parameters:         settings.Parameters,
+		PresetParameters:   settings.PresetParameters,
 		MaximumConcurrency: settings.MaximumConcurrency,
 		Sauron:             settings.Sauron,
 		Plugin:             settings.Plugins,
@@ -172,7 +181,7 @@ func (w *Writer) executionReportOf(s *model.RunState, settings reportSettings) e
 		for _, sc := range f.Scenarios {
 			line := overviewScenario{
 				ID: sc.Pickle.Id, Line: sc.Pickle.Line(), State: sc.State, Reason: sc.Reason,
-				Name: sc.Pickle.Name, Directory: sc.Directory, ExecutionGroup: sc.Group,
+				Name: sc.Pickle.Name, Directory: sc.Directory, ExecutionGroup: sc.Group, Preset: service.PresetOf(sc.Pickle.Pickle),
 			}
 			if w.finishedNotPassed(sc) {
 				line.FailedStep, line.Error = w.failedStepOf(sc), w.overviewErrorOf(sc)
@@ -196,6 +205,7 @@ func (w *Writer) scenarioReportOf(s *model.RunState, sc *model.ScenarioState) sc
 		Line:           sc.Pickle.Line(),
 		Tag:            sc.Tags(),
 		ExecutionGroup: sc.Group,
+		Preset:         service.PresetOf(sc.Pickle.Pickle),
 		State:          sc.State,
 		Reason:         sc.Reason,
 		Error:          model.ErrorText(sc.Err),
@@ -204,6 +214,9 @@ func (w *Writer) scenarioReportOf(s *model.RunState, sc *model.ScenarioState) sc
 		CompletionDate: w.reportTime(sc.CompletionDate),
 		TraceID:        sc.TraceID,
 		Engine:         w.engineOf(sc.Activity),
+	}
+	if report.Preset != "" {
+		report.Parameters = w.settings.PresetParameters[report.Preset]
 	}
 	if w.finishedNotPassed(sc) {
 		report.FailedStep = w.failedStepOf(sc)

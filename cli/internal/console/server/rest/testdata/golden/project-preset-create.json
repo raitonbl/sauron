@@ -1,0 +1,7 @@
+{
+  "name": "staging",
+  "values": {
+    "environment": "staging",
+    "repositoryUrl": "{{ .HTTP.Servers.nexus.URL }}/repo"
+  }
+}

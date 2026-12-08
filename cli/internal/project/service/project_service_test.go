@@ -30,12 +30,15 @@ func arrangeProjects(t *testing.T) (home string) {
 	t.Helper()
 	home, projects := newHome(t)
 	writeFiles(t, projects, map[string]string{
-		// local: YAML index, three feature files directly in it (a hidden one counts), one in a subfolder (does not)
+		// local: YAML index, three feature files directly in it (a hidden one counts), one in a folder (counts), one two
+		// folders down and one in a hidden folder (do not)
 		"alpha/index.yaml":                   "name: Alpha\ndescription: the alpha project\ntags: [smoke, api]\n",
 		"alpha/a.feature":                    "Feature: A\n",
 		"alpha/b.feature":                    "Feature: B\n",
 		"alpha/.c.feature":                   "Feature: C\n",
 		"alpha/nested/d.feature":             "Feature: D\n",
+		"alpha/nested/deep/e.feature":        "Feature: E\n",
+		"alpha/.hidden/f.feature":            "Feature: F\n",
 		"alpha/notes.txt":                    "notes",
 		"alpha/values.yaml":                  "region: eu\n",
 		"beta/index.json":                    `{"description":"the beta project"}`,
@@ -69,7 +72,7 @@ func TestProjectServiceList(t *testing.T) {
 		{Name: "gamma", Kind: execmodel.ProjectKindGit, Path: filepath.Join(projects, "gamma"), URI: "https://example.com/r.git", Ref: "main", SubPath: "features", Description: "from the marker", Tags: []string{"marker"}, IndexFile: "index.yaml"},
 		{Name: "plain", Kind: execmodel.ProjectKindLocal, Path: filepath.Join(projects, "plain"), Description: "a clone the user made", IndexFile: "index.yaml"},
 	}
-	features := map[string]int{"alpha": 3, "beta": 1, "delta": 1, "gamma": 1, "plain": 0}
+	features := map[string]int{"alpha": 4, "beta": 1, "delta": 2, "gamma": 1, "plain": 0}
 
 	// Act
 	got, err := s.List(t.Context())
@@ -109,14 +112,30 @@ func TestProjectServiceListCancelled(t *testing.T) {
 }
 
 func TestProjectServiceGet(t *testing.T) {
+	changed := func(paths []string, err error) func(*gitmock.MockBasedClient, string) {
+		return func(g *gitmock.MockBasedClient, home string) {
+			g.On("Changed", mock.Anything, filepath.Join(home, "projects", "gamma")).Return(paths, err).Once()
+		}
+	}
 	tests := []struct {
-		name    string
-		project string
-		want    string
-		wantErr error
+		name        string
+		project     string
+		setup       func(g *gitmock.MockBasedClient, home string)
+		want        string
+		wantChanged bool
+		wantErr     error
 	}{
 		{name: "a local project", project: "alpha", want: "the alpha project"},
-		{name: "a Git project, its marker wins", project: "gamma", want: "from the marker"},
+		{name: "a Git project, its marker wins", project: "gamma", setup: changed(nil, nil), want: "from the marker"},
+		{
+			name: "a Git project whose sub-path holds a changed preset file", project: "gamma", want: "from the marker", wantChanged: true,
+			setup: changed([]string{"features/g.feature", "features/staging.preset.yaml"}, nil),
+		},
+		{
+			name: "a Git project with preset files changed outside its sub-path only", project: "gamma", want: "from the marker",
+			setup: changed([]string{"staging.preset.yaml", "features/deep/a.preset.json", "features/x.preset.txt"}, nil),
+		},
+		{name: "a Git project git cannot compare is unchanged", project: "gamma", setup: changed(nil, errGitFailed), want: "from the marker"},
 		{name: "a folder with no index", project: "nofile", wantErr: execservice.ErrProjectNotFound},
 		{name: "a hidden folder", project: ".hidden", wantErr: execservice.ErrProjectNotFound},
 		{name: "a file", project: "readme.txt", wantErr: execservice.ErrProjectNotFound},
@@ -129,12 +148,17 @@ func TestProjectServiceGet(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			s := newTestService(t, arrangeProjects(t), nil)
+			home := arrangeProjects(t)
+			s := newTestService(t, home, nil)
+			if tt.setup != nil {
+				tt.setup(gitOf(s), home)
+			}
 
 			// Act
 			got, err := s.Get(t.Context(), tt.project)
 
 			// Assert
+			gitOf(s).AssertExpectations(t)
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
 				return
@@ -142,6 +166,7 @@ func TestProjectServiceGet(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.project, got.Name)
 			assert.Equal(t, tt.want, got.Description)
+			assert.Equal(t, tt.wantChanged, got.PresetsChanged)
 		})
 	}
 }
@@ -182,6 +207,20 @@ func TestProjectServiceReadsEveryProblemIntoTheProject(t *testing.T) {
 			files: map[string]string{"p/index.yaml": strings.Repeat("a", 1<<20+1)},
 			check: func(t *testing.T, p execmodel.Project) {
 				assert.ErrorIs(t, p.Problems["index.yaml"], ErrFileTooLarge)
+			},
+		},
+		{
+			name: "the presets, each problem under its file",
+			files: map[string]string{
+				"p/index.yaml": "description: a\n", "p/dev.preset.yaml": "env: dev\n", "p/qa.preset.yaml": "env: qa\n",
+				"p/qa.preset.json": "{}", "p/Prod.preset.yaml": "env: prod\n", "p/bad.preset.yaml": "[1",
+			},
+			check: func(t *testing.T, p execmodel.Project) {
+				assert.Equal(t, map[string]execmodel.Preset{"dev": {File: "dev.preset.yaml", Values: map[string]string{"env": "dev"}}}, p.Presets)
+				assert.ErrorContains(t, p.Problems["qa.preset.json"], "qa.preset.json and qa.preset.yaml both exist")
+				assert.ErrorContains(t, p.Problems["Prod.preset.yaml"], "lowercase letters, digits and underscores")
+				assert.ErrorAs(t, p.Problems["bad.preset.yaml"], new(*config.SyntaxError))
+				assert.Len(t, p.Problems, 3)
 			},
 		},
 		{
@@ -665,7 +704,7 @@ func TestProjectServiceBrowse(t *testing.T) {
 			client.On("Fetch", mock.Anything, mock.Anything, "v1").Return(commitA, nil)
 			client.On("ListFiles", mock.Anything, mock.Anything, commitA).Return([]string{
 				"README.md", "a.feature",
-				"features/index.yaml", "features/b.feature", "features/c.feature", "features/deep/x.txt",
+				"features/index.yaml", "features/b.feature", "features/c.feature", "features/deep/x.txt", "features/deep/y.feature", ".hidden/z.feature",
 				"other/index.yaml", "other/index.json",
 				"broken/index.yaml",
 			}, nil)
@@ -679,10 +718,11 @@ func TestProjectServiceBrowse(t *testing.T) {
 			// Assert
 			require.NoError(t, err)
 			assert.Equal(t, model.Tree{Commit: commitA, Folders: []model.Folder{
-				{Path: "", NumberOfFeatures: 1},
+				{Path: "", NumberOfFeatures: 3},
+				{Path: ".hidden", NumberOfFeatures: 1},
 				{Path: "broken", Index: true},
-				{Path: "features", NumberOfFeatures: 2, Index: true, Name: "F", Description: "features", Tags: []string{"smoke"}},
-				{Path: "features/deep"},
+				{Path: "features", NumberOfFeatures: 3, Index: true, Name: "F", Description: "features", Tags: []string{"smoke"}},
+				{Path: "features/deep", NumberOfFeatures: 1},
 				{Path: "other", Index: true},
 			}}, got)
 			assert.NoDirExists(t, cloned, "the temporary clone is removed")
@@ -808,6 +848,7 @@ func TestProjectServiceGetReportsAddedAt(t *testing.T) {
 	home, projects := newHome(t)
 	writeFiles(t, projects, map[string]string{"ci/.git/sauron.json": `{"uri":"u","ref":"main","addedAt":"2026-12-02T10:00:00Z"}`})
 	s := newTestService(t, home, nil)
+	gitOf(s).On("Changed", mock.Anything, filepath.Join(projects, "ci")).Return(nil, nil)
 
 	// Act
 	got, err := s.Get(t.Context(), "ci")
@@ -832,7 +873,9 @@ func TestProjectServiceReadFile(t *testing.T) {
 		{name: "missing", project: "alpha", file: "missing.feature", wantErr: os.ErrNotExist},
 		{name: "a directory", project: "big", file: "folder.feature", wantErr: os.ErrNotExist},
 		{name: "a file a run does not read", project: "big", file: "notes.txt", wantErr: os.ErrNotExist},
-		{name: "a file of a subfolder", project: "alpha", file: "nested/d.feature", wantErr: os.ErrNotExist},
+		{name: "a feature file one folder down", project: "alpha", file: "nested/d.feature", want: "Feature: D\n"},
+		{name: "a feature file two folders down", project: "big", file: "sub/deep/z.feature", wantErr: os.ErrNotExist},
+		{name: "a feature file through a linked folder", project: "big", file: "linked/z.feature", wantErr: os.ErrNotExist},
 		{name: "a parent", project: "alpha", file: "../beta/e.feature", wantErr: os.ErrNotExist},
 		{name: "an absolute path", project: "alpha", file: "/etc/passwd", wantErr: os.ErrNotExist},
 		{name: "a link out of the project", project: "big", file: "escape.feature", wantErr: ErrFileUnreadable},
@@ -845,16 +888,19 @@ func TestProjectServiceReadFile(t *testing.T) {
 			home := arrangeProjects(t)
 			projects := filepath.Join(home, "projects")
 			writeFiles(t, projects, map[string]string{
-				"big/index.yaml":    "description: big\n",
-				"big/limit.feature": strings.Repeat("a", 1<<20),
-				"big/large.feature": strings.Repeat("a", 1<<20+1),
-				"big/notes.txt":     "not a project file\n",
-				"alpha/../x/y.txt":  "unused",
+				"big/index.yaml":         "description: big\n",
+				"big/limit.feature":      strings.Repeat("a", 1<<20),
+				"big/large.feature":      strings.Repeat("a", 1<<20+1),
+				"big/notes.txt":          "not a project file\n",
+				"big/sub/z.feature":      "Feature: Z\n",
+				"big/sub/deep/z.feature": "Feature: Z\n",
+				"alpha/../x/y.txt":       "unused",
 			})
 			require.NoError(t, os.Mkdir(filepath.Join(projects, "big", "folder.feature"), 0o750))
 			secret := filepath.Join(t.TempDir(), "x.feature")
 			require.NoError(t, os.WriteFile(secret, []byte("Feature: out\n"), 0o600))
 			require.NoError(t, os.Symlink(secret, filepath.Join(projects, "big", "escape.feature")))
+			require.NoError(t, os.Symlink("sub", filepath.Join(projects, "big", "linked")))
 			s := newTestService(t, home, nil)
 
 			// Act

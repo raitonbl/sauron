@@ -8,6 +8,7 @@ func NewFxOption() fx.Option {
 		asController(newConfigurationController),
 		asController(newPluginController),
 		asController(newProjectController),
+		asController(newPresetController),
 		asController(newRepositoryController),
 		asController(newVocabularyController),
 		asController(newValidationController),

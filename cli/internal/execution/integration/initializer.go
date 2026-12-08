@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -32,8 +33,11 @@ func newScenarioInitializer(
 		// Registered first, so the scenario has its folder before any other hook runs.
 		sc.Before(makeScenarioDir(dir, state))
 		sc.Before(renderCommitMessage(cfg.Repository.CommitMessage, state))
+		scenarioRC := rc
+		scenarioRC.Parameters = map[string]string{}
+		sc.Before(fillScenarioParameters(rc, scenarioRC.Parameters))
 		b := runtime.NewBinder(
-			runtime.NewResolver(state, rc),
+			runtime.NewResolver(state, scenarioRC),
 			append(tableDecoders(), runtime.WithStepScope(state.Open, state.Seal))...,
 		)
 		d := driver(state)
@@ -69,6 +73,15 @@ func makeScenarioDir(featureDir service.FeatureWorkDirFunc, state *runtime.State
 			return ctx, fmt.Errorf("integration: scenario dir: %w", err)
 		}
 		state.SetDir(dir)
+		return ctx, nil
+	}
+}
+
+// The scenario's preset is known only once it starts: the resolver was built with parameters, which this fills
+// before any step reads it.
+func fillScenarioParameters(rc runtime.RunContext, parameters map[string]string) godog.BeforeScenarioHook {
+	return func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
+		maps.Copy(parameters, rc.ParametersOf(service.PresetOf(p)))
 		return ctx, nil
 	}
 }

@@ -533,6 +533,12 @@ given = "a run that is still going"
 when = "you read its `overview.yaml`"
 then = "its status is `running` and the scenarios finished so far are there"
 
+[[extra.records.criteria]]
+id = "REQ-F-014.7"
+given = "a project with `a.feature` and `sub.feature` at its root and `sub/a.feature` one folder down"
+when = "`sauron run` writes its report"
+then = "the scenarios of `sub/a.feature` are in `<report-dir>/<project>/sub/a.feature/<scenario>`, apart from those of `a.feature` and `sub.feature`, which keep `<project>/a/` and `<project>/sub/`"
+
 [[extra.records]]
 id = "REQ-F-015"
 area = "signals"
@@ -620,6 +626,18 @@ given = "a project with no execution that runs"
 when = "you remove it"
 then = "its executions and then its folder are deleted"
 
+[[extra.records.criteria]]
+id = "REQ-F-017.6"
+given = "a project with `sub/b.feature` one folder down"
+when = "it is validated or run, or its files are listed"
+then = "the file is found as `sub/b.feature`, with `/` on every system, and is selected by `sub/b.feature` or `sub/b.feature:<name>`, never by `b.feature`"
+
+[[extra.records.criteria]]
+id = "REQ-F-017.7"
+given = "a project with feature files two folders down, in a hidden folder or in a folder reached through a symbolic link"
+when = "it is validated or run"
+then = "those files are ignored and nothing reports them"
+
 [[extra.records]]
 id = "REQ-F-018"
 area = "executions"
@@ -660,6 +678,12 @@ id = "REQ-F-018.6"
 given = "an execution that had not ended"
 when = "Sauron stops and the web app starts again"
 then = "the execution is `ERRORED` with the reason `interrupted: Sauron stopped` and is not resumed"
+
+[[extra.records.criteria]]
+id = "REQ-F-018.7"
+given = "a finished execution of a project"
+when = "you retry it in the web app and start the new execution with only the name proposed"
+then = "the new execution runs at the project's current commit with the finished one's scenarios that still exist, its parameter values, maximum concurrency and description, and without its tags"
 
 [[extra.records]]
 id = "REQ-F-019"
@@ -747,6 +771,94 @@ id = "REQ-F-021.4"
 given = "no Sauron server answering on the port"
 when = "an AI agent starts `sauron mcp`"
 then = "the same tools are listed over its standard input and output"
+
+[[extra.records]]
+id = "REQ-F-022"
+area = "projects"
+priority = "unset"
+
+[[extra.records.criteria]]
+id = "REQ-F-022.1"
+given = "a project with `staging.preset.yaml` setting `environment: staging`, a scenario tagged `@sauron_preset_staging` and one with no preset tag"
+when = "you run the project"
+then = "the tagged scenario reads `staging` and the other reads the project's value, in one run"
+
+[[extra.records.criteria]]
+id = "REQ-F-022.2"
+given = "a Feature tagged `@sauron_preset_dev` and one of its scenarios tagged `@sauron_preset_staging`"
+when = "you run it"
+then = "that scenario reads the `staging` preset's values"
+
+[[extra.records.criteria]]
+id = "REQ-F-022.3"
+given = "a scenario tagged `@sauron_preset_qa` and no `qa.preset.yaml` or `qa.preset.json` in the project"
+when = "you validate the project"
+then = "it is `INVALID`, with a `PRESET` problem at the scenario's line"
+
+[[extra.records.criteria]]
+id = "REQ-F-022.4"
+given = "a scenario tagged `@sauron_preset_staging`, whose preset sets `environment: staging`"
+when = "you run it with `--parameter environment=prod`"
+then = "the scenario reads `prod`, and its `scenario.yaml` names the preset and the values it ran with"
+
+[[extra.records.criteria]]
+id = "REQ-F-022.5"
+given = "a project in the web app"
+when = "you create, edit, rename or remove a preset on its Presets tab, or with the AI tools"
+then = "its `<name>.preset.yaml` file is written, renamed or deleted, in a Git project's clone too, and a name that is invalid or that another preset has is refused"
+
+[[extra.records.criteria]]
+id = "REQ-F-022.6"
+given = "a Git project whose preset files were changed in the web app"
+when = "the web app is about to fetch it"
+then = "it asks first, and the fetch discards those changes"
+
+[[extra.records.criteria]]
+id = "REQ-F-022.7"
+given = "a preset that sets `repository_url: \"{{ .HTTP.Servers.nexus.URL }}/repo\"` and a configuration whose `http.servers.nexus.url` is `https://nexus.example`"
+when = "you run a scenario tagged with it"
+then = "the scenario reads `https://nexus.example/repo`, checked against the parameter's type, and the execution's history keeps that value"
+
+[[extra.records.criteria]]
+id = "REQ-F-022.8"
+given = "a preset that sets a parameter to `{{ .Git.Branch }}`"
+when = "you validate the project"
+then = "it is `INVALID`, with an `INVALID-PRESET` problem of the preset file naming the parameter and `.Git.Branch`"
+
+[[extra.records]]
+id = "REQ-F-023"
+area = "repository"
+priority = "unset"
+
+[[extra.records.criteria]]
+id = "REQ-F-023.1"
+given = "a GitLab project with no variable `DEPLOY_TARGET`, and a scenario on its own CI with `the project has the variables:` and the row `| DEPLOY_TARGET | staging |`"
+when = "`a commit is pushed` runs"
+then = "the pipeline the push starts reads `DEPLOY_TARGET` as `staging`, from a project variable that is neither masked, protected nor scoped"
+
+[[extra.records.criteria]]
+id = "REQ-F-023.2"
+given = "a scenario that set `DEPLOY_TARGET`, which the project did not have"
+when = "the scenario ends, whatever its outcome"
+then = "the project has no variable `DEPLOY_TARGET`"
+
+[[extra.records.criteria]]
+id = "REQ-F-023.3"
+given = "a project whose plain variable `DEPLOY_TARGET` is `prod`, and a scenario that sets it to `staging`"
+when = "the scenario ends"
+then = "`DEPLOY_TARGET` is `prod` again, with its protection as it was"
+
+[[extra.records.criteria]]
+id = "REQ-F-023.4"
+given = "a GitLab project whose variable `DEPLOY_TARGET` is masked"
+when = "`the project has the variables:` with a row `DEPLOY_TARGET` runs"
+then = "the step fails, naming the variable, and none of the table's variables is changed"
+
+[[extra.records.criteria]]
+id = "REQ-F-023.5"
+given = "a scenario with `the project has the variables:` and an Argo engine"
+when = "you validate it"
+then = "it is `INVALID`, with an `UNSUPPORTED-STEP` problem at the step's line"
 
 +++
 
@@ -960,4 +1072,24 @@ An operator asks an AI agent to write feature files and run them; without tools,
 
 {% <devlab.details summary="Source"> %}
 The exact values are in [AI agents](@/concepts/ai-agents.md) and [Connect an MCP client](@/tasks/connect-an-mcp-client.md).
+{% </devlab.details> %}
+
+## Run scenarios with a preset of parameter values {#req-f-022}
+
+The CLI shall let a scenario name, by a tag, a preset file of its project whose parameter values it reads, after the values given to the run and before the project's values.
+
+Scenarios meant for different stages run side by side in one run, instead of one run per stage given its values by hand.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Presets](@/concepts/units-of-test.md#presets) and [Preset files](@/reference/configuration.md#preset-files).
+{% </devlab.details> %}
+
+## Put plain project variables in place for a scenario {#req-f-023}
+
+When a step names variables of the project, the CLI shall set each as a plain variable of the project's CI for the scenario, and put the project's variables back after it.
+
+A run that a push or a merge request starts carries no variables of its own, so a scenario whose pipeline needs one must find it on the project.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Variables](@/reference/language.md#variables) and [Permissions](@/reference/permissions.md).
 {% </devlab.details> %}

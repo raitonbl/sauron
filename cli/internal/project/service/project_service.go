@@ -78,7 +78,15 @@ func (s *projectService) List(ctx context.Context) ([]model.Summary, error) {
 	return all, nil
 }
 
-func (s *projectService) Get(_ context.Context, name string) (model.Summary, error) {
+func (s *projectService) Get(ctx context.Context, name string) (model.Summary, error) {
+	summary, err := s.get(name)
+	if err == nil && summary.Kind == execmodel.ProjectKindGit {
+		summary.PresetsChanged = s.presetsChanged(ctx, summary.Project)
+	}
+	return summary, err
+}
+
+func (s *projectService) get(name string) (model.Summary, error) {
 	projects, err := s.openProjects()
 	if err != nil {
 		return model.Summary{}, err
@@ -89,6 +97,20 @@ func (s *projectService) Get(_ context.Context, name string) (model.Summary, err
 		return model.Summary{}, err
 	}
 	return s.summary(projects, e)
+}
+
+// A clone git cannot read is reported as unchanged: the project is still shown, and a fetch says what is wrong.
+func (s *projectService) presetsChanged(ctx context.Context, p execmodel.Project) bool {
+	changed, err := s.git.Changed(ctx, p.Path)
+	if err != nil {
+		s.logger.Warn("the clone's preset files could not be compared", zap.String("project", p.Name), zap.Error(err))
+		return false
+	}
+	dir := path.Clean(p.SubPath)
+	return slices.ContainsFunc(changed, func(p string) bool {
+		_, preset := presetName(path.Base(p))
+		return preset && path.Dir(p) == dir
+	})
 }
 
 // The name is reserved by making its empty folder; the clone lands in a hidden sibling, gets its marker and replaces
@@ -114,7 +136,7 @@ func (s *projectService) Add(ctx context.Context, req AddRequest) (model.Summary
 		// Remove, not RemoveAll: whatever someone else put in the reserved folder is theirs.
 		return model.Summary{}, errors.Join(err, os.RemoveAll(clone), os.Remove(reserved))
 	}
-	return s.Get(ctx, req.Name)
+	return s.get(req.Name)
 }
 
 func (s *projectService) addClone(ctx context.Context, req AddRequest, clone, reserved string) error {
@@ -159,7 +181,7 @@ func (s *projectService) UpdateRef(ctx context.Context, name, ref string) (model
 	if err != nil {
 		return model.Summary{}, err
 	}
-	return s.Get(ctx, name)
+	return s.get(name)
 }
 
 func (s *projectService) Fetch(ctx context.Context, name string) (string, error) {
@@ -220,7 +242,13 @@ func (s *projectService) ReadFile(ctx context.Context, name, commit, file string
 		return nil, err
 	}
 	defer func() { _ = src.Close() }()
-	return readFile(src.Root, file)
+	// A run never reads a feature file through a linked folder, so neither does this.
+	if dir := path.Dir(file); dir != "." {
+		if info, err := src.Root.Lstat(dir); err != nil || !info.IsDir() {
+			return nil, fmt.Errorf("project: %s: %w", file, fs.ErrNotExist)
+		}
+	}
+	return readFile(src.Root, filepath.FromSlash(file))
 }
 
 func (s *projectService) Browse(ctx context.Context, uri, ref string) (model.Tree, error) {
@@ -247,6 +275,7 @@ func (s *projectService) Browse(ctx context.Context, uri, ref string) (model.Tre
 func (s *projectService) folders(ctx context.Context, dir, commit string, files []string) []model.Folder {
 	byPath := map[string]*model.Folder{"": {}}
 	indexes := map[string][]string{}
+	features := map[string]int{}
 	for _, file := range files {
 		for p := path.Dir(file); p != "."; p = path.Dir(p) {
 			if _, ok := byPath[p]; ok {
@@ -260,11 +289,12 @@ func (s *projectService) folders(ctx context.Context, dir, commit string, files 
 		}
 		switch name := path.Base(file); {
 		case path.Ext(name) == execmodel.FeatureExtension:
-			byPath[folder].NumberOfFeatures++
+			features[folder]++
 		case slices.Contains(indexFiles, name):
 			indexes[folder] = append(indexes[folder], name)
 		}
 	}
+	s.countFeatures(byPath, features)
 	prefilled := map[string]*model.Folder{}
 	for p, f := range byPath {
 		f.Index = len(indexes[p]) > 0
@@ -284,6 +314,17 @@ func (s *projectService) folders(ctx context.Context, dir, commit string, files 
 	}
 	slices.SortFunc(all, func(a, b model.Folder) int { return strings.Compare(a.Path, b.Path) })
 	return all
+}
+
+// direct holds the feature files directly in each folder; a folder counts those of its folders one level down that are
+// not hidden as well, as a run of it finds them.
+func (s *projectService) countFeatures(byPath map[string]*model.Folder, direct map[string]int) {
+	for p, n := range direct {
+		byPath[p].NumberOfFeatures += n
+		if p != "" && !isHidden(path.Base(p)) {
+			byPath[strings.TrimSuffix(path.Dir(p), ".")].NumberOfFeatures += n
+		}
+	}
 }
 
 // Left empty when the index cannot be read.

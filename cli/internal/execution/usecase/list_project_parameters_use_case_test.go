@@ -206,7 +206,7 @@ func TestListProjectParametersUseCaseOpensTheAPIsProject(t *testing.T) {
 		{name: "opened at the commit, then closed"},
 		{name: "a project home does not hold", open: service.ErrProjectNotFound, wantKind: appusecase.ErrorKindNotFound, wantCode: appusecase.CodeNotFound},
 		{name: "a moved clone", open: service.ErrCommitChanged, wantKind: appusecase.ErrorKindConflict, wantCode: appusecase.CodeCommitChanged},
-		{name: "a refused selection", scenario: []string{"a/b.feature"}, wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest},
+		{name: "a refused selection", scenario: []string{"a/b/c.feature"}, wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

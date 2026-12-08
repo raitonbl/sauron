@@ -8,7 +8,7 @@ import type {
 import { isFinished } from "../state/execution";
 import { cancellingText, countsText, plural } from "./format";
 
-export type ExecutionAction = "stop" | "remove";
+export type ExecutionAction = "stop" | "retry" | "remove";
 
 export function displayName(execution: Execution): string {
   return execution.name === "" ? execution.id : execution.name;
@@ -19,7 +19,7 @@ export function executionActions(state: ExecutionState): readonly ExecutionActio
   if (state === "STARTING" || state === "RUNNING") {
     return ["stop"];
   }
-  return isFinished(state) ? ["remove"] : [];
+  return isFinished(state) ? ["retry", "remove"] : [];
 }
 
 // What an execution was given to run: every scenario, or the entries it was given.

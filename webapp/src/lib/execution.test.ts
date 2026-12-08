@@ -56,10 +56,10 @@ describe("TestExecutionActions", () => {
     ["STARTING", ["stop"]],
     ["RUNNING", ["stop"]],
     ["CANCELLING", []],
-    ["COMPLETE", ["remove"]],
-    ["FAILED", ["remove"]],
-    ["ERRORED", ["remove"]],
-    ["STOPPED", ["remove"]],
+    ["COMPLETE", ["retry", "remove"]],
+    ["FAILED", ["retry", "remove"]],
+    ["ERRORED", ["retry", "remove"]],
+    ["STOPPED", ["retry", "remove"]],
   ])("%s", (state, expected) => {
     // Arrange
     // Act

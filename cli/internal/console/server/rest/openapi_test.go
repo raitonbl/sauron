@@ -116,7 +116,7 @@ func TestOpenAPIDeclaresEveryRoute(t *testing.T) {
 	var registered []string
 	for _, r := range engine.Routes() {
 		path := strings.TrimPrefix(r.Path, BasePath)
-		for _, param := range []string{"id", "sid", "name"} {
+		for _, param := range []string{"id", "sid", "name", "preset"} {
 			path = strings.ReplaceAll(path, ":"+param, "{"+param+"}")
 		}
 		registered = append(registered, r.Method+" "+path)
@@ -176,13 +176,15 @@ func TestOpenAPIDeclaresEveryQueryParameter(t *testing.T) {
 		"project": "features", "commit": "0123abc", "scenario": "deploy.feature",
 	}
 	bodies := map[string]string{
-		"POST /execution":             string(goldenFile(t, createBodyFixture)),
-		"POST /validation":            string(goldenFile(t, validationBodyFixture)),
-		"PATCH /execution/{id}":       string(goldenFile(t, patchBodyFixture)),
-		"POST /project":               string(goldenFile(t, addProjectBodyFixture)),
-		"PATCH /project/{name}":       string(goldenFile(t, updateProjectBodyFixture)),
-		"PATCH /project/{name}/value": string(goldenFile(t, saveValuesBodyFixture)),
-		"POST /repository/tree":       string(goldenFile(t, browseBodyFixture)),
+		"POST /execution":                       string(goldenFile(t, createBodyFixture)),
+		"POST /validation":                      string(goldenFile(t, validationBodyFixture)),
+		"PATCH /execution/{id}":                 string(goldenFile(t, patchBodyFixture)),
+		"POST /project":                         string(goldenFile(t, addProjectBodyFixture)),
+		"PATCH /project/{name}":                 string(goldenFile(t, updateProjectBodyFixture)),
+		"PATCH /project/{name}/value":           string(goldenFile(t, saveValuesBodyFixture)),
+		"POST /project/{name}/preset":           string(goldenFile(t, createPresetBodyFixture)),
+		"PATCH /project/{name}/preset/{preset}": string(goldenFile(t, updatePresetBodyFixture)),
+		"POST /repository/tree":                 string(goldenFile(t, browseBodyFixture)),
 	}
 	names := queryParameterNames(t)
 	for _, name := range names {
@@ -194,7 +196,7 @@ func TestOpenAPIDeclaresEveryQueryParameter(t *testing.T) {
 			method = strings.ToUpper(method)
 			t.Run(method+" "+path, func(t *testing.T) {
 				// Arrange
-				target := BasePath + strings.NewReplacer("{id}", executionID, "{sid}", scenarioID, "{name}", "features").Replace(path)
+				target := BasePath + strings.NewReplacer("{id}", executionID, "{sid}", scenarioID, "{name}", "features", "{preset}", "staging").Replace(path)
 				body := bodies[method+" "+path]
 				baseline := useCaseRequest(t, method, target, body)
 
@@ -239,7 +241,7 @@ func TestRESTGoldensFollowTheOpenAPIContract(t *testing.T) {
 		contentType string
 	}{
 		{golden: "project-list.json", method: http.MethodGet, target: "/project", status: http.StatusOK},
-		{golden: "project.json", method: http.MethodGet, target: "/project/ci", status: http.StatusOK},
+		{golden: "project-get.json", method: http.MethodGet, target: "/project/ci", status: http.StatusOK},
 		{golden: "project.json", method: http.MethodPost, target: "/project", status: http.StatusCreated},
 		{golden: addProjectBodyFixture, method: http.MethodPost, target: "/project", request: true},
 		{golden: updateProjectBodyFixture, method: http.MethodPatch, target: "/project/ci", request: true},
@@ -249,6 +251,11 @@ func TestRESTGoldensFollowTheOpenAPIContract(t *testing.T) {
 		{golden: browseBodyFixture, method: http.MethodPost, target: "/repository/tree", request: true},
 		{golden: "project-parameter-list.json", method: http.MethodGet, target: "/project/features/parameter", status: http.StatusOK},
 		{golden: "project-type-list.json", method: http.MethodGet, target: "/project/features/type", status: http.StatusOK},
+		{golden: "project-preset-list.json", method: http.MethodGet, target: "/project/features/preset", status: http.StatusOK},
+		{golden: "project-preset.json", method: http.MethodPost, target: "/project/features/preset", status: http.StatusCreated},
+		{golden: "project-preset.json", method: http.MethodPatch, target: "/project/features/preset/stage", status: http.StatusOK},
+		{golden: createPresetBodyFixture, method: http.MethodPost, target: "/project/features/preset", request: true},
+		{golden: updatePresetBodyFixture, method: http.MethodPatch, target: "/project/features/preset/stage", request: true},
 		{golden: "project-file.txt", method: http.MethodGet, target: "/project/features/file?path=deploy.feature", status: http.StatusOK, contentType: contentTypeText},
 		{golden: "configuration.json", method: http.MethodGet, target: "/configuration", status: http.StatusOK},
 		{golden: createBodyFixture, method: http.MethodPost, target: "/execution", request: true},

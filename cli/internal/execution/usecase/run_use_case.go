@@ -83,6 +83,8 @@ func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (RunResult, er
 		},
 		ReportDirectory:    req.ReportDirectory,
 		Parameters:         u.cfg.Parameters,
+		PresetParameters:   u.cfg.PresetParameters,
+		Date:               u.cfg.Date,
 		MaximumConcurrency: u.cfg.Concurrency,
 		Observers:          req.Observers,
 	})
@@ -118,7 +120,13 @@ func (u *runUseCase) checkParameters(ctx context.Context, req RunRequest) error 
 	if err != nil {
 		return invalidRequest(runRefused, scenarioDetails(err), nil)
 	}
-	if _, refused := parameterValues(u.reader.usedParameters(ctx, req.Source, selection), u.cfg.Parameters); len(refused) > 0 {
+	valuesOf := func(preset string) map[string]string {
+		if preset == "" {
+			return u.cfg.Parameters
+		}
+		return u.cfg.PresetParameters[preset]
+	}
+	if _, refused := presetParameterValues(u.reader.usedParametersByPreset(ctx, req.Source, selection), valuesOf); len(refused) > 0 {
 		return invalidRequest(runRefused, refused, nil)
 	}
 	return nil

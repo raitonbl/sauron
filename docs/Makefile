@@ -18,22 +18,24 @@ ENGINES      := ci argo
 require = @out="$$($(3) 2>&1)"; echo "$$out" | grep -Eq '(^|[^0-9.])$(subst .,\.,$(2))([^0-9.]|$$)' || \
 	{ echo "$(1) $(2) is required; found: $$(echo "$$out" | head -1)"; exit 1; }
 
-.PHONY: build serve check diagrams binary vocabulary reference api
+.PHONY: build serve check diagrams binary vocabulary reference api skill
 
-# The Language reference loads the vocabulary documents and links the schemas, and the Commands and Configuration
-# references load the reference documents, so every target that runs Zola regenerates all three first.
-build: vocabulary reference api
+# The Language reference loads the vocabulary documents and links the schemas, the Commands and Configuration
+# references load the reference documents, and Install the Sauron skill links the skill's zip, so every target that
+# runs Zola regenerates all four first.
+build: vocabulary reference api skill
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	$(ZOLA) build
 
-serve: vocabulary reference api
+serve: vocabulary reference api skill
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	$(ZOLA) serve --drafts
 
-check: vocabulary reference api
+check: vocabulary reference api skill
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	python3 -m unittest scripts/check_test.py
 	python3 scripts/check.py --complete
+	$(SAURON) validate --config vocabulary/gitlab.yaml --engine ci $(SKILL_EXAMPLE)
 	$(ZOLA) check
 
 diagrams:
@@ -58,6 +60,12 @@ reference: binary
 	@mkdir -p data/reference
 	$(SAURON) export commands --format yaml data/reference/commands.yaml
 	$(SAURON) export configuration --format yaml data/reference/configuration.yaml
+
+# The Claude skill of skill/ as static/skills/<name>.zip (git-ignored): the example project copied in, metadata.version
+# stamped from cli/package.json, fixed timestamps, so the same tree gives the same bytes. check validates the example.
+SKILL_EXAMPLE := ../integration-test/testdata/project/smoke
+skill:
+	python3 scripts/skill.py
 
 # The CLI's schemas under static/api/, generated (git-ignored) from ../cli/api/ as it is, so Zola serves each one at
 # its $id.

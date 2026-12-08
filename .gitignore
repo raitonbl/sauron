@@ -263,6 +263,8 @@ docs/public/
 docs/data/vocabulary/
 docs/data/reference/
 docs/static/api/
+# The Claude skill's zip, built from docs/skill/ (make docs/skill).
+docs/static/skills/
 # The bytecode Python writes for the checker's tests (make docs/check).
 docs/scripts/__pycache__/
 /.local/

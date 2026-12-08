@@ -91,6 +91,12 @@ const PATHS = {
       <path d="M12 10v4M12 17v.5" />
     </>
   ),
+  retry: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7" />
+      <path d="M3 4v5h5" />
+    </>
+  ),
   download: <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />,
   file: <path d="M6 3h9l4 4v14H6z" />,
   lock: (

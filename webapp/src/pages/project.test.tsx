@@ -8,6 +8,7 @@ import {
   decodeEntry,
   decodeExecution,
   decodeFetchResult,
+  decodePreset,
   decodeProject,
   decodeProjectParameter,
   decodeProjectType,
@@ -33,6 +34,8 @@ const parameters = arr(decodeProjectParameter)(await golden("project-parameter-l
 const types = arr(decodeProjectType)(await golden("project-type-list.json"));
 const validation = decodeValidation(await golden("validation-ok.json"));
 const fetched = decodeFetchResult(await golden("project-fetch.json"));
+const presets = arr(decodePreset)(await golden("project-preset-list.json"));
+const staging = decodePreset(await golden("project-preset.json"));
 
 function clientWith(overrides: Partial<ApiClient> = {}): ApiClient {
   return {
@@ -41,6 +44,7 @@ function clientWith(overrides: Partial<ApiClient> = {}): ApiClient {
     listConfiguration: async () => listed(configuration),
     listProjectParameters: async () => listed(parameters),
     listProjectTypes: async () => listed(types),
+    listPresets: async () => listed(presets),
     fetchProject: async () => fetched,
     validate: async () => validation,
     readProjectFile: async () => "Feature: x\n",
@@ -96,6 +100,7 @@ describe("TestProjectPage", () => {
     ["executions", "Executions"],
     ["files", "Files"],
     ["parameters", "Parameters"],
+    ["presets", "Presets"],
     ["settings", "Source"],
   ])("the %s tab is the page, the others link to theirs", async (tab, heading) => {
     // Arrange
@@ -108,6 +113,7 @@ describe("TestProjectPage", () => {
       ["Executions", "/project/ci"],
       ["Files", "/project/ci/files"],
       ["Parameters", "/project/ci/parameters"],
+      ["Presets", "/project/ci/presets"],
       ["Settings", "/project/ci/settings"],
     ]);
     expect(
@@ -196,6 +202,23 @@ describe("TestProjectExecutions", () => {
       "Nightly smoke",
     ]);
   });
+
+  test.each<[string]>([["Retry on a finished execution opens the new execution from it"]])(
+    "%s",
+    async () => {
+      // Arrange
+      await open("executions");
+      const card = screen.getByRole("article", { name: "Release 0.0.8" });
+
+      // Act
+      const retry = within(card).getByRole("link", {
+        name: "Retry: open New execution with the scenarios, parameter values and concurrency of Release 0.0.8",
+      });
+
+      // Assert
+      expect(retry.getAttribute("href")).toBe("/project/ci/run?from=01M8DWVHC0XHXYXY6YN04Z7NS4");
+    },
+  );
 
   test.each<[string]>([
     ["Report opens the dialog of a finished execution with the project's paths"],
@@ -649,4 +672,205 @@ describe("TestProjectSettings", () => {
       expect(document.body.textContent).toContain("files included");
     },
   );
+});
+
+describe("TestProjectPresets", () => {
+  test.each<[string, string[]]>([
+    [
+      "each preset: its name, file, what it sets, the scenarios that use it and its tag",
+      [
+        "productionproduction.preset.jsonSets 1 parameterenvironmentUsed by 8 scenarios@sauron_preset_productionEdit the preset production",
+        "stagingstaging.preset.yamlSets 2 parametersenvironmentrepositoryUrlUsed by 14 scenarios@sauron_preset_stagingEdit the preset staging",
+      ],
+    ],
+  ])("%s", async (_, cards) => {
+    // Arrange
+    // Act
+    await open("presets");
+    const list = await screen.findByRole("list", { name: "Presets" });
+
+    // Assert
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(cards);
+    expect(document.body.textContent).toContain(
+      "2 presets. 5 of the 27 scenarios use none and run with the shared values. Changes are kept with the clone, over the repository's files.",
+    );
+  });
+
+  test.each<[string]>([["a new preset: its name and the values filled in are created"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const createPreset = jest.fn(async (..._: unknown[]) => staging);
+      const listPresets = jest.fn(async () => listed(presets));
+      await open("presets", clientWith({ createPreset, listPresets }));
+      await screen.findByRole("list", { name: "Presets" });
+      fireEvent.click(screen.getByRole("button", { name: "New preset" }));
+      const dialog = within(screen.getByRole("dialog", { name: "New preset" }));
+
+      // Act
+      fireEvent.change(dialog.getByLabelText(/^Name/), { target: { value: "canary" } });
+      fireEvent.change(dialog.getByLabelText("replicas"), { target: { value: " 2 " } });
+      await act(async () => {
+        fireEvent.click(dialog.getByRole("button", { name: "Save preset" }));
+      });
+
+      // Assert
+      expect(createPreset).toHaveBeenCalledWith("ci", {
+        name: "canary",
+        values: { replicas: "2" },
+      });
+      await waitFor(() => expect(listPresets).toHaveBeenCalledTimes(2));
+    },
+  );
+
+  test.each<[string]>([["an edit: renamed and its values replaced, the rename's cost told"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const updatePreset = jest.fn(async (..._: unknown[]) => staging);
+      await open("presets", clientWith({ updatePreset }));
+      await screen.findByRole("list", { name: "Presets" });
+      fireEvent.click(screen.getByRole("button", { name: "Edit the preset staging" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Edit preset staging" }));
+      const hint = document.body.textContent;
+      const presetOnly = dialog.queryByText("Preset only, not in the index");
+      const resolved = dialog.queryByText("https://nexus.example/repo")?.parentElement?.textContent;
+
+      // Act
+      fireEvent.change(dialog.getByLabelText(/^Name/), { target: { value: "stage" } });
+      fireEvent.change(dialog.getByLabelText("environment"), { target: { value: "" } });
+      await act(async () => {
+        fireEvent.click(dialog.getByRole("button", { name: "Save preset" }));
+      });
+
+      // Assert
+      expect(hint).toContain(
+        "Renaming it leaves the 14 scenarios that use the old tag without a preset.",
+      );
+      expect(presetOnly).not.toBeNull();
+      expect(resolved).toBe("Resolves to https://nexus.example/repo");
+      expect(updatePreset).toHaveBeenCalledWith("ci", "staging", {
+        name: "stage",
+        values: { repositoryUrl: "{{ .HTTP.Servers.nexus.URL }}/repo" },
+      });
+    },
+  );
+
+  test.each<[string, string, string]>([
+    [
+      "a preset-only value: its description, the fallback and what it resolves to",
+      "repositoryUrl",
+      "Preset only, not in the index Empty: no shared value. | Resolves to https://nexus.example/repo",
+    ],
+  ])("the edit dialog describes each value; %s", async (_, name, description) => {
+    // Arrange
+    await open("presets", clientWith({}));
+    await screen.findByRole("list", { name: "Presets" });
+
+    // Act
+    fireEvent.click(screen.getByRole("button", { name: "Edit the preset staging" }));
+
+    // Assert
+    const dialog = within(screen.getByRole("dialog", { name: "Edit preset staging" }));
+    const ids = (dialog.getByLabelText(name).getAttribute("aria-describedby") ?? "").split(" ");
+    expect(ids.map((id) => document.getElementById(id)?.textContent).join(" | ")).toBe(description);
+  });
+
+  test.each<[string]>([["a taken name is told under the name"]])("%s", async () => {
+    // Arrange
+    const taken = new ApiError(
+      409,
+      decodeApiErrorBody({
+        code: "PRESET_NAME_TAKEN",
+        reason: "the preset cannot be created",
+        detail: [
+          { field: "name", code: "PRESET_NAME_TAKEN", reason: "a preset of this name exists" },
+        ],
+      }),
+    );
+    await open("presets", clientWith({ createPreset: async () => Promise.reject(taken) }));
+    await screen.findByRole("list", { name: "Presets" });
+    fireEvent.click(screen.getByRole("button", { name: "New preset" }));
+    const dialog = within(screen.getByRole("dialog", { name: "New preset" }));
+
+    // Act
+    fireEvent.change(dialog.getByLabelText(/^Name/), { target: { value: "staging" } });
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: "Save preset" }));
+    });
+
+    // Assert
+    expect(dialog.getByLabelText(/^Name/).getAttribute("aria-invalid")).toBe("true");
+    expect(dialog.getByRole("alert").textContent).toBe("a preset of this name exists");
+  });
+
+  test.each<[string]>([["a remove in use: warned, then the file removed"]])("%s", async () => {
+    // Arrange
+    const removePreset = jest.fn(async () => {});
+    await open("presets", clientWith({ removePreset }));
+    await screen.findByRole("list", { name: "Presets" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove the preset staging" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Remove the preset staging?" }));
+    const note = dialog.getByRole("note").textContent;
+
+    // Act
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: "Remove preset" }));
+    });
+
+    // Assert
+    expect(note).toBe(
+      "14 scenarios are tagged @sauron_preset_staging. They run without a preset, and validation reports the tag.",
+    );
+    expect(removePreset).toHaveBeenCalledWith("ci", "staging");
+  });
+
+  test.each<[string, boolean, string[]]>([
+    ["local preset files differ: the fetch waits for the user", true, []],
+    ["they do not: the Files tab fetches", false, ["fetch"]],
+  ])("%s", async (_, changed, fetches) => {
+    // Arrange
+    const calls: string[] = [];
+    const client = clientWith({
+      getProject: async () => ({ ...git, presetsChanged: changed }),
+      fetchProject: async () => {
+        calls.push("fetch");
+        return fetched;
+      },
+    });
+
+    // Act
+    await open("files", client);
+    await act(async () => {});
+
+    // Assert
+    expect(calls).toEqual(fetches);
+    expect(
+      screen.queryByRole("dialog", { name: "Fetch and discard the local presets?" }) !== null,
+    ).toBe(changed);
+  });
+
+  test.each<[string]>([["Fetch and discard: the project is fetched"]])("%s", async () => {
+    // Arrange
+    const fetchProject = jest.fn(async () => fetched);
+    await open(
+      "files",
+      clientWith({ getProject: async () => ({ ...git, presetsChanged: true }), fetchProject }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Fetch and discard the local presets?" }),
+    );
+
+    // Act
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: "Fetch and discard" }));
+    });
+
+    // Assert
+    await waitFor(() => expect(fetchProject).toHaveBeenCalledTimes(1));
+  });
 });

@@ -66,14 +66,14 @@ func (r *RunTracker[ID, Query]) workflowGlobText() string {
 
 // The run is recorded, and becomes the scenario's workflow, even when it is not of the
 // workflow the scenario uses, which fails the action.
-func (r *RunTracker[ID, Query]) RunStarted(id ID, name, url string) error {
+func (r *RunTracker[ID, Query]) RunStarted(run RunCandidate[ID]) error {
 	r.markGitEventHandled()
-	r.runFound(id)
-	if err := r.recordWorkflow(id, url); err != nil {
+	r.runFound(run.ID)
+	if err := r.recordWorkflow(run); err != nil {
 		return err
 	}
-	if !r.selects(name) {
-		return fmt.Errorf("%s: %w: run %v is of %q, not %q", r.prefix, errOtherWorkflow, id, name, r.workflowGlobText())
+	if !r.selects(run.Name) {
+		return fmt.Errorf("%s: %w: run %v is of %q, not %q", r.prefix, errOtherWorkflow, run.ID, run.Name, r.workflowGlobText())
 	}
 	return nil
 }
@@ -128,7 +128,7 @@ func (r *RunTracker[ID, Query]) CurrentRun(ctx context.Context) (ID, error) {
 		return zero, errNotYet
 	case 1:
 		r.runFound(found[0])
-		return found[0], r.recordWorkflow(found[0], runs[matching[0]].URL)
+		return found[0], r.recordWorkflow(runs[matching[0]])
 	default:
 		return zero, fmt.Errorf("%s: %w: runs %v", r.prefix, ErrAmbiguousWorkflow, found)
 	}
@@ -165,8 +165,8 @@ func (r *RunTracker[ID, Query]) KnownRun() (ID, bool) {
 	return r.run, r.known
 }
 
-func (r *RunTracker[ID, Query]) recordWorkflow(id ID, url string) error {
-	if err := r.state.SetWorkflow(step.Workflow{ID: fmt.Sprint(id), URL: url}); err != nil {
+func (r *RunTracker[ID, Query]) recordWorkflow(run RunCandidate[ID]) error {
+	if err := r.state.SetWorkflow(step.Workflow{ID: fmt.Sprint(run.ID), URL: run.URL, IID: run.IID}); err != nil {
 		return fmt.Errorf("%s: %w", r.prefix, err)
 	}
 	return nil

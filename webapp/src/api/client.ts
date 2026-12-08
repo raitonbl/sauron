@@ -8,6 +8,7 @@ import {
   decodeInfo,
   decodeLogEntry,
   decodePlugin,
+  decodePreset,
   decodeProject,
   decodeProjectItem,
   decodeProjectParameter,
@@ -31,6 +32,9 @@ import type {
   Info,
   LogEntry,
   Plugin,
+  Preset,
+  PresetCreate,
+  PresetUpdate,
   Project,
   ProjectItem,
   ProjectParameter,
@@ -95,6 +99,10 @@ export type ApiClient = {
   listProjectTypes(name: string, commit?: string): Promise<Listed<ProjectType>>;
   // Each value is set as given, or removed when null; all or none.
   saveProjectValues(name: string, values: Readonly<Record<string, string | null>>): Promise<void>;
+  listPresets(name: string, query?: SelectionQuery): Promise<Listed<Preset>>;
+  createPreset(name: string, body: PresetCreate): Promise<Preset>;
+  updatePreset(name: string, preset: string, body: PresetUpdate): Promise<Preset>;
+  removePreset(name: string, preset: string): Promise<void>;
   readProjectFile(name: string, path: string, commit?: string): Promise<string>;
   browseRepository(uri: string, ref: string): Promise<RepositoryTree>;
   validate(body: ValidateRequest): Promise<Validation>;
@@ -244,6 +252,27 @@ export function createApiClient(fetchFn: FetchFn = fetch): ApiClient {
       list(withQuery(resourcePath("project", name, "type"), { commit }), decodeProjectType),
     saveProjectValues: async (name, values) => {
       await send(resourcePath("project", name, "value"), { method: "PATCH", ...jsonBody(values) });
+    },
+    listPresets: (name, query = {}) =>
+      list(
+        withQuery(resourcePath("project", name, "preset"), {
+          commit: query.commit,
+          scenario: query.scenario,
+        }),
+        decodePreset,
+      ),
+    createPreset: (name, body) =>
+      get(resourcePath("project", name, "preset"), decodePreset, {
+        method: "POST",
+        ...jsonBody(body),
+      }),
+    updatePreset: (name, preset, body) =>
+      get(resourcePath("project", name, "preset", preset), decodePreset, {
+        method: "PATCH",
+        ...jsonBody(body),
+      }),
+    removePreset: async (name, preset) => {
+      await send(resourcePath("project", name, "preset", preset), { method: "DELETE" });
     },
     readProjectFile: async (name, path, commit) => {
       const response = await send(

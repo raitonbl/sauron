@@ -42,6 +42,16 @@ export async function fixtureResponse(request: Request, read: Read): Promise<Res
       return json(await read("project-fetch.json"));
     case "GET project/{}/parameter":
       return list(await read("project-parameter-list.json"), query);
+    case "GET project/{}/preset":
+      return list(await read("project-preset-list.json"), query);
+    case "POST project/{}/preset": {
+      const preset = asObject(await read("project-preset.json"));
+      return json(preset, 201, { Location: String(preset.href) });
+    }
+    case "PATCH project/{}/preset/{}":
+      return json(await read("project-preset.json"));
+    case "DELETE project/{}/preset/{}":
+      return new Response(null, { status: 204 });
     case "GET project/{}/type":
       return list(await read("project-type-list.json"), query);
     case "GET project/{}/file":
@@ -134,7 +144,7 @@ function isIdAt(segments: string[], i: number): boolean {
   const before = segments[i - 1];
   return (
     ((before === "execution" || before === "project") && i === 1) ||
-    (before === "scenario" && i === 3)
+    ((before === "scenario" || before === "preset") && i === 3)
   );
 }
 
@@ -229,9 +239,12 @@ async function repositoryTree(request: Request, read: Read): Promise<Response> {
   return json(await read("repository-tree.json"));
 }
 
-// Only a feature file, the index and the values file are read.
+// Only a feature file, the index, the values file and a preset file are read.
 async function projectFile(path: string, read: Read): Promise<Response> {
-  if (!path.endsWith(".feature") && !/^(index|values)\.(yaml|json)$/.test(path)) {
+  if (
+    !path.endsWith(".feature") &&
+    !/^(index|values|[a-z0-9_]+\.preset)\.(yaml|json)$/.test(path)
+  ) {
     return error(read, 400, "INVALID_REQUEST");
   }
   if (path.includes("large")) return error(read, 413, "FILE_TOO_LARGE");

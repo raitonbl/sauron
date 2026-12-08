@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 
 	"github.com/alitto/pond/v2"
@@ -82,7 +81,7 @@ func (s *planRunner) loadSuitePlan(ctx context.Context, plan service.RunPlan) (s
 	features := make([]model.FeatureFile, 0, len(sources))
 	var groupErr error
 	for _, src := range sources {
-		file := filepath.Base(src.Path)
+		file := src.Name()
 		if !plan.Selection.SelectsFile(file) {
 			continue
 		}

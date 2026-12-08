@@ -63,6 +63,23 @@ func TestFeatureParserParse(t *testing.T) {
 	}
 }
 
+func TestFeatureParserParseReadsAFolderFileThroughTheRoot(t *testing.T) {
+	// Arrange
+	dir := writeFiles(t, map[string]string{"sub/a.feature": minimal})
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+	src := model.FeatureSource{Path: filepath.Join("elsewhere", "sub", "a.feature"), Project: "p", Dir: "sub", Root: root}
+
+	// Act
+	got, err := newFeatureParser(noop.NewTracerProvider().Tracer("")).Parse(t.Context(), src)
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, "x", got.Name)
+	assert.Equal(t, []byte(minimal), got.Contents)
+}
+
 func TestFeatureParserParseSpan(t *testing.T) {
 	tests := []struct {
 		name       string

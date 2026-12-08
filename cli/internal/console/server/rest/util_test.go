@@ -113,6 +113,10 @@ type fixtureMocks struct {
 	ListParameters    *usecasemock.MockBasedUseCase[executionusecase.ListProjectParametersRequest, *executionusecase.ListProjectParametersResult]
 	ListTypes         *usecasemock.MockBasedUseCase[executionusecase.ListProjectTypesRequest, *executionusecase.ListProjectTypesResult]
 	SaveValues        *usecasemock.MockBasedUseCase[executionusecase.SaveProjectValuesRequest, *executionusecase.SaveProjectValuesResult]
+	ListPresets       *usecasemock.MockBasedUseCase[executionusecase.ListProjectPresetsRequest, *executionusecase.ListProjectPresetsResult]
+	CreatePreset      *usecasemock.MockBasedUseCase[executionusecase.CreateProjectPresetRequest, *executionusecase.CreateProjectPresetResult]
+	UpdatePreset      *usecasemock.MockBasedUseCase[executionusecase.UpdateProjectPresetRequest, *executionusecase.UpdateProjectPresetResult]
+	RemovePreset      *usecasemock.MockBasedUseCase[executionusecase.RemoveProjectPresetRequest, *executionusecase.RemoveProjectPresetResult]
 	ReadFile          *usecasemock.MockBasedUseCase[projectusecase.ReadProjectFileRequest, *projectusecase.ReadProjectFileResult]
 	GetVocabulary     *usecasemock.MockBasedUseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult]
 	Validate          *usecasemock.MockBasedUseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]
@@ -144,6 +148,10 @@ func (m *fixtureMocks) assertExpectations(t *testing.T) {
 	m.ListParameters.AssertExpectations(t)
 	m.ListTypes.AssertExpectations(t)
 	m.SaveValues.AssertExpectations(t)
+	m.ListPresets.AssertExpectations(t)
+	m.CreatePreset.AssertExpectations(t)
+	m.UpdatePreset.AssertExpectations(t)
+	m.RemovePreset.AssertExpectations(t)
 	m.ReadFile.AssertExpectations(t)
 	m.GetVocabulary.AssertExpectations(t)
 	m.Validate.AssertExpectations(t)
@@ -166,7 +174,7 @@ func useCase[R, O any](m *usecasemock.MockBasedUseCase[R, O]) fx.Option {
 
 func (m *fixtureMocks) options() fx.Option {
 	return fx.Options(
-		useCase(m.GetInfo), useCase(m.GetConfiguration), useCase(m.ListPlugins), useCase(m.ListProjects), useCase(m.AddProject), useCase(m.GetProject), useCase(m.UpdateProject), useCase(m.RemoveProject), useCase(m.FetchProject), useCase(m.BrowseRepository), useCase(m.ListParameters), useCase(m.ListTypes), useCase(m.SaveValues), useCase(m.ReadFile), useCase(m.GetVocabulary),
+		useCase(m.GetInfo), useCase(m.GetConfiguration), useCase(m.ListPlugins), useCase(m.ListProjects), useCase(m.AddProject), useCase(m.GetProject), useCase(m.UpdateProject), useCase(m.RemoveProject), useCase(m.FetchProject), useCase(m.BrowseRepository), useCase(m.ListParameters), useCase(m.ListTypes), useCase(m.SaveValues), useCase(m.ListPresets), useCase(m.CreatePreset), useCase(m.UpdatePreset), useCase(m.RemovePreset), useCase(m.ReadFile), useCase(m.GetVocabulary),
 		useCase(m.Validate), useCase(m.ListExecutions), useCase(m.CreateExecution), useCase(m.GetExecution),
 		useCase(m.CancelExecution), useCase(m.DeleteExecution), useCase(m.ListFeatures), useCase(m.ListScenarios),
 		useCase(m.GetScenario), useCase(m.ReadScenarioLog), useCase(m.ReadScenarioTrace), useCase(m.SubscribeEvents),
@@ -188,6 +196,10 @@ func newFixtureMocks() *fixtureMocks {
 		ListParameters:    &usecasemock.MockBasedUseCase[executionusecase.ListProjectParametersRequest, *executionusecase.ListProjectParametersResult]{},
 		ListTypes:         &usecasemock.MockBasedUseCase[executionusecase.ListProjectTypesRequest, *executionusecase.ListProjectTypesResult]{},
 		SaveValues:        &usecasemock.MockBasedUseCase[executionusecase.SaveProjectValuesRequest, *executionusecase.SaveProjectValuesResult]{},
+		ListPresets:       &usecasemock.MockBasedUseCase[executionusecase.ListProjectPresetsRequest, *executionusecase.ListProjectPresetsResult]{},
+		CreatePreset:      &usecasemock.MockBasedUseCase[executionusecase.CreateProjectPresetRequest, *executionusecase.CreateProjectPresetResult]{},
+		UpdatePreset:      &usecasemock.MockBasedUseCase[executionusecase.UpdateProjectPresetRequest, *executionusecase.UpdateProjectPresetResult]{},
+		RemovePreset:      &usecasemock.MockBasedUseCase[executionusecase.RemoveProjectPresetRequest, *executionusecase.RemoveProjectPresetResult]{},
 		ReadFile:          &usecasemock.MockBasedUseCase[projectusecase.ReadProjectFileRequest, *projectusecase.ReadProjectFileResult]{},
 		GetVocabulary:     &usecasemock.MockBasedUseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult]{},
 		Validate:          &usecasemock.MockBasedUseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]{},

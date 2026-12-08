@@ -3,9 +3,11 @@ import type { ApiClient } from "../api/client";
 import { openProject } from "../api/open-project";
 import type { Project } from "../api/types";
 import { ErrorNotice } from "../components/error-notice";
+import { FetchWarning } from "../components/fetch-warning";
 import { FilterInput } from "../components/filter-input";
 import { Icon } from "../components/icon";
 import { useResource } from "../hooks/use-resource";
+import { useRoute } from "../hooks/use-route";
 import { plural, timeOfDay } from "../lib/format";
 import {
   filesSummary,
@@ -23,18 +25,27 @@ interface ProjectFilesProps {
   project: Project;
 }
 
-// A Git project is fetched when its tab opens, so what it lists is the commit a run would read.
+// A Git project is fetched when its tab opens, so what it lists is the commit a run would read. A
+// fetch that would discard preset files changed in Sauron waits for the user; undefined until then.
 export function ProjectFiles({ client, project }: ProjectFilesProps): JSX.Element {
   const [attempt, setAttempt] = useState(0);
-  const opened = useResource(`files:${project.name}:${attempt}`, () =>
-    openProject(client, project.name),
+  const [discard, setDiscard] = useState(false);
+  const { navigate } = useRoute();
+  const git = project.kind === "git";
+  const opened = useResource(`files:${project.name}:${attempt}:${discard}`, async () =>
+    git && !discard && (await client.getProject(project.name)).presetsChanged === true
+      ? undefined
+      : openProject(client, project.name),
   );
+  const fetchAgain = (): void => {
+    setDiscard(false);
+    setAttempt((a) => a + 1);
+  };
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string>();
   const [target, setTarget] = useState<{ path: string; line: number }>();
-  const git = project.kind === "git";
 
-  if (opened.status !== "ready") {
+  if (opened.status !== "ready" || opened.value === undefined) {
     return (
       <section className="project-panel" aria-labelledby="files-title">
         <h2 id="files-title" className="project-panel-title">
@@ -45,9 +56,17 @@ export function ProjectFiles({ client, project }: ProjectFilesProps): JSX.Elemen
             <p className="muted">{git ? "Fetching the project…" : "Reading the project…"}</p>
           )}
           {opened.status === "failed" && <ErrorNotice error={opened.error} alert={false} />}
+          {opened.status === "ready" && (
+            <p className="muted">Not fetched: the local preset files differ from the repository.</p>
+          )}
         </div>
+        <FetchWarning
+          open={opened.status === "ready"}
+          onFetch={() => setDiscard(true)}
+          onCancel={() => navigate({ page: "project", name: project.name, tab: "presets" })}
+        />
         {opened.status === "failed" && (
-          <button type="button" className="button" onClick={() => setAttempt((a) => a + 1)}>
+          <button type="button" className="button" onClick={fetchAgain}>
             Try again
           </button>
         )}
@@ -76,7 +95,7 @@ export function ProjectFiles({ client, project }: ProjectFilesProps): JSX.Elemen
           </p>
         )}
         {git && (
-          <button type="button" className="button" onClick={() => setAttempt((a) => a + 1)}>
+          <button type="button" className="button" onClick={fetchAgain}>
             Fetch again
           </button>
         )}

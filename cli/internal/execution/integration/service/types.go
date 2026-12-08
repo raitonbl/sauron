@@ -102,6 +102,9 @@ type Engine interface {
 type GitEngine interface {
 	Engine
 
+	// Changes the project's CI settings, which every run of the project reads, not only the
+	// scenario's; the cleanup restores or deletes each variable.
+	ProjectHasVariables(ctx context.Context, variables []Variable) (context.Context, error)
 	// A workflow appears on the last Git event before ctx is done.
 	WorkflowShouldBeTriggered(ctx context.Context) error
 	// No workflow appears on the last Git event before ctx is done.

@@ -78,6 +78,13 @@ a job name covers every member of a matrix job, and `name[values]` names one mem
 
 starting a workflow on the branch or the commit, and `a user triggers job`, each have a second sentence ending in `with the variables:` and a `| name | value |` table. GitHub dispatches them as inputs, GitLab as pipeline or job variables, Argo as the template's parameters or a suspended step's outputs. A push, a merge request and a start on the merge request take none.
 
+`the project has the variables:` sets variables on the project itself, for the runs a push or a merge request starts, which carry none of their own. Each row becomes a plain variable of the project's CI: on GitLab a CI/CD variable of type variable, neither masked, hidden nor protected, for every environment (`*`); on GitHub a repository variable of Actions, read as `vars.<name>`. The values are filled as any cell is ([Dynamic values](#dynamic-values-in-a-step)).
+
+- **They are never secrets.** A value shows in the project's settings, in the job logs and in Sauron's report and traces. Put a credential in a masked variable or a secret by hand, never with this sentence.
+- **Every row is checked before the first is written.** A GitLab variable of that name that is masked, hidden, a file, or scoped to an environment other than `*` fails the step, and nothing is changed. A plain one is overwritten, and on GitLab made unprotected, so a run on the scenario's unprotected branch reads it. A name given twice fails the step.
+- **The cleanup always puts them back:** a variable the scenario created is deleted, and one it overwrote gets its old value and, on GitLab, its protection back, whatever `execution.post_execution_cleanup.enabled` says.
+- **They belong to the project, not to the scenario.** While the scenario runs, every run of the project reads them: another scenario's, run at the same time, and anyone's. Two scenarios that set one variable at the same time each read the last value written, and the first cleanup restores it for both. A process killed before its cleanup leaves them set.
+
 ### Quoting {#quoting}
 
 the sentence decides whether a value is quoted. Its declaration writes `"{string}"` for a quoted value and `{string}` for a bare one, and a step writes the value the same way.
@@ -102,7 +109,9 @@ any value of a sentence, a table cell or a docstring may hold a Go template, fil
   - `.Parameters` (the run's parameters);
   - `.Configuration`/`.Config`, the configuration's public view: the repository's `kind` and `url`, each engine's `kind`, `url`, `namespace`, `refParameter` and `$ref`, `execution` (without `poll` and `logs`) and `registries`. It never holds a token or plugin settings;
   - `.Repository` and `.Engine` (`Kind`, `URL`; the engine's `Name`, and `Namespace` for Argo);
-  - `.Git` (`Branch`, `Commit.SHA`/`ShortSHA`, `Event`, `At`), `.MergeRequest` (`ID`, `URL`) and `.Workflow` (`ID`, `URL`), once a step has produced them;
+  - `.Date` (`Day`, `Month`, `Year`): the execution's date, in UTC, as zero-padded text (`08`, `12`, `2026`). It is taken once, when the execution is created: when the web app or an AI tool creates it, or when `sauron run` starts, before it reads the presets. Its presets are filled with it, and every scenario and step of the execution sees it, even when the execution waits in the queue past midnight;
+  - `.HTTP.Servers.<name>.URL`, the URL of each `http.servers` entry; nothing else of a server, its `security` least of all, is reachable;
+  - `.Git` (`Branch`, `Commit.SHA`/`ShortSHA`, `Event`, `At`), `.MergeRequest` (`ID`, `URL`) and `.Workflow` (`ID`, `URL`, `IID`), once a step has produced them. `.Workflow.IID` is the run's number: GitLab's pipeline `iid`, counted per project, and GitHub's `run_number`, counted per workflow file, so two workflows of one repository each have a run 1. Argo Workflows numbers no run, so `.Workflow.IID` fails there, naming the field;
   - `.Values`/`.Execution.Values`, the scenario's shared values;
   - `.Files`, the absolute path of each of the scenario's files, by name, once a step or a plugin sets one.
 - No logic: only fields, each named outright (a parameter as `.Parameters.<name>`, never through parentheses), and the functions `trunc`, `lower`, `upper`, `replace`, `trimPrefix`, `trimSuffix`, `regexQuote` and `printf`. A missing value fails the step, naming it; there is no default. A literal `{{` is written `{{"{{"}}`.
@@ -132,7 +141,7 @@ the built-in ecosystem sentences, with no plugin. Every text placeholder is quot
 
 ### Git-only sentences {#git-only-sentences}
 
-`the workflow is started on the merge request`, `a workflow should be triggered` and `no workflow should be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail when they run. `sauron validate` reports each of them beforehand, as an `UNSUPPORTED-STEP` problem, when the engine is not the repository's own CI: the one `--engine` names, else the default (`default: true`), else the only engine configured, as in `run`; an unknown name is an error. `the workflow is started on the merge request` also needs that CI to be GitLab's: GitHub cannot start a run on a pull request, so with GitHub's own CI the sentence fails when it runs, `sauron validate` reports it beforehand and `sauron show vocabulary` does not list it. Push a commit to the pull request instead.
+`the project has the variables:`, `the workflow is started on the merge request`, `a workflow should be triggered` and `no workflow should be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail when they run. `sauron validate` reports each of them beforehand, as an `UNSUPPORTED-STEP` problem, when the engine is not the repository's own CI: the one `--engine` names, else the default (`default: true`), else the only engine configured, as in `run`; an unknown name is an error. `the workflow is started on the merge request` also needs that CI to be GitLab's: GitHub cannot start a run on a pull request, so with GitHub's own CI the sentence fails when it runs, `sauron validate` reports it beforehand and `sauron show vocabulary` does not list it. Push a commit to the pull request instead.
 
 ### What each built-in integration does not support {#unsupported}
 

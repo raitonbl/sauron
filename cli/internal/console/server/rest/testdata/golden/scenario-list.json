@@ -23,10 +23,12 @@
     "name": "A draft merge request starts no pipeline",
     "tag": [
       "@gitlab",
-      "@slow"
+      "@slow",
+      "@sauron_preset_staging"
     ],
     "line": 15,
     "executionGroup": "gitlab",
+    "preset": "staging",
     "state": "PASSED",
     "pendingDate": "2026-11-28T09:00:00Z",
     "startDate": "2026-11-28T09:00:42Z",

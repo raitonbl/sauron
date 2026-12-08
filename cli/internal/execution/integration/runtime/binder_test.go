@@ -312,6 +312,57 @@ func TestBinderFills(t *testing.T) {
 	}
 }
 
+func TestBinderFillsTheRunContext(t *testing.T) {
+	rc := RunContext{Date: time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC), HTTPServers: map[string]string{"nexus": "https://nexus.local"}}
+	var got []any
+	tests := []struct {
+		name        string
+		declaration string
+		fn          any
+		args        []any
+		want        []any
+	}{
+		{
+			name:        "a capture and the doc string",
+			declaration: `the file "{string}" is staged with {docstring}`,
+			fn: func(_ context.Context, path string, doc step.DocString) error {
+				got = []any{path, doc}
+				return nil
+			},
+			args: []any{"{{ .HTTP.Servers.nexus.URL }}", &godog.DocString{Content: "{{ .HTTP.Servers.nexus.URL }}/{{ .Date.Year }}"}},
+			want: []any{"https://nexus.local", step.DocString{Content: "https://nexus.local/2026"}},
+		},
+		{
+			name:        "a table cell",
+			declaration: "started with the variables {table}",
+			fn: func(_ context.Context, vars step.Table) error {
+				got = []any{vars}
+				return nil
+			},
+			args: []any{&godog.Table{Rows: []*messages.PickleTableRow{
+				{Cells: []*messages.PickleTableCell{{Value: "name"}, {Value: "value"}}},
+				{Cells: []*messages.PickleTableCell{{Value: "url"}, {Value: "{{ .HTTP.Servers.nexus.URL }}/{{ .Date.Month }}"}}},
+			}}},
+			want: []any{step.Table{Header: []string{"name", "value"}, Rows: [][]string{{"url", "https://nexus.local/12"}}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			got = nil
+			bd := bindStep(t, NewBinder(NewResolver(NewState(), rc)), tt.declaration, tt.fn)
+			require.NoError(t, bd.err)
+
+			// Act
+			_, err := callStep(t, bd.step, tt.args...)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestBinderStepScope(t *testing.T) {
 	tests := []struct {
 		name    string

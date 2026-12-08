@@ -6,6 +6,7 @@ const FEATURE = ".feature";
 export const isFeature = (path: string): boolean => path.endsWith(FEATURE);
 const isIndex = (path: string): boolean => /^index\.(yaml|json)$/.test(path);
 const isValues = (path: string): boolean => /^values\.(yaml|json)$/.test(path);
+const isPreset = (path: string): boolean => /^[^/]+\.preset\.(yaml|json)$/.test(path);
 
 const problemsOf = (f: ValidationFeature): number => f.problem?.length ?? 0;
 const namesOf = (f: ValidationFeature): readonly string[] => (f.scenario ?? []).map((s) => s.name);
@@ -28,12 +29,17 @@ export function fileText(f: ValidationFeature): string {
   if (isIndex(f.path)) {
     return "Project";
   }
+  if (isPreset(f.path)) {
+    return "Preset";
+  }
   return isValues(f.path) ? "Shared values" : plural(f.numberOfScenarios, "scenario", "scenarios");
 }
 
-const rank = (path: string): number => (isIndex(path) ? 0 : isValues(path) ? 1 : 2);
+const rank = (path: string): number =>
+  isIndex(path) ? 0 : isValues(path) ? 1 : isPreset(path) ? 2 : 3;
 
-// The index, then the values, then the feature files, each filtered by path, any case.
+// The index, then the values, then the presets, then the feature files, each filtered by path,
+// any case.
 export function filterFiles(v: Validation, query: string): readonly ValidationFeature[] {
   const needle = query.trim().toLowerCase();
   return (v.feature ?? [])
@@ -108,6 +114,37 @@ export function reconcile(previous: Selection, v: Validation): Selection {
       ];
     }),
   );
+}
+
+export interface EntriesSelection {
+  selection: Selection;
+  // The entries that name a file or a scenario the validation no longer has.
+  dropped: readonly string[];
+}
+
+// The inverse of selectionEntries: no entry chooses everything; an entry is split at its first
+// ".feature:", as a run splits it.
+export function selectionOfEntries(entries: readonly string[], v: Validation): EntriesSelection {
+  if (entries.length === 0) {
+    return { selection: selectEverything(v), dropped: [] };
+  }
+  const chosen: Record<string, true | string[]> = {};
+  const dropped: string[] = [];
+  for (const entry of entries) {
+    const at = entry.indexOf(`${FEATURE}:`);
+    const path = at < 0 ? entry : entry.slice(0, at + FEATURE.length);
+    const name = at < 0 ? undefined : entry.slice(at + FEATURE.length + 1);
+    const f = featuresOf(v).find((g) => g.path === path);
+    const was = chosen[path];
+    if (f === undefined || (name !== undefined && !namesOf(f).includes(name))) {
+      dropped.push(entry);
+    } else if (name === undefined) {
+      chosen[path] = true;
+    } else if (was !== true) {
+      chosen[path] = [...(was ?? []), name];
+    }
+  }
+  return { selection: reconcile({ ...selectEverything(v, false), ...chosen }, v), dropped };
 }
 
 export function fileCheck(selection: Selection, f: ValidationFeature): Check {
@@ -224,7 +261,9 @@ export function scopeSummary(v: Validation, selection: Selection): string {
 export function filesSummary(v: Validation): string {
   const problems = problemLines(v);
   if (problems.length === 0) {
-    return `${filesCount(v)}. The index, the values and every feature file are valid.`;
+    return (v.feature ?? []).some((f) => isPreset(f.path))
+      ? `${filesCount(v)}. The index, the values, the presets and every feature file are valid.`
+      : `${filesCount(v)}. The index, the values and every feature file are valid.`;
   }
   return `${plural(problems.length, "problem", "problems")} in ${paths(problems).join(", ")}. Fix ${paths(problems).length === 1 ? "the file" : "the files"}, then fetch again.`;
 }

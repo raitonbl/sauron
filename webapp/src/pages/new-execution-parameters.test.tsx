@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { join } from "node:path";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { ApiError } from "../api/client";
 import { arr } from "../api/decode";
-import { decodeInfo, decodeProject, decodeProjectParameter } from "../api/decoders";
-import type { Info, ProjectParameter } from "../api/types";
+import {
+  decodeApiErrorBody,
+  decodeInfo,
+  decodePreset,
+  decodeProject,
+  decodeProjectParameter,
+} from "../api/decoders";
+import type { Info, Preset, ProjectParameter } from "../api/types";
 import { initialWizard, type WizardAction, type WizardState } from "../state/wizard";
 import { NewExecutionParameters } from "./new-execution-parameters";
 
@@ -14,6 +21,8 @@ const golden = (name: string): Promise<unknown> => Bun.file(join(GOLDEN, name)).
 const info: Info = decodeInfo(await golden("info.json"));
 const project = decodeProject(await golden("project.json"));
 const scanned = arr(decodeProjectParameter)(await golden("project-parameter-list.json"));
+const presets = arr(decodePreset)(await golden("project-preset-list.json"));
+const missing = new ApiError(404, decodeApiErrorBody(await golden("error/NOT_FOUND.json")));
 
 function renderStep(
   parameters: readonly ProjectParameter[],
@@ -44,52 +53,112 @@ const control = (name: string): HTMLInputElement | HTMLSelectElement =>
   screen.getByLabelText<HTMLInputElement | HTMLSelectElement>(new RegExp(`^${name}`));
 
 describe("TestNewExecutionParameters", () => {
-  test.each<[string, ProjectParameter[], string, string[]]>([
+  test.each<[string, ProjectParameter[], string, [string, boolean][]]>([
     [
-      "each scanned parameter: a required labelled input",
+      "each scanned parameter a labelled input, required only when nothing else gives it a value",
       scanned,
-      "The parameters the scenarios to run use. All 2 need a value.",
-      ["environment", "replicas"],
+      "The parameters the scenarios to run use. Leave a field empty and each scenario keeps its preset's value, else the project's shared value, else the default. A value typed here beats them all, for every scenario.",
+      [
+        ["environment", false],
+        ["replicas", true],
+      ],
     ],
     ["none: the step says so", [], "The scenarios to run use no parameter.", []],
-  ])("%s", (_, parameters, lead, names) => {
+  ])("%s", (_, parameters, lead, fields) => {
     // Arrange
     // Act
     renderStep(parameters);
     // Assert
     expect(document.body.textContent).toContain(lead);
-    const inputs = names.map(control);
-    expect(inputs.map((i) => i.labels?.[0]?.textContent)).toEqual(names.map((n) => `${n} *`));
-    expect(inputs.every((i) => i.required)).toBe(true);
+    const inputs = fields.map(([name]) => control(name));
+    expect(inputs.map((i) => [i.labels?.[0]?.textContent, i.required])).toEqual(
+      fields.map(([name, required]) => [required ? `${name} *` : name, required]),
+    );
   });
 
-  test.each<[string, string, string]>([
+  test.each<[string, string, Partial<WizardState>, string, [string, string][]]>([
     [
-      "environment: its description, then its scenarios",
+      "a default: its description, its scenarios, then the value each scenario takes",
       "environment",
-      "Where the release goes. Used in 3 scenarios.",
+      {},
+      "Where the release goes. Used in 3 scenarios. Empty: each scenario uses its value below.",
+      [["Project, its default", "dev"]],
     ],
-    ["replicas: its scenarios", "replicas", "Used in 12 scenarios."],
+    [
+      "presets: each preset's value, then the project's",
+      "environment",
+      { presets },
+      "Where the release goes. Used in 3 scenarios. Empty: each scenario uses its value below.",
+      [
+        ["production", "prod"],
+        ["staging", "staging"],
+        ["Project, its default", "dev"],
+      ],
+    ],
+    [
+      "a value typed: it overrides them all",
+      "environment",
+      { presets, parameters: { environment: "staging" } },
+      "Where the release goes. Used in 3 scenarios. Overrides every scenario. The values below are not used.",
+      [
+        ["production", "prod"],
+        ["staging", "staging"],
+        ["Project, its default", "dev"],
+      ],
+    ],
+    [
+      "nothing gives it a value: typed for every scenario",
+      "replicas",
+      { presets },
+      "Used in 12 scenarios. No preset or shared value sets it. Typed for this execution, for every scenario.",
+      [],
+    ],
     [
       "a description with no period: its own sentence still",
       "p",
-      "Where it goes. Used in 1 scenario.",
+      {},
+      "Where it goes. Used in 1 scenario. No preset or shared value sets it. Typed for this execution, for every scenario.",
+      [],
     ],
     [
-      "a value the values file gives: it says so",
+      "a shared value: the project's",
       "q",
-      "Used in 1 scenario. Filled in from the values file.",
+      {},
+      "Used in 1 scenario. Empty: each scenario uses its value below.",
+      [["Project, its shared value", "x"]],
     ],
-  ])("%s", (_, name, hint) => {
+  ])("%s", (_, name, overrides, hint, sources) => {
     // Arrange
     // Act
-    renderStep([
-      ...scanned,
-      { name: "p", numberOfScenarios: 1, schema: { type: "string" }, description: "Where it goes" },
-      { name: "q", numberOfScenarios: 1, schema: { type: "string" }, value: "x" },
-    ]);
+    renderStep(
+      [
+        ...scanned,
+        {
+          name: "p",
+          numberOfScenarios: 1,
+          schema: { type: "string" },
+          description: "Where it goes",
+        },
+        { name: "q", numberOfScenarios: 1, schema: { type: "string" }, value: "x" },
+      ],
+      overrides,
+    );
     // Assert
-    expect(hintOf(control(name))).toBe(hint);
+    const input = control(name);
+    const [hintId, detailsId] = (input.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(document.getElementById(hintId ?? "")?.textContent).toBe(hint);
+    const details = document.getElementById(detailsId ?? "");
+    expect(
+      details === null
+        ? []
+        : within(details)
+            .getAllByRole("term")
+            .map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]),
+    ).toEqual(sources);
+    const empty = input.getAttribute("placeholder") ?? input.querySelector("option")?.textContent;
+    expect(empty ?? undefined).toBe(
+      sources.length === 0 ? undefined : "Override for every scenario",
+    );
   });
 
   test.each<[string]>([["a server error sits under its parameter"]])("%s", () => {
@@ -99,7 +168,9 @@ describe("TestNewExecutionParameters", () => {
     // Assert
     const input = control("replicas");
     expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(hintOf(input)).toBe("Used in 12 scenarios. | needs a value");
+    expect(hintOf(input)).toBe(
+      "Used in 12 scenarios. No preset or shared value sets it. Typed for this execution, for every scenario. | needs a value",
+    );
     expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["", "needs a value"]);
   });
 
@@ -163,5 +234,76 @@ describe("TestNewExecutionParameters", () => {
     expect(document.body.textContent).toContain(
       "A value changed here is used by this execution only. It is never saved to the project.",
     );
+  });
+
+  test.each<[string, Preset[], string[]]>([
+    [
+      "presets: the selected scenarios by preset, each with its count and file",
+      presets,
+      ["production", "8 scenarios", "production.preset.json", "staging", "14 scenarios"],
+    ],
+  ])("%s", (_, items, texts) => {
+    // Arrange
+    // Act
+    renderStep(scanned, { presets: items });
+
+    // Assert
+    const section = screen.getByRole("region", { name: "Presets" });
+    for (const text of texts) {
+      expect(section.textContent).toContain(text);
+    }
+  });
+
+  test.each<[string]>([["no preset: the step has no Presets section"]])("%s", () => {
+    // Arrange
+    // Act
+    renderStep(scanned, { presets: [] });
+
+    // Assert
+    expect(screen.queryByRole("region", { name: "Presets" })).toBeNull();
+  });
+
+  test.each<[string, Partial<WizardState>, string]>([
+    ["presets not read yet: the section says so", {}, "Loading the presets…"],
+    [
+      "presets refused: the section gives the reason, and the step still shows",
+      { presetsError: missing },
+      "no execution has this id",
+    ],
+  ])("%s", (_, overrides, text) => {
+    // Arrange
+    // Act
+    renderStep(scanned, overrides);
+
+    // Assert
+    const section = screen.getByRole("region", { name: "Presets" });
+    expect(within(section).getByRole("status").textContent).toContain(text);
+    expect(screen.getByRole("region", { name: "Parameters" })).toBeDefined();
+  });
+
+  test.each<[string, string, [string, string][]]>([
+    [
+      "the preset's dialog: its values, and the parameters it leaves to the project",
+      "staging",
+      [
+        ["environment", "staging"],
+        ["repositoryUrl", "https://nexus.example/repo"],
+        ["replicas", "Not set by this preset"],
+      ],
+    ],
+  ])("%s", (_, name, rows) => {
+    // Arrange
+    renderStep(scanned, { presets });
+
+    // Act
+    fireEvent.click(screen.getByRole("button", { name: `See what the preset ${name} sets` }));
+
+    // Assert
+    const dialog = screen.getByRole("dialog", { name: `Preset ${name}` });
+    const shown = within(dialog)
+      .getAllByRole("term")
+      .map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+    expect(shown).toEqual(rows);
+    expect(dialog.textContent).toContain("Read only.");
   });
 });

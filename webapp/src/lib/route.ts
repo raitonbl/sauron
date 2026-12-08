@@ -2,8 +2,8 @@ export type Route =
   | { page: "home"; tag?: string }
   | { page: "add-project" }
   | { page: "project"; name: string; tab: ProjectTab }
-  // The new execution of a project.
-  | { page: "run"; name: string }
+  // The new execution of a project; from names the finished execution a retry copies.
+  | { page: "run"; name: string; from?: string }
   | { page: "vocabulary" }
   | { page: "vocabulary-types" }
   | { page: "configuration" }
@@ -13,12 +13,13 @@ export type Route =
   | { page: "scenario" | "logs" | "traces"; executionId: string; scenarioId: string }
   | { page: "not-found" };
 
-export type ProjectTab = "executions" | "files" | "parameters" | "settings";
+export type ProjectTab = "executions" | "files" | "parameters" | "presets" | "settings";
 
 export const PROJECT_TABS: readonly ProjectTab[] = [
   "executions",
   "files",
   "parameters",
+  "presets",
   "settings",
 ];
 
@@ -85,7 +86,7 @@ function projectRoute(rest: readonly string[]): Route {
   return known === undefined ? NOT_FOUND : { page: "project", name, tab: known };
 }
 
-// location is a path with its query, as "/?tag=release"; only Home reads a query.
+// location is a path with its query, as "/?tag=release"; only Home and the new execution read one.
 export function parseRoute(location: string): Route {
   const [pathname = "", search = ""] = location.split("?", 2);
   const parts = segments(pathname);
@@ -96,11 +97,14 @@ export function parseRoute(location: string): Route {
   if (first === "execution") {
     return executionRoute(rest);
   }
+  const query = new URLSearchParams(search);
   if (first === "project") {
-    return projectRoute(rest);
+    const route = projectRoute(rest);
+    const from = query.get("from");
+    return route.page === "run" && from !== null && from !== "" ? { ...route, from } : route;
   }
   const route = STATIC[parts.join("/")] ?? NOT_FOUND;
-  const tag = new URLSearchParams(search).get("tag");
+  const tag = query.get("tag");
   return route.page === "home" && tag !== null && tag !== "" ? { page: "home", tag } : route;
 }
 
@@ -119,7 +123,9 @@ export function pathOf(route: Route): string {
         ? at("project", route.name)
         : at("project", route.name, route.tab);
     case "run":
-      return at("project", route.name, "run");
+      return route.from === undefined
+        ? at("project", route.name, "run")
+        : `${at("project", route.name, "run")}?${new URLSearchParams({ from: route.from })}`;
     case "vocabulary":
       return "/vocabulary";
     case "vocabulary-types":

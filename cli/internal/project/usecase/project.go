@@ -22,6 +22,8 @@ type Project struct {
 	SubPath          string   `json:"subPath,omitempty"`
 	// The marker's addedAt, a Git project's only: the Settings page's Added row.
 	AddedAt time.Time `json:"addedAt,omitzero"`
+	// A Git project's clone holds preset files that differ from its commit's, which a fetch discards; a GET's only.
+	PresetsChanged bool `json:"presetsChanged,omitzero"`
 }
 
 // Exported so console builds the same result.
@@ -37,6 +39,7 @@ func NewProject(s model.Summary) Project {
 		Ref:              s.Ref,
 		SubPath:          s.SubPath,
 		AddedAt:          s.AddedAt,
+		PresetsChanged:   s.PresetsChanged,
 	}
 }
 

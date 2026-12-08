@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -32,6 +31,8 @@ const (
 	problemInvalidValue    = "INVALID-VALUE"
 	problemInvalidIndex    = "INVALID-INDEX"
 	problemInvalidValues   = "INVALID-VALUES"
+	problemPreset          = "PRESET"
+	problemInvalidPreset   = "INVALID-PRESET"
 )
 
 // A file's path is "[<project>/]<file name>" for Source and "<file name>" for Project.
@@ -81,6 +82,8 @@ type validateUseCase struct {
 	catalog   integration.SentenceCatalog
 	mask      *config.SecretMask
 	resolver  service.ProjectResolver
+	// Fills the presets' values.
+	cfg config.Configuration
 }
 
 type validateUseCaseParams struct {
@@ -89,12 +92,13 @@ type validateUseCaseParams struct {
 	Discovery service.DiscoveryService
 	Catalog   integration.SentenceCatalog
 	Mask      *config.SecretMask
+	Cfg       config.Configuration
 	// The server's: the command line validates the Source it opened.
 	Resolver service.ProjectResolver `optional:"true"`
 }
 
 func newValidateUseCase(in validateUseCaseParams) appusecase.UseCase[ValidateRequest, *ValidateResult] {
-	return &validateUseCase{parser: in.Parser, discovery: in.Discovery, catalog: in.Catalog, mask: in.Mask, resolver: in.Resolver}
+	return &validateUseCase{parser: in.Parser, discovery: in.Discovery, catalog: in.Catalog, mask: in.Mask, resolver: in.Resolver, cfg: in.Cfg}
 }
 
 const validateRefused = "the project cannot be validated"
@@ -140,12 +144,14 @@ func (u *validateUseCase) Execute(ctx context.Context, req ValidateRequest) (*Va
 	return v.result, nil
 }
 
-// Paths are as for ValidateRequest.Project when named, else as for Source. Fails only when ctx ends.
+// Paths are as for ValidateRequest.Project when named, else as for Source. Fails only when ctx ends. It fills src's
+// presets, which its caller then reads filled.
 func (u *validateUseCase) check(ctx context.Context, src *service.ProjectSource, named bool, scenario []string) (validation, error) {
 	selection, err := model.ParseSelection(scenario)
 	if err != nil {
 		return validation{refusal: u.masked(scenarioDetails(err))}, nil
 	}
+	src.FillPresets(ctx, runtime.NewPresetResolver(u.cfg))
 	sources, err := u.discovery.Discover(ctx, src)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return validation{}, fmt.Errorf("validate: %w", err)
@@ -154,14 +160,14 @@ func (u *validateUseCase) check(ctx context.Context, src *service.ProjectSource,
 		err = fmt.Errorf("validate: %w", err)
 		return validation{unreadable: err, refusal: []appusecase.FieldError{{Field: "project", Code: appusecase.CodePathNotFound, Reason: u.mask.Mask(err.Error())}}}, nil
 	}
-	// The API's path is the one its file endpoint takes: the file's name inside the project.
+	// The API's path is the one its file endpoint takes: the file's path inside the project.
 	pathOf := func(file string) string {
-		if named {
+		if named || src.Name == "" {
 			return file
 		}
-		return model.FeatureSource{Path: file, Project: src.Name}.DisplayPath()
+		return src.Name + "/" + file
 	}
-	result, names := u.features(ctx, sources, selection, pathOf)
+	result, names := u.features(ctx, sources, selection, src.Project, pathOf)
 	if err := selection.Check(names); err != nil {
 		return validation{refusal: u.masked(scenarioDetails(err))}, nil
 	}
@@ -176,18 +182,18 @@ func (u *validateUseCase) check(ctx context.Context, src *service.ProjectSource,
 }
 
 // Each feature file of sources, and each one's scenario names by file name for the selection's check.
-func (u *validateUseCase) features(ctx context.Context, sources []model.FeatureSource, selection model.Selection, pathOf func(string) string) (*ValidateResult, map[string][]string) {
+func (u *validateUseCase) features(ctx context.Context, sources []model.FeatureSource, selection model.Selection, project model.Project, pathOf func(string) string) (*ValidateResult, map[string][]string) {
 	result := &ValidateResult{State: validationOK, Feature: make([]ValidateFeature, 0, len(sources))}
 	names := map[string][]string{}
 	for _, fs := range sources {
-		file := filepath.Base(fs.Path)
+		file := fs.Name()
 		// A group error comes with its feature, whose steps are still checked.
 		feature, err := u.parser.Parse(ctx, fs)
 		f := ValidateFeature{
 			Path:              u.mask.Mask(pathOf(file)),
 			Name:              feature.Name,
 			NumberOfScenarios: len(feature.Pickles),
-			Problem:           u.reportableProblems(append(u.parseProblems(err), u.stepProblems(feature)...)),
+			Problem:           u.reportableProblems(slices.Concat(u.parseProblems(err), u.stepProblems(feature), u.presetProblems(project, feature))),
 			Selected:          u.selected(selection, file, feature),
 			Scenario:          u.scenariosOf(feature),
 		}
@@ -229,10 +235,14 @@ func (u *validateUseCase) scenariosOf(feature model.FeatureFile) []ValidateScena
 	return out
 }
 
-// The index, the values file and every other file the project's reading found a problem in, sorted.
+// The index, the values file, the preset files and every other file the project's reading found a problem in, sorted.
 func (u *validateUseCase) projectFiles(p model.Project) []string {
 	var files []string
-	for _, file := range append([]string{p.IndexFile, p.ValuesFile}, slices.Collect(maps.Keys(p.Problems))...) {
+	candidates := append([]string{p.IndexFile, p.ValuesFile}, slices.Collect(maps.Keys(p.Problems))...)
+	for _, preset := range p.Presets {
+		candidates = append(candidates, preset.File)
+	}
+	for _, file := range candidates {
 		if file != "" && !slices.Contains(files, file) {
 			files = append(files, file)
 		}
@@ -241,31 +251,73 @@ func (u *validateUseCase) projectFiles(p model.Project) []string {
 	return files
 }
 
-// The problems project's reading found in file, and for the values file each value its parameter's schema refuses.
+// The problems project's reading found in file, and for the values file and a preset file each value its parameter's
+// schema refuses.
 func (u *validateUseCase) projectFileProblems(p model.Project, file string) []ValidateProblem {
 	values := file == p.ValuesFile || strings.HasPrefix(file, "values.")
+	preset := strings.Contains(file, ".preset.")
 	var problems []ValidateProblem
 	for _, e := range joinedErrors(p.Problems[file]) {
 		problem := ValidateProblem{Type: problemInvalidIndex, Reason: e.Error()}
 		switch _, syntax := errors.AsType[*config.SyntaxError](e); {
 		case syntax:
 			problem.Type = problemSyntax
+		case preset:
+			problem.Type = problemInvalidPreset
 		case values:
 			problem.Type = problemInvalidValues
 		}
 		problems = append(problems, problem)
 	}
-	if file != p.ValuesFile {
-		return problems
+	if file == p.ValuesFile {
+		return append(problems, u.refusedValues(p, p.Values, problemInvalidValues)...)
 	}
-	for _, name := range slices.Sorted(maps.Keys(p.Values)) {
+	for _, ps := range p.Presets {
+		if ps.File == file {
+			problems = append(problems, u.refusedValues(p, ps.Values, problemInvalidPreset)...)
+		}
+	}
+	return problems
+}
+
+// Each of values its declared parameter's type refuses; an undeclared parameter is a string, which takes any.
+func (u *validateUseCase) refusedValues(p model.Project, values map[string]string, problemType string) []ValidateProblem {
+	var problems []ValidateProblem
+	for _, name := range slices.Sorted(maps.Keys(values)) {
 		param, ok := p.Parameters[name]
 		if !ok {
 			continue
 		}
-		if err := runtime.CheckValue(param.Type, p.Values[name]); err != nil {
-			problems = append(problems, ValidateProblem{Type: problemInvalidValues, Reason: fmt.Sprintf("parameter %q: %v", name, err)})
+		if err := runtime.CheckValue(param.Type, values[name]); err != nil {
+			problems = append(problems, ValidateProblem{Type: problemType, Reason: fmt.Sprintf("parameter %q: %v", name, err)})
 		}
+	}
+	return problems
+}
+
+// A preset tag with an invalid name, or one that names no preset, on its scenario's line. A preset whose file has a
+// problem is reported on that file only.
+func (u *validateUseCase) presetProblems(project model.Project, feature model.FeatureFile) []ValidateProblem {
+	var problems []ValidateProblem
+	for _, p := range feature.Pickles {
+		name := service.PresetOf(p)
+		if name == "" {
+			continue
+		}
+		tag := service.PresetTagPrefix + name
+		problem := ValidateProblem{Type: problemPreset, Line: model.SourcedPickle{Pickle: p}.Line()}
+		_, found := project.Presets[name]
+		_, yamlProblem := project.Problems[name+".preset.yaml"]
+		_, jsonProblem := project.Problems[name+".preset.json"]
+		switch {
+		case !service.ValidPresetName(name):
+			problem.Reason = tag + ": a preset's name holds lowercase letters, digits and underscores only"
+		case !found && !yamlProblem && !jsonProblem:
+			problem.Reason = fmt.Sprintf("%s names no preset: the project holds no %s.preset.yaml or %s.preset.json", tag, name, name)
+		default:
+			continue
+		}
+		problems = append(problems, problem)
 	}
 	return problems
 }

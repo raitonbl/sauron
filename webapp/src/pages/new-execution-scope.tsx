@@ -24,6 +24,7 @@ import { errorsUnder, MAX_DESCRIPTION, type WizardAction, type WizardState } fro
 import { NewExecutionField } from "./new-execution-field";
 import { ProblemList } from "./problem-list";
 import { FileLines, ProjectFileViewer } from "./project-file-viewer";
+import { RetryDropped } from "./retry-dropped";
 
 interface NewExecutionScopeProps {
   client: ApiClient;
@@ -58,7 +59,11 @@ export function NewExecutionScope({
         <NewExecutionField
           label="Name"
           required
-          hint="No other execution of this project may have the same name."
+          hint={
+            state.retry !== undefined && !state.nameEdited && state.name !== state.retry.name
+              ? `Proposed: ${state.retry.name} is taken.`
+              : "No other execution of this project may have the same name."
+          }
           errors={state.fieldErrors.name}
           input={(props) => (
             <input
@@ -261,6 +266,9 @@ function ScopeBody({
           </button>
         )}
       </div>
+      {state.retry?.dropped !== undefined && state.retry.dropped.length > 0 && (
+        <RetryDropped source={state.retry.name} dropped={state.retry.dropped} />
+      )}
       <section className="scope-panel" aria-label="Scope of the execution">
         <div className="scope-tools">
           <FilterInput

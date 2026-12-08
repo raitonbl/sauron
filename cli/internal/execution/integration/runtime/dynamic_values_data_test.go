@@ -17,7 +17,11 @@ func TestTemplateData(t *testing.T) {
 		Configuration: map[string]any{"execution": map[string]any{"scenario_timeout": "30m0s"}},
 		Repository:    Repository{Kind: "gitlab", URL: "https://gitlab.local"},
 		Engine:        Engine{Name: "argo-prod", Kind: "argo-workflows", URL: "https://argo.local", Namespace: "ci"},
+		Date:          time.Date(2026, 3, 8, 23, 30, 0, 0, time.FixedZone("UTC-2", -2*60*60)),
+		HTTPServers:   map[string]string{"nexus": "https://nexus.local/repository"},
 	}
+	zeroDate := map[string]any{"Day": "01", "Month": "01", "Year": "0001"}
+	noServers := map[string]any{"Servers": map[string]any{}}
 	tests := []struct {
 		name   string
 		rc     RunContext
@@ -36,6 +40,8 @@ func TestTemplateData(t *testing.T) {
 				"Engine":        map[string]any{"Name": "gitlab-ci", "Kind": "gitlab", "URL": ""},
 				"Execution":     map[string]any{"Values": map[string]any{}},
 				"Values":        map[string]any{},
+				"Date":          zeroDate,
+				"HTTP":          noServers,
 			},
 		},
 		{
@@ -46,7 +52,7 @@ func TestTemplateData(t *testing.T) {
 					Branch: "release/1", SHA: "0123456789abcdef", Event: step.EventMergeRequest, At: at,
 					MergeRequest: step.MergeRequest{ID: 4, URL: "https://gitlab.local/mr/4"},
 				})
-				_ = s.SetWorkflow(step.Workflow{ID: "42", URL: "https://gitlab.local/p/42"})
+				_ = s.SetWorkflow(step.Workflow{ID: "42", URL: "https://gitlab.local/p/42", IID: 7})
 				_ = s.Set("limit", 5*time.Minute)
 				_ = s.Set("tags", []string{"a", "b"})
 				s.SetDir("/tmp/s")
@@ -65,10 +71,12 @@ func TestTemplateData(t *testing.T) {
 					"At":     "2026-11-22T10:00:00Z",
 				},
 				"MergeRequest": map[string]any{"ID": int64(4), "URL": "https://gitlab.local/mr/4"},
-				"Workflow":     map[string]any{"ID": "42", "URL": "https://gitlab.local/p/42"},
+				"Workflow":     map[string]any{"ID": "42", "URL": "https://gitlab.local/p/42", "IID": int64(7)},
 				"Files":        map[string]any{"report": "/tmp/s/report.json"},
 				"Execution":    map[string]any{"Values": map[string]any{"limit": "5m0s", "tags": "a, b"}},
 				"Values":       map[string]any{"limit": "5m0s", "tags": "a, b"},
+				"Date":         map[string]any{"Day": "09", "Month": "03", "Year": "2026"},
+				"HTTP":         map[string]any{"Servers": map[string]any{"nexus": map[string]any{"URL": "https://nexus.local/repository"}}},
 			},
 		},
 		{
@@ -86,6 +94,8 @@ func TestTemplateData(t *testing.T) {
 				"Git":           map[string]any{"Branch": "main"},
 				"Execution":     map[string]any{"Values": map[string]any{}},
 				"Values":        map[string]any{},
+				"Date":          zeroDate,
+				"HTTP":          noServers,
 			},
 		},
 	}
@@ -121,7 +131,8 @@ func TestDynamicValueFields(t *testing.T) {
 	for _, want := range []string{
 		".Parameters.<name>", ".Values.<key>", ".Execution.Values.<key>",
 		".Git.Branch", ".Git.Commit.SHA", ".Git.Commit.ShortSHA", ".Git.Event", ".Git.At",
-		".MergeRequest.ID", ".MergeRequest.URL", ".Workflow.ID", ".Workflow.URL", ".Files.<name>",
+		".MergeRequest.ID", ".MergeRequest.URL", ".Workflow.ID", ".Workflow.URL", ".Workflow.IID", ".Files.<name>",
+		".Date.Day", ".Date.Month", ".Date.Year", ".HTTP.Servers.<name>.URL",
 		".Repository.Kind", ".Engine.Namespace", ".Configuration.repository.url", ".Config.engines.<name>.kind",
 	} {
 		assert.Contains(t, paths, want)

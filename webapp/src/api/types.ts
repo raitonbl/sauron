@@ -26,6 +26,10 @@ export type ValidationFeature = Schemas["ValidateFeature"];
 export type Validation = Schemas["ValidateResult"];
 export type ProjectParameter = Schemas["ProjectParameter"];
 export type ProjectType = Schemas["ProjectType"];
+export type Preset = Schemas["PresetResource"];
+export type PresetParameter = Schemas["PresetParameter"];
+export type PresetCreate = Schemas["CreatePresetRequest"];
+export type PresetUpdate = Schemas["UpdatePresetRequest"];
 export type ProjectKind = Schemas["ProjectFields"]["kind"];
 export type Project = Schemas["ProjectResource"];
 // Home's card: the project with its latest execution and how many of its executions run.
@@ -135,6 +139,7 @@ export const ERROR_CODES: readonly ErrorCode[] = members<ErrorCode>({
   FILE_TOO_LARGE: true,
   EXECUTION_NAME_TAKEN: true,
   PROJECT_NAME_TAKEN: true,
+  PRESET_NAME_TAKEN: true,
   PROJECT_RUNNING: true,
   COMMIT_CHANGED: true,
   GIT_FAILED: true,

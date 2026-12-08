@@ -118,7 +118,7 @@ func TestEngineIgnoresGitEvents(t *testing.T) {
 	// Arrange
 	s := openState(t)
 	e, _ := newEngineOn(t, s)
-	require.NoError(t, e.RunStarted(testWorkflow, "", ""))
+	require.NoError(t, e.RunStarted(lifecycle.RunCandidate[string]{ID: testWorkflow}))
 	require.NoError(t, s.SetGitRef(step.GitRef{Branch: "develop", SHA: "4f2a9c1", Event: step.EventPush}))
 
 	// Act

@@ -32,7 +32,7 @@ func (s *runSource) bind(flags *pflag.FlagSet) {
 	flags.StringVar(&s.kind, "type", sourceLocal, "what <path|uri> is: local (a folder or a .feature file) or git (a repository URI)")
 	flags.StringVar(&s.ref, "ref", "", "with --type git: the branch, tag or commit to run; the added project's ref when one is reused, else main")
 	flags.StringVar(&s.subPath, "sub-path", "", "with --type git: the folder of the repository that holds the feature files, '/' separated")
-	flags.StringArrayVar(&s.scenarios, "scenario", nil, "a <file>.feature, or <file>.feature:<name> for the scenarios of that name, repeatable; every scenario runs without it")
+	flags.StringArrayVar(&s.scenarios, "scenario", nil, "a <file>.feature, or <folder>/<file>.feature for a file one folder down, either one followed by :<name> for its scenarios of that name, repeatable; every scenario runs without it")
 }
 
 // Every refusal is a usage error: it comes before the application runs.

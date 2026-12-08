@@ -1662,9 +1662,12 @@ func (x *MergeRequest) GetUrl() string {
 }
 
 type Workflow struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Url   string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	// The run's number within its project (GitLab) or its workflow (GitHub); 0 when the
+	// engine numbers none (Argo Workflows).
+	Iid           int64 `protobuf:"varint,3,opt,name=iid,proto3" json:"iid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1711,6 +1714,13 @@ func (x *Workflow) GetUrl() string {
 		return x.Url
 	}
 	return ""
+}
+
+func (x *Workflow) GetIid() int64 {
+	if x != nil {
+		return x.Iid
+	}
+	return 0
 }
 
 var File_sauron_extension_v1_extension_proto protoreflect.FileDescriptor
@@ -1843,10 +1853,11 @@ const file_sauron_extension_v1_extension_proto_rawDesc = "" +
 	"\rmerge_request\x18\x06 \x01(\v2!.sauron.extension.v1.MergeRequestR\fmergeRequestJ\x04\b\x03\x10\x04\"0\n" +
 	"\fMergeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x10\n" +
-	"\x03url\x18\x02 \x01(\tR\x03url\",\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\">\n" +
 	"\bWorkflow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03url\x18\x02 \x01(\tR\x03url2\xd3\x01\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x12\x10\n" +
+	"\x03iid\x18\x03 \x01(\x03R\x03iid2\xd3\x01\n" +
 	"\x10ExtensionService\x12Z\n" +
 	"\tConfigure\x12%.sauron.extension.v1.ConfigureRequest\x1a&.sauron.extension.v1.ConfigureResponse\x12c\n" +
 	"\fCapabilities\x12(.sauron.extension.v1.CapabilitiesRequest\x1a).sauron.extension.v1.CapabilitiesResponseB<Z:github.com/raitonbl/sauron/plugin-sdk/protocol/extensionpbb\x06proto3"

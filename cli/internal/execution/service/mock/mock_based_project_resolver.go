@@ -27,3 +27,15 @@ func (m *MockBasedProjectResolver) Checkout(ctx context.Context, name, commit, d
 func (m *MockBasedProjectResolver) SaveValues(ctx context.Context, name string, changes []service.ValueChange) error {
 	return m.Called(ctx, name, changes).Error(0)
 }
+
+func (m *MockBasedProjectResolver) SavePreset(ctx context.Context, name, preset string, changes []service.ValueChange) error {
+	return m.Called(ctx, name, preset, changes).Error(0)
+}
+
+func (m *MockBasedProjectResolver) RenamePreset(ctx context.Context, name, from, to string) error {
+	return m.Called(ctx, name, from, to).Error(0)
+}
+
+func (m *MockBasedProjectResolver) RemovePreset(ctx context.Context, name, preset string) error {
+	return m.Called(ctx, name, preset).Error(0)
+}

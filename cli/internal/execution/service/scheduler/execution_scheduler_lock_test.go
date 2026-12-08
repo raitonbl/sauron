@@ -98,13 +98,13 @@ func TestSchedulerScheduleOpensTheProject(t *testing.T) {
 			opened.Add(1)
 			return nil, nil
 		})
-		given.Scenarios = []string{"dir/a.feature"}
+		given.Scenarios = []string{"a/b/c.feature"}
 
 		// Act
 		_, err := s.Schedule(t.Context(), given)
 
 		// Assert
-		require.EqualError(t, err, `scheduler: "dir/a.feature": a feature file's name directly in the project, not a path`)
+		require.EqualError(t, err, `scheduler: "a/b/c.feature": a feature file's name, or a folder of the project and the name, / separated`)
 		assert.Zero(t, opened.Load())
 	})
 

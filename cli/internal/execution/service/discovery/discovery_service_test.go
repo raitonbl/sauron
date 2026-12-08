@@ -4,7 +4,9 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,47 +23,73 @@ import (
 
 func TestDiscoveryServiceDiscover(t *testing.T) {
 	files := map[string]string{
-		"smoke/b.feature":     minimal,
-		"smoke/a.feature":     minimal,
-		"smoke/README.md":     "ignored",
-		"smoke/c.gherkin":     "ignored: not a .feature file",
-		"smoke/ch1/d.feature": "ignored: in a subdirectory",
-		"empty/ch1/x.feature": "ignored: in a subdirectory",
+		"smoke/b.feature":          minimal,
+		"smoke/a.feature":          minimal,
+		"smoke/README.md":          "ignored",
+		"smoke/c.gherkin":          "ignored: not a .feature file",
+		"smoke/ch1/d.feature":      minimal,
+		"smoke/a/z.feature":        minimal,
+		"smoke/ch1/deep/e.feature": "ignored: two levels down",
+		"smoke/.hidden/h.feature":  "ignored: in a hidden folder",
+		"only/ch1/x.feature":       minimal,
+		"empty/ch1/deep/x.feature": "ignored: two levels down",
 	}
 	tests := []struct {
 		name    string
 		setup   func(t *testing.T, dir string)
 		folder  string
 		project model.Project
-		// Joined to the project's Path.
+		// Each one's Name, joined to the project's Path.
 		want    []string
 		wantErr error
 	}{
 		{
-			name:    "the feature files directly in the project, sorted, of its name",
+			name:    "the feature files of the project and of its folders one level down, sorted by path, of its name",
 			folder:  "smoke",
 			project: model.Project{Name: "smoke", Path: "/home/dev/smoke"},
-			want:    []string{"a.feature", "b.feature"},
+			want:    []string{"a.feature", "a/z.feature", "b.feature", "ch1/d.feature"},
+		},
+		{
+			name: "a linked folder is skipped, even one inside the project",
+			setup: func(t *testing.T, dir string) {
+				require.NoError(t, os.Symlink("ch1", filepath.Join(dir, "smoke", "linked")))
+			},
+			folder:  "smoke",
+			project: model.Project{Name: "smoke", Path: "/home/dev/smoke"},
+			want:    []string{"a.feature", "a/z.feature", "b.feature", "ch1/d.feature"},
+		},
+		{
+			name:    "feature files only in a folder",
+			folder:  "only",
+			project: model.Project{Name: "only", Path: "/home/dev/only"},
+			want:    []string{"ch1/x.feature"},
 		},
 		{
 			name:    "a sub-path read through its own root: the paths follow the project's path",
 			folder:  "smoke",
 			project: model.Project{Name: "repo", Path: "/home/dev/.sauron/projects/repo"},
-			want:    []string{"a.feature", "b.feature"},
+			want:    []string{"a.feature", "a/z.feature", "b.feature", "ch1/d.feature"},
 		},
 		{
 			name:    "a feature file run on its own: no project name",
 			folder:  "smoke",
 			project: model.Project{Path: "/home/dev/smoke"},
-			want:    []string{"a.feature", "b.feature"},
+			want:    []string{"a.feature", "a/z.feature", "b.feature", "ch1/d.feature"},
 		},
-		{name: "feature files only in subdirectories", folder: "empty", project: model.Project{Name: "empty", Path: "empty"}, wantErr: errEmptyProject},
+		{name: "feature files only two levels down", folder: "empty", project: model.Project{Name: "empty", Path: "empty"}, wantErr: errEmptyProject},
 		{
 			name:    "an unreadable project",
 			setup:   func(t *testing.T, dir string) { unreadable(t, filepath.Join(dir, "smoke")) },
 			folder:  "smoke",
 			project: model.Project{Name: "smoke", Path: "smoke"},
 			wantErr: fs.ErrPermission,
+		},
+		{
+			name:    "an unreadable folder of the project is skipped",
+			setup:   func(t *testing.T, dir string) { unreadable(t, filepath.Join(dir, "smoke", "ch1")) },
+			folder:  "smoke",
+			project: model.Project{Name: "smoke", Path: "smoke"},
+			want:    []string{"a.feature", "a/z.feature", "b.feature"},
 		},
 	}
 	for _, tt := range tests {
@@ -76,8 +104,9 @@ func TestDiscoveryServiceDiscover(t *testing.T) {
 			}
 			src := service.NewProjectSource(tt.project, root, nil)
 			want := make([]model.FeatureSource, 0, len(tt.want))
-			for _, file := range tt.want {
-				want = append(want, model.FeatureSource{Path: filepath.Join(tt.project.Path, file), Project: tt.project.Name, Root: root})
+			for _, name := range tt.want {
+				dir := strings.TrimSuffix(path.Dir(name), ".")
+				want = append(want, model.FeatureSource{Path: filepath.Join(tt.project.Path, filepath.FromSlash(name)), Project: tt.project.Name, Dir: dir, Root: root})
 			}
 
 			// Act

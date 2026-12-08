@@ -1,10 +1,14 @@
 package service
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const reasonSubPath = "a relative path inside the repository, / separated, with no . or .. segment"
@@ -36,6 +40,62 @@ func TestHasUserinfo(t *testing.T) {
 	}
 }
 
+// The project holds a.feature, locked/b.feature, open/c.feature and .hidden/d.feature.
+func TestCountFeaturesSkipsAnUnreadableFolder(t *testing.T) {
+	tests := []struct {
+		name    string
+		unread  string
+		want    int
+		wantErr error
+	}{
+		{name: "an unreadable folder is skipped like a hidden one", unread: "locked", want: 2},
+		{name: "every folder readable", want: 3},
+		{name: "an unreadable project fails", unread: ".", wantErr: fs.ErrPermission},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := t.TempDir()
+			for _, name := range []string{"a.feature", "locked/b.feature", "open/c.feature", ".hidden/d.feature"} {
+				path := filepath.Join(dir, filepath.FromSlash(name))
+				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+				require.NoError(t, os.WriteFile(path, []byte("Feature: X"), 0o600))
+			}
+			root, err := os.OpenRoot(dir)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = root.Close() })
+			if tt.unread != "" {
+				unreadable(t, filepath.Join(dir, tt.unread))
+			}
+
+			// Act
+			got, err := countFeatures(root)
+
+			// Assert
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, "project: list features")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// Skips the test where chmod does not make path unreadable (as root, or on a filesystem that ignores modes).
+func unreadable(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.NoError(t, os.Chmod(path, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(path, info.Mode().Perm()) })
+	if f, err := os.Open(path); err == nil {
+		_ = f.Close()
+		t.Skip("the mode does not make the file unreadable here")
+	}
+}
+
 // A hidden name and a bare .feature are project files today.
 func TestIsProjectFile(t *testing.T) {
 	tests := []struct {
@@ -45,10 +105,23 @@ func TestIsProjectFile(t *testing.T) {
 		{name: "a.feature", want: true},
 		{name: "index.yaml", want: true},
 		{name: "values.json", want: true},
+		{name: "dev.preset.yaml", want: true},
+		{name: "dev.preset.json", want: true},
+		{name: ".preset.yaml"},
 		{name: ".hidden.feature", want: true},
 		{name: ".feature", want: true},
 		{name: "../a.feature"},
-		{name: "d/a.feature"},
+		{name: "d/a.feature", want: true},
+		{name: "d/.hidden.feature", want: true},
+		{name: "d/e/a.feature"},
+		{name: ".d/a.feature"},
+		{name: "../d/a.feature"},
+		{name: "d/../a.feature"},
+		{name: "/a.feature"},
+		{name: "d/index.yaml"},
+		{name: "d/values.yaml"},
+		{name: "d/dev.preset.yaml"},
+		{name: "d/"},
 		{name: `a\b.feature`},
 		{name: "."},
 		{name: ".."},

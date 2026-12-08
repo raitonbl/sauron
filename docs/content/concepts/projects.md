@@ -19,12 +19,12 @@ The executions of a project live beside it, in `<home>/executions/<project>/<exe
 ## Local and Git projects {#local-and-git}
 
 - **A local project** is a folder of `<home>/projects/` that holds an index file. The list finds it by itself, and nothing registers it.
-- **A Git project** is a clone that you add from a Git repository: its URI, a ref (a branch, a tag or a commit, `main` by default) and the folder of the repository that holds the project, which you pick in a tree of the fetched repository. Its feature files are the ones directly in that folder.
+- **A Git project** is a clone that you add from a Git repository: its URI, a ref (a branch, a tag or a commit, `main` by default) and the folder of the repository that holds the project, which you pick in a tree of the fetched repository. Its feature files are the ones directly in that folder and one folder down, as [Units of test](@/concepts/units-of-test.md) says.
 - **A folder with `.git` and no mark of Sauron's** is a local project: it is never fetched or reset.
 
 ## What describes a project {#what-describes-a-project}
 
-A project describes itself in an index file and a values file. The index holds its name, description, tags, parameters and custom types; the values file holds the non-secret values that prefill a new execution. Both can be changed on the [Parameters tab](@/concepts/web-app.md#projects); a Git project keeps those values with Sauron's mark of the clone, over its repository's values file. [The project's files](@/reference/configuration.md#project-files) gives both and says which a command needs.
+A project describes itself in an index file and a values file. The index holds its name, description, tags, parameters and custom types; the values file holds the non-secret values that prefill a new execution. Both can be changed on the [Parameters tab](@/concepts/web-app.md#projects); a Git project keeps those values with Sauron's mark of the clone, over its repository's values file. [The project's files](@/reference/configuration.md#project-files) gives both and says which a command needs. Its [preset files](@/reference/configuration.md#preset-files) are changed on the [Presets tab](@/concepts/web-app.md#projects): a Git project's are written in the clone, never committed, and a fetch discards them.
 
 ## Adding a project {#adding-a-project}
 

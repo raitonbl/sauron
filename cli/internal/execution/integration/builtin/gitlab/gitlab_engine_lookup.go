@@ -73,7 +73,7 @@ func (f runFinder) Find(ctx context.Context, t runQuery) ([]lifecycle.RunCandida
 	}
 	out := make([]lifecycle.RunCandidate[int64], 0, len(pipelines))
 	for _, p := range pipelines {
-		out = append(out, lifecycle.RunCandidate[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL})
+		out = append(out, lifecycle.RunCandidate[int64]{ID: p.ID, Name: p.Name, URL: p.WebURL, IID: p.IID})
 	}
 	return out, nil
 }

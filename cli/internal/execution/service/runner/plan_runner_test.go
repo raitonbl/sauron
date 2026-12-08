@@ -134,18 +134,19 @@ func TestPlanRunnerRun(t *testing.T) {
 		wantMsg      string
 	}{
 		{
-			name: "runs the feature files of a project as one suite, with a report",
+			name: "runs the feature files of a project and of its folders as one suite, with a report",
 			plan: newTestPlan(t, "projects/smoke", "out"),
 			setup: func(mockedSuiteRunner *MockBasedSuiteRunner, plugins *servicemock.MockBasedPluginService, dir string) {
 				plugins.On("List").Return([]model.Plugin(nil)).Once()
 				mockedSuiteRunner.On("Run", mock.Anything, suiteFor(dir, wantSuite{
-					scenarios:   map[string][]string{"projects/smoke/a.feature": {"y"}, "projects/smoke/b.feature": {"y"}},
+					scenarios:   map[string][]string{"projects/smoke/a.feature": {"y"}, "projects/smoke/b.feature": {"y"}, "projects/smoke/team-a/c.feature": {"y"}},
 					concurrency: 4,
 				})).Run(finishEach(model.OutcomePassed)).Return(nil).Once()
 			},
 			wantFeatures: []wantFeature{
 				{source: model.FeatureSource{Path: "projects/smoke/a.feature", Project: "smoke"}, scenarios: []string{"y"}, outcomes: []model.Outcome{model.OutcomePassed}},
 				{source: model.FeatureSource{Path: "projects/smoke/b.feature", Project: "smoke"}, scenarios: []string{"y"}, outcomes: []model.Outcome{model.OutcomePassed}},
+				{source: model.FeatureSource{Path: "projects/smoke/team-a/c.feature", Project: "smoke", Dir: "team-a"}, scenarios: []string{"y"}, outcomes: []model.Outcome{model.OutcomePassed}},
 			},
 		},
 		{
@@ -1601,18 +1602,20 @@ func TestPlanRunnerRefusesAPlanWithNoSource(t *testing.T) {
 
 func TestPlanRunnerRunsTheSelection(t *testing.T) {
 	files := map[string]string{
-		"worktree/a.feature": "Feature: a\n  Scenario: Deploy\n    Given a\n  Scenario: Rollback\n    Given a\n  Scenario: Deploy\n    Given b\n",
-		"worktree/b.feature": "Feature: b\n  Scenario: Other\n    Given a\n",
-		"worktree/c.feature": broken,
+		"worktree/a.feature":      "Feature: a\n  Scenario: Deploy\n    Given a\n  Scenario: Rollback\n    Given a\n  Scenario: Deploy\n    Given b\n",
+		"worktree/b.feature":      "Feature: b\n  Scenario: Other\n    Given a\n",
+		"worktree/c.feature":      broken,
+		"worktree/team/b.feature": "Feature: tb\n  Scenario: Team\n    Given a\n",
 	}
 	tests := []struct {
 		name      string
 		selection model.Selection
 		want      []string
 	}{
-		{name: "nil runs every scenario of every file", selection: nil, want: []string{"smoke/a.feature: Deploy", "smoke/a.feature: Rollback", "smoke/a.feature: Deploy", "smoke/b.feature: Other"}},
+		{name: "nil runs every scenario of every file", selection: nil, want: []string{"smoke/a.feature: Deploy", "smoke/a.feature: Rollback", "smoke/a.feature: Deploy", "smoke/b.feature: Other", "smoke/team/b.feature: Team"}},
 		{name: "a file's scenarios by name, every match, an unparsable file never read", selection: model.Selection{"a.feature": {"Deploy"}}, want: []string{"smoke/a.feature: Deploy", "smoke/a.feature: Deploy"}},
-		{name: "a whole file", selection: model.Selection{"b.feature": nil}, want: []string{"smoke/b.feature: Other"}},
+		{name: "a whole file: a bare name is the root's only", selection: model.Selection{"b.feature": nil}, want: []string{"smoke/b.feature: Other"}},
+		{name: "a folder's file by its path", selection: model.Selection{"team/b.feature": {"Team"}}, want: []string{"smoke/team/b.feature: Team"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

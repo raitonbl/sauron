@@ -174,3 +174,35 @@ func (m *MockBasedGraphQL) Do(query gl.GraphQLQuery, response any, options ...gl
 	resp, _ := args.Get(0).(*gl.Response)
 	return resp, args.Error(1)
 }
+
+type MockBasedProjectVariablesService struct {
+	mock.Mock
+	gl.ProjectVariablesServiceInterface
+}
+
+func (m *MockBasedProjectVariablesService) ListVariables(pid any, opt *gl.ListProjectVariablesOptions, options ...gl.RequestOptionFunc) ([]*gl.ProjectVariable, *gl.Response, error) {
+	args := m.Called(pid, opt, options)
+	v, _ := args.Get(0).([]*gl.ProjectVariable)
+	resp, _ := args.Get(1).(*gl.Response)
+	return v, resp, args.Error(2)
+}
+
+func (m *MockBasedProjectVariablesService) CreateVariable(pid any, opt *gl.CreateProjectVariableOptions, options ...gl.RequestOptionFunc) (*gl.ProjectVariable, *gl.Response, error) {
+	args := m.Called(pid, opt, options)
+	v, _ := args.Get(0).(*gl.ProjectVariable)
+	resp, _ := args.Get(1).(*gl.Response)
+	return v, resp, args.Error(2)
+}
+
+func (m *MockBasedProjectVariablesService) UpdateVariable(pid any, key string, opt *gl.UpdateProjectVariableOptions, options ...gl.RequestOptionFunc) (*gl.ProjectVariable, *gl.Response, error) {
+	args := m.Called(pid, key, opt, options)
+	v, _ := args.Get(0).(*gl.ProjectVariable)
+	resp, _ := args.Get(1).(*gl.Response)
+	return v, resp, args.Error(2)
+}
+
+func (m *MockBasedProjectVariablesService) RemoveVariable(pid any, key string, opt *gl.RemoveProjectVariableOptions, options ...gl.RequestOptionFunc) (*gl.Response, error) {
+	args := m.Called(pid, key, opt, options)
+	resp, _ := args.Get(0).(*gl.Response)
+	return resp, args.Error(1)
+}

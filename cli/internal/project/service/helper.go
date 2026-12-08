@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	execmodel "github.com/raitonbl/sauron/cli/internal/execution/model"
+	execservice "github.com/raitonbl/sauron/cli/internal/execution/service"
 	"github.com/raitonbl/sauron/cli/internal/project/service/git"
 	pkgfs "github.com/raitonbl/sauron/cli/pkg/fs"
 )
@@ -40,9 +42,13 @@ var (
 type decoder struct {
 	index  func(name string, data []byte, types map[string]config.Type) (config.Index, error)
 	values func(name string, data []byte) (map[string]string, error)
+	preset func(name string, data []byte) (map[string]string, error)
 }
 
-var configDecoder = decoder{index: config.ReadIndex, values: config.ReadValues}
+var configDecoder = decoder{index: config.ReadIndex, values: config.ReadValues, preset: config.ReadPreset}
+
+// A preset's file is <name> and one of these, directly in the project.
+var presetSuffixes = []string{".preset.yaml", ".preset.json"}
 
 // Fills p from root's index and values files. Every problem of a file goes to p.Problems under its name and none
 // fails the read, as validation reports them. The index sets Description and Tags: a Git project's marker overrides.
@@ -70,8 +76,40 @@ func (d decoder) describe(root *os.Root, types map[string]config.Type, p *execmo
 			problems[p.ValuesFile] = err
 		}
 	}
+	d.describePresets(root, p, problems)
 	if len(problems) > 0 {
 		p.Problems = problems
+	}
+}
+
+// A file that cannot be listed or is not a regular file is no preset, as a project goes.
+func (d decoder) describePresets(root *os.Root, p *execmodel.Project, problems map[string]error) {
+	entries, _ := fs.ReadDir(root.FS(), ".")
+	files := map[string][]string{}
+	for _, e := range entries {
+		if name, ok := presetName(e.Name()); ok && e.Type().IsRegular() {
+			files[name] = append(files[name], e.Name())
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		found := files[name]
+		if len(found) > 1 {
+			problems[found[0]] = fmt.Errorf("%s and %s both exist: keep one", found[0], found[1])
+			continue
+		}
+		if !execservice.ValidPresetName(name) {
+			problems[found[0]] = errors.New("a preset's name holds lowercase letters, digits and underscores only")
+			continue
+		}
+		values, err := decode(root, found[0], d.preset)
+		if err != nil {
+			problems[found[0]] = err
+			continue
+		}
+		if p.Presets == nil {
+			p.Presets = map[string]execmodel.Preset{}
+		}
+		p.Presets[name] = execmodel.Preset{File: found[0], Values: values}
 	}
 }
 
@@ -130,9 +168,24 @@ func readFile(root *os.Root, name string) ([]byte, error) {
 	return data, nil
 }
 
-// A file a run reads, directly in the project: a .feature file, the index or the values file.
+// A file a run reads, by its '/' separated path in the project: a .feature file directly in it or in a folder one
+// level down that is not hidden, or the index, the values file or a preset file directly in it.
 func IsProjectFile(name string) bool {
-	return pkgfs.IsName(name) && (filepath.Ext(name) == execmodel.FeatureExtension || slices.Contains(indexFiles, name) || slices.Contains(valuesFiles, name))
+	if dir, file, ok := strings.Cut(name, "/"); ok {
+		return pkgfs.IsName(dir) && !isHidden(dir) && pkgfs.IsName(file) && filepath.Ext(file) == execmodel.FeatureExtension
+	}
+	_, preset := presetName(name)
+	return pkgfs.IsName(name) && (filepath.Ext(name) == execmodel.FeatureExtension || slices.Contains(indexFiles, name) || slices.Contains(valuesFiles, name) || preset)
+}
+
+// The preset file's name, whether or not it is a valid one.
+func presetName(file string) (string, bool) {
+	for _, suffix := range presetSuffixes {
+		if name, ok := strings.CutSuffix(file, suffix); ok && name != "" {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // Looks at the authority without url.Parse: git hands a URI that fails to parse to curl, which still sends the credentials.
@@ -203,15 +256,28 @@ func readMarker(dir *os.Root) (*git.Marker, error) {
 	return &m, nil
 }
 
-// The *.feature files directly in root, which is what a run finds.
+// The *.feature files directly in root and in its folders one level down, hidden, linked and unreadable ones aside,
+// which is what a run finds.
 func countFeatures(root *os.Root) (int, error) {
-	entries, err := fs.ReadDir(root.FS(), ".")
-	if err != nil {
+	return countFeaturesIn(root, ".")
+}
+
+// dir is "." for the root, whose folders are read too. A folder that cannot be read is skipped.
+func countFeaturesIn(root *os.Root, dir string) (int, error) {
+	entries, err := fs.ReadDir(root.FS(), dir)
+	switch {
+	case err != nil && dir != ".":
+		return 0, nil
+	case err != nil:
 		return 0, fmt.Errorf("project: list features: %w", err)
 	}
 	n := 0
 	for _, e := range entries {
-		if !e.IsDir() && filepath.Ext(e.Name()) == execmodel.FeatureExtension {
+		switch {
+		case e.IsDir() && dir == "." && !isHidden(e.Name()):
+			m, _ := countFeaturesIn(root, e.Name())
+			n += m
+		case !e.IsDir() && filepath.Ext(e.Name()) == execmodel.FeatureExtension:
 			n++
 		}
 	}

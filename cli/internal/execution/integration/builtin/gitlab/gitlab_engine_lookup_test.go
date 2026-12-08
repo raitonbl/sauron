@@ -75,14 +75,14 @@ func TestRunFinderQueryFor(t *testing.T) {
 func TestRunFinderFindsThePushPipelines(t *testing.T) {
 	// Arrange
 	api, tc := newEngine(t)
-	expectPushPipelines(tc, []*gl.PipelineInfo{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}})
+	expectPushPipelines(tc, []*gl.PipelineInfo{{ID: 1, Name: "build"}, {ID: testPipeline, IID: 12, Name: "release main"}})
 
 	// Act
 	got, err := runFinder{api}.Find(t.Context(), runQuery{sha: testSHA})
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main"}}, got)
+	assert.Equal(t, []lifecycle.RunCandidate[int64]{{ID: 1, Name: "build"}, {ID: testPipeline, Name: "release main", IID: 12}}, got)
 }
 
 func TestRunFinderFindsTheMergeRequestPipelines(t *testing.T) {

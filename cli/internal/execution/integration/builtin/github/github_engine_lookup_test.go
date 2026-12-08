@@ -75,8 +75,8 @@ func TestRunFinderFind(t *testing.T) {
 		{
 			name: "the runs of the workflow dispatched",
 			t:    runQuery{event: eventDispatch, sha: testSHA, workflow: 8},
-			runs: []map[string]any{run(1, "ci", after), {"id": 2, "name": "ci", "workflow_id": 8, "created_at": after}},
-			want: []lifecycle.RunCandidate[int64]{{ID: 2, Name: "ci"}},
+			runs: []map[string]any{run(1, "ci", after), {"id": 2, "name": "ci", "workflow_id": 8, "run_number": 12, "created_at": after}},
+			want: []lifecycle.RunCandidate[int64]{{ID: 2, Name: "ci", IID: 12}},
 		},
 	}
 	for _, tt := range tests {

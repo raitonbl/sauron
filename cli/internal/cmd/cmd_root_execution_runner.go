@@ -56,6 +56,8 @@ func newExecutionRunner(in struct {
 func (r *executionRunner) Run(ctx context.Context, plan service.RunPlan) error {
 	cfg := r.cfg
 	cfg.Parameters = maps.Clone(plan.Parameters)
+	cfg.PresetParameters = plan.PresetParameters
+	cfg.Date = plan.Date
 	cfg.Concurrency = plan.MaximumConcurrency
 	return execute(ctx, r.build, cfg, func(ctx context.Context, runner service.Runner) error {
 		if err := runner.Run(ctx, plan); err != nil {

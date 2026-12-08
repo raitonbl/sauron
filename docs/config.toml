@@ -31,7 +31,7 @@ github = "https://github.com/raitonbl/sauron"
 
 [extra.devlab.footer]
 # "Sauron " and the version in cli/package.json (check.py R10).
-note = "Sauron 1.0.0"
+note = "Sauron 1.1.0"
 links = [{ name = "GitHub", path = "https://github.com/raitonbl/sauron", icon = "github" }]
 
 [extra.devlab.brand]

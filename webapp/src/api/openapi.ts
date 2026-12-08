@@ -208,6 +208,70 @@ export interface paths {
     patch: operations["saveProjectValues"];
     trace?: never;
   };
+  "/project/{name}/preset": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    /**
+     * The project's presets, sorted by name.
+     * @description Each `<name>.preset.yaml` or `<name>.preset.json` directly inside the project that reads without a problem, with
+     *     its values, masked, and the number of selected scenarios whose nearest `@sauron_preset_<name>` tag names it. A
+     *     preset file with a problem is left out: validation reports it.
+     */
+    get: operations["listProjectPresets"];
+    put?: never;
+    /**
+     * Writes a new preset file, `<name>.preset.yaml`.
+     * @description Each value is checked against its parameter's schema; a parameter the index does not declare is a string. Every
+     *     problem is in `detail`, as `name` or `values.<name>`, and nothing is written; a name a preset file already has
+     *     is refused with `PRESET_NAME_TAKEN`, a 409 when it is the only problem. A Git project's file is written in its
+     *     clone, never committed or pushed: a fetch or a change of ref discards it.
+     */
+    post: operations["createProjectPreset"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/project/{name}/preset/{preset}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+        /** @description The preset's name. */
+        preset: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Deletes a preset's file.
+     * @description The scenarios tagged with it are left without a preset, and validation reports their tags.
+     */
+    delete: operations["removeProjectPreset"];
+    options?: never;
+    head?: never;
+    /**
+     * Renames a preset, sets its values, or both.
+     * @description `values`, when present, become the preset's values, each checked as on create, and every value it leaves out
+     *     is removed; the file keeps its comments and its format. `name`, when present, renames the file, keeping its
+     *     extension: the scenarios tagged with the old name are then left without a preset, and validation reports
+     *     their tags. A name another preset file has is refused with `PRESET_NAME_TAKEN`.
+     */
+    patch: operations["updateProjectPreset"];
+    trace?: never;
+  };
   "/project/{name}/file": {
     parameters: {
       query?: never;
@@ -494,6 +558,7 @@ export interface components {
       | "NOT_FOUND"
       | "EXECUTION_NAME_TAKEN"
       | "PROJECT_NAME_TAKEN"
+      | "PRESET_NAME_TAKEN"
       | "PROJECT_RUNNING"
       | "COMMIT_CHANGED"
       | "GIT_FAILED"
@@ -562,7 +627,10 @@ export interface components {
       description?: string;
       /** @description Empty when the project has none. */
       tags: string[];
-      /** @description The `*.feature` files directly inside it, as a run finds them; they are not parsed. */
+      /**
+       * @description The `*.feature` files directly inside it and in its folders one level down, as a run finds them; they are
+       *     not parsed.
+       */
       numberOfFeatures: number;
       /** @description A Git project's repository. */
       uri?: string;
@@ -575,6 +643,11 @@ export interface components {
        * @description When a Git project was added; absent for a local project.
        */
       addedAt?: string;
+      /**
+       * @description On `GET /project/{name}` only: true when a Git project's clone holds preset files that differ from its
+       *     commit's, which a fetch or a change of ref discards; absent otherwise.
+       */
+      presetsChanged?: boolean;
     };
     /** @description A project, with its own path. */
     ProjectResource: components["schemas"]["ProjectFields"] & {
@@ -630,6 +703,10 @@ export interface components {
     RepositoryFolder: {
       /** @description `/` separated; empty for the repository's root. */
       path: string;
+      /**
+       * @description The `*.feature` files a project of this folder would run: directly inside it and in its folders one level
+       *     down that are not hidden.
+       */
       numberOfFeatures: number;
       /** @description Whether it holds an index file. */
       index: boolean;
@@ -649,6 +726,39 @@ export interface components {
     /** @description By parameter name, its shared value as text, or null to remove it. */
     SaveProjectValuesRequest: {
       [key: string]: string | null;
+    };
+    PresetResource: {
+      name: string;
+      /** @description The preset's file, directly inside the project. */
+      file: string;
+      /** @description The tag a scenario names the preset with, `@sauron_preset_<name>`. */
+      tag: string;
+      /** @description The selected scenarios whose nearest preset tag names it, each outline row counted as a scenario. */
+      numberOfScenarios: number;
+      /** @description The values the preset sets, by parameter name. */
+      parameters: components["schemas"]["PresetParameter"][];
+      href: string;
+    };
+    PresetParameter: {
+      name: string;
+      /** @description The value as the file holds it, masked; it may hold a dynamic value, filled when the project is read. */
+      value: string;
+      /** @description The value once filled, which a scenario of the preset reads, masked. */
+      resolvedValue: string;
+    };
+    CreatePresetRequest: {
+      /** @description Lowercase letters, digits and underscores. */
+      name: string;
+      values?: components["schemas"]["PresetValues"];
+    };
+    UpdatePresetRequest: {
+      /** @description The preset's new name; lowercase letters, digits and underscores. */
+      name?: string;
+      values?: components["schemas"]["PresetValues"];
+    };
+    /** @description By parameter name, the preset's value as text. */
+    PresetValues: {
+      [key: string]: string;
     };
     ProjectParameter: {
       name: string;
@@ -699,8 +809,8 @@ export interface components {
     };
     ValidateFeature: {
       /**
-       * @description The file's name inside the project, the `path` the file endpoint takes: a feature file, or the project's
-       *     index or values file, which have no scenario.
+       * @description The file's `/` separated path inside the project, the `path` the file endpoint takes: a feature file, or
+       *     the project's index or values file, which have no scenario.
        */
       path: string;
       name?: string;
@@ -726,7 +836,9 @@ export interface components {
         | "UNSUPPORTED-STEP"
         | "INVALID-VALUE"
         | "INVALID-INDEX"
-        | "INVALID-VALUES";
+        | "INVALID-VALUES"
+        | "PRESET"
+        | "INVALID-PRESET";
       line?: number;
       reason: string;
     };
@@ -798,8 +910,15 @@ export interface components {
       commit?: string;
       /** @description The selection as given; empty runs every scenario. */
       scenario: string[];
+      /** @description The values the scenarios with no preset read. */
       parameters?: {
         [key: string]: string;
+      };
+      /** @description By preset name, the values the scenarios tagged with it read; absent when no scenario has a preset. */
+      presetParameters?: {
+        [key: string]: {
+          [key: string]: string;
+        };
       };
       maximumConcurrency: number;
       /** @description Empty when the execution has none. */
@@ -845,6 +964,8 @@ export interface components {
       tag?: string[];
       line: number;
       executionGroup?: string;
+      /** @description The preset the scenario's nearest `@sauron_preset_<name>` tag names; absent when it has none. */
+      preset?: string;
       state: components["schemas"]["State"];
       /** @enum {string} */
       reason?: "UNDEFINED" | "TIMED-OUT" | "NO-STEPS" | "DRAINED";
@@ -1268,7 +1389,9 @@ export interface components {
     commit: string;
     /**
      * @description The scenarios selected, one per entry: `<file>.feature` selects the file, `<file>.feature:<name>` its scenarios
-     *     of that name. None selects every scenario. An entry that names no file or no scenario is refused.
+     *     of that name; a file one folder down is named by its path, `<folder>/<file>.feature`, and a bare name names
+     *     only the file directly inside the project. None selects every scenario. An entry that names no file or no
+     *     scenario is refused.
      */
     scenario: string[];
     /** @description The scenario's id. */
@@ -1553,7 +1676,9 @@ export interface operations {
         commit?: components["parameters"]["commit"];
         /**
          * @description The scenarios selected, one per entry: `<file>.feature` selects the file, `<file>.feature:<name>` its scenarios
-         *     of that name. None selects every scenario. An entry that names no file or no scenario is refused.
+         *     of that name; a file one folder down is named by its path, `<folder>/<file>.feature`, and a bare name names
+         *     only the file directly inside the project. None selects every scenario. An entry that names no file or no
+         *     scenario is refused.
          */
         scenario?: components["parameters"]["scenario"];
         /** @description How many items to skip. */
@@ -1659,12 +1784,158 @@ export interface operations {
       500: components["responses"]["Internal"];
     };
   };
+  listProjectPresets: {
+    parameters: {
+      query?: {
+        /**
+         * @description The commit New execution's fetch answered; a Git project's clone no longer at it is refused with
+         *     `COMMIT_CHANGED`. Absent reads the clone as it is; a local project ignores it.
+         */
+        commit?: components["parameters"]["commit"];
+        /**
+         * @description The scenarios selected, one per entry: `<file>.feature` selects the file, `<file>.feature:<name>` its scenarios
+         *     of that name; a file one folder down is named by its path, `<folder>/<file>.feature`, and a bare name names
+         *     only the file directly inside the project. None selects every scenario. An entry that names no file or no
+         *     scenario is refused.
+         */
+        scenario?: components["parameters"]["scenario"];
+        /** @description How many items to skip. */
+        offset?: components["parameters"]["offset"];
+        /** @description How many items to return at most; all of them when absent. */
+        limit?: components["parameters"]["limit"];
+      };
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The presets. */
+      200: {
+        headers: {
+          "X-Total-Count": components["headers"]["X-Total-Count"];
+          "X-Result-Count": components["headers"]["X-Result-Count"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PresetResource"][];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  createProjectPreset: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreatePresetRequest"];
+      };
+    };
+    responses: {
+      /** @description The preset. */
+      201: {
+        headers: {
+          /** @description The preset's path. */
+          Location?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PresetResource"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      415: components["responses"]["UnsupportedMediaType"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  removeProjectPreset: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+        /** @description The preset's name. */
+        preset: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  updateProjectPreset: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+        /** @description The preset's name. */
+        preset: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdatePresetRequest"];
+        "application/merge-patch+json": components["schemas"]["UpdatePresetRequest"];
+      };
+    };
+    responses: {
+      /** @description The preset, as it is now. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PresetResource"];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      415: components["responses"]["UnsupportedMediaType"];
+      500: components["responses"]["Internal"];
+    };
+  };
   readProjectFile: {
     parameters: {
       query: {
         /**
-         * @description The name of a file directly inside the project that a run reads: a feature file, which ends in `.feature`,
-         *     the index, `index.yaml` or `index.json`, or the values file, `values.yaml` or `values.json`.
+         * @description The `/` separated path inside the project of a file that a run reads: a feature file, which ends in
+         *     `.feature`, directly inside the project or in a folder one level down that is not hidden (`sub/a.feature`),
+         *     or, directly inside the project, the index, `index.yaml` or `index.json`, the values file, `values.yaml`
+         *     or `values.json`, or a preset file, `<name>.preset.yaml` or `<name>.preset.json`.
          */
         path: string;
         /**

@@ -1,14 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { FetchFn } from "../src/api/client";
+import { bunFetch } from "../tests/setup";
 import { proxyRequest } from "./proxy";
 
-// The proxy runs in Bun, not a browser: happy-dom's fetch types would apply a browser's header rules.
-beforeAll(async () => {
-  await GlobalRegistrator.unregister();
+// The proxy runs in Bun, not a browser: happy-dom's fetch types would apply a browser's header rules. Only these
+// are swapped, so the document other tests' screen is bound to stays.
+const happyFetch = { fetch, Headers, Request, Response };
+beforeAll(() => {
+  Object.assign(globalThis, bunFetch);
 });
 afterAll(() => {
-  GlobalRegistrator.register({ url: "http://localhost/" });
+  Object.assign(globalThis, happyFetch);
 });
 
 const UPSTREAM = "http://127.0.0.1:53124";

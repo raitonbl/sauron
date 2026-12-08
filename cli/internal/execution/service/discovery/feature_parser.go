@@ -80,9 +80,8 @@ func (p *featureParser) read(src model.FeatureSource) ([]byte, error) {
 	open := func(name string) (*os.File, error) { return os.OpenFile(name, flag, 0) }
 	name := src.Path
 	if src.Root != nil {
-		// A project's feature files sit directly in its root.
 		open = func(name string) (*os.File, error) { return src.Root.OpenFile(name, flag, 0) }
-		name = filepath.Base(src.Path)
+		name = filepath.FromSlash(src.Name())
 	}
 	f, err := open(name)
 	if err != nil {

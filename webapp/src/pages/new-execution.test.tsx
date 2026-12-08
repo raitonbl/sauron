@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { golden, listed } from "../../tests/live";
 import { type ApiClient, ApiError } from "../api/client";
 import { arr } from "../api/decode";
@@ -54,6 +54,20 @@ const scoped: Validation = {
   ],
 };
 
+// A finished execution of ci that ran one scenario of release.feature and one that is gone; its
+// name is taken by itself.
+const retried = {
+  ...created,
+  name: "Release candidate",
+  project: "ci",
+  state: "FAILED" as const,
+  scenario: ["release.feature:Tag", "release.feature:Gone"],
+  parameters: { environment: "staging", replicas: "3" },
+  // Ran no preset: the golden's would claim environment's value.
+  presetParameters: undefined,
+};
+const notFound = new ApiError(404, decodeApiErrorBody(await golden("error/NOT_FOUND.json")));
+
 interface Fake {
   client: ApiClient;
   created: ExecutionCreate[];
@@ -74,6 +88,7 @@ function fakeClient(overrides: Partial<ApiClient> = {}, validation: Validation =
       calls.push(`validate ${JSON.stringify(body)}`);
       return validation;
     },
+    listPresets: async () => listed([]),
     listProjectParameters: async (_name: string, query: unknown) => {
       calls.push(`parameters ${JSON.stringify(query)}`);
       return listed(parameters);
@@ -108,9 +123,9 @@ async function click(name: string): Promise<void> {
   );
 }
 
-async function renderPage(client: ApiClient): Promise<void> {
+async function renderPage(client: ApiClient, from?: string): Promise<void> {
   await act(async () => {
-    render(<NewExecutionPage client={client} info={info} name="ci" />);
+    render(<NewExecutionPage client={client} info={info} name="ci" from={from} />);
   });
   await screen.findByLabelText("Search");
 }
@@ -301,10 +316,123 @@ describe("TestNewExecutionPage", () => {
         name: "Release check",
         project: "ci",
         commit: COMMIT,
-        parameters: { environment: "dev", replicas: "3" },
+        // environment's default is the server's to fill in: only a value typed is sent.
+        parameters: { replicas: "3" },
         maximumConcurrency: 1,
       },
     ]);
+  });
+
+  test.each<[string]>([
+    ["a retry: seeded from its source, a free name, the gone scenario told, then started"],
+  ])("%s", async () => {
+    // Arrange
+    const fake = fakeClient({ getExecution: async () => ({ value: retried }) });
+    await renderPage(fake.client, retried.id);
+    await waitFor(() =>
+      expect(screen.getByLabelText<HTMLInputElement>(/^Name/).value).toBe("Release candidate 2"),
+    );
+
+    // Act
+    await click("Next");
+    await click("Next");
+    await act(async () => {
+      button("Start").click();
+    });
+
+    // Assert
+    await waitFor(() => expect(fake.created).toHaveLength(1));
+    expect(fake.created[0]).toEqual({
+      name: "Release candidate 2",
+      project: "ci",
+      commit: COMMIT,
+      scenario: ["release.feature:Tag"],
+      parameters: { environment: "staging", replicas: "3" },
+      maximumConcurrency: retried.maximumConcurrency,
+      description: retried.description,
+    });
+  });
+
+  test.each<[string]>([["a retry shows its source, the proposed name and what was dropped"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const fake = fakeClient({ getExecution: async () => ({ value: retried }) });
+
+      // Act
+      await renderPage(fake.client, retried.id);
+
+      // Assert
+      const note = screen.getByRole("note", { name: "Retry" });
+      expect(note.textContent).toBe(
+        "RETRYRetrying Release candidateIts selection, parameter values, concurrency and description are filled in. It runs on the current commit.",
+      );
+      expect(within(note).getByRole("link").getAttribute("href")).toBe(`/execution/${retried.id}`);
+      await waitFor(() =>
+        expect(document.body.textContent).toContain("Proposed: Release candidate is taken."),
+      );
+      expect(screen.getByLabelText<HTMLTextAreaElement>(/^Description/).value).toBe(
+        retried.description ?? "",
+      );
+      expect(screen.getByRole("note", { name: "Dropped" }).textContent).toBe(
+        "DROPPED1 scenario of Release candidate no longer exists and was dropped from the selection: release.feature, Gone.",
+      );
+      expect(
+        screen.getByLabelText<HTMLInputElement>("Every scenario of approvals.feature").checked,
+      ).toBe(false);
+    },
+  );
+
+  test.each<[string]>([["a retry given its source's name: the refusal sits under the name"]])(
+    "%s",
+    async () => {
+      // Arrange
+      const refused = new ApiError(400, {
+        code: "INVALID_REQUEST",
+        reason: "the execution cannot be created",
+        detail: [
+          { field: "name", code: "EXECUTION_NAME_TAKEN", reason: "used by a live execution" },
+        ],
+      });
+      const fake = fakeClient({
+        getExecution: async () => ({ value: retried }),
+        createExecution: async () => {
+          throw refused;
+        },
+      });
+      await renderPage(fake.client, retried.id);
+      fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: retried.name } });
+      await click("Next");
+      await click("Next");
+
+      // Act
+      await act(async () => {
+        button("Start").click();
+      });
+
+      // Assert
+      await waitFor(() => expect(currentStep()).toBe("1Scope (has problems)"));
+      expect(screen.getByLabelText(/^Name/).getAttribute("aria-invalid")).toBe("true");
+      expect(document.body.textContent).toContain("used by a live execution");
+    },
+  );
+
+  test.each<[string]>([["a retry of a pruned execution: the not-found page"]])("%s", async () => {
+    // Arrange
+    const fake = fakeClient({
+      getExecution: async () => {
+        throw notFound;
+      },
+    });
+
+    // Act
+    await act(async () => {
+      render(<NewExecutionPage client={fake.client} info={info} name="ci" from="01GONE" />);
+    });
+
+    // Assert
+    await screen.findByRole("heading", { name: "Page not found" });
+    expect(fake.calls).toEqual([]);
   });
 
   test.each<[string]>([["a commit that changed: back to the scope, told to fetch again"]])(
@@ -481,6 +609,39 @@ describe("TestNewExecutionPage", () => {
       expect(fake.calls.at(-1)).toBe('validate {"project":"ci"}');
     },
   );
+
+  test.each<[string, "Cancel" | "Fetch and discard", string[], string]>([
+    [
+      "local preset files differ: Cancel leaves for the Presets tab, nothing fetched",
+      "Cancel",
+      [],
+      "/project/ci/presets",
+    ],
+    [
+      "local preset files differ: Fetch and discard opens the wizard, which fetches",
+      "Fetch and discard",
+      ["fetch"],
+      "/project/ci/run",
+    ],
+  ])("%s", async (_, choice, fetches, path) => {
+    // Arrange
+    const fake = fakeClient({ getProject: async () => ({ ...project, presetsChanged: true }) });
+    await act(async () => {
+      render(<NewExecutionPage client={fake.client} info={info} name="ci" />);
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Fetch and discard the local presets?",
+    });
+
+    // Act
+    await act(async () => {
+      within(dialog).getByRole("button", { name: choice }).click();
+    });
+
+    // Assert
+    expect(fake.calls.filter((c) => c.startsWith("fetch"))).toEqual(fetches);
+    expect(window.location.pathname).toBe(path);
+  });
 });
 
 void jest;

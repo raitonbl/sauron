@@ -29,6 +29,8 @@ import {
   type LogEntry,
   type ParameterSchema,
   type Plugin,
+  type Preset,
+  type PresetParameter,
   type Project,
   type ProjectItem,
   type ProjectKind,
@@ -151,6 +153,8 @@ export const decodeValidation: Decoder<Validation> = obj<Validation>({
                 "INVALID-VALUE",
                 "INVALID-INDEX",
                 "INVALID-VALUES",
+                "PRESET",
+                "INVALID-PRESET",
               ),
               line: opt(num),
               reason: str,
@@ -187,6 +191,21 @@ export const decodeProjectParameter: Decoder<ProjectParameter> = obj<ProjectPara
   examples: opt(arr(str)),
 });
 
+const presetParameter: Decoder<PresetParameter> = obj<PresetParameter>({
+  name: str,
+  value: str,
+  resolvedValue: str,
+});
+
+export const decodePreset: Decoder<Preset> = obj<Preset>({
+  name: str,
+  file: str,
+  tag: str,
+  numberOfScenarios: num,
+  parameters: arr(presetParameter),
+  href: str,
+});
+
 export const decodeProjectType: Decoder<ProjectType> = obj<ProjectType>({
   name: str,
   schema: parameterSchema,
@@ -202,6 +221,7 @@ const executionShape: Shape<Execution> = {
   commit: opt(str),
   scenario: arr(str),
   parameters: opt(rec(str)),
+  presetParameters: opt(rec(rec(str))),
   maximumConcurrency: num,
   tags: arr(str),
   description: opt(str),
@@ -232,6 +252,7 @@ const projectShape: Shape<Project> = {
   ref: opt(str),
   subPath: opt(str),
   addedAt: opt(str),
+  presetsChanged: opt(bool),
   href: str,
 };
 
@@ -279,6 +300,7 @@ const scenarioSummaryShape: Shape<ScenarioSummary> = {
   tag: opt(arr(str)),
   line: num,
   executionGroup: opt(str),
+  preset: opt(str),
   state: scenarioState,
   reason: opt(oneOf("UNDEFINED", "TIMED-OUT", "NO-STEPS", "DRAINED")),
   error: opt(str),

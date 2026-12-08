@@ -68,12 +68,16 @@ scan: sbom
 	trivy sbom --quiet --severity HIGH,CRITICAL --exit-code 1 --ignorefile ../.trivyignore.yaml $(SBOM)
 
 # release/: every bin/<GOOS>_<GOARCH>/sauron as sauron-<VERSION>-<GOOS>_<GOARCH>, the SBOMs of
-# sbom/ of that VERSION, and SHA256SUMS over them. Fails without a binary or an SBOM.
+# sbom/ of that VERSION, the Claude skill's zip (make docs/skill, Python only) as <SKILL>-<VERSION>.zip,
+# and SHA256SUMS over them. Fails without a binary or an SBOM.
+SKILL := sauron-cli-project-management
 release-assets:
 	@rm -rf release && mkdir release
 	@ls bin/*_*/$(APP_NAME) sbom/$(APP_NAME)-$(VERSION)-*.cdx.json >/dev/null
 	for f in bin/*_*/$(APP_NAME); do t=$$(basename $$(dirname $$f)); install -m 0755 $$f release/$(APP_NAME)-$(VERSION)-$$t; done
 	cp sbom/$(APP_NAME)-$(VERSION)-*.cdx.json release/
+	$(MAKE) -C ../docs skill
+	cp ../docs/static/skills/$(SKILL).zip release/$(SKILL)-$(VERSION).zip
 	cd release && sha256sum * > SHA256SUMS
 
 lint:

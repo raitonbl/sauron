@@ -26,11 +26,19 @@ func TestParseSelection(t *testing.T) {
 		{name: "a file entry wins over a later name", entries: []string{"a.feature", "a.feature:X"}, want: Selection{"a.feature": nil}},
 		{name: "a file entry wins over an earlier name", entries: []string{"a.feature:X", "a.feature"}, want: Selection{"a.feature": nil}},
 		{
+			name:    "a file in a sub-folder, apart from the root's file of that name",
+			entries: []string{"sub/a.feature", "sub/b.feature:Deploy", "a.feature:X"},
+			want:    Selection{"sub/a.feature": nil, "sub/b.feature": {"Deploy"}, "a.feature": {"X"}},
+		},
+		{
 			name:    "every refused entry, each quoted",
-			entries: []string{"a.txt", "dir/a.feature", `dir\a.feature:X`, "a.feature:", "b.feature"},
+			entries: []string{"a.txt", `dir\a.feature:X`, "../x.feature", "a/b/c.feature", "/a.feature", "./a.feature", "a.feature:", "b.feature"},
 			wantErr: `"a.txt": neither <file>.feature nor <file>.feature:<scenario name>` + "\n" +
-				`"dir/a.feature": a feature file's name directly in the project, not a path` + "\n" +
-				`"dir\\a.feature:X": a feature file's name directly in the project, not a path` + "\n" +
+				`"dir\\a.feature:X": a feature file's name, or a folder of the project and the name, / separated` + "\n" +
+				`"../x.feature": a feature file's name, or a folder of the project and the name, / separated` + "\n" +
+				`"a/b/c.feature": a feature file's name, or a folder of the project and the name, / separated` + "\n" +
+				`"/a.feature": a feature file's name, or a folder of the project and the name, / separated` + "\n" +
+				`"./a.feature": a feature file's name, or a folder of the project and the name, / separated` + "\n" +
 				`"a.feature:": no scenario name after the colon`,
 		},
 	}

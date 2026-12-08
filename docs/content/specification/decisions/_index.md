@@ -18,7 +18,7 @@ elements = ["ctx.scenarioauthor", "cmp.run.discovery", "cmp.run.execution"]
 
 [[extra.records]]
 id = "ADR-0002"
-status = "accepted"
+status = "superseded"
 date = "2026-11-22"
 requirements = ["REQ-F-003", "REQ-F-004", "REQ-F-010"]
 elements = ["cmp.run.config", "cmp.int.providers", "cmp.run.execution"]
@@ -80,7 +80,7 @@ elements = ["ctr.report", "cmp.run.cmd", "cmp.run.execution"]
 
 [[extra.records]]
 id = "ADR-0011"
-status = "accepted"
+status = "superseded"
 date = "2026-12-02"
 requirements = ["REQ-F-017"]
 elements = ["ctr.webapp", "cmp.run.config", "cmp.run.usecase"]
@@ -132,6 +132,27 @@ status = "accepted"
 date = "2026-12-03"
 requirements = ["REQ-F-021", "NFR-SEC-006"]
 elements = ["ctx.agent", "ctr.cli", "ctr.webapp"]
+
+[[extra.records]]
+id = "ADR-0033"
+status = "accepted"
+date = "2026-12-08"
+requirements = ["REQ-F-017"]
+elements = ["ctr.webapp", "ctr.report", "cmp.run.config", "cmp.run.discovery", "cmp.run.usecase"]
+
+[[extra.records]]
+id = "ADR-0034"
+status = "accepted"
+date = "2026-12-08"
+requirements = ["REQ-F-022"]
+elements = ["ctx.scenarioauthor", "ctx.agent", "ctr.webapp", "cmp.run.config", "cmp.run.usecase"]
+
+[[extra.records]]
+id = "ADR-0035"
+status = "proposed"
+date = "2026-12-08"
+requirements = ["REQ-F-023", "REQ-F-010"]
+elements = ["ctx.scenarioauthor", "cmp.int.providers"]
 +++
 
 This page holds the system decisions. Each section below is one decision record: its status and date, its context, the decision, the alternatives considered and its consequences. The decisions that shape how the Sauron CLI works inside are on [the Sauron CLI decisions](@/specification/decisions/sauron-cli.md).
@@ -172,6 +193,8 @@ A scenario is a Gherkin feature file. Given/When/Then reads as plain language, i
 ## Environment-neutral scenarios: the configuration chooses where and how {#adr-0002}
 
 The configuration, never the scenario, sets the repository, the engine, the timeouts and the cleanup, so one scenario runs on another engine or repository and the timings stay with the operator.
+
+Part of this record is superseded by the later record "A scenario may name the preset of parameter values it runs with": a scenario may now name its preset of parameter values. Another part is superseded by "A scenario may put plain project variables in place for its run": what a scenario changes, and its cleanup undoes, now includes the project's CI variables. The rest holds, and this record keeps its text.
 
 ### Context
 
@@ -491,6 +514,8 @@ Scenarios in no group run in parallel, each with its own trace, and a signal can
 ## Every project lives in Sauron's home, one folder per project {#adr-0011}
 
 Every project and every execution lives under one folder, Sauron's home, so Sauron lists its projects by itself, an execution outlives a restart, and moving the home moves everything.
+
+This record is superseded by the later record that reads feature files one sub-folder deep, "Every project lives in Sauron's home, one folder per project, its feature files up to one sub-folder deep", and keeps its text.
 
 ### Context
 
@@ -835,3 +860,135 @@ An operator can ask an AI agent to write feature files and run them. Without a t
 - A tool added to the web API is a decision to add it here too; the tool list is pinned by a test.
 - `sauron mcp` refuses to start while a server answers on the port; a server started afterwards runs alongside it, sharing the home's projects but no executions. Executions made through `sauron mcp` end with it.
 - Removing a project or an execution through an agent has no confirmation from Sauron, as [Known gaps](@/specification/security/known-gaps.md) lists.
+
+## Every project lives in Sauron's home, one folder per project, its feature files up to one sub-folder deep {#adr-0033}
+
+Every project and every execution still lives under Sauron's home, and a project's feature files may now sit one sub-folder deep, named by their path in the project, so a project with many feature files can be organised in folders.
+
+### Context
+
+{{ <ref id="ADR-0011" /> }} keeps every project and every execution in Sauron's home and reads only the `.feature` files directly in a project's folder. A project with many feature files cannot group them by area, team or service. Sauron identifies a feature file by its file name, the selection of an execution names feature files that way, and the report puts each scenario in `[<project>/]<feature>/<scenario>/` ({{ <ref id="ADR-0010" /> }}). Projects in use today hold their feature files at the root, and their reports and selections must not change.
+
+### Decision
+
+This record supersedes {{ <ref id="ADR-0011" /> }} and replaces one of its rules: which files are a project's feature files. Every other rule of {{ <ref id="ADR-0011" /> }} holds.
+
+- **A project's feature files are the `.feature` files directly in its folder and in its sub-folders one level down,** or in a Git project's sub-path and its sub-folders one level down, for `sauron run`, `sauron validate` and the web app alike. A hidden folder (named `.…`), a folder deeper than one level and a folder reached through a symbolic link are ignored, and nothing reports them. A sub-folder that cannot be read is skipped like a hidden one.
+- **A feature file is named by its path in the project,** with `/` between folder and file: `a.feature` at the root, `sub/a.feature` in the sub-folder `sub`. A bare file name names only the file at the root. The feature files are taken in the order of their paths, sorted.
+- **A feature file in a sub-folder reports under its folder:** the scenarios of `sub/a.feature` are in `<project>/sub/a.feature/<scenario>/` of the report directory, the file's extension kept so that no scenario folder of a root file (`sub.feature`'s `<project>/sub/<scenario>/`) can hold them.
+- **Every read of a project still goes through a root that no path can leave,** and the one separator a name may hold is the `/` of its sub-folder: no `..` or symbolic link that leads outside, at any depth and for the execution's whole life. A name that leaves the project is reported by a validation, and fails an execution before any scenario runs.
+
+[Projects](@/concepts/projects.md), [Units of test](@/concepts/units-of-test.md#units-of-test), [Web app](@/concepts/web-app.md#projects), [Report directory](@/reference/report-directory.md#folders) and [Configuration](@/reference/configuration.md#home) state the outcome.
+
+### Alternatives considered
+
+**Keep feature files at the root only:** it leaves the problem this record solves.
+
+**Feature files at any depth:** nested folders make paths, the report's folders and the selection of scenarios harder, with no need beyond one level of grouping.
+
+**Sub-folders read only when a key of the index asks for it:** a second behaviour to state, test and remember, where a project with no sub-folder reads the same either way.
+
+**A sub-folder file reporting under `<project>/sub/a/`, a suffix added on a clash:** a root `sub.feature` holds its scenarios in `<project>/sub/`, so a folder can land inside a scenario's folder, which the suffix on a taken path does not prevent.
+
+**Refusing a root file named like a sub-folder:** it rejects a valid layout to keep the report's folders apart, where keeping the extension does that alone.
+
+The other alternatives of {{ <ref id="ADR-0011" /> }} stand.
+
+### Consequences
+
+- A second level of folders is not read, and nothing warns that it is not.
+- Two files of the same name in different folders are two feature files: `a.feature` and `sub/a.feature` never name each other, and a selection that names `a.feature` takes only the one at the root.
+- A project whose feature files are all at the root lists, selects and reports exactly as under {{ <ref id="ADR-0011" /> }}; its past executions read the same.
+- The report's folder of a feature file in a sub-folder has one more level; the rule that suffixes a folder whose path is another's applies to the whole path.
+- The server's tests cover `..`, symbolic links that lead outside, symbolic links that stay inside and folders reached through a symbolic link.
+- The other consequences of {{ <ref id="ADR-0011" /> }} hold.
+
+## A scenario may name the preset of parameter values it runs with {#adr-0034}
+
+A scenario may name, by a tag, a preset: a file of the project that sets parameter values, so that scenarios meant for different stages run side by side in one execution.
+
+### Context
+
+{{ <ref id="ADR-0002" /> }} keeps where and how a scenario runs in the configuration, the repository, the engine, the timeouts and the cleanup, and rejected scenarios that name their environment. A value that changes between runs is a parameter ([Parameters](@/reference/configuration.md#parameters)), and every scenario of a run reads the same value: scenarios for `dev` and for `staging` need two runs, each given its values by hand.
+
+A project's parameters are typed ({{ <ref id="ADR-0014" /> }}). The web app sets a project's shared values, a Git project's in Sauron's mark of the clone, because a fetch or a change of ref hard-resets the clone ({{ <ref id="ADR-0031" /> }}). AI agents reach the web app's operations as tools ({{ <ref id="ADR-0032" /> }}).
+
+### Decision
+
+**A scenario may name a preset, and a preset is a file of the project.** The tag `@sauron_preset_<name>` names the file `<name>.preset.yaml` (or `.json`) directly inside the project's folder; a name holds lowercase letters, digits and underscores. The tag goes where a group's tag goes ({{ <ref id="ADR-0001" /> }}), and a Scenario's tag wins over its Feature's.
+
+**A preset sets parameter values, nothing else,** never the repository, an engine, a timeout or the cleanup. The first source that has a value wins: the value the run is given (`--parameter`, or the execution's request), the scenario's preset, the value set in the web app, the values file, the index's default. A parameter a preset sets with no declaration is a string.
+
+**A preset's values may be filled when the project is read, from fixed data only:** `.HTTP.Servers` and `.Date`, filled once before the value is checked against its parameter's type. A preset value that names anything only a run knows (`.Git`, `.MergeRequest`, `.Workflow`, `.Values`, `.Files`, `.Parameters`) is a problem `validate` reports. The history keeps the filled value.
+
+**The web app's Presets tab and the MCP tools manage presets by writing the preset files,** local or Git. A Git project's preset files are written in its clone and never committed or pushed; a fetch or a change of ref discards them, after a warning when they differ from the repository's. Renaming or removing a preset that scenarios use is allowed after a warning.
+
+**The history and the report record each scenario's preset and the values it ran with.**
+
+[Parameters](@/reference/configuration.md#parameters), [The values file](@/reference/configuration.md#values-file) and [Web app](@/concepts/web-app.md#projects) state the outcome.
+
+**Effect on other records.** It supersedes the part of {{ <ref id="ADR-0002" /> }} that rejects a scenario naming its environment, and the rest of that record holds. {{ <ref id="ADR-0014" /> }} and {{ <ref id="ADR-0031" /> }} hold unchanged; a preset is one more source above the values the latter sets.
+
+### Alternatives considered
+
+**The run picks the stage** (a `--stage` option): every scenario of a run would still share one stage.
+
+**Both a tag and a run option:** two ways to choose the same thing, and a precedence between them that a reader of a feature file cannot see.
+
+**Naming it an environment, a profile or a stage:** "environment" is what {{ <ref id="ADR-0002" /> }} keeps for the configuration, "profile" suggests settings beyond values, and "stage" suggests a deployment pipeline; a preset is only a named set of parameter values.
+
+**One values file per preset** (`values.<name>.yaml`): it reads as a variant of the values file, whose place in the precedence differs.
+
+**One file of every stage** (`stages.yaml`): every edit of one preset rewrites the others' file, and a preset cannot be added or removed as a file of its own.
+
+### Consequences
+
+- In one execution, a scenario tagged with a preset reads that preset's values and a scenario with no tag reads the project's values.
+- `validate`, `run` and the web app report, with its line, a tag that names no preset and a preset value its parameter's type refuses once filled. A preset file no scenario names is fine.
+- A Git project's preset edits stay in its clone until the next fetch or change of ref; keeping them means committing them by hand.
+- The configuration's `security` and secrets are never reachable from a preset's fill.
+- Nothing guards against two web apps or agents on one home writing a preset at once, as for the rest of the home.
+
+## A scenario may put plain project variables in place for its run {#adr-0035}
+
+A scenario may set plain variables, never secrets, on its project's CI while it runs, since a run a push starts carries none of its own; the cleanup puts them back.
+
+### Context
+
+{{ <ref id="ADR-0002" /> }} keeps where and how a scenario runs in the configuration, and lists what a scenario leaves behind: branches, merge requests, runs. Each is the scenario's own, so the cleanup undoes it without touching anything another run uses.
+
+A scenario passes variables only to a run it starts itself, as pipeline variables, inputs or template parameters ([Variables](@/reference/language.md#variables)). A run that a push or a merge request starts reads what the project holds, and some pipelines need a project variable to be set. GitLab may also refuse pipeline variables to every role, a project setting that is the default on GitLab.com for namespaces made since GitLab 17.7.
+
+### Decision
+
+**A scenario may set variables on its project, with `the project has the variables {table}`,** before the push or merge request that starts the run. A variable is plain: on GitLab a CI/CD variable of type variable, neither masked, hidden nor protected, for every environment; on GitHub a repository variable of Actions. Its value is never a secret, and the language says so: it shows in the project's settings, the job logs and the report.
+
+**Sauron never changes a variable that may hold a secret.** Every row is checked before the first is written: a GitLab variable of that name that is masked, hidden, a file or scoped to another environment fails the step and changes nothing. A plain variable is overwritten, and on GitLab made unprotected.
+
+**The cleanup always restores the project:** a variable the scenario created is deleted, and one it overwrote gets its old value and protection back, whatever the cleanup setting of merge requests says.
+
+**The sentence needs the repository's own CI;** `validate` reports it with another engine.
+
+[Variables](@/reference/language.md#variables) and [Permissions](@/reference/permissions.md) state the outcome.
+
+**Effect on other records.** It supersedes the part of {{ <ref id="ADR-0002" /> }} that lists what a scenario leaves behind and undoes; the rest of that record holds.
+
+### Alternatives considered
+
+**Check only that the variables exist,** failing early when one is missing: no shared state and no extra role, but the operator would still set every variable by hand before each run.
+
+**A variable scoped to the scenario,** through an environment of its own: it reaches only jobs that declare that environment, and GitHub has no such scope.
+
+**Masked variables and secrets:** a masked and hidden GitLab variable and a GitHub secret cannot be read back, so an overwritten one could not be restored, and a value that is secret would reach the report.
+
+**A guard between the scenarios of one run** that set the same variable: new concurrent machinery for a case the operator controls by how the scenarios are written.
+
+**A doc string instead of a table:** every other sentence that takes variables takes a `name` and `value` table.
+
+### Consequences
+
+- A scenario whose pipeline starts on a push can give that pipeline the values it needs, with no step by hand.
+- The token needs more: GitLab's Maintainer role, and GitHub's Variables permission, for the scenarios that use the sentence.
+- While a scenario runs, every run of the project reads its variables, a person's included. Two scenarios that set one variable at the same time see the last value written, and the first cleanup restores it for both.
+- A process killed before its cleanup leaves the variables set, and they stay until someone resets them.
+

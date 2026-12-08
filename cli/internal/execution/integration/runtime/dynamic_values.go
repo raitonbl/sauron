@@ -11,6 +11,8 @@ import (
 	"text/template"
 	"text/template/parse"
 	"unicode/utf8"
+
+	"github.com/raitonbl/sauron/cli/internal/app/config"
 )
 
 var errTemplate = errors.New("runtime: dynamic value")
@@ -58,6 +60,46 @@ func NewResolver(s DynamicValueSource, rc RunContext) Resolver {
 		}
 		return b.String(), nil
 	}
+}
+
+// The namespaces known when a project is read, before any run.
+var presetNamespaces = []string{"Configuration", "Config", "HTTP", "Date"}
+
+// Fills a preset's value when its project is read, from cfg's public configuration, its http.servers' URLs and today's
+// date only (cfg's pinned date, else the clock's, read once); a field only a run knows is refused, naming it.
+func NewPresetResolver(cfg config.Configuration) Resolver {
+	resolve := NewResolver(NewState(), NewRunContext(cfg))
+	return func(ctx context.Context, text string) (string, error) {
+		if !strings.Contains(text, "{{") {
+			return text, nil
+		}
+		t, err := templateOf(text)
+		if err != nil {
+			return "", err
+		}
+		if field := runTimeField(t.Root); field != "" {
+			return "", fmt.Errorf("%w %q: %s is known only to a run: a preset names only .Configuration, .HTTP.Servers and .Date", errTemplate, text, field)
+		}
+		return resolve(ctx, text)
+	}
+}
+
+// The first field of n that names no preset namespace, "." for the whole data; "" when there is none.
+func runTimeField(n parse.Node) string {
+	switch n := n.(type) {
+	case *parse.DotNode:
+		return "."
+	case *parse.FieldNode:
+		if !slices.Contains(presetNamespaces, n.Ident[0]) {
+			return "." + strings.Join(n.Ident, ".")
+		}
+	}
+	for _, c := range children(n) {
+		if field := runTimeField(c); field != "" {
+			return field
+		}
+	}
+	return ""
 }
 
 func templateOf(text string) (*template.Template, error) {

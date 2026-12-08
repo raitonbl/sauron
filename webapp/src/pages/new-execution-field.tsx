@@ -13,6 +13,8 @@ interface NewExecutionFieldProps {
   required?: boolean;
   mono?: boolean;
   hint?: string;
+  // Under the hint, and read with it.
+  details?: JSX.Element;
   errors?: readonly string[];
   // Errors that arrive while focus stays near the input, as on leaving it, are announced.
   announce?: boolean;
@@ -25,6 +27,7 @@ export function NewExecutionField({
   required = false,
   mono = false,
   hint,
+  details,
   errors = [],
   announce = false,
   input,
@@ -32,7 +35,12 @@ export function NewExecutionField({
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
-  const describedBy = [hint === undefined ? "" : hintId, errors.length === 0 ? "" : errorId]
+  const detailsId = `${id}-details`;
+  const describedBy = [
+    hint === undefined ? "" : hintId,
+    details === undefined ? "" : detailsId,
+    errors.length === 0 ? "" : errorId,
+  ]
     .filter((s) => s !== "")
     .join(" ");
   const control = input({
@@ -66,6 +74,7 @@ export function NewExecutionField({
       </label>
       {control}
       {hintText}
+      {details !== undefined && <div id={detailsId}>{details}</div>}
       {announce ? <div role="alert">{errorList}</div> : errorList}
     </div>
   );

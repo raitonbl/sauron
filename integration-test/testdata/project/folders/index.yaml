@@ -1,0 +1,4 @@
+apiVersion: sauron.raitonbl.github.io/v1
+kind: Project
+spec:
+  description: Feature files at the root and in a folder one level down; deeper and hidden folders hold broken files a run never reads.

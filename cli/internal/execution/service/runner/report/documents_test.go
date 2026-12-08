@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	messages "github.com/cucumber/messages/go/v34"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
@@ -390,4 +391,51 @@ func TestScenarioBDD(t *testing.T) {
 			assert.Equal(t, readGolden(t, tt.golden), got)
 		})
 	}
+}
+
+func TestScenarioReportPreset(t *testing.T) {
+	w := &Writer{settings: reportSettings{
+		Parameters:       map[string]string{"env": "local"},
+		PresetParameters: map[string]map[string]string{"dev": {"env": "dev"}},
+	}}
+	tests := []struct {
+		name           string
+		tags           []string
+		wantPreset     string
+		wantParameters map[string]string
+	}{
+		{name: "no preset: overview.yaml holds its values", tags: []string{"@smoke"}},
+		{name: "a preset: its values", tags: []string{"@sauron_preset_dev"}, wantPreset: "dev", wantParameters: map[string]string{"env": "dev"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			p := &messages.Pickle{Id: "1", Name: "Deploys"}
+			for _, tag := range tt.tags {
+				p.Tags = append(p.Tags, &messages.PickleTag{Name: tag})
+			}
+			sc := &model.ScenarioState{Pickle: model.SourcedPickle{Pickle: p}}
+
+			// Act
+			got := w.scenarioReportOf(&model.RunState{}, sc)
+
+			// Assert
+			assert.Equal(t, tt.wantPreset, got.Preset)
+			assert.Equal(t, tt.wantParameters, got.Parameters)
+		})
+	}
+}
+
+func TestExecutionReportPreset(t *testing.T) {
+	// Arrange
+	settings := reportSettings{PresetParameters: map[string]map[string]string{"dev": {"env": "dev"}}}
+	p := &messages.Pickle{Id: "1", Name: "Deploys", Tags: []*messages.PickleTag{{Name: "@sauron_preset_dev"}}}
+	state := &model.RunState{Features: []*model.FeatureState{{Scenarios: []*model.ScenarioState{{Pickle: model.SourcedPickle{Pickle: p}}}}}}
+
+	// Act
+	got := mustEncodeYAML(t, (&Writer{}).executionReportOf(state, settings))
+
+	// Assert
+	assert.Contains(t, got, "preset: dev")
+	assert.Contains(t, got, "presetParameters:\n  dev:\n    env: dev\n")
 }

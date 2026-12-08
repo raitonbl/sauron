@@ -18,6 +18,10 @@ func TestAssignDirectories(t *testing.T) {
 		}
 		return f
 	}
+	inFolder := func(dir string, f model.FeatureFile) model.FeatureFile {
+		f.Source.Dir = dir
+		return f
+	}
 	long := strings.Repeat("a", 300)
 	tests := []struct {
 		name     string
@@ -33,6 +37,23 @@ func TestAssignDirectories(t *testing.T) {
 			name:     "a project's feature files",
 			features: []model.FeatureFile{feature("smoke", "projects/smoke/a.feature", "Deploy"), feature("smoke", "projects/smoke/b.feature", "Deploy")},
 			want:     []string{"smoke/a/Deploy", "smoke/b/Deploy"},
+		},
+		{
+			name: "a folder's feature file keeps its extension, apart from the root's file of that name and from sub.feature",
+			features: []model.FeatureFile{
+				feature("smoke", "projects/smoke/a.feature", "a"),
+				feature("smoke", "projects/smoke/sub.feature", "a"),
+				inFolder("sub", feature("smoke", "projects/smoke/sub/a.feature", "a")),
+			},
+			want: []string{"smoke/a/a", "smoke/sub/a", "smoke/sub/a.feature/a"},
+		},
+		{
+			name: "a root scenario named after a folder's feature file is numbered, so neither folder holds the other",
+			features: []model.FeatureFile{
+				feature("smoke", "projects/smoke/sub.feature", "a.feature", "A.Feature"),
+				inFolder("sub", feature("smoke", "projects/smoke/sub/a.feature", "a")),
+			},
+			want: []string{"smoke/sub/a.feature[2]", "smoke/sub/A.Feature[3]", "smoke/sub/a.feature/a"},
 		},
 		{
 			name:     "a second scenario of the same name is numbered in the order written",

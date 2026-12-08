@@ -24,6 +24,9 @@ type Client interface {
 	ListFiles(ctx context.Context, dir, commit string) ([]string, error)
 	// The bytes of the file at path in commit, as stored: git cat-file blob <commit>:<path>.
 	Show(ctx context.Context, dir, commit, path string) ([]byte, error)
+	// Every path of the working tree that differs from HEAD, untracked ones included, '/' separated; it takes no
+	// lock of git's, so it never fails a fetch that runs at once.
+	Changed(ctx context.Context, dir string) ([]string, error)
 }
 
 type CloneOption func(*cloneOptions)

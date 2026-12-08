@@ -30,7 +30,12 @@ import (
 // The fixtures: a project is a folder holding many feature files, under testdata/project/<name>;
 // a singleton is one feature file on its own, under testdata/singleton.
 const (
-	projectSmoke    = "testdata/project/smoke"
+	projectSmoke = "testdata/project/smoke"
+	// a.feature and sub.feature at its root, sub/a.feature one folder down; a broken file two folders down and one
+	// in a hidden folder, which a run never reads.
+	projectFolders = "testdata/project/folders"
+	// bad.preset.yaml sets a value the index's type refuses, which deploy.feature reads; unknown.feature names no preset.
+	projectPresets  = "testdata/project/presets"
 	singletonBroken = "testdata/singleton/broken.feature"
 	// Downloads {{ .Parameters.base }}/app.zip and checks it.
 	singletonDownload = "testdata/singleton/download.feature"
@@ -91,6 +96,11 @@ func TestValidate(t *testing.T) {
 			want: []string{"OK\n"},
 		},
 		{
+			name: "a project with a folder: a deeper or hidden folder's broken file is never read",
+			args: []string{"validate", "--config", unreachable, projectFolders},
+			want: []string{"OK\n"},
+		},
+		{
 			name:     "singleton feature with a syntax error",
 			args:     []string{"validate", "--config", unreachable, singletonBroken},
 			want:     []string{"INVALID\nbroken.feature:5 SYNTAX "},
@@ -101,6 +111,21 @@ func TestValidate(t *testing.T) {
 			args: []string{"validate", "--config", unreachable, singletonUndefined},
 			// The folder is the project: broken.feature is deselected, so it is listed but does not decide the state.
 			want:     []string{"INVALID\n", "undefined.feature:4 UNDEFINED-STEP "},
+			wantCode: 1,
+		},
+		{
+			name:     "a preset tag that names no preset",
+			args:     []string{"validate", "--config", unreachable, projectPresets},
+			want:     []string{"INVALID\n", "presets/unknown.feature:4 PRESET @sauron_preset_qa names no preset"},
+			wantCode: 1,
+		},
+		{
+			name: "a preset value that names a run-time field",
+			args: []string{"validate", "--config", unreachable, projectPresets},
+			want: []string{
+				"INVALID\n",
+				`presets/runtime.preset.yaml INVALID-PRESET parameter "version": runtime: dynamic value "{{ .Git.Branch }}": .Git.Branch is known only to a run: a preset names only .Configuration, .HTTP.Servers and .Date`,
+			},
 			wantCode: 1,
 		},
 		{
@@ -175,6 +200,53 @@ func TestRunSelectsScenarios(t *testing.T) {
 
 			// Assert
 			require.Equal(t, 1, exitCode(err), out)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}
+
+func TestRunReadsAFolderOneLevelDown(t *testing.T) {
+	// Arrange
+	report := filepath.Join(t.TempDir(), "report")
+
+	// Act
+	out, err := sauron(t, "run", "--config", unreachable, projectFolders, report)
+
+	// Assert
+	// The repository is unreachable, so every scenario fails; the broken files are never read.
+	require.Equal(t, 1, exitCode(err), out)
+	assert.Contains(t, out, "sauron: FAILED  0 passed, 3 failed")
+	assert.Regexp(t, finishedLine(projectFolders+"/sub/a.feature", 3, "FAILED"), out)
+	for _, dir := range [][]string{{"a", "Root-a"}, {"sub", "a"}, {"sub", "a.feature", "Sub-a"}} {
+		scenario := filepath.Join(append([]string{report, "folders"}, dir...)...)
+		assert.Regexp(t, `(?m)^state: FAILED$`, readFile(t, filepath.Join(scenario, "scenario.yaml")))
+	}
+}
+
+func TestRunSelectsAFolderFile(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		want     string
+		wantCode int
+	}{
+		{name: "a folder's file by its path", args: []string{"--scenario", "sub/a.feature"}, want: "0 passed, 1 failed", wantCode: 1},
+		{name: "a folder's scenario by name", args: []string{"--scenario", "sub/a.feature:Sub a"}, want: "0 passed, 1 failed", wantCode: 1},
+		{name: "a bare name is the root's file only", args: []string{"--scenario", "a.feature"}, want: "0 passed, 1 failed", wantCode: 1},
+		{name: "a backslash", args: []string{"--scenario", `sub\a.feature`}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 2},
+		{name: "a parent", args: []string{"--scenario", "../x.feature"}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 2},
+		{name: "two folders down", args: []string{"--scenario", "a/b/c.feature"}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			args := append([]string{"run", "--config", unreachable, projectFolders, t.TempDir()}, tt.args...)
+
+			// Act
+			out, err := sauron(t, args...)
+
+			// Assert
+			require.Equal(t, tt.wantCode, exitCode(err), out)
 			assert.Contains(t, out, tt.want)
 		})
 	}
@@ -263,6 +335,20 @@ func TestRunRefusesAParameterItsTypeRefuses(t *testing.T) {
 	// Assert
 	require.Equal(t, 1, exitCode(err), out)
 	assert.Contains(t, out, "the run cannot start: parameters.project: does not match ^[a-z]+/[a-z]+$")
+	assert.NotRegexp(t, `(?m)^FAILED `, out)
+	assert.NoDirExists(t, report)
+}
+
+func TestRunRefusesAPresetValueItsTypeRefuses(t *testing.T) {
+	// Arrange
+	report := filepath.Join(t.TempDir(), "report")
+
+	// Act
+	out, err := sauron(t, "run", "--config", unreachable, "--scenario", "deploy.feature", projectPresets, report)
+
+	// Assert
+	require.Equal(t, 1, exitCode(err), out)
+	assert.Contains(t, out, `presets/bad.preset.yaml INVALID-PRESET parameter "project": does not match ^[a-z]+/[a-z]+$`)
 	assert.NotRegexp(t, `(?m)^FAILED `, out)
 	assert.NoDirExists(t, report)
 }
@@ -489,7 +575,7 @@ func TestMCPServesToolsOverStdio(t *testing.T) {
 	// Assert
 	result, ok := tools["result"].(map[string]any)
 	require.True(t, ok, "tools/list: %v", tools)
-	assert.Len(t, result["tools"], 21)
+	assert.Len(t, result["tools"], 25)
 	require.NoError(t, readErr)
 	assert.Empty(t, rest)
 	assert.NoError(t, waitErr, errOut.String())

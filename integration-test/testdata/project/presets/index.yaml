@@ -1,0 +1,13 @@
+apiVersion: sauron.raitonbl.github.io/v1
+kind: Project
+spec:
+  description: Scenarios that name presets.
+  parameters:
+    project:
+      type: string
+      pattern: "^[a-z]+/[a-z]+$"
+      default: group/app
+    version:
+      type: string
+      description: The version the release publishes.
+      default: 1.0.0
