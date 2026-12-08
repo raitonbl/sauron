@@ -26,6 +26,7 @@ One line per decision, ascending by number; the record holds the detail, its sta
 | ADR-0032 | [AI agents reach Sauron's operations as tools, on its local listener or through a command of their own](https://raitonbl.github.io/sauron/specification/decisions/#adr-0032) | CRITICAL |
 | ADR-0033 | [Every project lives in Sauron's home, one folder per project, its feature files up to one sub-folder deep](https://raitonbl.github.io/sauron/specification/decisions/#adr-0033) | normal |
 | ADR-0034 | [A scenario may name the preset of parameter values it runs with](https://raitonbl.github.io/sauron/specification/decisions/#adr-0034) | normal |
+| ADR-0035 | [A scenario may put plain project variables in place for its run](https://raitonbl.github.io/sauron/specification/decisions/#adr-0035) | normal |
 
 ## Sauron CLI
 

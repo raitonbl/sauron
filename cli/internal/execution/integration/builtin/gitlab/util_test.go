@@ -43,6 +43,7 @@ type mockedGitLab struct {
 	repositoryFiles *MockBasedRepositoryFilesService
 	projects        *MockBasedProjectsService
 	graphQL         *MockBasedGraphQL
+	variables       *MockBasedProjectVariablesService
 }
 
 func newMockedGitLab(t *testing.T) *mockedGitLab {
@@ -62,16 +63,18 @@ func newMockedGitLab(t *testing.T) *mockedGitLab {
 		repositoryFiles: &MockBasedRepositoryFilesService{},
 		projects:        &MockBasedProjectsService{},
 		graphQL:         &MockBasedGraphQL{},
+		variables:       &MockBasedProjectVariablesService{},
 	}
 	for _, svc := range []interface {
 		Test(mock.TestingT)
 		AssertExpectations(mock.TestingT) bool
-	}{m.pipelines, m.jobs, m.commits, m.branches, m.mergeRequests, m.repositoryFiles, m.projects, m.graphQL} {
+	}{m.pipelines, m.jobs, m.commits, m.branches, m.mergeRequests, m.repositoryFiles, m.projects, m.graphQL, m.variables} {
 		svc.Test(t)
 		t.Cleanup(func() { svc.AssertExpectations(t) })
 	}
 	c.Pipelines, c.Jobs, c.Commits, c.Branches = m.pipelines, m.jobs, m.commits, m.branches
 	c.MergeRequests, c.RepositoryFiles, c.Projects, c.GraphQL = m.mergeRequests, m.repositoryFiles, m.projects, m.graphQL
+	c.ProjectVariables = m.variables
 	return m
 }
 

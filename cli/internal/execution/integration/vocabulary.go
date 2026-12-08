@@ -75,6 +75,7 @@ var coreSentences = []sentence{
 	sentenceJobLogShouldNotMatch,
 	sentenceJobShouldHaveAnArtifact,
 	sentenceJobShouldHaveTheArtifacts,
+	sentenceProjectHasVariables,
 	sentenceWorkflowIsStartedOnMergeRequest,
 	sentenceWorkflowShouldBeTriggered,
 	sentenceNoWorkflowShouldBeTriggered,

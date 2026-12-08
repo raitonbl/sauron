@@ -31,7 +31,7 @@ GitHub always grants a fine-grained token Metadata: read. Write access to a perm
 | Set | Fine-grained permissions | Classic scopes | What it allows |
 |---|---|---|---|
 | Observe only | Metadata: read, Contents: read, Pull requests: read, Actions: read | `repo`, which grants write as well: no classic scope reads a private repository without it | Every row of [By sentence](#github-by-sentence) whose permission is read |
-| Full | Metadata: read, Contents: write, Pull requests: write, Actions: write. Add Deployments: write only for `a user triggers job "{string}"`, and Workflows: write only to stage a file under `.github/workflows/` | `repo`. Add `workflow` only to stage a file under `.github/workflows/` | Every row |
+| Full | Metadata: read, Contents: write, Pull requests: write, Actions: write. Add Deployments: write only for `a user triggers job "{string}"`, Variables: write only for `the project has the variables {table}`, and Workflows: write only to stage a file under `.github/workflows/` | `repo`. Add `workflow` only to stage a file under `.github/workflows/` | Every row |
 
 **The observe-only set changes nothing on the repository.** A step that commits, opens a pull request or starts a workflow fails with GitHub's refusal, so the set fits a scenario that names an existing branch or merge request and runs on an Argo engine. **Its limit is the cleanup:** cancelling an unfinished run, deleting a branch and closing a pull request are writes. A token between the two sets meets that limit: with Contents: write and no Actions: write, a commit starts the repository's push workflows, the scenario follows the run, and the cleanup's cancel is refused. The cleanup then reports the error, and the run goes on until it ends by itself.
 
@@ -64,6 +64,10 @@ Each row is one call of GitHub's REST API, with the sentences that make it. Sent
 | `the workflow artifact "{string}" is downloaded as "{string}"` and every sentence that reads a workflow artifact's content | `GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip` | Actions: read | `repo` |
 | `a user triggers job "{string}"`: the run's pending deployments | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments` | Actions: read | `repo` |
 | `a user triggers job "{string}"`: the approval | `POST /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments` | Deployments: write | `repo` |
+| `the project has the variables {table}`: the repository's variables | `GET /repos/{owner}/{repo}/actions/variables` | Variables: read | `repo` |
+| The same sentence: a variable the repository lacks, created | `POST /repos/{owner}/{repo}/actions/variables` | Variables: write | `repo` |
+| The same sentence: a variable the repository has, updated; cleanup: its old value put back | `PATCH /repos/{owner}/{repo}/actions/variables/{name}` | Variables: write | `repo` |
+| Cleanup: the variable the scenario created, deleted | `DELETE /repos/{owner}/{repo}/actions/variables/{name}` | Variables: write | `repo` |
 
 A job log and a workflow artifact are served from an address GitHub redirects to. Sauron fetches an artifact from it without the token.
 
@@ -102,7 +106,7 @@ The first three carry scopes. A fine-grained token carries a permission per reso
 | Set | Scope | Role | Fine-grained permissions | What it allows |
 |---|---|---|---|---|
 | Observe only | `read_api` | Reporter | Project: Read, Branch: Read, Repository: Read, Merge Request: Read, Pipeline: Read, Job: Read, Job Artifact: Read | Every row of [By sentence](#gitlab-by-sentence) whose scope is `read_api` |
-| Full | `api` | Developer | The observe-only permissions, and Commit: Create, Branch: Delete, Merge Request: Create, Merge Request: Update, Pipeline: Create, Pipeline: Update, Job: Run | Every row |
+| Full | `api` | Developer; Maintainer for `the project has the variables {table}` | The observe-only permissions, and Commit: Create, Branch: Delete, Merge Request: Create, Merge Request: Update, Pipeline: Create, Pipeline: Update, Job: Run | Every row |
 
 `read_api` cannot write, and `write_repository` cannot commit through the API, so the full set needs `api`.
 
@@ -110,7 +114,7 @@ The first three carry scopes. A fine-grained token carries a permission per reso
 
 ### By sentence {#gitlab-by-sentence}
 
-Each row is one call of GitLab's API, with the sentences that make it. Sentences are those of [the vocabulary](@/reference/commands.md#the-vocabulary). With an Argo engine, the rows about pipelines and jobs are not called; the others are.
+Each row is one call of GitLab's API, with the sentences that make it. Sentences are those of [the vocabulary](@/reference/commands.md#the-vocabulary). With an Argo engine, the rows about pipelines, jobs and project variables are not called; the others are.
 
 | Sentences | API call | Scope | Minimum role, and what protection adds | Fine-grained permission |
 |---|---|---|---|---|
@@ -134,6 +138,10 @@ Each row is one call of GitLab's API, with the sentences that make it. Sentences
 | `job "{string}" should have an artifact "{string}"`, `job "{string}" should have the artifacts {table}`, and the sentences that start with `job "{string}" artifact "{string}"` | `GET /projects/:id/jobs/:job_id/artifacts/*artifact_path` | `read_api` | Reporter. A job with `artifacts:public: false` needs Developer | Job Artifact: Read |
 | `job "{string}" artifacts are downloaded as "{string}"` and the sentences that start with `job "{string}" artifacts` | `GET /projects/:id/jobs/:job_id/artifacts` | `read_api` | Reporter. A job with `artifacts:public: false` needs Developer | Job Artifact: Read |
 | `a user triggers job "{string}"` and its `with the variables {table}` form | `POST /projects/:id/jobs/:job_id/play` | `api` | Developer. On a protected branch, the user must be allowed to merge or push to it. For a protected environment, the user must be allowed to deploy to it | Job: Run |
+| `the project has the variables {table}`: the project's variables | `GET /projects/:id/variables` | `api` | Maintainer | — |
+| The same sentence: a variable the project lacks, created | `POST /projects/:id/variables` | `api` | Maintainer | — |
+| The same sentence: a variable the project has, updated; cleanup: its old value and protection put back | `PUT /projects/:id/variables/:key` | `api` | Maintainer | — |
+| Cleanup: the variable the scenario created, deleted | `DELETE /projects/:id/variables/:key` | `api` | Maintainer | — |
 
 ### What the token's user needs {#gitlab-user}
 

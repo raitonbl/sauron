@@ -178,7 +178,7 @@ Review.
 - **The State changes only while a step runs.** Nothing writes to it from a goroutine that outlives its step (`go test -race`, indirectly; review).
 - **A plugin changes the State only through the changes its response carries,** values and files, applied before the step ends (review).
 - **Undo at creation.** A provider pushes an undo onto its own `lifecycle.UndoStack` the moment it creates something (review).
-- **Runs are cancelled or stopped, never deleted;** an undo never rewrites the history of an existing branch. There are no shared resource kinds (review).
+- **Runs are cancelled or stopped, never deleted;** an undo never rewrites the history of an existing branch. The project's CI variables are the one shared resource kind: only a plain one is written, and an undo deletes it or puts its old value back (review).
 - **Sentences return the context they were given,** because godog refuses a nil one (review).
 
 ### Exceptions

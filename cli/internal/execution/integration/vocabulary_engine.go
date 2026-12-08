@@ -233,6 +233,18 @@ var (
 )
 
 var (
+	sentenceProjectHasVariables = sentence{
+		text:        `the project has the variables {table}`,
+		keyword:     keywordGiven,
+		table:       service.VariablesTable,
+		description: "Sets each row as a plain variable of the project's CI, before the push or merge request that starts the pipeline: a CI/CD variable of GitLab, neither masked, protected nor scoped, or a repository variable of GitHub Actions (vars.<name>). Every run of the project reads it while the scenario lasts; after the scenario it is deleted, or its old value is put back. Never a secret: the value shows in the project's settings, the job logs and the report. A masked, hidden, file or environment-scoped GitLab variable of that name fails the step, changing nothing. Name the project first; Git engines only, the repository's own CI.",
+		example: `the project has the variables:
+  | name          | value   |
+  | DEPLOY_TARGET | staging |
+  | FEATURE_FLAGS | beta    |`,
+		needsGitEngine: true,
+		bind:           func(s ScenarioScope) runtime.Invoker { return runtime.Method(gitEngine(s).ProjectHasVariables) },
+	}
 	sentenceWorkflowIsStartedOnMergeRequest = sentence{
 		text:                     `the workflow is started on the merge request`,
 		keyword:                  keywordWhen,

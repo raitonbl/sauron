@@ -10,7 +10,7 @@ audience = ["product-manager", "product-owner", "operator", "plugin-author"]
 [[extra.records]]
 id = "FEAT-01"
 acceptance = ["REQ-F-008.1", "REQ-F-008.2", "REQ-F-001.1", "REQ-F-013.5", "REQ-F-014.4"]
-requirements = ["REQ-F-001", "REQ-F-002", "REQ-F-003", "REQ-F-004", "REQ-F-005", "REQ-F-006", "REQ-F-008", "REQ-F-010", "REQ-F-013", "REQ-F-014", "NFR-REL-001"]
+requirements = ["REQ-F-001", "REQ-F-002", "REQ-F-003", "REQ-F-004", "REQ-F-005", "REQ-F-006", "REQ-F-008", "REQ-F-010", "REQ-F-013", "REQ-F-014", "REQ-F-023", "NFR-REL-001"]
 elements = ["ctr.cli", "cmp.run.cmd", "cmp.run.discovery", "cmp.run.execution", "cmp.int.initializer", "ctr.report"]
 
 [[extra.records]]

@@ -146,6 +146,13 @@ status = "accepted"
 date = "2026-12-08"
 requirements = ["REQ-F-022"]
 elements = ["ctx.scenarioauthor", "ctx.agent", "ctr.webapp", "cmp.run.config", "cmp.run.usecase"]
+
+[[extra.records]]
+id = "ADR-0035"
+status = "proposed"
+date = "2026-12-08"
+requirements = ["REQ-F-023", "REQ-F-010"]
+elements = ["ctx.scenarioauthor", "cmp.int.providers"]
 +++
 
 This page holds the system decisions. Each section below is one decision record: its status and date, its context, the decision, the alternatives considered and its consequences. The decisions that shape how the Sauron CLI works inside are on [the Sauron CLI decisions](@/specification/decisions/sauron-cli.md).
@@ -187,7 +194,7 @@ A scenario is a Gherkin feature file. Given/When/Then reads as plain language, i
 
 The configuration, never the scenario, sets the repository, the engine, the timeouts and the cleanup, so one scenario runs on another engine or repository and the timings stay with the operator.
 
-Part of this record is superseded by the later record "A scenario may name the preset of parameter values it runs with": a scenario may now name its preset of parameter values. The rest holds, and this record keeps its text.
+Part of this record is superseded by the later record "A scenario may name the preset of parameter values it runs with": a scenario may now name its preset of parameter values. Another part is superseded by "A scenario may put plain project variables in place for its run": what a scenario changes, and its cleanup undoes, now includes the project's CI variables. The rest holds, and this record keeps its text.
 
 ### Context
 
@@ -941,3 +948,47 @@ A project's parameters are typed ({{ <ref id="ADR-0014" /> }}). The web app sets
 - A Git project's preset edits stay in its clone until the next fetch or change of ref; keeping them means committing them by hand.
 - The configuration's `security` and secrets are never reachable from a preset's fill.
 - Nothing guards against two web apps or agents on one home writing a preset at once, as for the rest of the home.
+
+## A scenario may put plain project variables in place for its run {#adr-0035}
+
+A scenario may set plain variables, never secrets, on its project's CI while it runs, since a run a push starts carries none of its own; the cleanup puts them back.
+
+### Context
+
+{{ <ref id="ADR-0002" /> }} keeps where and how a scenario runs in the configuration, and lists what a scenario leaves behind: branches, merge requests, runs. Each is the scenario's own, so the cleanup undoes it without touching anything another run uses.
+
+A scenario passes variables only to a run it starts itself, as pipeline variables, inputs or template parameters ([Variables](@/reference/language.md#variables)). A run that a push or a merge request starts reads what the project holds, and some pipelines need a project variable to be set. GitLab may also refuse pipeline variables to every role, a project setting that is the default on GitLab.com for namespaces made since GitLab 17.7.
+
+### Decision
+
+**A scenario may set variables on its project, with `the project has the variables {table}`,** before the push or merge request that starts the run. A variable is plain: on GitLab a CI/CD variable of type variable, neither masked, hidden nor protected, for every environment; on GitHub a repository variable of Actions. Its value is never a secret, and the language says so: it shows in the project's settings, the job logs and the report.
+
+**Sauron never changes a variable that may hold a secret.** Every row is checked before the first is written: a GitLab variable of that name that is masked, hidden, a file or scoped to another environment fails the step and changes nothing. A plain variable is overwritten, and on GitLab made unprotected.
+
+**The cleanup always restores the project:** a variable the scenario created is deleted, and one it overwrote gets its old value and protection back, whatever the cleanup setting of merge requests says.
+
+**The sentence needs the repository's own CI;** `validate` reports it with another engine.
+
+[Variables](@/reference/language.md#variables) and [Permissions](@/reference/permissions.md) state the outcome.
+
+**Effect on other records.** It supersedes the part of {{ <ref id="ADR-0002" /> }} that lists what a scenario leaves behind and undoes; the rest of that record holds.
+
+### Alternatives considered
+
+**Check only that the variables exist,** failing early when one is missing: no shared state and no extra role, but the operator would still set every variable by hand before each run.
+
+**A variable scoped to the scenario,** through an environment of its own: it reaches only jobs that declare that environment, and GitHub has no such scope.
+
+**Masked variables and secrets:** a masked and hidden GitLab variable and a GitHub secret cannot be read back, so an overwritten one could not be restored, and a value that is secret would reach the report.
+
+**A guard between the scenarios of one run** that set the same variable: new concurrent machinery for a case the operator controls by how the scenarios are written.
+
+**A doc string instead of a table:** every other sentence that takes variables takes a `name` and `value` table.
+
+### Consequences
+
+- A scenario whose pipeline starts on a push can give that pipeline the values it needs, with no step by hand.
+- The token needs more: GitLab's Maintainer role, and GitHub's Variables permission, for the scenarios that use the sentence.
+- While a scenario runs, every run of the project reads its variables, a person's included. Two scenarios that set one variable at the same time see the last value written, and the first cleanup restores it for both.
+- A process killed before its cleanup leaves the variables set, and they stay until someone resets them.
+

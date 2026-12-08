@@ -825,6 +825,41 @@ given = "a preset that sets a parameter to `{{ .Git.Branch }}`"
 when = "you validate the project"
 then = "it is `INVALID`, with an `INVALID-PRESET` problem of the preset file naming the parameter and `.Git.Branch`"
 
+[[extra.records]]
+id = "REQ-F-023"
+area = "repository"
+priority = "unset"
+
+[[extra.records.criteria]]
+id = "REQ-F-023.1"
+given = "a GitLab project with no variable `DEPLOY_TARGET`, and a scenario on its own CI with `the project has the variables:` and the row `| DEPLOY_TARGET | staging |`"
+when = "`a commit is pushed` runs"
+then = "the pipeline the push starts reads `DEPLOY_TARGET` as `staging`, from a project variable that is neither masked, protected nor scoped"
+
+[[extra.records.criteria]]
+id = "REQ-F-023.2"
+given = "a scenario that set `DEPLOY_TARGET`, which the project did not have"
+when = "the scenario ends, whatever its outcome"
+then = "the project has no variable `DEPLOY_TARGET`"
+
+[[extra.records.criteria]]
+id = "REQ-F-023.3"
+given = "a project whose plain variable `DEPLOY_TARGET` is `prod`, and a scenario that sets it to `staging`"
+when = "the scenario ends"
+then = "`DEPLOY_TARGET` is `prod` again, with its protection as it was"
+
+[[extra.records.criteria]]
+id = "REQ-F-023.4"
+given = "a GitLab project whose variable `DEPLOY_TARGET` is masked"
+when = "`the project has the variables:` with a row `DEPLOY_TARGET` runs"
+then = "the step fails, naming the variable, and none of the table's variables is changed"
+
+[[extra.records.criteria]]
+id = "REQ-F-023.5"
+given = "a scenario with `the project has the variables:` and an Argo engine"
+when = "you validate it"
+then = "it is `INVALID`, with an `UNSUPPORTED-STEP` problem at the step's line"
+
 +++
 
 Each section below is one functional requirement: its title, the requirement in one sentence, why it is one, and its acceptance criteria, each with an anchor of its own. [Requirements](@/specification/requirements/_index.md) lists every requirement in one table, with its area, its priority and the features that deliver it.
@@ -1047,4 +1082,14 @@ Scenarios meant for different stages run side by side in one run, instead of one
 
 {% <devlab.details summary="Source"> %}
 The exact values are in [Presets](@/concepts/units-of-test.md#presets) and [Preset files](@/reference/configuration.md#preset-files).
+{% </devlab.details> %}
+
+## Put plain project variables in place for a scenario {#req-f-023}
+
+When a step names variables of the project, the CLI shall set each as a plain variable of the project's CI for the scenario, and put the project's variables back after it.
+
+A run that a push or a merge request starts carries no variables of its own, so a scenario whose pipeline needs one must find it on the project.
+
+{% <devlab.details summary="Source"> %}
+The exact values are in [Variables](@/reference/language.md#variables) and [Permissions](@/reference/permissions.md).
 {% </devlab.details> %}
