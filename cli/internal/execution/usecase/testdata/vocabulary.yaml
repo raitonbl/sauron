@@ -270,6 +270,8 @@ spec:
       description: The repository's address.
     - path: .Date.Day
       description: The day the execution was created, in UTC, as two digits.
+    - path: .Date.Instant
+      description: The moment the execution was created, as milliseconds since the Unix epoch, such as 1797084245123.
     - path: .Date.Month
       description: The month the execution was created, in UTC, as two digits.
     - path: .Date.Year

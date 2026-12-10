@@ -58,6 +58,7 @@ var dynamicValueFieldDescriptions = map[string]string{
 	".Workflow.URL":                                           "The address of that workflow run.",
 	".Workflow.IID":                                           "The number of that workflow run within its project (GitLab) or its workflow (GitHub); absent on Argo Workflows.",
 	".Date.Day":                                               "The day the execution was created, in UTC, as two digits.",
+	".Date.Instant":                                           "The moment the execution was created, as milliseconds since the Unix epoch, such as 1797084245123.",
 	".Date.Month":                                             "The month the execution was created, in UTC, as two digits.",
 	".Date.Year":                                              "The year the execution was created, in UTC, as four digits.",
 	".HTTP.Servers.<name>.URL":                                "The URL of an http.servers entry; its security is never reachable.",
@@ -143,7 +144,7 @@ func templateData(s DynamicValueSource, rc RunContext) (map[string]any, error) {
 		"Engine":        engine,
 		"Execution":     map[string]any{"Values": values},
 		"Values":        values,
-		"Date":          map[string]any{"Day": date.Format("02"), "Month": date.Format("01"), "Year": date.Format("2006")},
+		"Date":          map[string]any{"Day": date.Format("02"), "Instant": strconv.FormatInt(date.UnixMilli(), 10), "Month": date.Format("01"), "Year": date.Format("2006")},
 		"HTTP":          map[string]any{"Servers": servers},
 	}
 	if ref, ok := s.GitRef(); ok {
