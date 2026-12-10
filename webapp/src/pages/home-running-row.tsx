@@ -1,6 +1,7 @@
 import { type JSX, useId } from "react";
 import type { Execution } from "../api/types";
 import { Button } from "../components/button";
+import { CountChips } from "../components/count-chips";
 import { CountsBar } from "../components/counts-bar";
 import { Icon } from "../components/icon";
 import { Link } from "../components/link";
@@ -28,7 +29,11 @@ export function HomeRunningRow({ execution, now, onStop }: HomeRunningRowProps):
       <StateBadge state={execution.state} />
       <div className="running-row-counts">
         <CountsBar count={execution.scenarioCount} label={countsLabel(execution.scenarioCount)} />
-        <span>{executionCountsText(execution)}</span>
+        {execution.state === "CANCELLING" ? (
+          <span>{executionCountsText(execution)}</span>
+        ) : (
+          <CountChips count={execution.scenarioCount} label="Scenario counts" />
+        )}
       </div>
       <span className="running-row-clock">
         <Icon name="clock" size={14} />

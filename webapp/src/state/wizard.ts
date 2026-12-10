@@ -54,6 +54,8 @@ export interface WizardState {
   // so each scenario keeps its preset's value, else the shared value, else the default.
   scanned?: readonly ProjectParameter[];
   presets?: readonly Preset[];
+  // The selected scenarios as the presets count them (X-Scenario-Count), when the server gave it.
+  presetScenarioCount?: number;
   // Why the presets could not be read: the parameters step still shows, without them.
   presetsError?: unknown;
   parameters: Readonly<Record<string, string>>;
@@ -88,6 +90,7 @@ export type WizardAction =
       type: "scanned";
       parameters: readonly ProjectParameter[];
       presets?: readonly Preset[];
+      presetScenarioCount?: number;
       presetsError?: unknown;
     }
   | { type: "rejected"; error: unknown };
@@ -447,6 +450,7 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
               },
         scanned: sameCommit ? state.scanned : undefined,
         presets: sameCommit ? state.presets : undefined,
+        presetScenarioCount: sameCommit ? state.presetScenarioCount : undefined,
         presetsError: sameCommit ? state.presetsError : undefined,
         formError: undefined,
         fieldErrors: without(state.fieldErrors, (f) => f === "scenario"),
@@ -514,6 +518,7 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         step: state.step === "scope" ? "parameters" : state.step,
         scanned: action.parameters,
         presets: action.presets,
+        presetScenarioCount: action.presetScenarioCount,
         presetsError: action.presetsError,
       };
     case "rejected":

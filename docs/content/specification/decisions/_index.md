@@ -149,7 +149,7 @@ elements = ["ctx.scenarioauthor", "ctx.agent", "ctr.webapp", "cmp.run.config", "
 
 [[extra.records]]
 id = "ADR-0035"
-status = "proposed"
+status = "accepted"
 date = "2026-12-08"
 requirements = ["REQ-F-023", "REQ-F-010"]
 elements = ["ctx.scenarioauthor", "cmp.int.providers"]

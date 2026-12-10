@@ -319,6 +319,24 @@ describe("TestNewExecutionParameters", () => {
     }
   });
 
+  test.each<[string, number, string, string]>([
+    [
+      "the server's count: the lead and the scenarios no preset names",
+      27,
+      "27 selected scenarios",
+      "5 scenarios",
+    ],
+  ])("%s", (_, count, lead, none) => {
+    // Arrange
+    // Act
+    renderStep(scanned, { presets, presetScenarioCount: count });
+
+    // Assert
+    const section = screen.getByRole("region", { name: "Presets" });
+    expect(section.querySelector(".params-card-lead")?.textContent).toContain(lead);
+    expect(section.querySelector(".preset-card-none .preset-card-count")?.textContent).toBe(none);
+  });
+
   test.each<[string]>([["no preset: the step has no Presets section"]])("%s", () => {
     // Arrange
     // Act

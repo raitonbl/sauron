@@ -151,7 +151,16 @@ describe("TestHome", () => {
       expect(within(running).getByRole("link", { name: "Open" }).getAttribute("href")).toBe(
         "/execution/01M8GP3TQRW088ZJQAN1ZWNZ86",
       );
-      expect(running.textContent).toContain("3 running, 8 pending, 11 passed, 2 failed");
+      const counts = within(running).getByRole("list", { name: "Scenario counts" });
+      expect([...counts.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+        "11 passed",
+        "2 failed",
+        "1 errored",
+        "1 cancelled",
+        "1 skipped",
+        "3 running",
+        "8 pending",
+      ]);
     },
   );
 

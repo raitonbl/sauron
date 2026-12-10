@@ -123,8 +123,15 @@ describe("TestFixtureResponse", () => {
       name: "project presets: the fixture, counted",
       request: () => new Request(`${API}/project/ci/preset`),
       status: 200,
-      headers: { "X-Total-Count": "2", "X-Result-Count": "2" },
+      headers: { "X-Total-Count": "2", "X-Result-Count": "2", "X-Scenario-Count": "27" },
       body: async (r) => expect(await r.json()).toEqual(await read("project-preset-list.json")),
+    },
+    {
+      name: "a preset's scenarios: the fixture, counted",
+      request: () => new Request(`${API}/project/ci/preset/staging/scenario`),
+      status: 200,
+      body: async (r) =>
+        expect(await r.json()).toEqual(await read("project-preset-scenario-list.json")),
     },
     {
       name: "create a preset: 201, the fixture and its Location",

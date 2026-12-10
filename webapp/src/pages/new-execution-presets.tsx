@@ -37,8 +37,12 @@ export function NewExecutionPresets({ state }: NewExecutionPresetsProps): JSX.El
     return null;
   }
   const used = presets.filter((p) => p.numberOfScenarios > 0);
+  // The server's count is the one the presets' counts add up to; the page's own is the fallback.
   const selected =
-    state.validation === undefined ? 0 : selectedCount(state.selection, state.validation).scenarios;
+    state.presetScenarioCount ??
+    (state.validation === undefined
+      ? 0
+      : selectedCount(state.selection, state.validation).scenarios);
   const none = Math.max(0, selected - used.reduce((n, p) => n + p.numberOfScenarios, 0));
   return (
     <section className="params-card" aria-labelledby={`${id}-presets`}>

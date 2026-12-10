@@ -1,6 +1,7 @@
 import { type JSX, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Execution } from "../api/types";
+import { CountChips } from "../components/count-chips";
 import { DataTable, type DataTableColumn } from "../components/data-table";
 import { EmptyState } from "../components/empty-state";
 import { Icon } from "../components/icon";
@@ -100,7 +101,15 @@ export function ProjectExecutions({
         </span>
       ),
     },
-    { head: "Result", cell: (e) => <span className="muted">{resultLine(e)}</span> },
+    {
+      head: "Result",
+      cell: (e) =>
+        e.state === "CANCELLING" || (e.state === "ERRORED" && e.error !== undefined) ? (
+          <span className="muted">{resultLine(e)}</span>
+        ) : (
+          <CountChips count={e.scenarioCount} label="Scenario counts" />
+        ),
+    },
   ];
 
   return (

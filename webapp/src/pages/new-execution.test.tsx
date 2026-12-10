@@ -251,7 +251,6 @@ describe("TestNewExecutionPage", () => {
       // Assert
       expect(screen.queryByRole("button", { name: "Fetch again" })).toBeNull();
       expect(fake.calls.filter((c) => c === "fetch")).toHaveLength(1);
-      expect(document.body.textContent).toContain("fetched when this page opened");
     },
   );
 

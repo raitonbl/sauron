@@ -89,7 +89,7 @@ export function AddProjectDetails({
           <input
             {...props}
             type="text"
-            className="input input-mono"
+            className="input"
             autoComplete="off"
             value={details.tags}
             onChange={(e) => onChange({ ...details, tags: e.target.value })}

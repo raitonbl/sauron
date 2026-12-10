@@ -5,6 +5,7 @@ import type { ExecutionState } from "../api/types";
 import { Breadcrumb } from "../components/breadcrumb";
 import { Chip } from "../components/chip";
 import { ConnectionBanner } from "../components/connection-banner";
+import { CountChips } from "../components/count-chips";
 import { EmptyState } from "../components/empty-state";
 import { FilterInput } from "../components/filter-input";
 import { Icon } from "../components/icon";
@@ -94,7 +95,7 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
             label={`Scenarios: ${countsLabel(feature.scenarioCount)}`}
             className="squares-l"
           />
-          <span className="muted">{countsLabel(feature.scenarioCount)}</span>
+          <CountChips count={feature.scenarioCount} label="Scenario counts" />
           <span className="feature-clock">{took}</span>
         </div>
       </section>

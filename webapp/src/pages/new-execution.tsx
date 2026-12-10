@@ -168,7 +168,7 @@ function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Ele
       client.listProjectParameters(project.name, query),
       // The presets failing does not stop the step: it says so in their section.
       client.listPresets(project.name, query).then(
-        (presets) => ({ presets: presets.items }),
+        (presets) => ({ presets: presets.items, presetScenarioCount: presets.scenarioCount }),
         (presetsError: unknown) => ({ presetsError }),
       ),
     ]).then(
@@ -180,6 +180,7 @@ function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Ele
             type: "scanned",
             parameters: state.scanned ?? [],
             presets: state.presets,
+            presetScenarioCount: state.presetScenarioCount,
             presetsError: state.presetsError,
           })),
     );

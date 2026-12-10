@@ -55,7 +55,7 @@ export function RemovePresetDialog({
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="destructive" disabled={removing} onClick={remove}>
+          <Button variant="destructive" icon="trash" disabled={removing} onClick={remove}>
             Remove preset
           </Button>
         </>

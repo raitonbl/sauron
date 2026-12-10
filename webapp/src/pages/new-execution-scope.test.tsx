@@ -124,7 +124,7 @@ describe("TestNewExecutionScope", () => {
     // Arrange
     await renderScope();
     expect(screen.getByRole("region", { name: "Problems" })).toBeDefined();
-    expect(document.querySelector(".wizard-status-text")?.textContent).toContain(
+    expect(document.querySelector(".wizard-status-text")?.textContent).toBe(
       "1 problem in approvals.feature, which is selected. Fix the file or deselect it, then check again.",
     );
 

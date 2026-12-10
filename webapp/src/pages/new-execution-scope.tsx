@@ -241,7 +241,7 @@ function ScopeBody({
           {ok ? "OK" : "INVALID"}
         </span>
         <span className="wizard-status-text">
-          {project.kind === "git" && (
+          {ok && project.kind === "git" && (
             <>
               <code>{project.ref}</code> at{" "}
               <code title={state.commit}>{state.commit?.slice(0, 7)}</code>, fetched when this page

@@ -940,3 +940,35 @@
 .execution-description {
   overflow-wrap: anywhere;
 }
+
+/* Count chips: a state's icon and number, coloured as its badge */
+.count-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--type-table);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.count-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.count-chip-running {
+  color: var(--running);
+}
+
+.count-chip-passed {
+  color: var(--passed);
+}
+
+.count-chip-failed,
+.count-chip-errored {
+  color: var(--failed);
+}

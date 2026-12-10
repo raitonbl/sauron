@@ -186,7 +186,11 @@ describe("TestProjectExecutions", () => {
     expect(within(running).getByText("0123abc")).toBeDefined();
     expect(within(running).getByText("The release candidate, before the tag")).toBeDefined();
     expect(within(rowOf("Release 0.0.8")).getByText("PASSED")).toBeDefined();
-    expect(within(rowOf("Release 0.0.8")).getByText("21 passed, 1 skipped")).toBeDefined();
+    const counts = within(rowOf("Release 0.0.8")).getByRole("list", { name: "Scenario counts" });
+    expect([...counts.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "21 passed",
+      "1 skipped",
+    ]);
     expect(within(rowOf("Schedule review")).getByText("CANCELLED")).toBeDefined();
     expect(
       within(running).getByRole("link", { name: "Release candidate" }).getAttribute("href"),
