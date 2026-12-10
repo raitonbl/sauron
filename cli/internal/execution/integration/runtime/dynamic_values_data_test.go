@@ -20,7 +20,7 @@ func TestTemplateData(t *testing.T) {
 		Date:          time.Date(2026, 3, 8, 23, 30, 0, 0, time.FixedZone("UTC-2", -2*60*60)),
 		HTTPServers:   map[string]string{"nexus": "https://nexus.local/repository"},
 	}
-	zeroDate := map[string]any{"Day": "01", "Month": "01", "Year": "0001"}
+	zeroDate := map[string]any{"Day": "01", "Instant": "-62135596800000", "Month": "01", "Year": "0001"}
 	noServers := map[string]any{"Servers": map[string]any{}}
 	tests := []struct {
 		name   string
@@ -75,7 +75,7 @@ func TestTemplateData(t *testing.T) {
 				"Files":        map[string]any{"report": "/tmp/s/report.json"},
 				"Execution":    map[string]any{"Values": map[string]any{"limit": "5m0s", "tags": "a, b"}},
 				"Values":       map[string]any{"limit": "5m0s", "tags": "a, b"},
-				"Date":         map[string]any{"Day": "09", "Month": "03", "Year": "2026"},
+				"Date":         map[string]any{"Day": "09", "Instant": "1773019800000", "Month": "03", "Year": "2026"},
 				"HTTP":         map[string]any{"Servers": map[string]any{"nexus": map[string]any{"URL": "https://nexus.local/repository"}}},
 			},
 		},
@@ -132,7 +132,7 @@ func TestDynamicValueFields(t *testing.T) {
 		".Parameters.<name>", ".Values.<key>", ".Execution.Values.<key>",
 		".Git.Branch", ".Git.Commit.SHA", ".Git.Commit.ShortSHA", ".Git.Event", ".Git.At",
 		".MergeRequest.ID", ".MergeRequest.URL", ".Workflow.ID", ".Workflow.URL", ".Workflow.IID", ".Files.<name>",
-		".Date.Day", ".Date.Month", ".Date.Year", ".HTTP.Servers.<name>.URL",
+		".Date.Day", ".Date.Instant", ".Date.Month", ".Date.Year", ".HTTP.Servers.<name>.URL",
 		".Repository.Kind", ".Engine.Namespace", ".Configuration.repository.url", ".Config.engines.<name>.kind",
 	} {
 		assert.Contains(t, paths, want)
