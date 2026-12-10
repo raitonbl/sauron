@@ -29,11 +29,13 @@ func testDecoder() decoder {
 			var doc struct {
 				Name, Description string
 				Tags              []string
+				Parameters        map[string]config.Parameter
+				Types             map[string]config.Type
 			}
 			if err := yaml.Unmarshal(data, &doc); err != nil {
 				return config.Index{}, &config.SyntaxError{Err: err}
 			}
-			return config.Index{Name: doc.Name, Description: doc.Description, Tags: doc.Tags}, nil
+			return config.Index{Name: doc.Name, Description: doc.Description, Tags: doc.Tags, Parameters: doc.Parameters, Types: doc.Types}, nil
 		},
 		values: decodeTestValues,
 		preset: decodeTestValues,

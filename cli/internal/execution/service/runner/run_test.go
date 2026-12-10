@@ -677,7 +677,7 @@ func TestRunEndsBeforeItStarts(t *testing.T) {
 	}{
 		{
 			name: "drained", end: func(_ context.CancelFunc, drain chan struct{}) { close(drain) },
-			wantOutcome: model.OutcomeSkipped, wantReason: model.OutcomeReasonDrained, wantErr: errDrained,
+			wantOutcome: model.OutcomeCancelled, wantReason: model.OutcomeReasonDrained, wantErr: errDrained,
 		},
 		{
 			name: "cancelled", end: func(cancel context.CancelFunc, _ chan struct{}) { cancel() },

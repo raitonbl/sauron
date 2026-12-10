@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import type { ParameterSchema, ProjectParameter } from "../api/types";
+import type { FieldInputProps } from "../components/field";
 import { parameterText } from "../lib/parameter-schema";
-import type { FieldInputProps } from "./new-execution-field";
 
 interface NewExecutionParameterInputProps {
   parameter: ProjectParameter;

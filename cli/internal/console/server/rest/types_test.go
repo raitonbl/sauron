@@ -42,7 +42,7 @@ func TestResponses(t *testing.T) {
 			}),
 			want: map[string]any{
 				"name": "smoke tests", "kind": "local", "path": "/p", "tags": []any{}, "numberOfFeatures": 0.0,
-				"numberOfRunningExecutions": 1.0, "href": "/api/v1/project/smoke%20tests",
+				"numberOfRunningExecutions": 1.0, "numberOfExecutions": 0.0, "href": "/api/v1/project/smoke%20tests",
 			},
 		},
 		{

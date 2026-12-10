@@ -73,11 +73,11 @@ func TestListProjectParametersUseCase(t *testing.T) {
 			name:  "outline rows, doc strings and tables, a scenario counted once per name",
 			files: map[string]string{"features/release.feature": parametersFeature},
 			want: parametersPage([]ProjectParameter{
-				{Name: "branch", NumberOfScenarios: 1, Schema: text},
-				{Name: "dev", NumberOfScenarios: 2, Schema: text},
-				{Name: "prod", NumberOfScenarios: 1, Schema: text},
-				{Name: "token", NumberOfScenarios: 1, Schema: text},
-				{Name: "version", NumberOfScenarios: 4, Schema: text},
+				{Name: "branch", NumberOfScenarios: 1, Schema: text, Required: true},
+				{Name: "dev", NumberOfScenarios: 2, Schema: text, Required: true},
+				{Name: "prod", NumberOfScenarios: 1, Schema: text, Required: true},
+				{Name: "token", NumberOfScenarios: 1, Schema: text, Required: true},
+				{Name: "version", NumberOfScenarios: 4, Schema: text, Required: true},
 			}, 5),
 		},
 		{
@@ -85,9 +85,9 @@ func TestListProjectParametersUseCase(t *testing.T) {
 			files:    map[string]string{"features/release.feature": parametersFeature, "features/other.feature": "Feature: O\n  Scenario: S\n    Given {{ .Parameters.other }}\n"},
 			scenario: []string{"release.feature:A table", "release.feature:Deploy prod"},
 			want: parametersPage([]ProjectParameter{
-				{Name: "branch", NumberOfScenarios: 1, Schema: text},
-				{Name: "prod", NumberOfScenarios: 1, Schema: text},
-				{Name: "version", NumberOfScenarios: 1, Schema: text},
+				{Name: "branch", NumberOfScenarios: 1, Schema: text, Required: true},
+				{Name: "prod", NumberOfScenarios: 1, Schema: text, Required: true},
+				{Name: "version", NumberOfScenarios: 1, Schema: text, Required: true},
 			}, 3),
 		},
 		{
@@ -97,7 +97,7 @@ func TestListProjectParametersUseCase(t *testing.T) {
 				"features/b.feature": "Feature: B\n  Scenario: S\n    Given {{ .Parameters.env }}\n",
 				"features/c.feature": "not gherkin {{ .Parameters.secret }}",
 			},
-			want: parametersPage([]ProjectParameter{{Name: "env", NumberOfScenarios: 1, Schema: text}}, 1),
+			want: parametersPage([]ProjectParameter{{Name: "env", NumberOfScenarios: 1, Schema: text, Required: true}}, 1),
 		},
 		{
 			name:  "a project with no feature file",
@@ -105,7 +105,7 @@ func TestListProjectParametersUseCase(t *testing.T) {
 			want:  parametersPage([]ProjectParameter{}, 0),
 		},
 		{
-			name:  "as the index declares them, with the values file's value, those no scenario uses left out",
+			name:  "as the index declares them, with where each value comes from, those no scenario uses with no scenario",
 			files: map[string]string{"features/release.feature": parametersFeature},
 			project: model.Project{
 				Parameters: map[string]config.Parameter{
@@ -114,15 +114,17 @@ func TestListProjectParametersUseCase(t *testing.T) {
 					"prod":    {Type: config.Type{Type: config.TypeInteger, Minimum: new(1.0), Maximum: new(5.0), Description: "Replicas in production."}},
 					"unused":  {Type: config.Type{Type: config.TypeBoolean}},
 				},
-				Values: map[string]string{"version": "1.4", "unused": "true"},
+				Values:    map[string]string{"version": "1.4", "unused": "true", "token": " ", "branch": "main"},
+				WebValues: []string{"branch", "token"},
 			},
 			want: parametersPage([]ProjectParameter{
-				{Name: "branch", NumberOfScenarios: 1, Schema: text},
-				{Name: "dev", NumberOfScenarios: 2, Schema: ParameterSchema{Type: config.TypeInteger, Minimum: new(1.0), Maximum: new(5.0)}, Default: new("2"), Description: "Replicas."},
-				{Name: "prod", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeInteger, Minimum: new(1.0), Maximum: new(5.0)}, Description: "Replicas in production."},
-				{Name: "token", NumberOfScenarios: 1, Schema: text},
-				{Name: "version", NumberOfScenarios: 4, Schema: ParameterSchema{Type: config.TypeString, Pattern: "^[0-9.]+$"}, Default: new("1.0"), Value: new("1.4"), Description: "The version to release.", Examples: []string{"1.2"}},
-			}, 5),
+				{Name: "branch", NumberOfScenarios: 1, Schema: text, ValueSource: valueSourceWeb, Value: new("main")},
+				{Name: "dev", NumberOfScenarios: 2, Schema: ParameterSchema{Type: config.TypeInteger, Minimum: new(1.0), Maximum: new(5.0)}, ValueSource: valueSourceDefault, Default: new("2"), Description: "Replicas."},
+				{Name: "prod", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeInteger, Minimum: new(1.0), Maximum: new(5.0)}, Required: true, Description: "Replicas in production."},
+				{Name: "token", NumberOfScenarios: 1, Schema: text, Required: true, Value: new(" ")},
+				{Name: "unused", Schema: ParameterSchema{Type: config.TypeBoolean}, ValueSource: valueSourceValues, Value: new("true")},
+				{Name: "version", NumberOfScenarios: 4, Schema: ParameterSchema{Type: config.TypeString, Pattern: "^[0-9.]+$"}, ValueSource: valueSourceValues, Default: new("1.0"), Value: new("1.4"), Description: "The version to release.", Examples: []string{"1.2"}},
+			}, 6),
 		},
 		{
 			name:    "the index's and the values file's texts masked",
@@ -130,7 +132,7 @@ func TestListProjectParametersUseCase(t *testing.T) {
 			project: model.Project{Parameters: secretEnv, Values: map[string]string{"env": "s3cret"}},
 			want: parametersPage([]ProjectParameter{{
 				Name: "env", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeString, Enum: []any{"dev", "***"}, Pattern: "^(dev|***)$"},
-				Default: new("***"), Value: new("***"), Description: "Not ***.", Examples: []string{"***"},
+				ValueSource: valueSourceValues, Default: new("***"), Value: new("***"), Description: "Not ***.", Examples: []string{"***"},
 			}}, 1),
 		},
 		{
@@ -138,14 +140,14 @@ func TestListProjectParametersUseCase(t *testing.T) {
 			files:   map[string]string{"features/release.feature": "Feature: A\n  Scenario: S\n    Given {{ .Parameters.n }}\n"},
 			project: model.Project{Parameters: map[string]config.Parameter{"n": {Type: config.Type{Type: config.TypeNumber, Examples: []any{0.00001}}, Default: 1000000.0}}},
 			want: parametersPage([]ProjectParameter{{
-				Name: "n", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeNumber}, Default: new("1000000"), Examples: []string{"0.00001"},
+				Name: "n", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeNumber}, ValueSource: valueSourceDefault, Default: new("1000000"), Examples: []string{"0.00001"},
 			}}, 1),
 		},
 		{
 			name:  "a page",
 			files: map[string]string{"features/release.feature": parametersFeature},
 			page:  appusecase.PageRequest{Offset: 1, Limit: 1},
-			want:  parametersPage([]ProjectParameter{{Name: "dev", NumberOfScenarios: 2, Schema: text}}, 5),
+			want:  parametersPage([]ProjectParameter{{Name: "dev", NumberOfScenarios: 2, Schema: text, Required: true}}, 5),
 		},
 	}
 	for _, tt := range tests {
@@ -187,8 +189,43 @@ func TestProjectReaderLeavesTheParametersUnmasked(t *testing.T) {
 	// Assert
 	assert.Equal(t, []ProjectParameter{{
 		Name: "env", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeString, Enum: []any{"dev", "s3cret"}},
-		Default: new("s3cret"), Value: new("s3cret"), Description: "Not s3cret.",
+		ValueSource: valueSourceValues, Default: new("s3cret"), Value: new("s3cret"), Description: "Not s3cret.",
 	}}, got)
+}
+
+func TestProjectReaderSelectedFeatureCounts(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"features/deploy.feature":  "Feature: A\n  Scenario: One\n    Given a\n  Scenario Outline: Two <n>\n    Given <n>\n\n    Examples:\n      | n |\n      | 1 |\n      | 2 |\n",
+		"features/release.feature": "Feature: B\n  Scenario: Three\n    Given a\n",
+		"features/broken.feature":  "Feature: C\n  Scenario: y\n    Given a\n    this line is not a step\n",
+	})
+	tests := []struct {
+		name          string
+		scenario      []string
+		wantFeatures  int
+		wantScenarios int
+	}{
+		{name: "every file that reads, each outline row a scenario", wantFeatures: 2, wantScenarios: 4},
+		{name: "one scenario of a file counts the whole file", scenario: []string{"deploy.feature:One"}, wantFeatures: 1, wantScenarios: 3},
+		{name: "a file", scenario: []string{"release.feature"}, wantFeatures: 1, wantScenarios: 1},
+		{name: "a file that cannot be read counts none", scenario: []string{"broken.feature"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			selection, err := model.ParseSelection(tt.scenario)
+			require.NoError(t, err)
+			discovery, parser := featureServices(t)
+
+			// Act
+			features, scenarios := projectReader{parser: parser, discovery: discovery}.selectedFeatureCounts(t.Context(), featuresSource(t, dir, model.Project{}), selection)
+
+			// Assert
+			assert.Equal(t, tt.wantFeatures, features)
+			assert.Equal(t, tt.wantScenarios, scenarios)
+		})
+	}
 }
 
 func parametersPage(items []ProjectParameter, total int) *ListProjectParametersResult {
@@ -235,7 +272,7 @@ func TestListProjectParametersUseCaseOpensTheAPIsProject(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, []ProjectParameter{{Name: "env", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeString}}}, got.Items)
+			assert.Equal(t, []ProjectParameter{{Name: "env", NumberOfScenarios: 1, Schema: ParameterSchema{Type: config.TypeString}, Required: true}}, got.Items)
 			assert.True(t, closedSource(src))
 		})
 	}

@@ -1,6 +1,7 @@
 import { type JSX, useEffect, useId, useRef } from "react";
 import { type ApiClient, isApiError } from "../api/client";
 import { ErrorNotice } from "../components/error-notice";
+import { Icon } from "../components/icon";
 import { useResource } from "../hooks/use-resource";
 import { gherkinLine } from "../lib/gherkin";
 
@@ -66,6 +67,7 @@ export function ProjectFileViewer({
     <section className="file-viewer" aria-labelledby={`${id}-path`}>
       <header className="file-viewer-head">
         <span id={`${id}-path`} className="wizard-mono file-viewer-path" title={path}>
+          <Icon name="file" size={15} />
           {path}
         </span>
         <span className="read-only-badge">Read only</span>

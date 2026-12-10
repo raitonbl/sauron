@@ -4,16 +4,27 @@
     {
       "path": "merge_request.feature",
       "name": "Merge request pipelines",
-      "numberOfScenarios": 7,
+      "numberOfScenarios": 2,
       "selected": true,
       "scenario": [
         {
           "name": "A merge request pipeline passes",
-          "line": 3
+          "line": 4,
+          "firstLine": 3,
+          "lastLine": 9,
+          "tags": [
+            "@merge_request",
+            "@smoke"
+          ]
         },
         {
           "name": "A merge request pipeline fails",
-          "line": 11
+          "line": 11,
+          "firstLine": 11,
+          "lastLine": 16,
+          "tags": [
+            "@merge_request"
+          ]
         }
       ]
     },

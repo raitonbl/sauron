@@ -56,35 +56,68 @@ export function applyExecutionListEvent(
   }
 }
 
-// Home's state: the projects, which the stream does not change, and the live executions.
+// Home's state: the projects with their counts, and the executions that ran when it loaded or were
+// created since.
 export interface HomeView {
   projects: readonly ProjectItem[];
   executions: ExecutionList;
+  // The executions removed since the load, so that one removal is counted once.
+  removed: readonly string[];
+}
+
+function changeProject(
+  projects: readonly ProjectItem[],
+  name: string | undefined,
+  next: (p: ProjectItem) => ProjectItem,
+): readonly ProjectItem[] {
+  return projects.map((p) => (p.name === name ? next(p) : p));
 }
 
 export function applyHome(view: HomeView, event: EventEnvelope): HomeView {
   const executions = applyExecutionListEvent(view.executions, event);
-  return executions === view.executions ? view : { ...view, executions };
+  switch (event.eventType) {
+    case "ExecutionCreateEvent": {
+      const created = event.event.execution;
+      // Counted only when newer than the latest one held, so a repeated event adds nothing.
+      const projects = changeProject(view.projects, created.project, (p) =>
+        p.latestExecution !== undefined && newestFirst(created, p.latestExecution) >= 0
+          ? p
+          : {
+              ...p,
+              latestExecution: created,
+              numberOfExecutions: (p.numberOfExecutions ?? 0) + 1,
+            },
+      );
+      return { ...view, executions, projects };
+    }
+    case "ExecutionStateChangeEvent": {
+      const changed = event.event.execution;
+      const projects = changeProject(view.projects, changed.project, (p) =>
+        p.latestExecution?.id === changed.id ? { ...p, latestExecution: changed } : p,
+      );
+      return { ...view, executions, projects };
+    }
+    case "ExecutionDeleteEvent": {
+      const { id, project } = event.event.execution;
+      if (view.removed.includes(id)) {
+        return view;
+      }
+      // shortcut: once its latest execution is removed, a row shows no last execution until Home
+      // loads again; the event does not say which one is next.
+      const projects = changeProject(view.projects, project, (p) => {
+        const { latestExecution, ...rest } = p;
+        return {
+          ...(latestExecution?.id === id ? rest : p),
+          numberOfExecutions: Math.max(0, (p.numberOfExecutions ?? 0) - 1),
+        };
+      });
+      return { projects, executions, removed: [...view.removed, id] };
+    }
+    default:
+      return executions === view.executions ? view : { ...view, executions };
+  }
 }
 
 export function runningNow(executions: ExecutionList): ExecutionList {
   return executions.filter((e) => !isFinished(e.state));
-}
-
-export interface ProjectCard {
-  // The project's newest execution, running or finished.
-  latest?: Execution;
-  running: number;
-  kept: number;
-}
-
-// The card is read off the live executions, so it follows the stream.
-export function projectCard(project: string, executions: ExecutionList): ProjectCard {
-  const own = executions.filter((e) => e.project === project);
-  const latest = own[0];
-  return {
-    ...(latest === undefined ? {} : { latest }),
-    running: runningNow(own).length,
-    kept: own.length,
-  };
 }

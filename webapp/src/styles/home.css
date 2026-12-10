@@ -1,0 +1,337 @@
+/* Home */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.home-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 17px 26px;
+}
+
+.home-logo {
+  object-fit: contain;
+}
+
+.home-hero-text {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.home-lead {
+  font: var(--type-body);
+  color: var(--muted);
+}
+
+.home-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.home-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 7px 14px;
+}
+
+.home-section-head > .field {
+  flex: 0 1 280px;
+}
+
+.home-section-title {
+  font: var(--type-section);
+}
+
+.home-section-lead {
+  margin-top: var(--space-1);
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+.home-empty-action {
+  display: block;
+  margin-top: var(--space-3);
+}
+
+/* Running now: one row an execution. */
+.running-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 17px;
+  padding: var(--space-3) var(--space-4);
+  background: var(--running-ground-2);
+  border: 1px solid var(--running-line);
+  border-radius: var(--radius-md);
+}
+
+.running-row-name {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.running-row-title {
+  font: var(--type-card-title);
+  overflow-wrap: anywhere;
+}
+
+.running-row-project {
+  font: var(--type-mono-small);
+  color: var(--muted);
+}
+
+.running-row-counts {
+  flex: 2 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font: var(--type-table);
+  color: var(--muted);
+}
+
+.running-row .counts-bar {
+  height: 8px;
+}
+
+.running-row .counts-bar-part {
+  border-radius: 4px;
+}
+
+.running-row-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font: var(--type-mono);
+}
+
+.running-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+/* Projects table */
+.project-table th:first-child {
+  width: 30%;
+}
+
+.project-table th:nth-child(3) {
+  width: 24%;
+}
+
+.project-table td:last-child {
+  width: 1%;
+}
+
+.project-table a.icon-button {
+  text-decoration: none;
+}
+
+.project-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.project-name-link {
+  font: var(--type-card-title);
+  text-decoration: none;
+}
+
+.project-name .kind-badge {
+  padding: 1px 6px;
+  font-size: 10px;
+}
+
+.project-description,
+.project-latest-text {
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+.project-description {
+  display: block;
+}
+
+.project-source {
+  font: var(--type-mono-small);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.project-latest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.project-kept {
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+/* The lost connection's banner; the spinner takes the banner's colour. */
+.banner-warn {
+  font-weight: 600;
+}
+
+.banner-warn > .spinner {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-top-color: var(--cancelling);
+}
+
+/* The cards of a project's executions and of an execution's page. */
+.execution-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+/* Two cards a row where they fit, one where they do not. */
+.execution-card {
+  flex: 1 1 max(380px, calc(50% - 8px));
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.execution-card-running {
+  background: var(--running-ground-2);
+  border-color: var(--running-line);
+}
+
+.execution-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.execution-card-title {
+  font-size: 21px;
+  line-height: 1.25;
+}
+
+.execution-card-path {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.execution-card .execution-card-path {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.execution-card-path > svg {
+  flex-shrink: 0;
+}
+
+.execution-card-path > span {
+  min-width: 0;
+}
+
+.execution-card .counts-bar {
+  height: 8px;
+}
+
+.execution-card .counts-bar-part {
+  border-radius: 4px;
+}
+
+.execution-card-counts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.execution-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  color: var(--ink);
+}
+
+.execution-clock-done {
+  color: var(--muted);
+}
+
+.execution-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Stop dialog */
+.stop-consequences {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font: var(--type-body);
+}
+
+.stop-consequences ::marker {
+  color: var(--muted);
+}
+
+/* Still used where a name is typed to confirm, and by the report dialog. */
+.stop-label {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.stop-name,
+.stop-input {
+  font-family: var(--font-mono);
+}
+
+.stop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.execution-commit {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.execution-card-scope {
+  font-size: 14px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

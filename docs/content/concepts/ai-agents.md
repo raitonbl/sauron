@@ -29,8 +29,8 @@ A list tool takes `offset` and `limit`, both optional, and returns `items` and `
 | `get_info` | Sauron's version, its home folder and the configured repository and engine. |
 | `get_vocabulary` | Every sentence a feature file may use, as the [vocabulary document](@/reference/vocabulary-document.md). |
 | `list_plugins` | The plugins Sauron launched, with their settings; a sensitive setting has no value. |
-| `list_projects` | The projects in Sauron's home, each with its latest execution. |
-| `get_project` | One project, with its path. |
+| `list_projects` | The projects in Sauron's home, each with its latest execution, how many executions it keeps and how many of them run. |
+| `get_project` | One project, with its path and when it was added; for a local project, when its folder was last changed. |
 | `add_project` | Clones a Git repository into Sauron's home as a project. |
 | `fetch_project` | Fetches a Git project's ref and resets its clone to it, discarding the preset files written in it. |
 | `update_project` | Switches a Git project to another branch, tag or commit and resets its clone to it. |
@@ -66,7 +66,7 @@ Sauron writes no feature file. Where the agent writes one depends on the [projec
 
 - **A local project** is its folder in Sauron's home. `get_project` returns its path, and the agent writes `.feature` files there or in a folder one level down, which a tool names by its path, `sub/a.feature`; `get_info` returns the home, so the agent can make a new local project's folder, with its index file, under `projects`.
 - **A Git project's** path is Sauron's clone, which `fetch_project` and `update_project` reset. The agent edits its own checkout of the repository, pushes, then calls `fetch_project` so that the clone holds the change.
-- **A preset** is written with the preset tools, in a local project's folder or a Git project's clone, as the web app's [Presets tab](@/concepts/web-app.md#projects) does: a Git project's preset files are never committed, and a fetch discards them. A preset that scenarios use may be renamed or removed; `list_project_presets` says how many use it, and validation then reports their tags.
+- **A preset** is written with the preset tools, in a local project's folder or a Git project's clone, as the web app's [Presets tab](@/concepts/web-app.md#projects) does: a Git project's preset files are never committed, and a fetch discards them. A preset that scenarios use may be renamed or removed; `list_project_presets` says how many use it, and those scenarios then run on the shared values.
 
 ## Acting without confirmation {#acting-without-confirmation}
 

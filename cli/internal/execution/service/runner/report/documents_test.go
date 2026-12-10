@@ -65,7 +65,7 @@ func (r reportRun) reportRunEvents() map[string][]model.Event {
 	noSteps := finished(r.stepless, 0, model.ScenarioResult{
 		Outcome: model.OutcomeErrored, Reason: model.OutcomeReasonNoSteps, Err: fmt.Errorf("%w: %q", errNoSteps, "Has no steps"),
 	})
-	drained := model.ScenarioResult{Outcome: model.OutcomeSkipped, Reason: model.OutcomeReasonDrained, Err: errDrained}
+	drained := model.ScenarioResult{Outcome: model.OutcomeCancelled, Reason: model.OutcomeReasonDrained, Err: errDrained}
 	return map[string][]model.Event{
 		"started": {r.started()},
 		"running": slices.Concat([]model.Event{r.started(), model.ScenarioStartedEvent{Scenario: r.deploy, TraceID: reportTraceID, At: reportAt(sec)}},
@@ -128,7 +128,7 @@ func TestExecutionReportFailed(t *testing.T) {
 	// Assert
 	lines := strings.Split(got, "\n")
 	assert.Equal(t, []string{
-		"apiVersion: sauron.raitonbl.github.io/v1",
+		"apiVersion: sauron.raitonbl.github.io/v2",
 		"kind: ExecutionReport",
 		"id: " + reportRunID,
 		"name: Release check",
@@ -283,7 +283,7 @@ func TestScenarioReport(t *testing.T) {
 		},
 		{name: "failed: the error once, on its step", events: deploy["failed"], id: reportDeployScenario, golden: "scenario_failed.yaml"},
 		{name: "timed out", events: deploy["timed out"], id: reportDeployScenario, golden: "scenario_timed_out.yaml"},
-		{name: "skipped by a drain before it started", events: deploy["drained"], id: reportDeployScenario, golden: "scenario_drained.yaml"},
+		{name: "cancelled by a drain before it started", events: deploy["drained"], id: reportDeployScenario, golden: "scenario_drained.yaml"},
 		{name: "cancelled while a step ran", events: deploy["cancelled"], id: reportDeployScenario, golden: "scenario_cancelled.yaml"},
 		{name: "the setup failed: the error is the scenario's", events: deploy["setup failed"], id: reportDeployScenario, golden: "scenario_setup_failed.yaml"},
 		{
@@ -368,7 +368,7 @@ func TestScenarioBDD(t *testing.T) {
 			name: "an error after a passed step before the last is not the cleanup's", events: deploy["stopped after a step passed, before the last"],
 			id: reportDeployScenario, golden: "bdd_stopped_after_passed_step.txt",
 		},
-		{name: "skipped by a drain before it started", events: deploy["drained"], id: reportDeployScenario, golden: "bdd_drained.txt"},
+		{name: "cancelled by a drain before it started", events: deploy["drained"], id: reportDeployScenario, golden: "bdd_drained.txt"},
 		{name: "timed out", events: deploy["timed out"], id: reportDeployScenario, golden: "bdd_timed_out.txt"},
 		{name: "an undefined step", events: deploy["undefined"], id: reportDeployScenario, golden: "bdd_undefined.txt"},
 		{name: "cancelled while a step ran", events: deploy["cancelled"], id: reportDeployScenario, golden: "bdd_cancelled.txt"},

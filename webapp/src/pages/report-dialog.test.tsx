@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { golden, settle } from "../../tests/live";
 import type { ApiClient } from "../api/client";
 import { arr } from "../api/decode";
@@ -32,20 +32,22 @@ afterEach(() => {
 });
 
 describe("TestReportDialog", () => {
-  test.each<[string, () => Promise<Project>, string]>([
+  test.each<[string, () => Promise<Project>, string, string | undefined]>([
     [
-      "the project as its Git source at the commit the execution ran",
+      "the project as its Git source on its branch, and pinned at the commit the execution ran",
       async () => project,
+      "git::https://git.example/acme/ci.git//features?ref=main",
       "git::https://git.example/acme/ci.git//features?ref=0123abcdef0123abcdef0123abcdef0123abcdef",
     ],
     [
-      "the project unknown: the execution's own path",
+      "the project unknown: the execution's own path, once",
       async () => {
         throw new Error("gone");
       },
       "https://git.example/acme/ci.git",
+      undefined,
     ],
-  ])("%s", async (_, getProject, location) => {
+  ])("%s", async (_, getProject, location, pinned) => {
     // Arrange
     const subject = {
       ...(await execution("Release check")),
@@ -59,8 +61,12 @@ describe("TestReportDialog", () => {
     await act(settle);
 
     // Assert
-    expect(screen.getByRole("dialog", { name: "Access the Report", hidden: true })).toBeDefined();
+    const dialog = screen.getByRole("dialog", { name: "Access the report", hidden: true });
+    expect(within(dialog).getByText("Release check")).toBeDefined();
+    // The dialog has no main action: Copy and Close are plain buttons.
+    expect(dialog.querySelector(".button-primary")).toBeNull();
     expect(screen.getByLabelText<HTMLInputElement>("Project").value).toBe(location);
+    expect(screen.queryByLabelText<HTMLInputElement>("Commit")?.value).toBe(pinned);
     expect(screen.getByLabelText<HTMLInputElement>("Report").value).toBe(subject.reportDirectory);
     expect(screen.getByLabelText<HTMLInputElement>("Report").readOnly).toBe(true);
     expect(screen.getByRole("status", { hidden: true }).textContent).toBe(
@@ -69,9 +75,10 @@ describe("TestReportDialog", () => {
   });
 
   test.each<[string, string, boolean, string]>([
-    ["Copy the project path", "Copy the project path", false, "Project path copied."],
-    ["Copy the report path", "Copy the report path", false, "Report path copied."],
-    ["the clipboard refuses", "Copy the project path", true, "Could not copy the project path."],
+    ["Copy the project URI", "Copy the project URI", false, "Project URI copied."],
+    ["Copy the commit URI", "Copy the commit URI", false, "Commit URI copied."],
+    ["Copy the report URI", "Copy the report URI", false, "Report URI copied."],
+    ["the clipboard refuses", "Copy the project URI", true, "Could not copy the project URI."],
   ])("%s", async (_, button, refused, announced) => {
     // Arrange
     const writeText = mock(async (_: string) => {
@@ -80,7 +87,7 @@ describe("TestReportDialog", () => {
       }
     });
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const subject = await execution("Release check");
+    const subject = { ...(await execution("Release check")), commit: "0123abc" };
     render(
       <ReportDialog
         client={clientWith(async () => project)}
@@ -96,9 +103,12 @@ describe("TestReportDialog", () => {
     });
 
     // Assert
-    const written = button.includes("report")
-      ? subject.reportDirectory
-      : screen.getByLabelText<HTMLInputElement>("Project").value;
+    const field = button.includes("report")
+      ? "Report"
+      : button.includes("commit")
+        ? "Commit"
+        : "Project";
+    const written = screen.getByLabelText<HTMLInputElement>(field).value;
     expect(writeText).toHaveBeenCalledWith(written);
     expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe(announced);
   });

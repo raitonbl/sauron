@@ -5,6 +5,8 @@ export interface ConfigurationRow {
   key: string;
   label: string;
   entry: Entry;
+  // Said beside the value, in place of the key's note.
+  note?: string;
 }
 export interface ConfigurationSection {
   title: string;
@@ -75,6 +77,7 @@ const SECTIONS: readonly SectionSpec[] = [
     fields: {
       home: "Home directory",
       number_of_records: "Executions kept",
+      // Shown alone only when the count is absent; with it, the count's note says the age.
       maximum_duration: "Kept for",
     },
   },
@@ -119,8 +122,7 @@ export const NOTES: Readonly<Record<string, string>> = {
   "execution.commands.environment": "Names only. Their values are never shown.",
   "storage.home":
     "Set by SAURON_HOME. Every project, local or Git, is a folder in its projects folder; executions and their reports are kept beside them.",
-  "web.execution_cache.number_of_records":
-    "For each project. The oldest finished execution is removed first.",
+  "web.execution_cache.number_of_records": "For each project. The oldest is removed first.",
   "web.execution_cache.maximum_duration": "After an execution finished.",
 };
 
@@ -199,8 +201,21 @@ export function groupEntries(entries: readonly Entry[]): ConfigurationSection[] 
   }
   return SECTIONS.flatMap(({ title, fields }) => {
     const rows = claimed.get(title);
-    return rows === undefined ? [] : [{ title, rows: ordered(rows, fields ?? {}) }];
+    return rows === undefined ? [] : [{ title, rows: retentionAsOne(ordered(rows, fields ?? {})) }];
   });
+}
+
+const KEPT = "web.execution_cache.number_of_records";
+const KEPT_FOR = "web.execution_cache.maximum_duration";
+
+// How many executions are kept and for how long are one rule, so one row: the age is in its note.
+function retentionAsOne(rows: ConfigurationRow[]): ConfigurationRow[] {
+  const age = rows.find((r) => r.key === KEPT_FOR)?.entry;
+  if (age === undefined || !("value" in age) || !rows.some((r) => r.key === KEPT)) {
+    return rows;
+  }
+  const note = `For each project, and none older than ${formatValue(age.value, KEPT_FOR)} after it finished. The oldest is removed first.`;
+  return rows.filter((r) => r.key !== KEPT_FOR).map((r) => (r.key === KEPT ? { ...r, note } : r));
 }
 
 // `registries.<name>.<field>` grouped by registry: the known ones in REGISTRY_TITLES' order, then the rest by name.

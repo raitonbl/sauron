@@ -83,6 +83,7 @@ func TestValidate(t *testing.T) {
 		name     string
 		args     []string
 		want     []string
+		absent   []string
 		wantCode int
 	}{
 		{
@@ -114,9 +115,11 @@ func TestValidate(t *testing.T) {
 			wantCode: 1,
 		},
 		{
-			name:     "a preset tag that names no preset",
-			args:     []string{"validate", "--config", unreachable, projectPresets},
-			want:     []string{"INVALID\n", "presets/unknown.feature:4 PRESET @sauron_preset_qa names no preset"},
+			name: "a preset tag that names no preset: its scenario runs on the shared values",
+			args: []string{"validate", "--config", unreachable, projectPresets},
+			// INVALID comes from runtime.preset.yaml, the next case.
+			want:     []string{"INVALID\n"},
+			absent:   []string{"presets/unknown.feature"},
 			wantCode: 1,
 		},
 		{
@@ -141,6 +144,9 @@ func TestValidate(t *testing.T) {
 			require.Equal(t, tt.wantCode, exitCode(err), out)
 			for _, w := range tt.want {
 				assert.Contains(t, out, w)
+			}
+			for _, a := range tt.absent {
+				assert.NotContains(t, out, a)
 			}
 		})
 	}

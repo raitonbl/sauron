@@ -136,7 +136,7 @@ A plugin and a container start with none of Sauron's environment, and a program 
 
 ### What it does
 
-Every process Sauron starts gets an environment built for it, never Sauron's own:
+Every plugin, program and container Sauron starts gets an environment built for it, never Sauron's own:
 
 | Process | Its environment |
 |---|---|
@@ -153,6 +153,7 @@ A name in `execution.commands.environment` that starts with `SAURON_`, the binar
 - Only the environment is withheld. A plugin and a program run on the operator's host as Sauron's own user, so the files that user can read are not hidden from them.
 - A plugin is sent its own settings, its sensitive ones included, with `Configure`; Sauron checks only that its binary exists and is executable.
 - A container runs on the container engine the host's variables name; Sauron checks neither that engine nor the transport to it.
+- The host's git, which clones and fetches a Git project, is outside this control: it keeps Sauron's environment, so that the machine's credential helpers and SSH configuration apply. Sauron takes out only the variables that point git at another repository (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `GIT_PREFIX`) and sets `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`, so git never asks at a terminal and words its errors the same on every machine.
 
 {{ <ref id="THR-004" /> }} and {{ <ref id="THR-005" /> }} say what these limits leave open.
 

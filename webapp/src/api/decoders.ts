@@ -31,6 +31,7 @@ import {
   type Plugin,
   type Preset,
   type PresetParameter,
+  type PresetScenario,
   type Project,
   type ProjectItem,
   type ProjectKind,
@@ -162,7 +163,17 @@ export const decodeValidation: Decoder<Validation> = obj<Validation>({
           ),
         ),
         selected: bool,
-        scenario: opt(arr(obj({ name: str, line: num }))),
+        scenario: opt(
+          arr(
+            obj({
+              name: str,
+              line: num,
+              firstLine: opt(num),
+              lastLine: opt(num),
+              tags: opt(arr(str)),
+            }),
+          ),
+        ),
       }),
     ),
   ),
@@ -185,8 +196,10 @@ export const decodeProjectParameter: Decoder<ProjectParameter> = obj<ProjectPara
   name: str,
   numberOfScenarios: num,
   schema: parameterSchema,
+  required: opt(bool),
   default: opt(str),
   value: opt(str),
+  valueSource: opt(oneOf("values", "web", "default")),
   description: opt(str),
   examples: opt(arr(str)),
 });
@@ -206,6 +219,12 @@ export const decodePreset: Decoder<Preset> = obj<Preset>({
   href: str,
 });
 
+export const decodePresetScenario: Decoder<PresetScenario> = obj<PresetScenario>({
+  path: str,
+  name: str,
+  line: num,
+});
+
 export const decodeProjectType: Decoder<ProjectType> = obj<ProjectType>({
   name: str,
   schema: parameterSchema,
@@ -219,7 +238,10 @@ const executionShape: Shape<Execution> = {
   path: str,
   project: str,
   commit: opt(str),
+  ref: opt(str),
   scenario: arr(str),
+  numberOfFeatures: opt(num),
+  numberOfSelectedScenarios: opt(num),
   parameters: opt(rec(str)),
   presetParameters: opt(rec(rec(str))),
   maximumConcurrency: num,
@@ -228,6 +250,7 @@ const executionShape: Shape<Execution> = {
   reportDirectory: str,
   state: executionState,
   error: opt(str),
+  errorCode: opt(oneOf("INTERRUPTED", "NOT_STARTED", "PROJECT", "INTERNAL")),
   creationDate: str,
   startDate: opt(str),
   completionDate: opt(str),
@@ -261,6 +284,7 @@ export const decodeProject: Decoder<Project> = obj<Project>(projectShape);
 export const decodeProjectItem: Decoder<ProjectItem> = obj<ProjectItem>({
   ...projectShape,
   numberOfRunningExecutions: num,
+  numberOfExecutions: opt(num),
   latestExecution: opt(decodeEventExecution),
 });
 
@@ -270,6 +294,11 @@ const repositoryFolder: Decoder<RepositoryFolder> = obj<RepositoryFolder>({
   path: str,
   numberOfFeatures: num,
   index: bool,
+  indexFile: opt(str),
+  valuesFile: opt(str),
+  numberOfScenarios: opt(num),
+  numberOfParameters: opt(num),
+  numberOfTypes: opt(num),
   name: opt(str),
   description: opt(str),
   tags: opt(arr(str)),
@@ -285,6 +314,7 @@ export const decodeFeature: Decoder<Feature> = obj<Feature>({
   name: opt(str),
   description: opt(str),
   path: str,
+  preset: opt(str),
   state: scenarioState,
   startDate: opt(str),
   completionDate: opt(str),
@@ -414,13 +444,14 @@ export const decodeApiErrorBody: Decoder<ApiErrorBody> = obj<ApiErrorBody>({
   code: errorCode,
   reason: str,
   message: opt(str),
+  cause: opt(oneOf("AUTH", "NOT_FOUND", "NETWORK", "REF", "OTHER")),
   detail: opt(arr(obj({ field: str, code: errorCode, reason: str }))),
   validation: opt(decodeValidation),
 });
 
 const executionEvent = obj({ execution: decodeEventExecution });
 const executionAttributes = obj({ execution: obj({ id: str, scenarioCount }) });
-const executionDelete = obj({ execution: obj({ id: str }) });
+const executionDelete = obj({ execution: obj({ id: str, project: opt(str) }) });
 const scenarioStateChange = obj({
   executionId: str,
   scenario: decodeEventScenario,

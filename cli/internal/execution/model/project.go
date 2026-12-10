@@ -35,6 +35,8 @@ type Project struct {
 	Types      map[string]config.Type
 	// The values file's, as text, by parameter name; nil without one.
 	Values map[string]string
+	// The names of Values the web app set, over the values file's: a Git project's.
+	WebValues []string
 	// By name, each preset file read without a problem; nil without one.
 	Presets map[string]Preset
 	// The names found, "" when absent: index.yaml or index.json, values.yaml or values.json.

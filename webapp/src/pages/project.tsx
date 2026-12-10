@@ -6,6 +6,7 @@ import { ConnectionBanner } from "../components/connection-banner";
 import { ErrorNotice } from "../components/error-notice";
 import { Icon } from "../components/icon";
 import { Link } from "../components/link";
+import { Tabs } from "../components/tabs";
 import { TagList } from "../components/tag-list";
 import { useLive } from "../hooks/use-live";
 import { useNow } from "../hooks/use-now";
@@ -79,35 +80,31 @@ export function ProjectPage({ client, name, tab }: ProjectPageProps): JSX.Elemen
               {p.kind.toUpperCase()}
             </span>
           </div>
-          {p.description !== undefined && <p className="home-lead">{p.description}</p>}
+          {p.description !== undefined && <p className="page-lead">{p.description}</p>}
           <TagList tags={p.tags} />
-          <p className="execution-card-path">
-            <Icon name={p.kind === "git" ? "branch" : "folder"} size={16} />
+          <p className="project-source">
+            <Icon name={p.kind === "git" ? "branch" : "folder"} size={15} />
             <span>{sourceText(p)}</span>
           </p>
         </div>
         <Link to={{ page: "run", name }} className="button button-primary">
-          <Icon name="play" />
+          <Icon name="play" size={15} />
           Run
         </Link>
       </section>
       <section className="project-tabs-frame">
-        <nav aria-label="Project sections" className="project-tabs">
-          {PROJECT_TABS.map((t) => (
-            <Link
-              key={t}
-              to={{ page: "project", name, tab: t }}
-              className="project-tab"
-              current={t === tab ? "page" : undefined}
-            >
-              {TAB_LABEL[t]}
-            </Link>
-          ))}
-        </nav>
+        <Tabs
+          label="Project sections"
+          tabs={PROJECT_TABS.map((t) => ({
+            label: TAB_LABEL[t],
+            to: { page: "project", name, tab: t },
+            current: t === tab,
+          }))}
+        />
         <div className="project-tab-panel">
           <ConnectionBanner live={live} />
           {tab === "executions" && (
-            <ProjectExecutions client={client} project={p} executions={executions} now={now} />
+            <ProjectExecutions client={client} executions={executions} now={now} />
           )}
           {tab === "files" && <ProjectFiles client={client} project={p} />}
           {tab === "parameters" && <ProjectParameters client={client} project={p} />}

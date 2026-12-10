@@ -73,13 +73,14 @@ func TestClientClone(t *testing.T) {
 		blobless      bool
 		noMaintenance bool
 		wantErr       string
+		wantCause     Cause
 	}{
 		{name: "clones with no working tree", uri: func(string) string { return r.uri }},
 		{name: "without blobs, through a server that filters", uri: func(string) string { return r.fileURI }, opts: []CloneOption{WithoutBlobs()}, blobless: true},
 		{name: "a local path ignores the blob filter", uri: func(string) string { return r.uri }, opts: []CloneOption{WithoutBlobs()}},
 		{name: "without maintenance, in the clone's configuration", uri: func(string) string { return r.uri }, opts: []CloneOption{WithoutMaintenance()}, noMaintenance: true},
-		{name: "refuses a missing repository", uri: func(tmp string) string { return filepath.Join(tmp, "none") }, wantErr: "git: "},
-		{name: "never reads the URI as an option", uri: func(tmp string) string { return "--upload-pack=touch " + filepath.Join(tmp, "pwned") }, wantErr: "git: "},
+		{name: "refuses a missing repository", uri: func(tmp string) string { return filepath.Join(tmp, "none") }, wantErr: "git: ", wantCause: CauseNotFound},
+		{name: "never reads the URI as an option", uri: func(tmp string) string { return "--upload-pack=touch " + filepath.Join(tmp, "pwned") }, wantErr: "git: ", wantCause: CauseNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,6 +96,7 @@ func TestClientClone(t *testing.T) {
 			if tt.wantErr != "" {
 				require.ErrorIs(t, err, ErrGit)
 				assert.Contains(t, err.Error(), tt.wantErr)
+				assert.Equal(t, tt.wantCause, CauseOf(err))
 				return
 			}
 			require.NoError(t, err)
@@ -133,16 +135,17 @@ func TestClientCloneWithoutBlobsFetchesLazily(t *testing.T) {
 func TestClientFetch(t *testing.T) {
 	r := newRemote(t)
 	tests := []struct {
-		name    string
-		ref     string
-		want    string
-		wantErr string
+		name      string
+		ref       string
+		want      string
+		wantErr   string
+		wantCause Cause
 	}{
 		{name: "a branch", ref: "main", want: r.second},
 		{name: "a tag", ref: "v1", want: r.first},
 		{name: "an annotated tag, peeled to its commit", ref: "v1a", want: r.first},
 		{name: "a commit id", ref: r.first, want: r.first},
-		{name: "an unknown ref carries git's error", ref: "nope", wantErr: "couldn't find remote ref nope"},
+		{name: "an unknown ref carries git's error and its cause", ref: "nope", wantErr: "couldn't find remote ref nope", wantCause: CauseRef},
 		{name: "never reads the ref as an option", ref: "--upload-pack=touch pwned", wantErr: "git: "},
 		{name: "cuts git's error to 8 KiB", ref: strings.Repeat("r", 3*maxStderr), wantErr: "git: "},
 	}
@@ -160,6 +163,9 @@ func TestClientFetch(t *testing.T) {
 				require.ErrorIs(t, err, ErrGit)
 				assert.Contains(t, err.Error(), tt.wantErr)
 				assert.LessOrEqual(t, len(err.Error()), len("git: ")+maxStderr)
+				if tt.wantCause != "" {
+					assert.Equal(t, tt.wantCause, CauseOf(err))
+				}
 				return
 			}
 			require.NoError(t, err)
@@ -180,6 +186,69 @@ func TestClientFetchCancelled(t *testing.T) {
 	// Assert
 	require.ErrorIs(t, err, ErrGit)
 	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, CauseOther, CauseOf(err))
+}
+
+func TestClientFetchReadsTheCauseWhateverTheLocale(t *testing.T) {
+	// Arrange
+	dir := newRemote(t).clone(t, "")
+	t.Setenv("LC_ALL", "fr_FR.UTF-8")
+	t.Setenv("LANGUAGE", "fr")
+
+	// Act
+	_, err := New().Fetch(t.Context(), dir, "nope")
+
+	// Assert
+	require.ErrorIs(t, err, ErrGit)
+	assert.Equal(t, CauseRef, CauseOf(err))
+}
+
+func TestCauseOf(t *testing.T) {
+	tests := []struct {
+		name   string
+		stderr string
+		want   Cause
+	}{
+		{name: "https refuses the credentials", stderr: "remote: Invalid username or password.\nfatal: Authentication failed for 'https://git.example/acme/ci.git/'", want: CauseAuth},
+		{name: "https asks for credentials", stderr: "fatal: could not read Username for 'https://git.example': terminal prompts disabled", want: CauseAuth},
+		{name: "https forbids", stderr: "fatal: unable to access 'https://git.example/acme/ci.git/': The requested URL returned error: 403", want: CauseAuth},
+		{name: "ssh refuses the key", stderr: "git@git.example: Permission denied (publickey).\nfatal: Could not read from remote repository.", want: CauseAuth},
+		{name: "ssh does not know the host", stderr: "Host key verification failed.\nfatal: Could not read from remote repository.", want: CauseAuth},
+		{name: "https finds no repository", stderr: "fatal: repository 'https://git.example/acme/ci.git/' not found", want: CauseNotFound},
+		{name: "the host finds no repository", stderr: "remote: Repository not found.\nfatal: repository 'https://git.example/acme/ci.git/' not found", want: CauseNotFound},
+		{name: "ssh finds no repository", stderr: "fatal: 'acme/ci.git' does not appear to be a git repository\nfatal: Could not read from remote repository.", want: CauseNotFound},
+		{name: "no folder at a local path", stderr: "fatal: repository '/tmp/none' does not exist", want: CauseNotFound},
+		{name: "https answers 404", stderr: "fatal: unable to access 'https://git.example/x/': The requested URL returned error: 404", want: CauseNotFound},
+		{name: "the host has no address", stderr: "fatal: unable to access 'https://git.example/x/': Could not resolve host: git.example", want: CauseNetwork},
+		{name: "ssh finds no address", stderr: "ssh: Could not resolve hostname git.example: nodename nor servname provided, or not known\nfatal: Could not read from remote repository.", want: CauseNetwork},
+		{name: "the host refuses the connection", stderr: "fatal: unable to access 'https://git.example/x/': Failed to connect to git.example port 443 after 3 ms: Couldn't connect to server", want: CauseNetwork},
+		{name: "ssh times out", stderr: "ssh: connect to host git.example port 22: Operation timed out\nfatal: Could not read from remote repository.", want: CauseNetwork},
+		{name: "no such branch or tag", stderr: "fatal: couldn't find remote ref nope", want: CauseRef},
+		{name: "no such branch on clone", stderr: "fatal: Remote branch nope not found in upstream origin", want: CauseRef},
+		{name: "no such commit", stderr: "fatal: remote error: upload-pack: not our ref 0123456789012345678901234567890123456789", want: CauseRef},
+		{name: "a commit the server does not serve", stderr: "error: Server does not allow request for unadvertised object 0123", want: CauseRef},
+		{name: "ssh's closing line alone", stderr: "fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.", want: CauseOther},
+		{name: "a local permission", stderr: "fatal: could not create work tree dir 'x': Permission denied", want: CauseOther},
+		{name: "anything else", stderr: "fatal: not a git repository (or any of the parent directories): .git", want: CauseOther},
+		{name: "nothing", want: CauseOther},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := causeOf(tt.stderr)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestCauseOfAnErrorThatIsNotGits(t *testing.T) {
+	// Act
+	got := CauseOf(checkCommit("main"))
+
+	// Assert
+	assert.Equal(t, CauseOther, got)
 }
 
 func TestClientFetchBlobs(t *testing.T) {

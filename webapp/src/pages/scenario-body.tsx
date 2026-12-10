@@ -4,7 +4,7 @@ import { Icon } from "../components/icon";
 import { Link } from "../components/link";
 import { StateBadge } from "../components/state-badge";
 import { elapsedClock } from "../lib/format";
-import { scenarioDetails, visibleTags } from "../lib/scenario";
+import { outsideError, outsideErrorText, scenarioDetails, visibleTags } from "../lib/scenario";
 import { StepTimeline } from "./step-timeline";
 
 interface ScenarioBodyProps {
@@ -26,7 +26,7 @@ export function ScenarioBody({
   const details = scenarioDetails(scenario, engineName);
   const sub = { executionId, scenarioId: scenario.id };
   const tags = visibleTags(scenario.tag);
-  const steps = scenario.step ?? [];
+  const error = outsideError(scenario);
   return (
     <>
       <section className="scenario-hero">
@@ -43,18 +43,18 @@ export function ScenarioBody({
                 {tag}
               </span>
             ))}
-            {tags.more > 0 && <span className="pill">{`+${tags.more}`}</span>}
+            {tags.more > 0 && <span className="pill">{`+${tags.more} more`}</span>}
           </p>
           <p className="page-lead page-lead-s">{summary}</p>
         </div>
         <nav aria-label="Scenario records" className="scenario-links">
           <Link to={{ page: "logs", ...sub }} className="button scenario-link">
-            <Icon name="logs" />
+            <Icon name="logs" size={15} />
             {scenario.state === "RUNNING" && <span aria-hidden="true" className="scenario-live" />}
             Logs
           </Link>
           <Link to={{ page: "traces", ...sub }} className="button scenario-link">
-            <Icon name="traces" />
+            <Icon name="traces" size={15} />
             Traces
           </Link>
         </nav>
@@ -91,15 +91,21 @@ export function ScenarioBody({
           })}
         </dl>
       </section>
-      {/* A step's own card carries its error; this box is for errors outside every step. */}
-      {scenario.error !== undefined && !steps.some((s) => s.error !== undefined) && (
-        <pre className="step-error">{scenario.error}</pre>
+      {error !== undefined && (
+        <section className="outside-error" aria-labelledby="scenario-error-title">
+          <h2 id="scenario-error-title" className="outside-error-title">
+            <Icon name="warning" size={15} />
+            Error outside the steps
+          </h2>
+          <p>{outsideErrorText(scenario)}</p>
+          <pre className="outside-error-text">{error}</pre>
+        </section>
       )}
       <section className="scenario-steps" aria-labelledby="scenario-steps-title">
-        <h2 id="scenario-steps-title" className="home-section-title">
+        <h2 id="scenario-steps-title" className="section-title">
           Steps
         </h2>
-        <StepTimeline steps={steps} now={now} />
+        <StepTimeline steps={scenario.step ?? []} now={now} />
       </section>
     </>
   );

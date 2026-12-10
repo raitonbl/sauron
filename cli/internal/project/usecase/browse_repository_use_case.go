@@ -4,6 +4,7 @@ import (
 	"context"
 
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
+	"github.com/raitonbl/sauron/cli/internal/project/model"
 	"github.com/raitonbl/sauron/cli/internal/project/service"
 )
 
@@ -15,12 +16,18 @@ type BrowseRepositoryResult struct {
 }
 
 type RepositoryFolder struct {
-	Path             string   `json:"path"`
-	NumberOfFeatures int      `json:"numberOfFeatures"`
-	Index            bool     `json:"index"`
-	Name             string   `json:"name,omitempty"`
-	Description      string   `json:"description,omitempty"`
-	Tags             []string `json:"tags,omitempty"`
+	Path             string `json:"path"`
+	NumberOfFeatures int    `json:"numberOfFeatures"`
+	Index            bool   `json:"index"`
+	IndexFile        string `json:"indexFile,omitempty"`
+	ValuesFile       string `json:"valuesFile,omitempty"`
+	// Nil for a folder with no index.
+	NumberOfScenarios  *int     `json:"numberOfScenarios,omitempty"`
+	NumberOfParameters *int     `json:"numberOfParameters,omitempty"`
+	NumberOfTypes      *int     `json:"numberOfTypes,omitempty"`
+	Name               string   `json:"name,omitempty"`
+	Description        string   `json:"description,omitempty"`
+	Tags               []string `json:"tags,omitempty"`
 }
 
 func newBrowseRepositoryUseCase(projects service.ProjectService) appusecase.UseCase[BrowseRepositoryRequest, *BrowseRepositoryResult] {
@@ -37,8 +44,19 @@ func newBrowseRepositoryUseCase(projects service.ProjectService) appusecase.UseC
 		}
 		folders := make([]RepositoryFolder, 0, len(tree.Folders))
 		for _, f := range tree.Folders {
-			folders = append(folders, RepositoryFolder(f))
+			folders = append(folders, newRepositoryFolder(f))
 		}
 		return &BrowseRepositoryResult{Commit: tree.Commit, Folder: folders}, nil
 	})
+}
+
+func newRepositoryFolder(f model.Folder) RepositoryFolder {
+	folder := RepositoryFolder{
+		Path: f.Path, NumberOfFeatures: f.NumberOfFeatures, Index: f.Index, IndexFile: f.IndexFile, ValuesFile: f.ValuesFile,
+		Name: f.Name, Description: f.Description, Tags: f.Tags,
+	}
+	if f.Index {
+		folder.NumberOfScenarios, folder.NumberOfParameters, folder.NumberOfTypes = &f.NumberOfScenarios, &f.NumberOfParameters, &f.NumberOfTypes
+	}
+	return folder
 }

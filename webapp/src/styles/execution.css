@@ -1,0 +1,1056 @@
+/* Execution live */
+.live-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5) var(--space-6);
+}
+
+.live-hero .counters {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.live-hero-text {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.live-lead {
+  color: var(--muted);
+}
+
+.live-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 13px;
+  font: var(--type-table);
+  color: var(--muted);
+}
+
+.live-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: var(--type-mono-small);
+  overflow-wrap: anywhere;
+}
+
+/* What failed and what to do, where the counters would be. */
+.execution-error {
+  flex: 1 1 420px;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px 17px;
+  background: var(--failed-ground);
+  border: 1px solid var(--failed-line);
+  border-radius: var(--radius-md);
+}
+
+.execution-error-title {
+  font: var(--type-section);
+}
+
+.execution-error-text,
+.outside-error-text {
+  margin: 0;
+  padding: 9px 12px;
+  font: var(--type-mono-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--ground);
+  border: 1px solid var(--failed-line);
+  border-radius: var(--radius-sm);
+}
+
+.execution-error-remedy {
+  font: var(--type-table);
+  color: var(--muted);
+}
+
+.remove-consequences {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.live-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.live-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--running);
+}
+
+.live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--running);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.live-clock {
+  font: var(--type-mono);
+}
+
+.live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding-top: 4px;
+}
+
+/* The locked Report's reason reads after every button of the row, as the boards draw it. */
+.live-actions > .locked {
+  display: contents;
+}
+
+.live-actions .locked-reason {
+  order: 1;
+}
+
+.live-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.section-title {
+  font: var(--type-section);
+}
+
+.card-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.live-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.squares-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+.squares-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* The title link's hit area covers its whole card or row. */
+.card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.running-card {
+  position: relative;
+  flex: 1 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--running-ground-2);
+  border: 1px solid var(--running-line);
+  border-radius: var(--radius-md);
+}
+
+.running-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+.running-clock {
+  font: var(--type-mono);
+  color: var(--running);
+}
+
+.running-card-title,
+.feature-card-title {
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.running-card-title a,
+.feature-card-title a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.running-card-title a:hover,
+.feature-card-title a:hover {
+  color: var(--selected-line);
+}
+
+.running-card-now {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.step-bar {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.step-bar-part {
+  width: 18px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--idle);
+}
+
+.step-bar-done {
+  background: var(--passed);
+}
+
+.step-bar-current {
+  background: var(--running);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.feature-card {
+  position: relative;
+  flex: 1 1 340px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-4);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.feature-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 9px;
+}
+
+.feature-card-title {
+  font: var(--type-card-title);
+}
+
+.feature-card-description {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.squares {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Above the card's full-card link overlay, so each square opens its scenario. */
+.feature-card .squares {
+  position: relative;
+  z-index: 1;
+}
+
+.square {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--idle);
+}
+
+.square-passed {
+  background: var(--passed);
+}
+
+.square-failed,
+.square-errored {
+  background: var(--failed);
+}
+
+.square-running {
+  background: var(--running);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+/* A linked square keeps its 14 px look but gets a 44 px tap area. */
+a.square {
+  position: relative;
+}
+
+a.square::before {
+  content: "";
+  position: absolute;
+  inset: -15px;
+}
+
+.squares-l .square {
+  width: 20px;
+  height: 20px;
+}
+
+.squares-legend .square {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  animation: none;
+}
+
+.feature-card-foot {
+  display: flex;
+  justify-content: space-between;
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+.feature-card-clock {
+  font-family: var(--font-mono);
+}
+
+/* Feature */
+.feature-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feature-hero-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 13px;
+}
+
+.feature-path {
+  font: var(--type-mono-small);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.feature-preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 7px;
+}
+
+.feature-preset-label,
+.scenario-row-overrides {
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+.scenario-row-overrides {
+  align-self: center;
+  font-size: 11px;
+}
+
+/* The boards' preset chip: sans, on the quiet ground; a scenario's own preset is drawn selected. */
+.feature-preset .preset-chip,
+.scenario-row .preset-chip {
+  font: 600 11px / 16px var(--font-sans);
+  background: var(--quiet-ground);
+}
+
+.scenario-row .preset-chip-own {
+  background: var(--selected);
+  border-color: var(--selected-line);
+}
+
+.feature-clock {
+  font: var(--type-mono);
+}
+
+.feature-hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 14px;
+  font: var(--type-table);
+}
+
+.feature-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 17px;
+}
+
+.feature-filters > .field {
+  flex: 0 1 300px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scenario-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.scenario-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px 17px;
+  min-height: var(--control-height);
+  padding: 13px 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.scenario-row-running {
+  border-color: var(--running-line);
+}
+
+.scenario-row-failed,
+.scenario-row-errored {
+  border-color: var(--failed-line);
+}
+
+.scenario-row-main {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.scenario-row-name {
+  font-family: var(--font-head);
+  font-size: 15px;
+  line-height: 1.25;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.scenario-row-name:hover {
+  color: var(--selected-line);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.scenario-row-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 14px;
+}
+
+.scenario-row-steps {
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+.scenario-row-clock {
+  min-width: 32px;
+  font: var(--type-mono);
+  text-align: right;
+  color: var(--muted);
+}
+
+.scenario-row-running .scenario-row-clock {
+  color: var(--running);
+}
+
+.running-card:hover,
+.feature-card:hover,
+.scenario-row:hover {
+  border-color: var(--selected-line);
+}
+
+/* Scenario, logs and traces */
+.scenario-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 23px;
+}
+
+.scenario-hero-main {
+  flex: 1 1 420px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scenario-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 10px;
+  margin: 0;
+}
+
+.scenario-clock {
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+
+.scenario-reason {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.scenario-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.scenario-link {
+  text-decoration: none;
+}
+
+.scenario-live {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--running);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.scenario-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 16px 17px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.scenario-panel-title {
+  font: var(--type-card-title);
+}
+
+.scenario-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 13px 20px;
+  margin: 0;
+}
+
+.scenario-detail {
+  flex: 1 1 150px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scenario-detail > dt {
+  font: var(--type-label);
+  letter-spacing: var(--label-tracking);
+  color: var(--muted);
+}
+
+.scenario-detail > dd {
+  margin: 0;
+  font: var(--type-mono);
+  overflow-wrap: anywhere;
+}
+
+.scenario-detail-lead {
+  display: flex;
+  column-gap: 0.5ch;
+  min-width: 0;
+}
+
+.scenario-detail-lead > span:last-child {
+  flex-shrink: 0;
+}
+
+.scenario-detail-cut {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.scenario-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+/* An error no step holds, between the details and the steps. */
+.outside-error {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px 16px;
+  background: var(--failed-ground);
+  border: 1px solid var(--failed-line);
+  border-radius: var(--radius-md);
+}
+
+.outside-error-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: var(--type-card-title);
+  color: var(--failed);
+}
+
+.step-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.scenario-step {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.step-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.step-marker {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ground);
+  border: 2px solid var(--idle);
+}
+
+.step-passed .step-marker {
+  background: var(--passed);
+  border: none;
+}
+
+.step-failed .step-marker {
+  background: var(--failed);
+  border: none;
+}
+
+.step-running .step-marker {
+  border: 3px solid var(--running-line);
+  border-top-color: var(--running);
+  animation: spin 0.9s linear infinite;
+}
+
+.step-line {
+  flex-grow: 1;
+  width: 2px;
+  min-height: 18px;
+  background: var(--idle);
+}
+
+.step-passed .step-line {
+  background: var(--passed);
+}
+
+.step-body {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-bottom: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0 0;
+}
+
+.step-running .step-body,
+.step-failed .step-body {
+  padding: 10px 13px;
+  border-radius: var(--radius-md);
+}
+
+.step-running .step-body {
+  background: var(--running-ground-2);
+  border: 1px solid var(--running-line);
+}
+
+.step-failed .step-body {
+  background: var(--failed-ground);
+  border: 1px solid var(--failed-line);
+}
+
+.step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.step-text {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.step-keyword {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.step-idle .step-text,
+.step-idle .step-keyword {
+  color: var(--muted);
+}
+
+.step-status {
+  font: var(--type-hint);
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.step-time {
+  font-family: var(--font-mono);
+}
+
+/* --running-text keeps body text at 4.5:1 or more on the running panel (6.4:1 light, 8.6:1 dark). */
+.step-progress {
+  font-size: 13px;
+  color: var(--running-ink);
+}
+
+.step-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  font: var(--type-mono-small);
+}
+
+.step-outcome > div {
+  display: flex;
+  gap: 9px;
+}
+
+.step-outcome dt {
+  width: 72px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.step-outcome dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.step-outcome .step-outcome-got {
+  font-weight: 700;
+  color: var(--failed);
+}
+
+.step-error {
+  margin: 0;
+  padding: 9px 12px;
+  font: var(--type-mono-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--failed);
+  background: var(--failed-ground);
+  border: 1px solid var(--failed-line);
+  border-radius: var(--radius-sm);
+}
+
+.step-body .step-error {
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+.record-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.log-following {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--running);
+}
+
+.log-following > .live-dot {
+  width: 8px;
+  height: 8px;
+}
+
+.log-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 4px;
+  font: var(--type-mono-small);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.log-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.log-line:first-child {
+  border-top: none;
+}
+
+.log-time {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.log-level {
+  width: 32px;
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.log-level-warn,
+.log-level-warning {
+  color: var(--cancelling);
+}
+
+.log-level-error {
+  color: var(--failed);
+}
+
+.log-message {
+  flex: 1 1 320px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.trace-summary {
+  margin: 0;
+  font: var(--type-table);
+  color: var(--muted);
+}
+
+.trace-card {
+  overflow-x: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.trace-grid {
+  min-width: 640px;
+  padding: 12px 0 6px;
+}
+
+.trace-head,
+.trace-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.trace-head {
+  padding: 4px 12px 9px;
+  font: var(--type-label);
+  letter-spacing: var(--label-tracking);
+  color: var(--muted);
+}
+
+.trace-head > :first-child,
+.trace-step {
+  flex: 2 1 0;
+  min-width: 0;
+}
+
+.trace-head > :nth-child(2),
+.trace-track {
+  flex: 3 1 0;
+  min-width: 0;
+}
+
+.trace-head > :last-child,
+.trace-duration {
+  width: 84px;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.trace-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.trace-row {
+  min-height: var(--control-height);
+  padding: 0 12px;
+  border-top: 1px solid var(--line);
+}
+
+.trace-row-open {
+  background: var(--trace-row-open);
+}
+
+.trace-step {
+  align-self: stretch;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.trace-row-open .trace-step {
+  font-weight: 600;
+}
+
+.trace-track {
+  display: flex;
+  height: 12px;
+  background: var(--card-2);
+  border-radius: var(--radius-sm);
+}
+
+.trace-bar {
+  min-width: 4px;
+  background: var(--selected-line);
+  border-radius: var(--radius-sm);
+}
+
+.trace-duration {
+  font: var(--type-mono-small);
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.trace-requests {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 13px 13px 23px;
+  background: var(--trace-panel);
+  border-top: 1px solid var(--line);
+}
+
+.trace-requests-summary {
+  margin: 0;
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+.trace-requests-failed {
+  color: var(--failed);
+}
+
+.trace-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font: var(--type-mono-small);
+}
+
+.trace-method,
+.trace-status {
+  font-weight: 700;
+}
+
+.trace-status {
+  color: var(--passed);
+}
+
+.trace-status.trace-failed {
+  color: var(--failed);
+}
+
+.trace-request-duration {
+  color: var(--muted);
+}
+
+.trace-url {
+  flex: 1 1 320px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

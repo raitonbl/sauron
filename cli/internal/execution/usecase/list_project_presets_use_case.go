@@ -42,7 +42,11 @@ type ListProjectPresetsRequest struct {
 	appusecase.PageRequest
 }
 
-type ListProjectPresetsResult = appusecase.Page[ProjectPreset]
+type ListProjectPresetsResult struct {
+	appusecase.Page[ProjectPreset]
+	// The selected scenarios, each outline row counted: the ones no preset counts read the shared values.
+	NumberOfScenarios int
+}
 
 type listProjectPresetsUseCaseParams struct {
 	fx.In
@@ -72,15 +76,18 @@ func newListProjectPresetsUseCase(in listProjectPresetsUseCaseParams) appusecase
 		if err != nil {
 			return nil, invalidRequest(listPresetsRefused, scenarioDetails(err), nil)
 		}
-		scenarios := map[string]int{}
-		reader.eachSelected(ctx, opened.source, selection, func(p *messages.Pickle) { scenarios[service.PresetOf(p)]++ })
+		scenarios, total := map[string]int{}, 0
+		reader.eachSelected(ctx, opened.source, selection, func(_ string, p *messages.Pickle) {
+			scenarios[service.PresetOf(p)]++
+			total++
+		})
 		opened.source.FillPresets(ctx, runtime.NewPresetResolver(in.Cfg))
 		presets := opened.source.Presets
 		all := make([]ProjectPreset, 0, len(presets))
 		for _, name := range slices.Sorted(maps.Keys(presets)) {
 			all = append(all, presetOf(name, presets[name], scenarios[name], in.Mask))
 		}
-		return appusecase.NewPage(all, req.PageRequest, ""), nil
+		return &ListProjectPresetsResult{Page: *appusecase.NewPage(all, req.PageRequest, ""), NumberOfScenarios: total}, nil
 	})
 }
 

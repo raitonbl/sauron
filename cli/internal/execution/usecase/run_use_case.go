@@ -77,6 +77,7 @@ func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (RunResult, er
 		Path:      req.Path,
 		Project:   req.Source.Name,
 		Commit:    req.Source.Commit,
+		Ref:       req.Source.Ref,
 		Scenarios: req.Scenario,
 		Open: func(context.Context, string) (*service.ProjectSource, error) {
 			return req.Source, nil

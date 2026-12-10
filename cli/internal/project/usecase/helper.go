@@ -47,10 +47,12 @@ func fieldErrors(field string, reasons []string) []appusecase.FieldError {
 	return details
 }
 
-// GIT_FAILED with git's error as the message (the REST layer masks it); any other error as it is.
+// GIT_FAILED with git's error as the message (the REST layer masks it) and its cause; any other error as it is.
 func gitErrorOf(err error) error {
 	if !errors.Is(err, service.ErrGit) {
 		return err
 	}
-	return appusecase.Invalid(appusecase.CodeGitFailed, "git failed", err)
+	e := appusecase.Invalid(appusecase.CodeGitFailed, "git failed", err)
+	e.FailureCause = string(service.GitCauseOf(err))
+	return e
 }

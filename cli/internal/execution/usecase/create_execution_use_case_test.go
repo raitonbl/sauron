@@ -36,7 +36,7 @@ func newTestResolver(t *testing.T, parameters map[string]config.Parameter) (*ser
 	root, err := os.OpenRoot(t.TempDir())
 	require.NoError(t, err)
 	src := service.NewProjectSource(model.Project{
-		Name: "features", Kind: model.ProjectKindGit, URI: "https://example.com/features.git", Commit: testCommit,
+		Name: "features", Kind: model.ProjectKindGit, URI: "https://example.com/features.git", Ref: "main", Commit: testCommit,
 		Parameters: parameters, Values: map[string]string{"region": "eu"},
 	}, root, nil)
 	t.Cleanup(func() { _ = src.Close() })
@@ -79,7 +79,7 @@ func featureMocks(features []testFeature, discoverErr error) (*servicemock.MockB
 
 // A selected feature file of featureMocks, with its problems.
 func checkedFeature(file string, problem ...ValidateProblem) ValidateFeature {
-	return ValidateFeature{Path: file, Name: file, NumberOfScenarios: 1, Problem: problem, Selected: true, Scenario: []ValidateScenario{{Line: 2}}}
+	return ValidateFeature{Path: file, Name: file, NumberOfScenarios: 1, Problem: problem, Selected: true, Scenario: []ValidateScenario{{Name: "S0", Line: 2}}}
 }
 
 func undefinedStep(text string) ValidateProblem {
@@ -157,15 +157,18 @@ func TestCreateExecutionUseCase(t *testing.T) {
 					open, date := spec.Open, spec.Date
 					spec.Open, spec.Date = nil, time.Time{}
 					return open != nil && !date.IsZero() && closedSource(src) && assert.ObjectsAreEqual(service.ExecutionSpec{
-						Name:               "Release check",
-						Path:               "https://example.com/features.git",
-						Project:            "features",
-						Commit:             testCommit,
-						Scenarios:          []string{"deploy.feature"},
-						Parameters:         map[string]string{"version": "0.1.0"},
-						MaximumConcurrency: 1,
-						Tags:               []string{"release", "smoke-1"},
-						Description:        "Before the tag",
+						Name:                      "Release check",
+						Path:                      "https://example.com/features.git",
+						Project:                   "features",
+						Commit:                    testCommit,
+						Ref:                       "main",
+						Scenarios:                 []string{"deploy.feature"},
+						NumberOfFeatures:          1,
+						NumberOfSelectedScenarios: 1,
+						Parameters:                map[string]string{"version": "0.1.0"},
+						MaximumConcurrency:        1,
+						Tags:                      []string{"release", "smoke-1"},
+						Description:               "Before the tag",
 					}, spec)
 				})).Return(started, nil).Once()
 			},

@@ -4,6 +4,8 @@
   "path": "/home/dev/cli/features",
   "project": "features",
   "scenario": [],
+  "numberOfFeatures": 5,
+  "numberOfSelectedScenarios": 27,
   "parameters": {
     "version": "0.1.0"
   },

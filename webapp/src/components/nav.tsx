@@ -57,7 +57,7 @@ export function Nav({ route }: NavProps): JSX.Element {
     <nav aria-label="Sections" className="nav">
       {SECTIONS.map(({ section, label, icon, to }) => (
         <Link key={section} to={to} className="nav-link" current={currentOf(section, to, route)}>
-          <Icon name={icon} />
+          <Icon name={icon} size={15} />
           {label}
         </Link>
       ))}

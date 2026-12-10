@@ -201,7 +201,7 @@ func featuresAndScenariosOf(features []model.FeatureFile) ([]model.Feature, []mo
 	plannedFeatures := make([]model.Feature, 0, len(features))
 	var planned []model.Scenario
 	for _, f := range features {
-		plannedFeatures = append(plannedFeatures, model.Feature{ID: f.ID, Name: f.Name, Description: f.Description, Source: f.Source})
+		plannedFeatures = append(plannedFeatures, model.Feature{ID: f.ID, Name: f.Name, Description: f.Description, Preset: f.Preset, Source: f.Source})
 		for _, p := range f.Pickles {
 			keywords := make([]string, 0, len(p.Steps))
 			lines := make([]int64, 0, len(p.Steps))

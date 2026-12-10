@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { join } from "node:path";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { ApiError } from "../api/client";
 import { decodeApiErrorBody, decodeExecution } from "../api/decoders";
 import type { Execution } from "../api/types";
@@ -17,10 +17,6 @@ async function apiError(status: number, code: string): Promise<ApiError> {
   return new ApiError(status, decodeApiErrorBody(body));
 }
 
-function confirmInput(): HTMLInputElement {
-  return screen.getByLabelText("Type Release check to confirm");
-}
-
 function stopButton(): HTMLButtonElement {
   return screen.getByRole("button", { name: "Stop", hidden: true });
 }
@@ -28,34 +24,47 @@ function stopButton(): HTMLButtonElement {
 afterEach(cleanup);
 
 describe("TestStopDialog", () => {
-  test.each<[string, string, boolean]>([
-    ["nothing typed: disabled", "", true],
-    ["wrong case: disabled", "release check", true],
-    ["exact name: enabled", "Release check", false],
-  ])("%s", async (_, typed, disabled) => {
+  test.each<[string]>([["one click: Stop is ready, nothing to type"]])("%s", async () => {
     // Arrange
+    // Act
     render(
       <StopDialog execution={await releaseCheck()} onClose={() => {}} onStop={async () => {}} />,
     );
-    // Act
-    fireEvent.change(confirmInput(), { target: { value: typed } });
     // Assert
-    expect(stopButton().disabled).toBe(disabled);
+    expect(stopButton().disabled).toBe(false);
+    expect(document.querySelector("dialog input")).toBeNull();
   });
 
-  test.each<[string]>([["the text says cancel, never drain"]])("%s", async () => {
+  test.each<[string, Partial<Execution["scenarioCount"]>, string[]]>([
+    [
+      "the three consequences, never drain",
+      {},
+      [
+        "In the 3 running scenarios, the current step fails and its cleanup runs.",
+        "The 8 pending scenarios are skipped.",
+        "The 16 scenarios that already finished keep their results.",
+      ],
+    ],
+    [
+      "one of each",
+      { RUNNING: 1, PENDING: 1, PASSED: 1, FAILED: 0, ERRORED: 0, SKIPPED: 0, CANCELLED: 0 },
+      [
+        "In the 1 running scenario, the current step fails and its cleanup runs.",
+        "The 1 pending scenario is skipped.",
+        "The 1 scenario that already finished keeps its result.",
+      ],
+    ],
+  ])("%s", async (_, count, lines) => {
     // Arrange
-    const execution = await releaseCheck();
+    const golden = await releaseCheck();
+    const execution = { ...golden, scenarioCount: { ...golden.scenarioCount, ...count } };
     // Act
     render(<StopDialog execution={execution} onClose={() => {}} onStop={async () => {}} />);
     // Assert
-    const text = document.querySelector("dialog")?.textContent ?? "";
-    expect(text).toContain("Stop Release check?");
-    expect(text).toContain(
-      "Stopping cancels the execution. In the 3 running scenarios the current step fails and its cleanup runs, and the 8 pending ones are skipped.",
-    );
-    expect(text).toContain("The button unlocks when the name matches.");
-    expect(text).not.toMatch(/drain/i);
+    const dialog = document.querySelector("dialog");
+    expect(dialog?.textContent).toContain("Stop Release check?");
+    expect([...(dialog?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(lines);
+    expect(dialog?.textContent).not.toMatch(/drain/i);
     expect(screen.getByRole("button", { name: "Keep running", hidden: true })).toBeDefined();
   });
 
@@ -78,7 +87,6 @@ describe("TestStopDialog", () => {
     });
     const onClose = jest.fn(() => {});
     render(<StopDialog execution={await releaseCheck()} onClose={onClose} onStop={onStop} />);
-    fireEvent.change(confirmInput(), { target: { value: "Release check" } });
     // Act
     await act(async () => {
       stopButton().click();

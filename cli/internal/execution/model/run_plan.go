@@ -4,7 +4,9 @@ type Feature struct {
 	ID          string
 	Name        string
 	Description string
-	Source      FeatureSource
+	// The preset its own tag names. Left out of a kept execution's record when empty.
+	Preset string `json:",omitempty"`
+	Source FeatureSource
 }
 
 type Scenario struct {

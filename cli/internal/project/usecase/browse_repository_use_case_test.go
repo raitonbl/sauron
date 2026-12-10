@@ -15,8 +15,12 @@ import (
 func TestBrowseRepositoryUseCase(t *testing.T) {
 	tree := model.Tree{Commit: "abc", Folders: []model.Folder{
 		{Path: "", NumberOfFeatures: 1},
-		{Path: "features", NumberOfFeatures: 2, Index: true, Name: "F", Description: "d", Tags: []string{"smoke"}},
+		{
+			Path: "features", NumberOfFeatures: 2, Index: true, Name: "F", Description: "d", Tags: []string{"smoke"},
+			IndexFile: "index.yaml", ValuesFile: "values.json", NumberOfScenarios: 5, NumberOfParameters: 2,
+		},
 	}}
+	count := func(n int) *int { return &n }
 	tests := []struct {
 		name       string
 		req        BrowseRepositoryRequest
@@ -26,12 +30,16 @@ func TestBrowseRepositoryUseCase(t *testing.T) {
 		wantKind   appusecase.ErrorKind
 		wantCode   string
 		wantDetail []appusecase.FieldError
+		wantCause  string
 	}{
 		{
 			name: "at main when no ref is given", req: BrowseRepositoryRequest{URI: "u"}, wantRef: "main",
 			want: &BrowseRepositoryResult{Commit: "abc", Folder: []RepositoryFolder{
 				{Path: "", NumberOfFeatures: 1},
-				{Path: "features", NumberOfFeatures: 2, Index: true, Name: "F", Description: "d", Tags: []string{"smoke"}},
+				{
+					Path: "features", NumberOfFeatures: 2, Index: true, Name: "F", Description: "d", Tags: []string{"smoke"},
+					IndexFile: "index.yaml", ValuesFile: "values.json", NumberOfScenarios: count(5), NumberOfParameters: count(2), NumberOfTypes: count(0),
+				},
 			}},
 		},
 		{
@@ -39,7 +47,7 @@ func TestBrowseRepositoryUseCase(t *testing.T) {
 			wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeInvalidRequest,
 			wantDetail: []appusecase.FieldError{invalid("uri", "credentials go in git's credential helper, not in the URI"), invalid("ref", "must not start with -")},
 		},
-		{name: "git fails", req: BrowseRepositoryRequest{URI: "u", Ref: "v1"}, wantRef: "v1", err: errGitFailed, wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeGitFailed},
+		{name: "git fails", req: BrowseRepositoryRequest{URI: "u", Ref: "v1"}, wantRef: "v1", err: errGitFailed, wantKind: appusecase.ErrorKindInvalid, wantCode: appusecase.CodeGitFailed, wantCause: "OTHER"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -64,6 +72,7 @@ func TestBrowseRepositoryUseCase(t *testing.T) {
 			refused := requireRefusal(t, err, tt.wantKind)
 			assert.Equal(t, tt.wantCode, refused.Code)
 			assert.Equal(t, tt.wantDetail, refused.Detail)
+			assert.Equal(t, tt.wantCause, refused.FailureCause)
 		})
 	}
 }

@@ -44,7 +44,9 @@ describe("TestConfiguration", () => {
   );
 
   test.each<[string]>([
-    ["the Storage section: home read-only, how many executions are kept and for how long"],
+    [
+      "the Storage section: home read-only, how many executions are kept and for how long in one row",
+    ],
   ])("%s", async () => {
     // Arrange
     const body = await golden("configuration.json");
@@ -58,9 +60,10 @@ describe("TestConfiguration", () => {
       "Home directory/home/dev/.sauronSet by SAURON_HOME. Every project, local or Git, is a folder in its projects folder; executions and their reports are kept beside them.",
     );
     expect(rows).toContain(
-      "Executions kept10For each project. The oldest finished execution is removed first.",
+      "Executions kept10For each project, and none older than 3 days after it finished. The oldest is removed first.",
     );
-    expect(rows).toContain("Kept for3 daysAfter an execution finished.");
+    // The age is said in the note of the count, not in a row of its own.
+    expect(rows.some((r) => r?.startsWith("Kept for"))).toBe(false);
     expect(screen.queryByText("Work directory")).toBeNull();
   });
 

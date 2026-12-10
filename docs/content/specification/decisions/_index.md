@@ -18,7 +18,7 @@ elements = ["ctx.scenarioauthor", "cmp.run.discovery", "cmp.run.execution"]
 
 [[extra.records]]
 id = "ADR-0002"
-status = "superseded"
+status = "accepted"
 date = "2026-11-22"
 requirements = ["REQ-F-003", "REQ-F-004", "REQ-F-010"]
 elements = ["cmp.run.config", "cmp.int.providers", "cmp.run.execution"]
@@ -80,7 +80,7 @@ elements = ["ctr.report", "cmp.run.cmd", "cmp.run.execution"]
 
 [[extra.records]]
 id = "ADR-0011"
-status = "superseded"
+status = "accepted"
 date = "2026-12-02"
 requirements = ["REQ-F-017"]
 elements = ["ctr.webapp", "cmp.run.config", "cmp.run.usecase"]
@@ -149,7 +149,7 @@ elements = ["ctx.scenarioauthor", "ctx.agent", "ctr.webapp", "cmp.run.config", "
 
 [[extra.records]]
 id = "ADR-0035"
-status = "proposed"
+status = "accepted"
 date = "2026-12-08"
 requirements = ["REQ-F-023", "REQ-F-010"]
 elements = ["ctx.scenarioauthor", "cmp.int.providers"]
@@ -194,15 +194,15 @@ A scenario is a Gherkin feature file. Given/When/Then reads as plain language, i
 
 The configuration, never the scenario, sets the repository, the engine, the timeouts and the cleanup, so one scenario runs on another engine or repository and the timings stay with the operator.
 
-Part of this record is superseded by the later record "A scenario may name the preset of parameter values it runs with": a scenario may now name its preset of parameter values. Another part is superseded by "A scenario may put plain project variables in place for its run": what a scenario changes, and its cleanup undoes, now includes the project's CI variables. The rest holds, and this record keeps its text.
-
 ### Context
 
 A scenario changes one repository, on GitLab or GitHub, and asserts on one engine: the repository's own CI or Argo Workflows. The providers do not support the same sentences: GitHub has no job artifacts, GitLab no workflow artifacts, and Argo no `CANCELED` and no artifact downloads.
 
 Many steps wait: for a workflow to be triggered, for a status, for a job to finish. A contract method sets no timeout of its own; Sauron hands it the scenario's context as it is, and a waiting method keeps checking until that context is done.
 
-What a scenario leaves behind is real: branches, merge requests, pipelines, workflow runs and Argo workflows on the Git host and the engine.
+What a scenario leaves behind is real: branches, merge requests, pipelines, workflow runs and Argo workflows on the Git host and the engine, and the project's CI variables when it sets them.
+
+A value that changes between runs is a parameter, and scenarios meant for different stages need different values within one run.
 
 ### Decision
 
@@ -210,7 +210,11 @@ The configuration says where and how a scenario runs; the scenario says only wha
 
 There is no `within`. How long a workflow or a job may take is the scenario's to assert, with `should take at most`.
 
-Configuration reference states the outcome under [Configuration](@/reference/configuration.md#configuration), and Language under [The language](@/reference/language.md#the-language) (Engines and timing).
+A scenario names no environment. It may name, by a tag, a preset of parameter values: a file of the project that sets parameter values and nothing else, never the repository, an engine, a timeout or the cleanup.
+
+What a scenario changes is its own to undo. It may set plain variables on its project's CI for its run, and the cleanup restores them as it removes the branches and stops the runs the scenario made.
+
+Configuration reference states the outcome under [Configuration](@/reference/configuration.md#configuration), Language under [The language](@/reference/language.md#the-language) (Engines and timing) and [Variables](@/reference/language.md#variables), and Units of test under [Presets](@/concepts/units-of-test.md#presets).
 
 ### Alternatives considered
 
@@ -221,9 +225,9 @@ Configuration reference states the outcome under [Configuration](@/reference/con
 - The same feature file runs on another engine with no edit, by `--engine` or the default ({{ <ref id="REQ-F-004.1" /> }}). A Git-only sentence fails on an engine that is not the repository's own CI, and `sauron validate` reports it beforehand.
 - No contract method sets a deadline of its own. A waiting sentence of the repository or the engine waits up to the scenario's timeout, probing at the configured interval, and `no workflow should be triggered` waits out the rest of it before it passes.
 - A scenario that runs out of time ends as timed out, and its cleanup still runs ({{ <ref id="REQ-F-010.5" /> }}).
-- The cleanup always happens, whatever the outcome: new branches are deleted and unfinished runs are cancelled or stopped. Merge requests are closed only while `post_execution_cleanup.enabled` is true, its default, and one a scenario names with `the merge request {int} is open` never is. A commit on an existing branch is never undone.
+- The cleanup always happens, whatever the outcome: new branches are deleted and unfinished runs are cancelled or stopped. Merge requests are closed only while `post_execution_cleanup.enabled` is true, its default, and one a scenario names with `the merge request {int} is open` never is. A project variable the scenario created is deleted, and one it overwrote gets its old value back, whatever that setting says. A commit on an existing branch is never undone.
 - Two other limits are set in the configuration. A download's stall timeouts (`http.download.connect_timeout`, `read_timeout`) each bound one attempt, never the step. `registries.<x>.pull_wait` (1m by default for each registry; 0 checks once) bounds how long `should exist` and `is downloaded as` wait while the registry answers "not found" or fails in a way another attempt may not meet. The scenario's timeout still wins over both.
-- A scenario holds no address, credential, timeout or cleanup setting. A value that changes from one `sauron run` to the next is a parameter, given with `--parameter` or `SAURON_PARAMETER_<NAME>`, which the configuration file cannot hold.
+- A scenario holds no address, credential, timeout or cleanup setting. A value that changes from one `sauron run` to the next is a parameter, given with `--parameter` or `SAURON_PARAMETER_<NAME>`, which the configuration file cannot hold; a value that differs between the scenarios of one run comes from the preset each one names.
 
 ## A versioned, strict configuration {#adr-0003}
 
@@ -515,8 +519,6 @@ Scenarios in no group run in parallel, each with its own trace, and a signal can
 
 Every project and every execution lives under one folder, Sauron's home, so Sauron lists its projects by itself, an execution outlives a restart, and moving the home moves everything.
 
-This record is superseded by the later record that reads feature files one sub-folder deep, "Every project lives in Sauron's home, one folder per project, its feature files up to one sub-folder deep", and keeps its text.
-
 ### Context
 
 The web app runs projects and keeps their executions. A project is a folder of feature files, local or cloned from a Git repository, and needs a place on disk; an execution keeps its report directory ({{ <ref id="ADR-0010" /> }}), which must outlive a restart. A project has a name, a description, tags, typed parameters and shared values, and its folder may hold feature files the user did not select, some of them broken.
@@ -526,12 +528,12 @@ The web app runs projects and keeps their executions. A project is a folder of f
 - **Every project lives in Sauron's home.** Every project, local or Git, is a folder directly inside the `projects` folder of the home. The home is set only by `SAURON_HOME`, and is `~/.sauron` when it is unset; the web app's Configuration page shows it read-only.
 - **A project is described by its index file,** `index.yaml` or `index.json`: its name, description, tags, typed parameters and custom types. An optional values file, `values.yaml` or `values.json`, holds non-secret values that prefill an execution, and is never written back.
 - **A local project is listed automatically:** any folder in `projects` with an index file, named by its folder, its description and tags read live from its index. Nothing registers it.
-- **A project's feature files are the `.feature` files directly in its folder,** or in a Git project's sub-path. Subfolders are not read.
+- **A project's feature files are the `.feature` files directly in its folder and in its sub-folders one level down,** or in a Git project's sub-path and its sub-folders one level down. Nothing deeper is read.
 - **Executions live under the home,** each in `executions/<project>/<execution-id>/` with its record and its report directory. An execution keeps no copy of the project's files, only its parameter values.
-- **Every read of a project goes through a root that no path can leave:** no path separator, `..` or symbolic link, at any depth and for the execution's whole life, even a link swapped in after the check. A validation reports such a file, and an execution fails before any scenario runs.
-- **A project can be removed** once the user types its name, never while one of its executions runs. Its executions go first, then its folder; for a local project, that deletes the user's files, and the confirmation says so.
+- **Every read of a project goes through a root that no path can leave:** no `..` and no symbolic link that leads outside, at any depth and for the execution's whole life, even a link swapped in after the check. The one separator a feature file's name may hold is the `/` of its sub-folder. A validation reports a name that leaves the project, and an execution fails before any scenario runs.
+- **Removing a project removes its executions first, then its folder,** and is refused while one of its executions runs. For a local project, that deletes the user's files.
 - **A vanished folder takes its history with it.** When the server starts, the executions of a project whose folder is gone are deleted and logged.
-- **The validation before an execution checks the index and the values always,** and a feature file only when it is selected. A problem in a deselected file is a notice, not a blocker.
+- **The validation before an execution checks the index and the values always,** and a feature file only when it is selected.
 - **One server per home is assumed.**
 
 [Projects](@/concepts/projects.md), [Web app](@/concepts/web-app.md#projects) and [Configuration](@/reference/configuration.md#home) state the outcome.
@@ -546,16 +548,14 @@ The web app runs projects and keeps their executions. A project is a folder of f
 
 **Validating the whole project before any execution:** a broken file the user did not select would block an unrelated run.
 
-**Feature files at any depth:** nested folders make paths and the selection of scenarios harder.
-
 **A file copy of the project per execution:** it copies the whole project on every run, where a Git project's commit already pins its files.
 
 ### Consequences
 
 - Moving or backing up the home moves or backs up all of Sauron's state.
 - A project outside the home cannot run from the web app; it is moved into `projects` first, or run with `sauron run`.
-- The web app reads only under the home; the server's tests cover separators, `..`, symbolic links that lead outside and symbolic links that stay inside.
-- Only the typed-name confirmation and the running-execution check stand between a user and the deletion of a local project's files.
+- The web app reads only under the home; the server's tests cover `..`, symbolic links that lead outside, symbolic links that stay inside and folders reached through a symbolic link.
+- Removing a local project deletes the user's own files, and Sauron keeps no copy of them.
 - A past execution of a local project shows the folder's current files: it is not reproducible from Sauron alone.
 - Two servers on one home may race on removal, startup clean-up and execution names; this is an accepted limit, not a guarded case.
 
@@ -617,7 +617,7 @@ A run tells what happened through its events; an outcome derived from a second s
 
 Executions live in Sauron's home with their report directories ({{ <ref id="ADR-0011" /> }}), so they survive a restart and fill the disk unless something removes them. A count alone keeps a quiet project's old executions; an age alone lets a busy project pile up. A restart can stop an execution halfway, and its record would otherwise claim to be running forever.
 
-The web app lists executions per project, and a user tells them apart by name. The report and the plugins page both list the started plugins. The log and trace pages show a scenario's files one page at a time.
+The log and trace pages show a scenario's files one page at a time.
 
 ### Decision
 
@@ -627,9 +627,7 @@ The web app lists executions per project, and a user tells them apart by name. T
 - **Pruning runs when an execution finishes, when the web app starts, and every hour.** Running executions never count toward the limits and are never removed.
 - **Removal is whole.** Removing an execution, by pruning or by a user, deletes its record, its report directory and its checkout.
 - **An interrupted execution ends errored.** When the web app starts, an execution not in a final state becomes ERRORED with the reason "interrupted: Sauron stopped". It is never resumed.
-- **Execution names are unique per project** among the kept executions, running or finished. A pruned execution's name is free again.
 - **`sauron run` records nothing in the web app's history.** Its report is written where the command says ({{ <ref id="ADR-0010" /> }}).
-- **The started plugins are listed by one source,** with each plugin's alias, name, version and file, and every reader uses it.
 - **Log and trace pages are streamed.** A page request reads the scenario's file once, keeps only that page's lines, counts the rest for the total, and stops when the request is abandoned.
 
 [Running a project](@/concepts/architecture/sauron-cli/running-a-project.md), [Web app](@/concepts/web-app.md#executions-kept) and [Configuration](@/reference/configuration.md#web) state the outcome.
@@ -791,17 +789,17 @@ The build is pinned, static and scanned, and one check gates it:
 - The integration tests run on the `linux_amd64` binary that was built and scanned.
 - The macOS binaries are not signed.
 
-## A project's shared values are set in the web app; a Git project's live with Sauron's mark, over its repository's file {#adr-0031}
+## A Git project's shared values live with Sauron's mark, over its repository's file; a local project's in its values file {#adr-0031}
 
-The web app sets and removes a project's shared parameter values: a local project's in its values file, a Git project's beside the clone's source, where a fetch never resets them and they win over the repository's values file.
+A shared parameter value that Sauron is given is stored with its project: a local project's in its values file, a Git project's beside the clone's source, where a fetch never resets it and it wins over the repository's values file.
 
 ### Context
 
-A project's values file holds the non-secret values that prefill every new execution, and a value changed while creating an execution is for that execution only ({{ <ref id="ADR-0013" /> }}). Changing a shared value meant editing the file by hand. A local project is the user's own folder in Sauron's home ({{ <ref id="ADR-0011" /> }}), but a Git project's files belong to its repository: a fetch or a change of ref hard-resets the clone, and Sauron's mark of the clone already holds its source and the description and tag overrides ({{ <ref id="ADR-0012" /> }}). A value is checked against its parameter's type, which the project's own types may define ({{ <ref id="ADR-0014" /> }}).
+A project's values file holds the non-secret values that prefill every new execution, and a value changed while creating an execution is for that execution only ({{ <ref id="ADR-0013" /> }}). Changing a shared value meant editing the file by hand; once Sauron changes one for the user, it needs a place to keep it. A local project is the user's own folder in Sauron's home ({{ <ref id="ADR-0011" /> }}), but a Git project's files belong to its repository: a fetch or a change of ref hard-resets the clone, and Sauron's mark of the clone already holds its source and the description and tag overrides ({{ <ref id="ADR-0012" /> }}). A value is checked against its parameter's type, which the project's own types may define ({{ <ref id="ADR-0014" /> }}).
 
 ### Decision
 
-- **The web app sets and removes shared values,** for the parameters the project's scenarios use. Every value is checked against its parameter's type before anything is saved, and a save is all or none.
+- **A shared value is checked before it is stored.** Every value is checked against its parameter's type before anything is saved, and a save is all or none.
 - **A local project's values go to its values file,** edited in place so that its comments and order stay, and created when the project has none.
 - **A Git project's values go to Sauron's mark of the clone** and win over the repository's values file, which Sauron never writes. A fetch or a change of ref keeps them, and every reader of the project sees them: the web app's pages, a new execution and a command-line run in the home's clone.
 - **An execution keeps the values it started with.**
@@ -810,16 +808,16 @@ A project's values file holds the non-secret values that prefill every new execu
 
 ### Alternatives considered
 
-**Refusing to edit a Git project's values in the web app:** a shared value would change only by a commit to the repository, which is the friction the feature removes.
+**Storing no value for a Git project:** a shared value would change only by a commit to the repository, which is the friction this record removes.
 
 **Writing the clone's values file:** the next fetch or change of ref resets it and discards the value, and the clone holds a change the repository never sees.
 
 ### Consequences
 
-- A Git project has two sources of shared values, read in order: the ones set in the web app, then the repository's values file, then the index's defaults.
-- A value set in the web app is invisible to the repository and to another machine's clone of it.
-- A local project's values file may be created or rewritten by the web app; a JSON file is rewritten indented.
-- Nothing guards against two web apps on one home writing values at once, as for the rest of the home.
+- A Git project has two sources of shared values, read in order: the ones stored with Sauron's mark, then the repository's values file, then the index's defaults.
+- A value stored with the mark is invisible to the repository and to another machine's clone of it.
+- A local project's values file may be created or rewritten by Sauron; a JSON file is rewritten indented.
+- Nothing guards against two servers on one home writing values at once, as for the rest of the home.
 
 ## AI agents reach Sauron's operations as tools, on its local listener or through a command of their own {#adr-0032}
 
@@ -861,24 +859,21 @@ An operator can ask an AI agent to write feature files and run them. Without a t
 - `sauron mcp` refuses to start while a server answers on the port; a server started afterwards runs alongside it, sharing the home's projects but no executions. Executions made through `sauron mcp` end with it.
 - Removing a project or an execution through an agent has no confirmation from Sauron, as [Known gaps](@/specification/security/known-gaps.md) lists.
 
-## Every project lives in Sauron's home, one folder per project, its feature files up to one sub-folder deep {#adr-0033}
+## A project's feature files are read up to one sub-folder deep, each named by its path {#adr-0033}
 
-Every project and every execution still lives under Sauron's home, and a project's feature files may now sit one sub-folder deep, named by their path in the project, so a project with many feature files can be organised in folders.
+A project's feature files may sit one sub-folder deep, each named by its path in the project and reported under its folder, so a project with many feature files can be organised in folders.
 
 ### Context
 
-{{ <ref id="ADR-0011" /> }} keeps every project and every execution in Sauron's home and reads only the `.feature` files directly in a project's folder. A project with many feature files cannot group them by area, team or service. Sauron identifies a feature file by its file name, the selection of an execution names feature files that way, and the report puts each scenario in `[<project>/]<feature>/<scenario>/` ({{ <ref id="ADR-0010" /> }}). Projects in use today hold their feature files at the root, and their reports and selections must not change.
+Every project lives in a folder of Sauron's home ({{ <ref id="ADR-0011" /> }}). With feature files read only at the root of that folder, a project with many of them cannot group them by area, team or service. Sauron identified a feature file by its file name, the selection of an execution named feature files that way, and the report puts each scenario in `[<project>/]<feature>/<scenario>/` ({{ <ref id="ADR-0010" /> }}). Projects in use hold their feature files at the root, and their reports and selections must not change.
 
 ### Decision
-
-This record supersedes {{ <ref id="ADR-0011" /> }} and replaces one of its rules: which files are a project's feature files. Every other rule of {{ <ref id="ADR-0011" /> }} holds.
 
 - **A project's feature files are the `.feature` files directly in its folder and in its sub-folders one level down,** or in a Git project's sub-path and its sub-folders one level down, for `sauron run`, `sauron validate` and the web app alike. A hidden folder (named `.…`), a folder deeper than one level and a folder reached through a symbolic link are ignored, and nothing reports them. A sub-folder that cannot be read is skipped like a hidden one.
 - **A feature file is named by its path in the project,** with `/` between folder and file: `a.feature` at the root, `sub/a.feature` in the sub-folder `sub`. A bare file name names only the file at the root. The feature files are taken in the order of their paths, sorted.
 - **A feature file in a sub-folder reports under its folder:** the scenarios of `sub/a.feature` are in `<project>/sub/a.feature/<scenario>/` of the report directory, the file's extension kept so that no scenario folder of a root file (`sub.feature`'s `<project>/sub/<scenario>/`) can hold them.
-- **Every read of a project still goes through a root that no path can leave,** and the one separator a name may hold is the `/` of its sub-folder: no `..` or symbolic link that leads outside, at any depth and for the execution's whole life. A name that leaves the project is reported by a validation, and fails an execution before any scenario runs.
 
-[Projects](@/concepts/projects.md), [Units of test](@/concepts/units-of-test.md#units-of-test), [Web app](@/concepts/web-app.md#projects), [Report directory](@/reference/report-directory.md#folders) and [Configuration](@/reference/configuration.md#home) state the outcome.
+[Units of test](@/concepts/units-of-test.md#units-of-test), [Projects](@/concepts/projects.md), [Web app](@/concepts/web-app.md#projects) and [Report directory](@/reference/report-directory.md#folders) state the outcome.
 
 ### Alternatives considered
 
@@ -892,16 +887,12 @@ This record supersedes {{ <ref id="ADR-0011" /> }} and replaces one of its rules
 
 **Refusing a root file named like a sub-folder:** it rejects a valid layout to keep the report's folders apart, where keeping the extension does that alone.
 
-The other alternatives of {{ <ref id="ADR-0011" /> }} stand.
-
 ### Consequences
 
 - A second level of folders is not read, and nothing warns that it is not.
 - Two files of the same name in different folders are two feature files: `a.feature` and `sub/a.feature` never name each other, and a selection that names `a.feature` takes only the one at the root.
-- A project whose feature files are all at the root lists, selects and reports exactly as under {{ <ref id="ADR-0011" /> }}; its past executions read the same.
+- A project whose feature files are all at the root lists, selects and reports exactly as it did with root files only; its past executions read the same.
 - The report's folder of a feature file in a sub-folder has one more level; the rule that suffixes a folder whose path is another's applies to the whole path.
-- The server's tests cover `..`, symbolic links that lead outside, symbolic links that stay inside and folders reached through a symbolic link.
-- The other consequences of {{ <ref id="ADR-0011" /> }} hold.
 
 ## A scenario may name the preset of parameter values it runs with {#adr-0034}
 
@@ -915,19 +906,19 @@ A project's parameters are typed ({{ <ref id="ADR-0014" /> }}). The web app sets
 
 ### Decision
 
-**A scenario may name a preset, and a preset is a file of the project.** The tag `@sauron_preset_<name>` names the file `<name>.preset.yaml` (or `.json`) directly inside the project's folder; a name holds lowercase letters, digits and underscores. The tag goes where a group's tag goes ({{ <ref id="ADR-0001" /> }}), and a Scenario's tag wins over its Feature's.
+**A scenario may name a preset, and a preset is a file of the project.** The tag `@sauron_preset_<name>` names the file `<name>.preset.yaml` (or `.json`) directly inside the project's folder; [Preset files](@/reference/configuration.md#preset-files) gives the rule a name follows. The tag goes where a group's tag goes ({{ <ref id="ADR-0001" /> }}), and a Scenario's tag wins over its Feature's.
 
 **A preset sets parameter values, nothing else,** never the repository, an engine, a timeout or the cleanup. The first source that has a value wins: the value the run is given (`--parameter`, or the execution's request), the scenario's preset, the value set in the web app, the values file, the index's default. A parameter a preset sets with no declaration is a string.
 
 **A preset's values may be filled when the project is read, from fixed data only:** `.HTTP.Servers` and `.Date`, filled once before the value is checked against its parameter's type. A preset value that names anything only a run knows (`.Git`, `.MergeRequest`, `.Workflow`, `.Values`, `.Files`, `.Parameters`) is a problem `validate` reports. The history keeps the filled value.
 
-**The web app's Presets tab and the MCP tools manage presets by writing the preset files,** local or Git. A Git project's preset files are written in its clone and never committed or pushed; a fetch or a change of ref discards them, after a warning when they differ from the repository's. Renaming or removing a preset that scenarios use is allowed after a warning.
+**The web app's Presets tab and the MCP tools manage presets by writing the preset files,** local or Git. A Git project's preset files are written in its clone and never committed or pushed; a fetch or a change of ref discards them.
 
 **The history and the report record each scenario's preset and the values it ran with.**
 
 [Parameters](@/reference/configuration.md#parameters), [The values file](@/reference/configuration.md#values-file) and [Web app](@/concepts/web-app.md#projects) state the outcome.
 
-**Effect on other records.** It supersedes the part of {{ <ref id="ADR-0002" /> }} that rejects a scenario naming its environment, and the rest of that record holds. {{ <ref id="ADR-0014" /> }} and {{ <ref id="ADR-0031" /> }} hold unchanged; a preset is one more source above the values the latter sets.
+**Effect on other records.** {{ <ref id="ADR-0002" /> }} states the preset rule this record sets. {{ <ref id="ADR-0014" /> }} and {{ <ref id="ADR-0031" /> }} hold unchanged; a preset is one more source above the values the latter sets.
 
 ### Alternatives considered
 
@@ -944,7 +935,7 @@ A project's parameters are typed ({{ <ref id="ADR-0014" /> }}). The web app sets
 ### Consequences
 
 - In one execution, a scenario tagged with a preset reads that preset's values and a scenario with no tag reads the project's values.
-- `validate`, `run` and the web app report, with its line, a tag that names no preset and a preset value its parameter's type refuses once filled. A preset file no scenario names is fine.
+- `validate`, `run` and the web app report, with its line, a preset value its parameter's type refuses once filled. A preset file no scenario names is fine.
 - A Git project's preset edits stay in its clone until the next fetch or change of ref; keeping them means committing them by hand.
 - The configuration's `security` and secrets are never reachable from a preset's fill.
 - Nothing guards against two web apps or agents on one home writing a preset at once, as for the rest of the home.
@@ -971,7 +962,7 @@ A scenario passes variables only to a run it starts itself, as pipeline variable
 
 [Variables](@/reference/language.md#variables) and [Permissions](@/reference/permissions.md) state the outcome.
 
-**Effect on other records.** It supersedes the part of {{ <ref id="ADR-0002" /> }} that lists what a scenario leaves behind and undoes; the rest of that record holds.
+**Effect on other records.** {{ <ref id="ADR-0002" /> }} lists the project's CI variables among what a scenario leaves behind and its cleanup undoes.
 
 ### Alternatives considered
 
@@ -991,4 +982,3 @@ A scenario passes variables only to a run it starts itself, as pipeline variable
 - The token needs more: GitLab's Maintainer role, and GitHub's Variables permission, for the scenarios that use the sentence.
 - While a scenario runs, every run of the project reads its variables, a person's included. Two scenarios that set one variable at the same time see the last value written, and the first cleanup restores it for both.
 - A process killed before its cleanup leaves the variables set, and they stay until someone resets them.
-

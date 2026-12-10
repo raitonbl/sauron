@@ -1,4 +1,4 @@
-apiVersion: sauron.raitonbl.github.io/v1
+apiVersion: sauron.raitonbl.github.io/v2
 kind: ExecutionReport
 id: 01JDZ8K3V7Q2M4N6P8R0S2T4V6
 name: Release check

@@ -30,6 +30,8 @@ const (
 	sweepInterval = time.Hour
 )
 
+var errNotStarted = errors.New("scheduler: start")
+
 type schedulerParams struct {
 	fx.In
 	Runner service.Runner
@@ -123,20 +125,23 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (m
 		spec.Date = now
 	}
 	e := s.newExecution(model.ExecutionSnapshot{
-		ID:                 id,
-		Name:               spec.Name,
-		Path:               spec.Path,
-		Project:            spec.Project,
-		Commit:             spec.Commit,
-		Scenarios:          slices.Clone(spec.Scenarios),
-		ReportDirectory:    spec.ReportDirectory,
-		Parameters:         maps.Clone(spec.Parameters),
-		PresetParameters:   maps.Clone(spec.PresetParameters),
-		MaximumConcurrency: spec.MaximumConcurrency,
-		Tags:               slices.Clone(spec.Tags),
-		Description:        spec.Description,
-		State:              model.ExecutionStateStarting,
-		CreationDate:       now,
+		ID:                        id,
+		Name:                      spec.Name,
+		Path:                      spec.Path,
+		Project:                   spec.Project,
+		Commit:                    spec.Commit,
+		Ref:                       spec.Ref,
+		Scenarios:                 slices.Clone(spec.Scenarios),
+		NumberOfFeatures:          spec.NumberOfFeatures,
+		NumberOfSelectedScenarios: spec.NumberOfSelectedScenarios,
+		ReportDirectory:           spec.ReportDirectory,
+		Parameters:                maps.Clone(spec.Parameters),
+		PresetParameters:          maps.Clone(spec.PresetParameters),
+		MaximumConcurrency:        spec.MaximumConcurrency,
+		Tags:                      slices.Clone(spec.Tags),
+		Description:               spec.Description,
+		State:                     model.ExecutionStateStarting,
+		CreationDate:              now,
 	}, cancel)
 	if err := s.save(e); err != nil {
 		cancel()
@@ -160,7 +165,7 @@ func (s *scheduler) Schedule(ctx context.Context, spec service.ExecutionSpec) (m
 	// Refused only while the graph stops: the execution is announced, so it ends errored.
 	if err := s.submitToAppPondPool(func() { s.run(runCtx, e, plan, spec.Observers) }); err != nil {
 		cancel()
-		e.finish(errors.Join(fmt.Errorf("scheduler: start: %w", err), closeSource(src)))
+		e.finish(errors.Join(fmt.Errorf("%w: %w", errNotStarted, err), closeSource(src)))
 		s.logIfUnsaved(e)
 	}
 	return created, nil
@@ -248,7 +253,7 @@ func (s *scheduler) run(ctx context.Context, e *execution, plan service.RunPlan,
 	var err error
 	for _, consume := range append([]service.Observer{e.consume}, observers...) {
 		if _, err = bus.Attach(s.submitToAppPondPool, consume); err != nil {
-			err = fmt.Errorf("scheduler: start: %w", err)
+			err = fmt.Errorf("%w: %w", errNotStarted, err)
 			break
 		}
 	}

@@ -141,4 +141,5 @@ func TestProjectServiceSaveValuesOfAGitProjectGoToItsMarker(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = src.Close() }()
 	assert.Equal(t, map[string]string{"region": "eu", "env": "prod"}, src.Values, "the marker's values win over the file's")
+	assert.Equal(t, []string{"env"}, src.WebValues)
 }

@@ -6,6 +6,9 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/project/service/git"
 )
 
+// What made git fail, for the use cases, which never import the git client.
+var GitCauseOf = git.CauseOf
+
 var (
 	ErrGit          = git.ErrGit
 	ErrNameTaken    = errors.New("project: name taken")

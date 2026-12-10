@@ -169,6 +169,13 @@ describe("TestClientRequests", () => {
       url: "/api/v1/project/billing/preset?commit=4f2a&scenario=a.feature",
     },
     {
+      name: "listPresetScenarios names the preset and the limit",
+      call: (c) => c.listPresetScenarios("billing", "staging", 5),
+      answer: ok("project-preset-scenario-list.json"),
+      method: "GET",
+      url: "/api/v1/project/billing/preset/staging/scenario?limit=5",
+    },
+    {
       name: "createPreset sends its name and values",
       call: (c) => c.createPreset("billing", { name: "staging", values: { env: "staging" } }),
       answer: async () => ({ status: 201, body: await golden("project-preset.json") }),
@@ -481,6 +488,22 @@ describe("TestClientListProjectParametersAndTypes", () => {
       resultCount: got.resultCount,
       names: got.items.map((i) => i.name),
     }).toEqual(want);
+  });
+});
+
+describe("TestClientListPresetsScenarioCount", () => {
+  test.each<[string, Record<string, string>, number | undefined]>([
+    ["the header's count of the selected scenarios", { "X-Scenario-Count": "27" }, 27],
+    ["no header: no count", {}, undefined],
+  ])("%s", async (_, headers, want) => {
+    // Arrange
+    const { fetchFn } = fakeFetch({ body: await golden("project-preset-list.json"), headers });
+
+    // Act
+    const got = await createApiClient(fetchFn).listPresets("ci");
+
+    // Assert
+    expect(got.scenarioCount).toBe(want);
   });
 });
 

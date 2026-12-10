@@ -65,7 +65,7 @@ type listProjectPresetsInput struct {
 
 type createPresetInput struct {
 	Project string            `json:"project"          jsonschema:"the project's name"`
-	Name    string            `json:"name"             jsonschema:"the preset's name: lowercase letters, digits and underscores"`
+	Name    string            `json:"name"             jsonschema:"the preset's name: lowercase letters, digits, underscores and dashes, not starting with a dash"`
 	Values  map[string]string `json:"values,omitempty" jsonschema:"by parameter name, the preset's value as text"`
 }
 

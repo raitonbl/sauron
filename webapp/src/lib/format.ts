@@ -63,7 +63,7 @@ const TEXT_ORDER: readonly ScenarioState[] = [
   "SKIPPED",
   "CANCELLED",
 ];
-const LABEL_ORDER: readonly ScenarioState[] = [
+export const COUNT_ORDER: readonly ScenarioState[] = [
   "PASSED",
   "FAILED",
   "ERRORED",
@@ -78,7 +78,7 @@ export function countsText(count: ScenarioCount): string {
 }
 
 export function countsLabel(count: ScenarioCount): string {
-  return countList(count, LABEL_ORDER);
+  return countList(count, COUNT_ORDER);
 }
 
 export function cancellingText(count: ScenarioCount): string {

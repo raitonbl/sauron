@@ -114,6 +114,7 @@ Review.
 - **`plugin/**`** never imports `service` or `builtin`: extensions are not providers (depguard `plugin`).
 - **`runtime/**`** never imports the integration root, `service`, `builtin` or `plugin` (depguard `runtime`).
 - **The integration root never imports `plugin`; `plugin` imports the root** (the compiler's import-cycle rule).
+- **The started plugins are listed by `service.PluginService` alone:** the run, for its report, and the plugins use case both call its `List`, and no other code builds that list (review).
 
 #### Wiring
 

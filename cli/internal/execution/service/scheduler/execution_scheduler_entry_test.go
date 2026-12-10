@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -198,12 +199,13 @@ func TestExecutionFinish(t *testing.T) {
 	}
 	runFinished := model.RunFinishedEvent{At: atSecond(5)}
 	type finishCase struct {
-		name    string
-		events  []model.Event
-		cancel  bool
-		err     error
-		want    model.ExecutionState
-		wantErr string
+		name     string
+		events   []model.Event
+		cancel   bool
+		err      error
+		want     model.ExecutionState
+		wantErr  string
+		wantCode model.ExecutionErrorCode
 	}
 	arrange := func(e *execution, tt finishCase) {
 		consumeAll(e, tt.events...)
@@ -212,16 +214,21 @@ func TestExecutionFinish(t *testing.T) {
 		}
 	}
 	tests := []finishCase{
-		{name: "fails before it started", err: errBoom, want: model.ExecutionStateErrored, wantErr: "boom"},
-		{name: "refused without an error before it started", want: model.ExecutionStateErrored},
+		{name: "fails before it started", err: errBoom, want: model.ExecutionStateErrored, wantErr: "boom", wantCode: model.ExecutionErrorCodeInternal},
+		{name: "refused without an error before it started", want: model.ExecutionStateErrored, wantCode: model.ExecutionErrorCodeInternal},
+		{name: "a run that could not be started", err: fmt.Errorf("%w: %w", errNotStarted, errBoom), want: model.ExecutionStateErrored,
+			wantErr: "scheduler: start: boom", wantCode: model.ExecutionErrorCodeNotStarted},
+		{name: "a plan that could not be loaded from the project", err: errors.Join(&service.PlanLoadError{Err: errBoom}, nil), want: model.ExecutionStateErrored,
+			wantErr: "boom", wantCode: model.ExecutionErrorCodeProject},
 		{name: "cancelled before it started", cancel: true, err: context.Canceled, want: model.ExecutionStateStopped},
 		{name: "cancelled while failing", events: []model.Event{started, scenarioStarted(sc[0], 1), scenarioFinished(sc[0], model.OutcomeFailed, nil, 2)},
 			cancel: true, want: model.ExecutionStateStopped},
 		{name: "the fold's failed", events: append(finishBoth(model.OutcomeFailed, model.OutcomePassed), runFinished), want: model.ExecutionStateFailed},
 		{name: "the fold's passed", events: append(finishBoth(model.OutcomePassed, model.OutcomePassed), runFinished), want: model.ExecutionStateComplete},
 		{name: "a report error after a passing fold ends errored", events: append(finishBoth(model.OutcomePassed, model.OutcomePassed), runFinished),
-			err: errBoom, want: model.ExecutionStateErrored, wantErr: "boom"},
-		{name: "a run that never told its end ends errored", events: finishBoth(model.OutcomePassed, model.OutcomePassed), want: model.ExecutionStateErrored},
+			err: errBoom, want: model.ExecutionStateErrored, wantErr: "boom", wantCode: model.ExecutionErrorCodeInternal},
+		{name: "a run that never told its end ends errored", events: finishBoth(model.OutcomePassed, model.OutcomePassed), want: model.ExecutionStateErrored,
+			wantCode: model.ExecutionErrorCodeInternal},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -238,6 +245,7 @@ func TestExecutionFinish(t *testing.T) {
 			got := e.readSnapshot()
 			assert.Equal(t, tt.want, got.State)
 			assert.Equal(t, tt.wantErr, got.Error)
+			assert.Equal(t, tt.wantCode, got.ErrorCode)
 			assert.Equal(t, testNow, got.CompletionDate)
 			assert.True(t, closed(e.done))
 			assert.Equal(t, tt.err, e.err)

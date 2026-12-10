@@ -1,6 +1,7 @@
 import { type JSX, useId, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Vocabulary } from "../api/types";
+import { EmptyState } from "../components/empty-state";
 import { FilterInput } from "../components/filter-input";
 import { plural } from "../lib/format";
 import { type SentenceSort, selectSentences, sourcesOf } from "../lib/vocabulary";
@@ -80,15 +81,21 @@ export function VocabularyPage({ client }: VocabularyPageProps): JSX.Element {
         <p className="vocabulary-count muted" aria-live="polite">
           {plural(shown.length, "sentence", "sentences")}
         </p>
-        <ul className="sentence-list">
-          {shown.map((s) => (
-            <VocabularySentenceRow
-              key={`${s.source}:${s.keyword}:${s.text}`}
-              sentence={s}
-              types={v.spec.types}
-            />
-          ))}
-        </ul>
+        {shown.length === 0 ? (
+          <EmptyState icon="search" title="No sentence matches">
+            Check the spelling, or search with fewer words and every source.
+          </EmptyState>
+        ) : (
+          <ul className="sentence-list">
+            {shown.map((s) => (
+              <VocabularySentenceRow
+                key={`${s.source}:${s.keyword}:${s.text}`}
+                sentence={s}
+                types={v.spec.types}
+              />
+            ))}
+          </ul>
+        )}
       </>
     );
   };

@@ -1,14 +1,28 @@
 import { type JSX, type ReactNode, type SyntheticEvent, useEffect, useId, useRef } from "react";
+import { IconButton } from "./icon-button";
 
 interface ModalProps {
+  // The thing the dialog is about goes in a span of class "modal-subject".
   title: ReactNode;
   open: boolean;
+  // small asks a question; wide shows details.
+  size?: "small" | "wide";
   className?: string;
   onClose: () => void;
+  // The dialog's buttons, bottom right, the main one last.
+  actions?: ReactNode;
   children: ReactNode;
 }
 
-export function Modal({ title, open, className, onClose, children }: ModalProps): JSX.Element {
+export function Modal({
+  title,
+  open,
+  size = "small",
+  className,
+  onClose,
+  actions,
+  children,
+}: ModalProps): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -27,10 +41,11 @@ export function Modal({ title, open, className, onClose, children }: ModalProps)
     e.preventDefault();
     onClose();
   };
+  const classes = ["modal", size === "wide" ? "modal-wide" : "", className ?? ""];
   return (
     <dialog
       ref={ref}
-      className={className === undefined ? "modal" : `modal ${className}`}
+      className={classes.filter((c) => c !== "").join(" ")}
       aria-labelledby={titleId}
       onCancel={onCancel}
     >
@@ -38,6 +53,11 @@ export function Modal({ title, open, className, onClose, children }: ModalProps)
         {title}
       </h2>
       {children}
+      {actions !== undefined && <div className="modal-actions">{actions}</div>}
+      {/* Last in the dialog, so opening it still puts focus in the content; drawn in the corner. */}
+      <span className="modal-close">
+        <IconButton icon="close" label="Close dialog" onClick={onClose} />
+      </span>
     </dialog>
   );
 }

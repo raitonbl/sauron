@@ -19,7 +19,10 @@
       "path": "https://git.example/acme/ci.git",
       "project": "ci",
       "commit": "0123abcdef0123abcdef0123abcdef0123abcdef",
+      "ref": "main",
       "scenario": [],
+      "numberOfFeatures": 5,
+      "numberOfSelectedScenarios": 27,
       "parameters": {
         "version": "0.1.0"
       },
@@ -44,6 +47,7 @@
       }
     },
     "numberOfRunningExecutions": 1,
+    "numberOfExecutions": 1,
     "href": "/api/v1/project/ci"
   },
   {
@@ -78,6 +82,7 @@
       }
     },
     "numberOfRunningExecutions": 3,
+    "numberOfExecutions": 6,
     "href": "/api/v1/project/features"
   }
 ]

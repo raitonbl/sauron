@@ -27,13 +27,15 @@ var testPresets = map[string]model.Preset{
 
 func TestListProjectPresetsUseCase(t *testing.T) {
 	tests := []struct {
-		name      string
-		scenario  []string
-		want      []ProjectPreset
-		wantField string
+		name     string
+		scenario []string
+		want     []ProjectPreset
+		// The selected scenarios, those of no preset included.
+		wantScenarios int
+		wantField     string
 	}{
 		{
-			name: "every preset that reads by name, its values filled and masked, with the scenarios that name it",
+			name: "every preset that reads by name, its values filled and masked, with the scenarios that name it", wantScenarios: 3,
 			want: []ProjectPreset{
 				{Name: "prod", File: "prod.preset.json", Tag: "@sauron_preset_prod", NumberOfScenarios: 1, Parameters: []PresetParameter{}},
 				{Name: "staging", File: "staging.preset.yaml", Tag: "@sauron_preset_staging", NumberOfScenarios: 2, Parameters: []PresetParameter{
@@ -45,7 +47,7 @@ func TestListProjectPresetsUseCase(t *testing.T) {
 			},
 		},
 		{
-			name: "only the selected scenarios are counted", scenario: []string{"a.feature:S"},
+			name: "only the selected scenarios are counted", scenario: []string{"a.feature:S"}, wantScenarios: 1,
 			want: []ProjectPreset{
 				{Name: "prod", File: "prod.preset.json", Tag: "@sauron_preset_prod", Parameters: []PresetParameter{}},
 				{Name: "staging", File: "staging.preset.yaml", Tag: "@sauron_preset_staging", NumberOfScenarios: 1, Parameters: []PresetParameter{
@@ -89,6 +91,7 @@ func TestListProjectPresetsUseCase(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.Items)
 			assert.Equal(t, len(tt.want), got.Total)
+			assert.Equal(t, tt.wantScenarios, got.NumberOfScenarios)
 		})
 	}
 }

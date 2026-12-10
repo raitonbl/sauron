@@ -1,9 +1,9 @@
-apiVersion: sauron.raitonbl.github.io/v1
+apiVersion: sauron.raitonbl.github.io/v2
 kind: ExecutionReport
 id: 01JDZ8K3V7Q2M4N6P8R0S2T4V6
 name: Release check
 state: FAILED
-scenarioCount: {PENDING: 0, RUNNING: 0, PASSED: 1, FAILED: 0, ERRORED: 0, SKIPPED: 2, CANCELLED: 0}
+scenarioCount: {PENDING: 0, RUNNING: 0, PASSED: 1, FAILED: 0, ERRORED: 0, SKIPPED: 0, CANCELLED: 2}
 startDate: 2026-11-24T10:00:00Z
 drainDate: 2026-11-24T10:00:10Z
 completionDate: 2026-11-24T10:00:10Z
@@ -11,16 +11,16 @@ feature:
   - id: 01JDZ9A0B1C2D3E4F5G6H7J8K9
     name: Deploy
     path: deploy.feature
-    state: SKIPPED
+    state: CANCELLED
     scenario:
-      - {id: 01JDZA00000000000000000000, line: 7, state: SKIPPED, reason: DRAINED, name: Deploys on tag, directory: deploy/Deploys-on-tag, executionGroup: db}
+      - {id: 01JDZA00000000000000000000, line: 7, state: CANCELLED, reason: DRAINED, name: Deploys on tag, directory: deploy/Deploys-on-tag, executionGroup: db, error: 'runner: run drained'}
   - id: 01JDZ9A0B1C2D3E4F5G6H7J8KA
     name: Smoke
     path: smoke.feature
-    state: SKIPPED
+    state: CANCELLED
     scenario:
       - {id: 01JDZA00000000000000000001, line: 3, state: PASSED, name: Answers on /health, directory: smoke/Answers-on-health}
-      - {id: 01JDZA00000000000000000002, line: 7, state: SKIPPED, reason: DRAINED, name: Has no steps, directory: smoke/Has-no-steps}
+      - {id: 01JDZA00000000000000000002, line: 7, state: CANCELLED, reason: DRAINED, name: Has no steps, directory: smoke/Has-no-steps, error: 'runner: run drained'}
 path: /home/dev/features
 parameters: {release_token: p4ram-value}
 maximumConcurrency: 2

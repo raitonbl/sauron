@@ -29,9 +29,9 @@ func projectRouteCases(t *testing.T) []routeCase {
 	parameters := []executionusecase.ProjectParameter{
 		{
 			Name: "environment", NumberOfScenarios: 3, Schema: executionusecase.ParameterSchema{Type: "string", Enum: []any{"dev", "staging", "prod"}},
-			Default: new("dev"), Description: "Where the release goes.", Examples: []string{"staging"},
+			ValueSource: "default", Default: new("dev"), Description: "Where the release goes.", Examples: []string{"staging"},
 		},
-		{Name: "replicas", NumberOfScenarios: 12, Schema: executionusecase.ParameterSchema{Type: "integer", Minimum: new(1.0), Maximum: new(5.0)}},
+		{Name: "replicas", NumberOfScenarios: 12, Schema: executionusecase.ParameterSchema{Type: "integer", Minimum: new(1.0), Maximum: new(5.0)}, Required: true},
 	}
 	gitProject := projectusecase.Project{
 		Name: "ci", Kind: "git", Path: "/home/dev/.sauron/projects/ci", Description: "CI pipelines of Acme", Tags: []string{"release", "smoke"},
@@ -58,7 +58,11 @@ func projectRouteCases(t *testing.T) []routeCase {
 		Commit: "0123abcdef0123abcdef0123abcdef0123abcdef",
 		Folder: []projectusecase.RepositoryFolder{
 			{Path: "", NumberOfFeatures: 0},
-			{Path: "features", NumberOfFeatures: 5, Index: true, Name: "ci", Description: "CI pipelines of Acme", Tags: []string{"release", "smoke"}},
+			{
+				Path: "features", NumberOfFeatures: 5, Index: true, IndexFile: "index.yaml", ValuesFile: "values.yaml",
+				NumberOfScenarios: new(27), NumberOfParameters: new(2), NumberOfTypes: new(0),
+				Name: "ci", Description: "CI pipelines of Acme", Tags: []string{"release", "smoke"},
+			},
 		},
 	}
 	conflict := func(code string) error { return sampleError(t, code, appusecase.ErrorKindConflict) }
@@ -317,6 +321,7 @@ func projectItems(t *testing.T, projects ...projectusecase.Project) []consoleuse
 			if e.Project != p.Name {
 				continue
 			}
+			items[i].NumberOfExecutions++
 			if items[i].LatestExecution == nil || e.CreationDate.After(items[i].LatestExecution.CreationDate) {
 				items[i].LatestExecution = new(e)
 			}

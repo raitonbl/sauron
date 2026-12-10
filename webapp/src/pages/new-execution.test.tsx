@@ -109,6 +109,15 @@ function fakeClient(overrides: Partial<ApiClient> = {}, validation: Validation =
 const button = (name: string): HTMLButtonElement =>
   screen.getByRole("button", { name, hidden: true });
 
+// The sentence the locked Next is described by; none when Next is not locked.
+function lockReason(): string | undefined {
+  const next = button("Next");
+  const id = next.getAttribute("aria-describedby");
+  return next.getAttribute("aria-disabled") === "true" && id !== null
+    ? (document.getElementById(id)?.textContent ?? undefined)
+    : undefined;
+}
+
 function currentStep(): string {
   return document.querySelector('.wizard-steps [aria-current="step"]')?.textContent ?? "";
 }
@@ -169,21 +178,24 @@ describe("TestNewExecutionPage", () => {
   });
 
   test.each<[string]>([
-    ["a file with problems that is selected stops Next; deselecting it lets the run go"],
+    ["a file with problems that is selected locks Next; deselecting it lets the run go"],
   ])("%s", async () => {
     // Arrange
     const fake = fakeClient();
     await renderPage(fake.client);
+    const calls = fake.calls.length;
 
     // Act
     await click("Next");
 
     // Assert
     expect(currentStep()).toBe("1Scope (has problems)");
-    expect(document.querySelector(".field-errors")?.textContent).toBe(
-      "Fix the problems or deselect their files",
-    );
+    expect(lockReason()).toBe("Fix or deselect approvals.feature to continue");
+    expect(fake.calls).toHaveLength(calls);
+    expect(document.querySelector(".wizard-count")).toBeNull();
     fireEvent.click(screen.getByLabelText("Every scenario of approvals.feature"));
+    expect(lockReason()).toBeUndefined();
+    expect(document.querySelector(".wizard-count")?.textContent).toBe("2 scenarios selected");
     await click("Next");
     expect(currentStep()).toBe("2Parameters");
     expect(fake.calls.at(-1)).toBe(
@@ -210,42 +222,35 @@ describe("TestNewExecutionPage", () => {
     );
   });
 
-  test.each<[string]>([["nothing selected: the scope says so and Next stays"]])("%s", async () => {
+  test.each<[string]>([["nothing selected: Next is locked and says why"]])("%s", async () => {
     // Arrange
     const fake = fakeClient({}, okValidation);
     await renderPage(fake.client);
+    const calls = fake.calls.length;
 
     // Act
-    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select none" }));
     await click("Next");
 
     // Assert
-    expect(document.querySelector(".field-errors")?.textContent).toBe(
-      "Select at least one scenario",
-    );
-    expect(currentStep()).toBe("1Scope (has problems)");
-    expect(document.body.textContent).toContain("Nothing selected");
+    expect(lockReason()).toBe("Tick at least one scenario to continue");
+    expect(currentStep()).toBe("1Scope");
+    expect(fake.calls).toHaveLength(calls);
+    expect(document.body.textContent).toContain("No scenario selected");
   });
 
-  test.each<[string]>([["Fetch again fetches and validates once more, keeping the choice"]])(
+  test.each<[string]>([["a Git project is fetched once, on opening: there is no Fetch again"]])(
     "%s",
     async () => {
       // Arrange
       const fake = fakeClient();
-      await renderPage(fake.client);
-      fireEvent.click(screen.getByLabelText("Every scenario of approvals.feature"));
 
       // Act
-      await click("Fetch again");
+      await renderPage(fake.client);
 
       // Assert
-      expect(fake.calls.filter((c) => c === "fetch")).toHaveLength(2);
-      expect(fake.calls.at(-1)).toBe(
-        `validate {"project":"ci","commit":"${COMMIT}","scenario":["release.feature"]}`,
-      );
-      expect(
-        screen.getByLabelText<HTMLInputElement>("Every scenario of approvals.feature").checked,
-      ).toBe(false);
+      expect(screen.queryByRole("button", { name: "Fetch again" })).toBeNull();
+      expect(fake.calls.filter((c) => c === "fetch")).toHaveLength(1);
     },
   );
 
@@ -267,7 +272,7 @@ describe("TestNewExecutionPage", () => {
 
   test.each<{ name: string; kind: "git" | "local"; again: boolean }>([
     { name: "Check on a Git project reads no file again", kind: "git", again: false },
-    { name: "Check on a local project reads every file again", kind: "local", again: true },
+    { name: "Check on a local project reads the scenario read again", kind: "local", again: true },
   ])("$name", async ({ kind, again }) => {
     // Arrange
     let reads = 0;
@@ -279,7 +284,11 @@ describe("TestNewExecutionPage", () => {
       },
     });
     await renderPage(fake.client);
-    await waitFor(() => expect(reads).toBeGreaterThan(0));
+    // Opening reads no file: the validation gives each scenario's tags and lines.
+    expect(reads).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: /^release.feature/ }));
+    await act(async () => button("Read the scenario: Bump").click());
+    expect(reads).toBe(1);
     const before = reads;
 
     // Act
@@ -435,7 +444,7 @@ describe("TestNewExecutionPage", () => {
     expect(fake.calls).toEqual([]);
   });
 
-  test.each<[string]>([["a commit that changed: back to the scope, told to fetch again"]])(
+  test.each<[string]>([["a commit that changed: back to the scope, told to open it again"]])(
     "%s",
     async () => {
       // Arrange
@@ -463,7 +472,7 @@ describe("TestNewExecutionPage", () => {
 
       // Assert
       await waitFor(() => expect(currentStep()).toBe("1Scope"));
-      expect(screen.getByRole("alert").textContent).toContain("Fetch again");
+      expect(screen.getByRole("alert").textContent).toContain("Open New execution again");
     },
   );
 

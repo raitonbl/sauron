@@ -30,3 +30,18 @@ type Client interface {
 }
 
 type CloneOption func(*cloneOptions)
+
+// What made git fail, as far as its standard error says; the API's GitFailureCause.
+type Cause string
+
+const (
+	// The repository refused this machine's credentials.
+	CauseAuth Cause = "AUTH"
+	// No repository is at the URI.
+	CauseNotFound Cause = "NOT_FOUND"
+	// The repository's host could not be reached, or did not answer in time.
+	CauseNetwork Cause = "NETWORK"
+	// The repository has no such branch, tag or commit.
+	CauseRef   Cause = "REF"
+	CauseOther Cause = "OTHER"
+)

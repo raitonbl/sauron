@@ -23,7 +23,7 @@ export function ConfigurationCard({
       <Heading className="configuration-card-title">
         {icon !== undefined && (
           <span className="configuration-card-icon">
-            <Icon name={icon} size={20} />
+            <Icon name={icon} size={16} />
           </span>
         )}
         {section.title}
@@ -34,8 +34,8 @@ export function ConfigurationCard({
             <dt>{row.label}</dt>
             <dd>
               <EntryValue entry={row.entry} />
-              {NOTES[row.key] !== undefined && (
-                <span className="configuration-note">{NOTES[row.key]}</span>
+              {(row.note ?? NOTES[row.key]) !== undefined && (
+                <span className="configuration-note">{row.note ?? NOTES[row.key]}</span>
               )}
             </dd>
           </div>

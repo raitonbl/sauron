@@ -267,6 +267,8 @@ func TestPlanRunnerRunDir(t *testing.T) {
 
 		// Assert
 		require.ErrorContains(t, err, "runner: run dir")
+		_, planLoad := errors.AsType[*service.PlanLoadError](err)
+		assert.False(t, planLoad)
 		mockedSuiteRunner.AssertExpectations(t)
 	})
 
@@ -943,6 +945,8 @@ func TestPlanRunnerRunGroupConflictMessage(t *testing.T) {
 			mockedSuiteRunner.AssertNotCalled(t, "Run", mock.Anything, mock.Anything)
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.EqualError(t, err, tt.wantMsg)
+			_, planLoad := errors.AsType[*service.PlanLoadError](err)
+			assert.True(t, planLoad)
 		})
 	}
 }
@@ -1111,12 +1115,12 @@ func TestPlanRunnerDrain(t *testing.T) {
 		three   = "Feature: x\n  Scenario: one\n    Given drain\n    And still runs\n  Scenario: two\n    Given drain\n  Scenario: three\n    Given drain\n"
 	)
 	var (
-		passed  = func(name string) outcomeOf { return outcomeOf{name: name, outcome: model.OutcomePassed} }
-		skipped = func(name string) outcomeOf {
-			return outcomeOf{name: name, outcome: model.OutcomeSkipped, reason: model.OutcomeReasonDrained}
+		passed    = func(name string) outcomeOf { return outcomeOf{name: name, outcome: model.OutcomePassed} }
+		cancelled = func(name string) outcomeOf {
+			return outcomeOf{name: name, outcome: model.OutcomeCancelled, reason: model.OutcomeReasonDrained}
 		}
 		// In either order of the files: the scenario that took the slot ran, the one that waited never started.
-		ranAndWaited = [][]string{{"started y", "finished y PASSED"}, {"finished y SKIPPED DRAINED"}}
+		ranAndWaited = [][]string{{"started y", "finished y PASSED"}, {"finished y CANCELLED DRAINED"}}
 	)
 	tests := []struct {
 		name       string
@@ -1126,29 +1130,29 @@ func TestPlanRunnerDrain(t *testing.T) {
 		wantEvents [][]string
 	}{
 		{
-			name:  "the running scenario finishes its steps and passes; the ones not yet initialised are skipped",
+			name:  "the running scenario finishes its steps and passes; the ones not yet initialised are cancelled",
 			limit: 1,
 			files: map[string]string{"smoke/a.feature": three},
-			want:  []outcomeOf{passed("one"), skipped("two"), skipped("three")},
+			want:  []outcomeOf{passed("one"), cancelled("two"), cancelled("three")},
 		},
 		{
 			name:  "a group admits no further scenario",
 			limit: 1,
 			files: map[string]string{"smoke/a.feature": "@sauron_group_g\n" + three},
-			want:  []outcomeOf{passed("one"), skipped("two"), skipped("three")},
+			want:  []outcomeOf{passed("one"), cancelled("two"), cancelled("three")},
 		},
 		{
-			name:       "a group's scenario waiting for the slot is skipped",
+			name:       "a group's scenario waiting for the slot is cancelled",
 			limit:      1,
 			files:      map[string]string{"smoke/a.feature": "@sauron_group_g\n" + drained, "smoke/b.feature": "@sauron_group_h\n" + drained},
-			want:       []outcomeOf{passed("y"), skipped("y")},
+			want:       []outcomeOf{passed("y"), cancelled("y")},
 			wantEvents: ranAndWaited,
 		},
 		{
-			name:       "an ungrouped scenario waiting for the slot beside a group is skipped",
+			name:       "an ungrouped scenario waiting for the slot beside a group is cancelled",
 			limit:      1,
 			files:      map[string]string{"smoke/a.feature": drained, "smoke/b.feature": "@sauron_group_h\n" + drained},
-			want:       []outcomeOf{passed("y"), skipped("y")},
+			want:       []outcomeOf{passed("y"), cancelled("y")},
 			wantEvents: ranAndWaited,
 		},
 	}
@@ -1219,7 +1223,7 @@ func TestPlanRunnerDrainThenCancel(t *testing.T) {
 		assert.ErrorIs(t, result.Err, context.Canceled)
 		assert.Equal(t, []outcomeOf{
 			{name: "one", outcome: model.OutcomeCancelled},
-			{name: "two", outcome: model.OutcomeSkipped, reason: model.OutcomeReasonDrained},
+			{name: "two", outcome: model.OutcomeCancelled, reason: model.OutcomeReasonDrained},
 		}, outcomesOf(results), "the scenario not started at the drain stays Drained after the cancel")
 		assert.Equal(t, 1, countDraining(events()), "RunDrainingEvent once")
 	})

@@ -88,6 +88,13 @@ status = "accepted"
 date = "2026-11-26"
 requirements = []
 elements = ["cmp.run.telemetry", "ctr.report"]
+
+[[extra.records]]
+id = "ADR-0037"
+status = "proposed"
+date = "2026-12-10"
+requirements = ["REQ-F-015"]
+elements = ["cmp.run.execution", "ctr.report"]
 +++
 
 Each section below is one decision about how the Sauron CLI works inside: its status and date, its context, the decision, the alternatives considered and its consequences. The decisions that shape the system as a whole, its product contracts, the boundaries between its containers and its system-wide rules, are on [Decisions](@/specification/decisions/_index.md).
@@ -311,7 +318,7 @@ The base graph builds the tree: the process's pool, the scenarios' and the plugi
 ### Consequences
 
 - A scenario takes one of the run's slots before it binds its steps, and gives it back after its cleanup. A scenario that has not taken one shows `PENDING`, and its wait is outside its timeout and its duration.
-- When the run is drained or cancelled, a scenario that has not taken a slot is skipped, as drained or cancelled, without calling the scenario runner: no hook runs and no folder is made.
+- When the run is drained or cancelled, a scenario that has not taken a slot ends `CANCELLED` with an error naming the drain or the cancel, without calling the scenario runner: no hook runs and no folder is made.
 - `run --concurrency` above the machine's logical CPUs is refused before anything starts.
 - Plugins start at most one per logical CPU in the whole process, so one execution may wait for another's plugins to start.
 
@@ -349,9 +356,9 @@ The Commands reference states the outcome under [Signals](@/reference/commands.m
 
 ### Consequences
 
-- A drain lets the running scenarios finish: no further scenario starts, those waiting or not yet started are skipped with the reason `drained`, and the running ones finish their steps and clean up ({{ <ref id="REQ-F-015.1" /> }}). The run's admission ends, while the steps and the cleanup keep the run's context.
+- A drain lets the running scenarios finish: no further scenario starts, those waiting or not yet started end `CANCELLED` with the reason `drained`, and the running ones finish their steps and clean up ({{ <ref id="REQ-F-015.1" /> }}). The run's admission ends, while the steps and the cleanup keep the run's context.
 - Only a run's scenarios drain. A first SIGINT in `validate` or a vocabulary command, or while `run` starts and configures its plugins or stops, cancels the command.
-- A cancel interrupts the scenarios: those not started are skipped with the reason `cancelled`, or `drained` when a drain reached them first, and the step running in each scenario fails ({{ <ref id="REQ-F-015.2" /> }}, {{ <ref id="REQ-F-015.3" /> }}).
+- A cancel interrupts the scenarios: those not started end `CANCELLED`, with the reason `drained` when a drain reached them first, and the step running in each scenario fails ({{ <ref id="REQ-F-015.2" /> }}, {{ <ref id="REQ-F-015.3" /> }}).
 - The {{ <ref id="cmp.int.initializer" /> }} runs each scenario's cleanup on a context cut from the cancellation, so a cancelled scenario still undoes what it created.
 - A program a cancelled step started gets SIGTERM, then SIGKILL after 5s, and a forced exit leaves no step's program behind.
 - The application stops on a context the cancel does not end, so every plugin is closed after a cancel too.
@@ -519,3 +526,36 @@ Sauron exports no span over the network. `run` writes every span to the report's
 - Plugins get none of Sauron's environment, `OTEL_*` included; their spans come back to Sauron and go where Sauron's go ({{ <ref id="ADR-0008" /> }}).
 - With `console`, each span is one OTLP JSON line on the error output, masked as in the files and written as log lines are.
 - The `traces.jsonl` files are OTLP JSON Lines, one span per line with its resource and scope, ids in hex, as a collector reads them. Sauron sends them nowhere.
+
+## A scenario that a drain or a cancel keeps from starting ends cancelled, with the cause {#adr-0037}
+
+A scenario that never starts because its run was drained or cancelled ends `CANCELLED`, as the scenarios the cancel interrupts do, and carries the error that says which of the two stopped it, so one stop reads as one outcome.
+
+### Context
+
+{{ <ref id="ADR-0023" /> }} drains a run on the first SIGINT and cancels it on the second, or on a SIGTERM, and {{ <ref id="ADR-0022" /> }} gives each scenario one of the run's slots before it starts. Both records ended a scenario that had not started as skipped, while a scenario the cancel interrupts ends `CANCELLED`, so the report and the history recorded two outcomes for one stop.
+
+### Decision
+
+This record sets one rule of {{ <ref id="ADR-0022" /> }} and of {{ <ref id="ADR-0023" /> }}, which now state it: the outcome of a scenario that never started. Every other rule of the two records holds.
+
+- **A scenario that a drain or a cancel keeps from starting ends `CANCELLED`.** It still runs nothing: the scenario runner is not called and no hook runs.
+- **A drained one keeps the reason `DRAINED`,** and one a drain reached first keeps it when a cancel follows.
+- **Each carries an error that names the cause:** `runner: run drained` after a drain, one that starts with `runner: run cancelled` after a cancel. The report and the history record it as a scenario's error is recorded.
+
+[Signals](@/reference/commands.md#signals), [Report directory](@/reference/report-directory.md#scenario-yaml) and [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md) state the outcome.
+
+### Alternatives considered
+
+**Keep them skipped:** the report and the history keep two outcomes for one stop.
+
+**Record no error for a drained scenario,** its reason alone saying why: a scenario that a cancel kept from starting has no reason and is told by its error, and the two are recorded alike.
+
+The other alternatives of {{ <ref id="ADR-0022" /> }} and {{ <ref id="ADR-0023" /> }} stand.
+
+### Consequences
+
+- A drained or cancelled run counts its scenarios that never started under `CANCELLED` in the report and the history; a report that counted them under `SKIPPED` before reads differently from one written now.
+- The outcome no longer tells a scenario that never started from one that was interrupted.
+- Every such scenario has an error, so the report holds one for a scenario that did nothing wrong.
+- The drain, the cancel, the cleanup and the exit status of {{ <ref id="ADR-0023" /> }} are unchanged, and so are the slots of {{ <ref id="ADR-0022" /> }}.

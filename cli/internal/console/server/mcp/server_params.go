@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"context"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	consoleusecase "github.com/raitonbl/sauron/cli/internal/console/usecase"
@@ -49,7 +51,7 @@ func (in serverParams) addTools(s *mcp.Server) {
 		Description: "Sauron's version, its home folder and the configured repository and engine."},
 		tool(in.Info, mask, func(noInput) consoleusecase.GetInfoRequest { return consoleusecase.GetInfoRequest{} }))
 	mcp.AddTool(s, &mcp.Tool{Name: "get_vocabulary", Annotations: readOnly,
-		Description: "Every sentence a feature file may use, with its parameters and an example, as a JSON document."},
+		Description: "Every sentence a feature file may use, with its parameters and an example, as a JSON document. A step of a feature file must be one of these sentences, copied with its placeholders filled; a sentence that is not here fails validation. The list depends on the configuration and its plugins, so read it again after either changes."},
 		textTool(in.Vocabulary, mask, func(noInput) executionusecase.GetVocabularyRequest { return executionusecase.GetVocabularyRequest{} },
 			func(v *executionusecase.Vocabulary) (string, error) {
 				b, err := v.Encode(appusecase.DocumentFormatJSON)
@@ -106,7 +108,7 @@ func (in serverParams) addProjectTools(s *mcp.Server, readOnly, destructive *mcp
 			return executionusecase.ListProjectParametersRequest{Project: p.Project, Commit: p.Commit, Scenario: p.Scenario, PageRequest: p.pageRequest()}
 		}))
 	mcp.AddTool(s, &mcp.Tool{Name: "validate", Annotations: readOnly,
-		Description: "Checks a project's feature files against the vocabulary and its parameters, without running them."},
+		Description: "Checks a project's feature files against the vocabulary and its parameters, without running them. Call it after every edit and before start_execution, and fix every problem it reports. Each problem names its file, line and type. It runs no scenario."},
 		tool(in.Validate, mask, func(p validateInput) executionusecase.ValidateRequest {
 			return executionusecase.ValidateRequest{Project: p.Project, Commit: p.Commit, Scenario: p.Scenario}
 		}))
@@ -114,9 +116,16 @@ func (in serverParams) addProjectTools(s *mcp.Server, readOnly, destructive *mcp
 
 func (in serverParams) addPresetTools(s *mcp.Server, readOnly, destructive *mcp.ToolAnnotations) {
 	mask := in.Config.Mask
+	presets := appusecase.NewUseCase(func(ctx context.Context, req executionusecase.ListProjectPresetsRequest) (*appusecase.Page[executionusecase.ProjectPreset], error) {
+		out, err := in.Presets.Execute(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return &out.Page, nil
+	})
 	mcp.AddTool(s, &mcp.Tool{Name: "list_project_presets", Annotations: readOnly,
 		Description: "A project's presets: each one's file, tag, values and how many scenarios its @sauron_preset_<name> tag names."},
-		listTool(in.Presets, mask, func(p listProjectPresetsInput) executionusecase.ListProjectPresetsRequest {
+		listTool(presets, mask, func(p listProjectPresetsInput) executionusecase.ListProjectPresetsRequest {
 			return executionusecase.ListProjectPresetsRequest{Project: p.Project, Commit: p.Commit, Scenario: p.Scenario, PageRequest: p.pageRequest()}
 		}))
 	mcp.AddTool(s, &mcp.Tool{Name: "create_project_preset",
@@ -139,7 +148,7 @@ func (in serverParams) addPresetTools(s *mcp.Server, readOnly, destructive *mcp.
 func (in serverParams) addExecutionTools(s *mcp.Server, readOnly, destructive *mcp.ToolAnnotations) {
 	mask := in.Config.Mask
 	mcp.AddTool(s, &mcp.Tool{Name: "start_execution",
-		Description: "Starts running a project's scenarios against the real repository and pipelines; wait_execution waits for it."},
+		Description: "Starts running a project's scenarios against the real repository and pipelines: its steps act on them. Validate first, and start one only when the user asked for a run. It returns the execution at once; wait_execution waits for it, and cancel_execution stops it."},
 		tool(in.StartExecution, mask, func(p startExecutionInput) executionusecase.CreateExecutionRequest {
 			return executionusecase.CreateExecutionRequest(p)
 		}))

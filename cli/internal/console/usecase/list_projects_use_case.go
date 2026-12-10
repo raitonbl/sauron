@@ -24,6 +24,8 @@ type ProjectItem struct {
 	// The project's most recently created execution, running or finished.
 	LatestExecution           *executionusecase.Execution `json:"latestExecution,omitempty"`
 	NumberOfRunningExecutions int                         `json:"numberOfRunningExecutions"`
+	// The executions the scheduler keeps, the running ones included.
+	NumberOfExecutions int `json:"numberOfExecutions"`
 }
 
 // Every project, in the service's order (by name), joined with its executions through the services only.
@@ -34,10 +36,10 @@ func newListProjectsUseCase(projects projectservice.ProjectService, executions e
 			return nil, err
 		}
 		snapshots, eventID := executions.List()
-		latest, running := latestAndRunning(snapshots)
+		latest, running, kept := latestAndRunning(snapshots)
 		all := make([]ProjectItem, len(summaries))
 		for i, p := range summaries {
-			all[i] = ProjectItem{Project: projectusecase.NewProject(p), NumberOfRunningExecutions: running[p.Name]}
+			all[i] = ProjectItem{Project: projectusecase.NewProject(p), NumberOfRunningExecutions: running[p.Name], NumberOfExecutions: kept[p.Name]}
 			if l, ok := latest[p.Name]; ok {
 				e := executionusecase.NewExecution(l)
 				all[i].LatestExecution = &e
@@ -47,10 +49,12 @@ func newListProjectsUseCase(projects projectservice.ProjectService, executions e
 	})
 }
 
-// Each project's most recently created execution (the greater id on a tie) and how many of its executions are unfinished.
-func latestAndRunning(snapshots []execmodel.ExecutionSnapshot) (latest map[string]execmodel.ExecutionSnapshot, running map[string]int) {
-	latest, running = map[string]execmodel.ExecutionSnapshot{}, map[string]int{}
+// Each project's most recently created execution (the greater id on a tie), how many of its executions are unfinished
+// and how many it has.
+func latestAndRunning(snapshots []execmodel.ExecutionSnapshot) (latest map[string]execmodel.ExecutionSnapshot, running, kept map[string]int) {
+	latest, running, kept = map[string]execmodel.ExecutionSnapshot{}, map[string]int{}, map[string]int{}
 	for _, s := range snapshots {
+		kept[s.Project]++
 		if !s.State.Finished() {
 			running[s.Project]++
 		}
@@ -58,5 +62,5 @@ func latestAndRunning(snapshots []execmodel.ExecutionSnapshot) (latest map[strin
 			latest[s.Project] = s
 		}
 	}
-	return latest, running
+	return latest, running, kept
 }

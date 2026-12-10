@@ -1,0 +1,588 @@
+/* Parameters and presets: the project's two tabs, the preset panel and dialogs, and the wizard's
+   parameters step. */
+
+.params-mono {
+  font-family: var(--font-mono);
+}
+
+/* A tab's panel: its head, then its list. */
+.params-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.params-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 7px 14px;
+}
+
+.params-head-text {
+  flex: 1 1 420px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.params-title {
+  font: var(--type-section);
+}
+
+.params-lead {
+  max-width: 760px;
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+/* A parameter's name, wherever it labels a value. */
+.params-name {
+  font: var(--type-mono);
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.params-description,
+.params-use {
+  display: block;
+}
+
+.params-use {
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+/* Project, Parameters */
+.params-table-frame {
+  overflow-x: auto;
+}
+
+.params-table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: left;
+}
+
+.params-table th,
+.params-table td {
+  padding: 10px var(--space-3) 10px 0;
+  vertical-align: baseline;
+  border-top: 1px solid var(--line);
+  font: var(--type-table);
+}
+
+.params-table-editing th,
+.params-table-editing td {
+  vertical-align: top;
+}
+
+.params-table thead th {
+  padding: 0 var(--space-3) 7px 0;
+  vertical-align: bottom;
+  border-top: 0;
+  font: var(--type-label);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Name, description, shared value. */
+.params-table thead th:first-child {
+  width: 22%;
+}
+
+.params-table-editing thead th:first-child {
+  width: 45%;
+}
+
+/* The row's head cell is the name itself in the read view. */
+.params-table th.params-name {
+  font: var(--type-mono);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.params-table-editing .params-description,
+.params-table-editing .params-use {
+  margin-top: var(--space-1);
+}
+
+.params-value {
+  font: var(--type-mono);
+  overflow-wrap: anywhere;
+}
+
+.params-table .input {
+  width: 100%;
+  border-color: var(--control-line);
+  background: var(--ground);
+}
+
+.params-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+/* Project, Parameters: the custom types */
+.params-types-panel {
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.params-types {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.params-type {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 17px;
+  padding: var(--space-3) 14px;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.params-type-name {
+  flex: 0 0 auto;
+  min-width: 100px;
+  font: var(--type-mono);
+}
+
+.params-type-description {
+  flex: 1 1 280px;
+  min-width: 0;
+  font: var(--type-body);
+}
+
+.params-type-values {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.params-type-value {
+  font: var(--type-mono-small);
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+/* Project, Presets: one row per preset file */
+.presets-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 7px 10px;
+}
+
+.presets-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.presets-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 17px;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+
+.presets-item-part {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  font: var(--type-table);
+}
+
+.presets-item-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.presets-item-quiet {
+  font: var(--type-mono-small);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.presets-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.presets-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.presets-foot-text {
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+/* The preset panel: a preset's name and the values it sets */
+.preset-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.preset-form > legend {
+  padding: 0 0 6px;
+}
+
+.preset-form-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 3px 14px;
+  align-items: start;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+.preset-form-name {
+  grid-column: 1;
+  font: var(--type-mono);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.preset-form-description {
+  grid-column: 1;
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+.preset-form-value {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.preset-form-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+/* Remove a preset: what loses it */
+.preset-remove-users {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 13px;
+  background: var(--selected);
+  border: 1px solid var(--selected-line);
+  border-radius: var(--radius-md);
+  font: var(--type-table);
+}
+
+.preset-remove-users > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--selected-line);
+}
+
+.preset-remove-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.preset-remove-scenarios {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--type-hint);
+  overflow-wrap: anywhere;
+}
+
+/* A preset's values, read only */
+.preset-view-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font: var(--type-table);
+  color: var(--muted);
+}
+
+.preset-view-parameters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.preset-view-values {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: 0 28px;
+}
+
+.preset-view-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) 17px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font: var(--type-table);
+}
+
+.preset-view-value dt {
+  flex: 0 0 150px;
+  font: var(--type-mono);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.preset-view-value dd {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Wizard, Parameters: the step's cards */
+.params-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.params-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.params-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4) 17px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.params-card-wide {
+  flex: 2 1 520px;
+}
+
+.params-card-side {
+  flex: 1 1 320px;
+}
+
+.params-card-lead {
+  margin-bottom: 7px;
+  font: var(--type-table);
+  color: var(--muted);
+}
+
+.params-card-foot {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font: var(--type-hint);
+  color: var(--muted);
+}
+
+/* Wizard, Parameters: the selected scenarios by preset */
+.preset-cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 9px;
+}
+
+.preset-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.preset-card-none {
+  border: 1px dashed var(--control-line);
+}
+
+.preset-card-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.preset-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) 9px;
+}
+
+.preset-card-count {
+  font: var(--type-button);
+}
+
+.preset-card-file {
+  font: var(--type-mono-small);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Wizard, Parameters: one parameter, what it is beside its input */
+.params-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.params-field-about {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.params-field-value {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* A typed value that overrides what the scenarios would read. */
+.params-field-overriding .input {
+  border-color: var(--selected-line);
+}
+
+.params-field-overriding .params-field-hint {
+  font-weight: 600;
+  color: var(--selected-line);
+}
+
+.params-sources {
+  margin: var(--space-1) 0 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1) 9px;
+  font: var(--type-hint);
+}
+
+.params-source {
+  display: contents;
+}
+
+.params-source dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.params-source-value {
+  font-family: var(--font-mono);
+}
+
+.params-source-project {
+  font: var(--type-hint);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.params-field-overriding .params-sources {
+  color: var(--muted);
+}
+
+.params-field-overriding .preset-chip {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--line);
+}
+
+.params-field-overriding .params-source-value {
+  text-decoration: line-through;
+}
+
+/* Wizard, Parameters: how the execution runs */
+.params-config {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.params-config .field-label,
+.params-config-label {
+  font: var(--type-button);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.params-config-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--type-mono);
+}
+
+.params-config-ref svg {
+  color: var(--muted);
+}

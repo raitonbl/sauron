@@ -58,6 +58,7 @@ func useCaseOptions() fx.Option {
 		useCase(&usecasemock.MockBasedUseCase[executionusecase.ListProjectTypesRequest, *executionusecase.ListProjectTypesResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[executionusecase.SaveProjectValuesRequest, *executionusecase.SaveProjectValuesResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[executionusecase.ListProjectPresetsRequest, *executionusecase.ListProjectPresetsResult]{}),
+		useCase(&usecasemock.MockBasedUseCase[executionusecase.ListPresetScenariosRequest, *executionusecase.ListPresetScenariosResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[executionusecase.CreateProjectPresetRequest, *executionusecase.CreateProjectPresetResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[executionusecase.UpdateProjectPresetRequest, *executionusecase.UpdateProjectPresetResult]{}),
 		useCase(&usecasemock.MockBasedUseCase[executionusecase.RemoveProjectPresetRequest, *executionusecase.RemoveProjectPresetResult]{}),

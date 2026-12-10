@@ -1,6 +1,7 @@
 import { type JSX, useId, useState } from "react";
 import type { Preset } from "../api/types";
 import { ErrorNotice } from "../components/error-notice";
+import { IconButton } from "../components/icon-button";
 import { plural } from "../lib/format";
 import { PRESET_TAG } from "../lib/scenario";
 import { selectedCount } from "../state/files";
@@ -18,8 +19,8 @@ export function NewExecutionPresets({ state }: NewExecutionPresetsProps): JSX.El
   const { presets, presetsError } = state;
   if (presets === undefined) {
     return (
-      <section className="wizard-section" aria-labelledby={`${id}-presets`}>
-        <h2 id={`${id}-presets`} className="wizard-section-title">
+      <section className="params-card" aria-labelledby={`${id}-presets`}>
+        <h2 id={`${id}-presets`} className="params-title">
           Presets
         </h2>
         <div role="status">
@@ -36,39 +37,51 @@ export function NewExecutionPresets({ state }: NewExecutionPresetsProps): JSX.El
     return null;
   }
   const used = presets.filter((p) => p.numberOfScenarios > 0);
+  // The server's count is the one the presets' counts add up to; the page's own is the fallback.
   const selected =
-    state.validation === undefined ? 0 : selectedCount(state.selection, state.validation).scenarios;
+    state.presetScenarioCount ??
+    (state.validation === undefined
+      ? 0
+      : selectedCount(state.selection, state.validation).scenarios);
   const none = Math.max(0, selected - used.reduce((n, p) => n + p.numberOfScenarios, 0));
   return (
-    <section className="wizard-section" aria-labelledby={`${id}-presets`}>
-      <h2 id={`${id}-presets`} className="wizard-section-title">
+    <section className="params-card" aria-labelledby={`${id}-presets`}>
+      <h2 id={`${id}-presets`} className="params-title">
         Presets
       </h2>
-      <p className="field-hint">
+      <p className="params-card-lead">
         The {plural(selected, "selected scenario", "selected scenarios")}, grouped by preset. A
-        scenario uses the preset its <code>{PRESET_TAG}&lt;name&gt;</code> tag names; a tag on a
-        scenario beats one on its feature.
+        scenario uses the preset its <span className="params-mono">{PRESET_TAG}&lt;name&gt;</span>{" "}
+        tag names; a tag on a scenario beats one on its feature.
       </p>
-      <ul className="preset-groups">
+      <ul className="preset-cards">
         {used.map((p) => (
-          <li key={p.name} className="preset-group">
-            <button
-              type="button"
-              className="button wizard-mono"
-              aria-label={`See what the preset ${p.name} sets`}
+          <li key={p.name} className="preset-card">
+            <span className="preset-card-text">
+              <span className="preset-card-head">
+                <span className="preset-chip">{p.name}</span>
+                <span className="preset-card-count">
+                  {plural(p.numberOfScenarios, "scenario", "scenarios")}
+                </span>
+              </span>
+              <span className="preset-card-file">{p.file}</span>
+            </span>
+            <IconButton
+              icon="search"
+              label={`See what the preset ${p.name} sets`}
               onClick={() => setShown(p)}
-            >
-              {p.name}
-            </button>
-            <span>{plural(p.numberOfScenarios, "scenario", "scenarios")}</span>
-            <span className="muted wizard-mono">{p.file}</span>
+            />
           </li>
         ))}
         {none > 0 && (
-          <li className="preset-group">
-            <span>No preset</span>
-            <span>{plural(none, "scenario", "scenarios")}</span>
-            <span className="muted">Use the project's values.</span>
+          <li className="preset-card preset-card-none">
+            <span className="preset-card-text">
+              <span className="preset-card-head">
+                <span className="params-source-project">No preset</span>
+                <span className="preset-card-count">{plural(none, "scenario", "scenarios")}</span>
+              </span>
+              <span className="field-hint">Use the project's values.</span>
+            </span>
           </li>
         )}
       </ul>

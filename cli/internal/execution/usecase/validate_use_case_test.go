@@ -32,6 +32,8 @@ type testStep struct {
 }
 
 type testScenario struct {
+	// "" names it after its position: an outline's rows share theirs.
+	name  string
 	line  int64
 	steps []testStep
 }
@@ -40,7 +42,7 @@ type testScenario struct {
 func parsedFeature(src model.FeatureSource, name string, scenarios ...testScenario) model.FeatureFile {
 	f := model.FeatureFile{Name: name, Source: src, LineByStepID: map[string]int64{}}
 	for i, sc := range scenarios {
-		p := &messages.Pickle{Id: "p" + strconv.Itoa(i), Location: &messages.Location{Line: sc.line}}
+		p := &messages.Pickle{Id: "p" + strconv.Itoa(i), Name: cmp.Or(sc.name, "S"+strconv.Itoa(i)), Location: &messages.Location{Line: sc.line}}
 		for j, s := range sc.steps {
 			id := fmt.Sprintf("p%d-s%d", i, j)
 			p.Steps = append(p.Steps, &messages.PickleStep{Id: id, Text: s.text})
@@ -200,15 +202,15 @@ func TestValidateUseCaseExecute(t *testing.T) {
 			}}},
 		},
 		{
-			name:    "an outline's rows report a step once",
+			name:    "an outline's rows report a step once, and count as one scenario",
 			sources: []model.FeatureSource{deploy},
 			features: map[string]model.FeatureFile{deploy.Path: parsedFeature(deploy, "Deploy",
-				testScenario{line: 7, steps: []testStep{{text: "the moon is full", line: 3}}},
-				testScenario{line: 8, steps: []testStep{{text: "the moon is full", line: 3}}},
+				testScenario{name: "Outline", line: 7, steps: []testStep{{text: "the moon is full", line: 3}}},
+				testScenario{name: "Outline", line: 8, steps: []testStep{{text: "the moon is full", line: 3}}},
 			)},
 			checks: map[string]error{"the moon is full": integration.ErrUndefinedStep},
 			want: &ValidateResult{State: validationInvalid, Feature: []ValidateFeature{{
-				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 2,
+				Path: "smoke/deploy.feature", Name: "Deploy", NumberOfScenarios: 1,
 				Problem: []ValidateProblem{{Type: problemUndefinedStep, Line: 3, Reason: `no sentence matches "the moon is full"`}},
 			}}},
 		},
@@ -382,7 +384,7 @@ func TestValidateUseCaseOpensTheAPIsProject(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, &ValidateResult{State: validationOK, Feature: []ValidateFeature{{
-				Path: "deploy.feature", Name: "Deploy", NumberOfScenarios: 1, Selected: true, Scenario: []ValidateScenario{{Name: "S", Line: 2}},
+				Path: "deploy.feature", Name: "Deploy", NumberOfScenarios: 1, Selected: true, Scenario: []ValidateScenario{{Name: "S", Line: 2, FirstLine: 2, LastLine: 3}},
 			}}}, got)
 			assert.True(t, closedSource(src))
 		})
@@ -450,7 +452,8 @@ func TestValidateUseCaseChecksTheSelectedFilesOnly(t *testing.T) {
 			}
 			assert.Equal(t, tt.wantSelected, selected)
 			assert.Equal(t, "smoke/a.feature", got.Feature[0].Path)
-			assert.Equal(t, []ValidateScenario{{Name: "Deploy", Line: 2}, {Name: "Rollback", Line: 4}}, got.Feature[0].Scenario)
+			assert.Equal(t, []ValidateScenario{{Name: "Deploy", Line: 2, FirstLine: 2, LastLine: 3}, {Name: "Rollback", Line: 4, FirstLine: 4, LastLine: 5}}, got.Feature[0].Scenario)
+			assert.Equal(t, 2, got.Feature[0].NumberOfScenarios)
 			assert.Equal(t, undefined, got.Feature[1].Problem)
 			assert.NotEmpty(t, got.Feature[2].Problem)
 		})
@@ -593,17 +596,12 @@ func TestValidateUseCaseReportsThePresetTags(t *testing.T) {
 			project: model.Project{Name: "smoke", Presets: map[string]model.Preset{
 				"dev": {File: "dev.preset.yaml"}, "qa": {File: "qa.preset.yaml"},
 			}, Problems: map[string]error{"broken.preset.json": errors.New("spec: not a map")}},
-			want: []ValidateProblem{{Type: problemPreset, Line: 11, Reason: "@sauron_preset_Prod: a preset's name holds lowercase letters, digits and underscores only"}},
+			want: []ValidateProblem{{Type: problemPreset, Line: 11, Reason: "@sauron_preset_Prod: a preset's name holds lowercase letters, digits, underscores and dashes only, not starting with a dash"}},
 		},
 		{
-			name:    "no preset file: each tag names no preset, with its scenario's line",
+			name:    "no preset file: a tag that names no preset is no problem",
 			project: model.Project{Name: "smoke"},
-			want: []ValidateProblem{
-				{Type: problemPreset, Line: 3, Reason: "@sauron_preset_dev names no preset: the project holds no dev.preset.yaml or dev.preset.json"},
-				{Type: problemPreset, Line: 7, Reason: "@sauron_preset_qa names no preset: the project holds no qa.preset.yaml or qa.preset.json"},
-				{Type: problemPreset, Line: 11, Reason: "@sauron_preset_Prod: a preset's name holds lowercase letters, digits and underscores only"},
-				{Type: problemPreset, Line: 15, Reason: "@sauron_preset_broken names no preset: the project holds no broken.preset.yaml or broken.preset.json"},
-			},
+			want:    []ValidateProblem{{Type: problemPreset, Line: 11, Reason: "@sauron_preset_Prod: a preset's name holds lowercase letters, digits, underscores and dashes only, not starting with a dash"}},
 		},
 	}
 	for _, tt := range tests {

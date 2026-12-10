@@ -1,7 +1,7 @@
 import { type JSX, useId } from "react";
 import type { Info, Project } from "../api/types";
-import { sourceText } from "../lib/project";
-import { selectionText } from "../state/files";
+import { Icon } from "../components/icon";
+import { selectionSummary } from "../state/files";
 import { parameterValue, type WizardState } from "../state/wizard";
 
 interface NewExecutionConfirmProps {
@@ -29,16 +29,29 @@ export function NewExecutionConfirm({
         </div>
         <div>
           <dt>Source</dt>
-          <dd>
-            <span className="wizard-mono">{sourceText(project)}</span>
-            {state.commit !== undefined && (
-              <>
-                {" "}
-                At commit <code title={state.commit}>{state.commit.slice(0, 7)}</code>, fetched when
-                this execution was opened.
-              </>
-            )}
-          </dd>
+          {project.kind === "local" || project.uri === undefined ? (
+            <dd className="wizard-mono">{project.path}</dd>
+          ) : (
+            <dd>
+              <span className="wizard-mono">{project.uri}</span>
+              <span className="wizard-source-at muted">
+                <span className="wizard-mono">{project.ref}</span>
+                {project.subPath !== undefined && project.subPath !== "" && (
+                  <>
+                    , <span className="wizard-mono">{project.subPath}</span>
+                  </>
+                )}
+                .
+                {state.commit !== undefined && (
+                  <>
+                    {" "}
+                    At commit <code title={state.commit}>{state.commit.slice(0, 7)}</code>, fetched
+                    when this execution was opened.
+                  </>
+                )}
+              </span>
+            </dd>
+          )}
         </div>
         <div>
           <dt>Name</dt>
@@ -53,7 +66,14 @@ export function NewExecutionConfirm({
         {state.validation !== undefined && (
           <div>
             <dt>Scope</dt>
-            <dd>{selectionText(state.selection, state.validation)}</dd>
+            <dd className="wizard-scope-fact">
+              {selectionSummary(state.selection, state.validation)}
+              {/* Start is reached only once the selected files hold no problem. */}
+              <span className="badge badge-passed">
+                <Icon name="check" size={13} />
+                OK
+              </span>
+            </dd>
           </div>
         )}
         {scanned.length > 0 && (

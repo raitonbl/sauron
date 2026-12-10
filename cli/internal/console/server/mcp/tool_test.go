@@ -56,7 +56,7 @@ func TestTools(t *testing.T) {
 		{name: "list_projects", tool: "list_projects", setup: func(t *testing.T, in *serverParams) {
 			expect(t, &in.Projects, consoleusecase.ListProjectsRequest{},
 				&consoleusecase.ListProjectsResult{Items: []consoleusecase.ProjectItem{{Project: *project}}, Total: 1}, nil)
-		}, want: `{"items":[{"kind":"git","name":"checkout","numberOfFeatures":0,"numberOfRunningExecutions":0,"path":"/home/projects/checkout","tags":[]}],"total":1}`},
+		}, want: `{"items":[{"kind":"git","name":"checkout","numberOfExecutions":0,"numberOfFeatures":0,"numberOfRunningExecutions":0,"path":"/home/projects/checkout","tags":[]}],"total":1}`},
 		{name: "get_project", tool: "get_project", args: map[string]any{"name": "checkout"}, setup: func(t *testing.T, in *serverParams) {
 			expect(t, &in.Project, projectusecase.GetProjectRequest{Name: "checkout"}, project, nil)
 		}, want: projectJSON},
@@ -85,11 +85,11 @@ func TestTools(t *testing.T) {
 			setup: func(t *testing.T, in *serverParams) {
 				expect(t, &in.Parameters, executionusecase.ListProjectParametersRequest{Project: "checkout", Commit: "abc", Scenario: []string{"a.feature"}},
 					&executionusecase.ListProjectParametersResult{Items: []executionusecase.ProjectParameter{{Name: "env", Schema: executionusecase.ParameterSchema{Type: "string"}}}, Total: 1}, nil)
-			}, want: `{"items":[{"name":"env","numberOfScenarios":0,"schema":{"type":"string"}}],"total":1}`},
+			}, want: `{"items":[{"name":"env","numberOfScenarios":0,"required":false,"schema":{"type":"string"}}],"total":1}`},
 		{name: "list_project_presets", tool: "list_project_presets", args: map[string]any{"project": "checkout", "scenario": []string{"a.feature"}},
 			setup: func(t *testing.T, in *serverParams) {
 				expect(t, &in.Presets, executionusecase.ListProjectPresetsRequest{Project: "checkout", Scenario: []string{"a.feature"}},
-					&executionusecase.ListProjectPresetsResult{Items: []executionusecase.ProjectPreset{preset}, Total: 1}, nil)
+					&executionusecase.ListProjectPresetsResult{Page: appusecase.Page[executionusecase.ProjectPreset]{Items: []executionusecase.ProjectPreset{preset}, Total: 1}}, nil)
 			}, want: `{"items":[` + presetJSON + `],"total":1}`},
 		{name: "create_project_preset", tool: "create_project_preset", args: map[string]any{"project": "checkout", "name": "staging", "values": map[string]string{"env": "staging"}},
 			setup: func(t *testing.T, in *serverParams) {

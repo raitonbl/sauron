@@ -16,8 +16,8 @@ title Drain and cancel: sauron run under signals
 
 state Starting : the application starts;\nthe plugins launch and are configured
 state Running : the run's use case runs;\nthe run's suites run
-state Draining : no further scenario starts;\nrunning scenarios finish their steps and clean up
-state Cancelled : scenarios not started are skipped;\nthe running step fails; cleanup still runs
+state Draining : no further scenario starts: those waiting end cancelled;\nrunning scenarios finish their steps and clean up
+state Cancelled : scenarios not started end cancelled;\nthe running step fails; cleanup still runs
 state Stopping : the application stops;\nthe plugins are closed
 state Killed : the step programs still running are killed;\nthe process exits with status 130
 

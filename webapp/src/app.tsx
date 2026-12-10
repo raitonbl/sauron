@@ -29,7 +29,7 @@ interface AppProps {
 function pageOf(route: Route, client: ApiClient, info: Info): JSX.Element {
   switch (route.page) {
     case "home":
-      return <Home client={client} tag={route.tag} />;
+      return <Home client={client} info={info} tag={route.tag} />;
     case "add-project":
       return <AddProjectPage client={client} />;
     case "project":

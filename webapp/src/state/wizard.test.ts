@@ -16,6 +16,7 @@ import {
   freeName,
   holdsChoices,
   initialWizard,
+  nextLock,
   stepsWithErrors,
   toExecutionCreate,
   unlistedParameterErrors,
@@ -251,8 +252,22 @@ describe("TestWizardReducer", () => {
       { selection: { "release.feature": true } },
     ],
     [
+      "only the shown: what else was selected is not any more",
+      opened({ validation: named }),
+      [{ type: "select-only", shown: [{ path: "release.feature", scenarios: ["Tag"] }] }],
+      { selection: { "release.feature": ["Tag"] } },
+    ],
+    [
+      "only the shown, a file shown whole: selected whole",
+      opened({ validation: named, selection: { "release.feature": ["Bump"] } }),
+      [{ type: "select-only", shown: [{ path: "release.feature", scenarios: ["Bump", "Tag"] }] }],
+      { selection: { "release.feature": true } },
+    ],
+    [
       "a choice clears the scenario error",
-      opened({ fieldErrors: { scenario: ["Select at least one scenario"], name: ["x"] } }),
+      opened({
+        fieldErrors: { scenario: ["Tick at least one scenario to continue"], name: ["x"] },
+      }),
       [{ type: "select-all", on: true }],
       { fieldErrors: { name: ["x"] } },
     ],
@@ -260,13 +275,17 @@ describe("TestWizardReducer", () => {
       "next with nothing selected refuses",
       opened(),
       [{ type: "select-all", on: false }, { type: "next" }],
-      { step: "scope", busy: false, fieldErrors: { scenario: ["Select at least one scenario"] } },
+      {
+        step: "scope",
+        busy: false,
+        fieldErrors: { scenario: ["Tick at least one scenario to continue"] },
+      },
     ],
     [
       "next with a selected file that has problems refuses",
       opened({ validation: invalid }),
       [{ type: "opened", commit: "4f2a", validation: invalid }, { type: "next" }],
-      { busy: false, fieldErrors: { scenario: ["Fix the problems or deselect their files"] } },
+      { busy: false, fieldErrors: { scenario: ["Fix or deselect approvals.feature to continue"] } },
     ],
     [
       "next with the problem file deselected goes to the scan",
@@ -328,7 +347,12 @@ describe("TestWizardReducer", () => {
       "next on the parameters: one a preset or a default gives may stay empty, one nothing gives may not",
       opened({ step: "parameters", scanned, presets, parameters: { environment: " " } }),
       [{ type: "next" }],
-      { step: "parameters", fieldErrors: { "parameters.replicas": ["needs a value"] } },
+      {
+        step: "parameters",
+        fieldErrors: {
+          "parameters.replicas": ["Give replicas a value to continue. No shared value sets it."],
+        },
+      },
     ],
     [
       "next on the parameters: a parameter only a preset gives may stay empty",
@@ -391,14 +415,14 @@ describe("TestWizardReducer", () => {
       { step: "parameters", busy: true },
     ],
     [
-      "a commit that changed goes back to the scope and says to fetch again",
+      "a commit that changed goes back to the scope and says to open the wizard again",
       atConfirm(),
       [{ type: "rejected", error: commitChanged }],
       {
         step: "scope",
         busy: false,
         formError:
-          "The project changed after it was fetched. Fetch again to run its latest commit.",
+          "The project changed after it was fetched. Open New execution again to run its latest commit.",
       },
     ],
     [
@@ -514,6 +538,55 @@ describe("TestWizardReducer", () => {
 
     // Assert
     expect(got).toBe(state);
+  });
+});
+
+describe("TestNextLock", () => {
+  // replicas has no shared value and no default; environment has a default.
+  const replicas = scanned[1];
+  const uncovered = (name: string) => ({ ...replicas, name }) as (typeof scanned)[number];
+
+  test.each<[string, WizardState, string | undefined]>([
+    ["the project is not opened yet: no reason to give", initialWizard("features"), undefined],
+    [
+      "a scope that can run",
+      opened({ validation: named, selection: selectEverything(named) }),
+      undefined,
+    ],
+    [
+      "nothing selected",
+      opened({ validation: named, selection: selectEverything(named, false) }),
+      "Tick at least one scenario to continue",
+    ],
+    [
+      "a selected file with problems",
+      opened({ validation: invalid, selection: selectEverything(invalid) }),
+      "Fix or deselect approvals.feature to continue",
+    ],
+    [
+      "one parameter nothing gives a value",
+      opened({ step: "parameters", scanned }),
+      "1 parameter still needs a value",
+    ],
+    [
+      "two of them",
+      opened({ step: "parameters", scanned: [...scanned, uncovered("region")] }),
+      "2 parameters still need a value",
+    ],
+    [
+      "every parameter typed or covered",
+      opened({ step: "parameters", scanned, parameters: { replicas: "3" } }),
+      undefined,
+    ],
+    ["the confirm step never locks", opened({ step: "confirm", scanned }), undefined],
+  ])("%s", (_, state, want) => {
+    // Arrange (in the row)
+
+    // Act
+    const got = nextLock(state);
+
+    // Assert
+    expect(got).toBe(want);
   });
 });
 

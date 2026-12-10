@@ -138,6 +138,20 @@ describe("TestVocabulary", () => {
     expect(document.querySelector("a[download]")).toBeNull();
   });
 
+  test.each<[string]>([["a search that matches nothing says so in the list's place"]])(
+    "%s",
+    async () => {
+      // Arrange
+      await opened();
+      // Act
+      fireEvent.change(screen.getByLabelText("Search"), { target: { value: "no such sentence" } });
+      // Assert
+      expect(screen.getByText("0 sentences")).toBeDefined();
+      expect(screen.getByText("No sentence matches")).toBeDefined();
+      expect(document.querySelector(".sentence-list")).toBeNull();
+    },
+  );
+
   test.each<[string, string]>([
     ["source auditor keeps only auditor's", "auditor"],
     ["source core keeps only core's", "core"],

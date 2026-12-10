@@ -202,7 +202,7 @@ func (r reportRun) deployEvents() map[string][]model.Event {
 			finished(s, 7*sec, model.ScenarioResult{Outcome: model.OutcomeFailed, Duration: 6 * sec, Err: errUndo}),
 		}),
 		"drained": {r.started(), model.RunDrainingEvent{At: reportAt(10 * sec)},
-			finished(s, 10*sec, model.ScenarioResult{Outcome: model.OutcomeSkipped, Reason: model.OutcomeReasonDrained, Err: errDrained}),
+			finished(s, 10*sec, model.ScenarioResult{Outcome: model.OutcomeCancelled, Reason: model.OutcomeReasonDrained, Err: errDrained}),
 		},
 		"timed out": slices.Concat([]model.Event{r.started(), started}, passedSteps(s, 0, 3),
 			step(s, 3, 7*sec, 29*time.Minute+54*sec, model.StepStatusFailed, context.DeadlineExceeded),

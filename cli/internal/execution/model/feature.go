@@ -38,8 +38,10 @@ type FeatureFile struct {
 	ID          string
 	Name        string
 	Description string
-	Source      FeatureSource
-	Contents    []byte
+	// The preset the feature's own tag names, "" when none.
+	Preset   string
+	Source   FeatureSource
+	Contents []byte
 	// Each id is a ULID: a pickle's id is its scenario's.
 	Pickles         []*messages.Pickle
 	GroupByPickleID map[string]string
@@ -47,6 +49,18 @@ type FeatureFile struct {
 	KeywordByStepID map[string]string
 	// An outline's rows share their step's line.
 	LineByStepID map[string]int64
+	// An outline's rows share their scenario.
+	ScenarioByPickleID map[string]WrittenScenario
+}
+
+// A scenario as its file writes it.
+type WrittenScenario struct {
+	// Its first tag's when it has tags.
+	FirstLine int64
+	// The last of its steps or of its examples.
+	LastLine int64
+	// Its feature's, its rule's and its own, each once, with the "@"; not its examples'.
+	Tags []string
 }
 
 // Empty for a pickle in no group.

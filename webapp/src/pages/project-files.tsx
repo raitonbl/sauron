@@ -2,13 +2,15 @@ import { type JSX, useState } from "react";
 import type { ApiClient } from "../api/client";
 import { openProject } from "../api/open-project";
 import type { Project } from "../api/types";
+import { Banner } from "../components/banner";
+import { Button } from "../components/button";
 import { ErrorNotice } from "../components/error-notice";
 import { FetchWarning } from "../components/fetch-warning";
 import { FilterInput } from "../components/filter-input";
 import { Icon } from "../components/icon";
 import { useResource } from "../hooks/use-resource";
 import { useRoute } from "../hooks/use-route";
-import { plural, timeOfDay } from "../lib/format";
+import { plural } from "../lib/format";
 import {
   filesSummary,
   fileText,
@@ -17,6 +19,7 @@ import {
   problemLines,
   problemLinesOf,
 } from "../state/files";
+import { FetchedAgo } from "./fetched-ago";
 import { ProblemList } from "./problem-list";
 import { ProjectFileViewer } from "./project-file-viewer";
 
@@ -66,9 +69,9 @@ export function ProjectFiles({ client, project }: ProjectFilesProps): JSX.Elemen
           onCancel={() => navigate({ page: "project", name: project.name, tab: "presets" })}
         />
         {opened.status === "failed" && (
-          <button type="button" className="button" onClick={fetchAgain}>
+          <Button icon="retry" onClick={fetchAgain}>
             Try again
-          </button>
+          </Button>
         )}
       </section>
     );
@@ -80,7 +83,6 @@ export function ProjectFiles({ client, project }: ProjectFilesProps): JSX.Elemen
   // The chosen file, while a new fetch still lists it; else the one to open first.
   const shown = all.some((f) => f.path === chosen) ? chosen : firstFile(validation);
   const problems = problemLines(validation);
-  const ok = validation.state === "OK";
   return (
     <section className="project-panel" aria-labelledby="files-title">
       <div className="project-panel-head">
@@ -89,23 +91,20 @@ export function ProjectFiles({ client, project }: ProjectFilesProps): JSX.Elemen
         </h2>
         {git && (
           <p className="muted project-panel-lead">
-            <code>{project.ref}</code> at <code title={commit}>{commit?.slice(0, 7)}</code>, fetched
-            at {timeOfDay(new Date(fetchedAt).toISOString())}. New execution fetches again when it
-            opens, and the execution runs that commit.
+            <code>{project.ref}</code> at <code title={commit}>{commit?.slice(0, 7)}</code>, fetched{" "}
+            <FetchedAgo at={fetchedAt} />. New execution fetches again when it opens, and the
+            execution runs that commit.
           </p>
         )}
         {git && (
-          <button type="button" className="button" onClick={fetchAgain}>
+          <Button icon="retry" onClick={fetchAgain}>
             Fetch again
-          </button>
+          </Button>
         )}
       </div>
-      <div className="wizard-status" role="status">
-        <span className={ok ? "wizard-status-badge" : "wizard-status-badge wizard-status-invalid"}>
-          {validation.state}
-        </span>
-        <span className="wizard-status-text">{filesSummary(validation)}</span>
-      </div>
+      <Banner kind={validation.state === "OK" ? "ok" : "invalid"}>
+        {filesSummary(validation)}
+      </Banner>
       <div className="wizard-files-layout">
         <section className="wizard-files" aria-label="Files of the project">
           <FilterInput
@@ -135,6 +134,11 @@ export function ProjectFiles({ client, project }: ProjectFilesProps): JSX.Elemen
                       }
                     >
                       {fileText(f)}
+                      {!failing && (
+                        <span className="project-file-valid">
+                          <Icon name="check" size={13} />
+                        </span>
+                      )}
                     </span>
                   </button>
                 </li>

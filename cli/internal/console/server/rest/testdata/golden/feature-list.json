@@ -20,6 +20,7 @@
     "id": "01M8GP3VQ15ZGTX2BFZDNHAR64",
     "name": "Manual approvals",
     "path": "approvals.feature",
+    "preset": "prod",
     "state": "FAILED",
     "startDate": "2026-11-28T09:02:42Z",
     "completionDate": "2026-11-28T09:05:59Z",

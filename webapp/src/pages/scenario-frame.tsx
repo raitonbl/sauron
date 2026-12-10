@@ -28,6 +28,10 @@ function trail(
   const scenarioRoute: Route = { page: "scenario", executionId, scenarioId: scenario.id };
   return [
     { label: "Home", to: { page: "home" } },
+    {
+      label: view.execution.project,
+      to: { page: "project", name: view.execution.project, tab: "executions" },
+    },
     { label: displayName(view.execution), to: { page: "execution", executionId } },
     ...(feature === undefined ? [] : [{ label: featureName(feature), to: featureRoute }]),
     page === undefined ? { label: scenario.name } : { label: scenario.name, to: scenarioRoute },
@@ -43,7 +47,7 @@ export function ScenarioFrame({
 }: ScenarioFrameProps): JSX.Element {
   const { view, scenario } = live;
   if (view?.removed === true) {
-    return <ExecutionRemoved />;
+    return <ExecutionRemoved project={view.execution.project} />;
   }
   return (
     <div className="page">

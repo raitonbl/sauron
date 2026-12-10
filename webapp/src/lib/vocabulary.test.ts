@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { VocabularySentence, VocabularyType } from "../api/types";
-import { type SentenceSort, selectSentences, selectTypes, sourcesOf } from "./vocabulary";
+import {
+  type ProjectTypeRow,
+  type SentenceSort,
+  selectProjectTypes,
+  selectSentences,
+  selectTypes,
+  sourcesOf,
+  typesCountText,
+} from "./vocabulary";
 
 const sentence = (
   keyword: string,
@@ -125,5 +133,57 @@ describe("TestSelectTypes", () => {
     const got = selectTypes(types, query);
     // Assert
     expect(got.map((t) => t.name)).toEqual(want);
+  });
+});
+
+describe("TestSelectProjectTypes", () => {
+  const row = (project: string, name: string, description?: string): ProjectTypeRow => ({
+    project,
+    type: {
+      name,
+      schema: { type: "string" },
+      ...(description === undefined ? {} : { description }),
+    },
+  });
+  const ROWS = [row("ci", "channel", "A release channel."), row("features", "zone")];
+
+  test.each<[string, string | undefined, string, string[]]>([
+    ["every project, no query", undefined, "", ["channel", "zone"]],
+    ["one project", "features", "", ["zone"]],
+    ["matches the name", undefined, "ZON", ["zone"]],
+    ["matches the description", undefined, "release", ["channel"]],
+    ["a project and a query that is another's", "features", "channel", []],
+  ])("%s", (_, project, query, want) => {
+    // Arrange
+    const rows = ROWS;
+    // Act
+    const got = selectProjectTypes(rows, { project, query });
+    // Assert
+    expect(got.map((r) => r.type.name)).toEqual(want);
+  });
+});
+
+describe("TestTypesCountText", () => {
+  const types = (builtin: number, configured: number): VocabularyType[] =>
+    Array.from({ length: builtin + configured }, (_, i) => ({
+      name: `t${i}`,
+      description: "",
+      schema: {},
+      examples: [],
+      builtin: i < builtin,
+    }));
+
+  test.each<[number, number, number, string]>([
+    [11, 0, 1, "11 built-in types, 1 from a project"],
+    [11, 0, 0, "11 built-in types"],
+    [1, 2, 3, "1 built-in type, 2 from the configuration, 3 from projects"],
+    [0, 0, 0, "0 built-in types"],
+  ])("%i built-in, %i configured, %i of projects", (builtin, configured, ofProjects, want) => {
+    // Arrange
+    const given = types(builtin, configured);
+    // Act
+    const got = typesCountText(given, ofProjects);
+    // Assert
+    expect(got).toBe(want);
   });
 });

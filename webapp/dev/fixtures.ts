@@ -43,7 +43,9 @@ export async function fixtureResponse(request: Request, read: Read): Promise<Res
     case "GET project/{}/parameter":
       return list(await read("project-parameter-list.json"), query);
     case "GET project/{}/preset":
-      return list(await read("project-preset-list.json"), query);
+      return list(await read("project-preset-list.json"), query, [], { "X-Scenario-Count": "27" });
+    case "GET project/{}/preset/{}/scenario":
+      return list(await read("project-preset-scenario-list.json"), query);
     case "POST project/{}/preset": {
       const preset = asObject(await read("project-preset.json"));
       return json(preset, 201, { Location: String(preset.href) });
@@ -167,7 +169,12 @@ async function error(read: Read, status: number, code: string): Promise<Response
   return json(await read(`error/${code}.json`), status);
 }
 
-function list(items: unknown, query: URLSearchParams, filters: string[] = []): Response {
+function list(
+  items: unknown,
+  query: URLSearchParams,
+  filters: string[] = [],
+  headers: Record<string, string> = {},
+): Response {
   if (!Array.isArray(items)) throw new Error("fixture: expected a JSON array");
   const matching = items.filter((item: unknown) =>
     filters.every((f) => {
@@ -182,6 +189,7 @@ function list(items: unknown, query: URLSearchParams, filters: string[] = []): R
     "X-Total-Count": String(matching.length),
     "X-Result-Count": String(page.length),
     "X-Event-Id": FIXTURE_EVENT_ID,
+    ...headers,
   });
 }
 

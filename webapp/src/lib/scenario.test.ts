@@ -7,6 +7,8 @@ import {
   type FilterChip,
   filterChips,
   filterScenarios,
+  outsideError,
+  outsideErrorText,
   type ScenarioFilter,
   type StepMarker,
   type StepStatus,
@@ -276,6 +278,69 @@ describe("TestScenarioDetails", () => {
     const got = scenarioDetails(given, "gitlab");
     // Assert
     expect(got).toEqual(want);
+  });
+});
+
+describe("TestOutsideError", () => {
+  const step = (state: Step["state"], error?: string): Step => ({
+    index: 0,
+    keyword: "Given",
+    text: "a project",
+    ...(state === undefined ? {} : { state }),
+    ...(error === undefined ? {} : { error }),
+  });
+  test.each<[string, ScenarioState, string | undefined, Step[], string | undefined, string]>([
+    [
+      "errored before its first step",
+      "ERRORED",
+      "gitlab: 403 Forbidden",
+      [step("SKIPPED")],
+      "gitlab: 403 Forbidden",
+      "The scenario errored before its first step, so none of its steps ran.",
+    ],
+    [
+      "errored after its steps ran",
+      "ERRORED",
+      "cleanup: 500",
+      [step("PASSED")],
+      "cleanup: 500",
+      "The scenario errored outside its steps.",
+    ],
+    [
+      "drained: cancelled before it began",
+      "CANCELLED",
+      "runner: run drained",
+      [step(undefined)],
+      "runner: run drained",
+      "The scenario was cancelled before its first step, so none of its steps ran.",
+    ],
+    [
+      "a step holds the error: none outside",
+      "FAILED",
+      "step failed",
+      [step("FAILED", "step failed")],
+      undefined,
+      "The scenario failed outside its steps.",
+    ],
+    [
+      "no error",
+      "PASSED",
+      undefined,
+      [step("PASSED")],
+      undefined,
+      "The scenario errored outside its steps.",
+    ],
+  ])("%s", (_, state, error, steps, wantError, wantText) => {
+    // Arrange
+    const s: Scenario = {
+      ...scenario("Deploy", state),
+      step: steps,
+      ...(error === undefined ? {} : { error }),
+    };
+    // Act
+    const got = { error: outsideError(s), text: outsideErrorText(s) };
+    // Assert
+    expect(got).toEqual({ error: wantError, text: wantText });
   });
 });
 

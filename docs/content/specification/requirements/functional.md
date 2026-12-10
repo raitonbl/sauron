@@ -548,7 +548,7 @@ priority = "should"
 id = "REQ-F-015.1"
 given = "a run with one scenario running and two waiting"
 when = "you press Ctrl-C once"
-then = "the two waiting scenarios are skipped as drained and the running one finishes and cleans up"
+then = "the two waiting scenarios are cancelled as drained and the running one finishes and cleans up"
 
 [[extra.records.criteria]]
 id = "REQ-F-015.2"
@@ -792,8 +792,8 @@ then = "that scenario reads the `staging` preset's values"
 [[extra.records.criteria]]
 id = "REQ-F-022.3"
 given = "a scenario tagged `@sauron_preset_qa` and no `qa.preset.yaml` or `qa.preset.json` in the project"
-when = "you validate the project"
-then = "it is `INVALID`, with a `PRESET` problem at the scenario's line"
+when = "you run the project"
+then = "the scenario runs and reads the project's values"
 
 [[extra.records.criteria]]
 id = "REQ-F-022.4"

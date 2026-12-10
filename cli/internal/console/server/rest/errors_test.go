@@ -180,7 +180,7 @@ func TestWriteErrors(t *testing.T) {
 func TestWriteErrorsMasksRefusals(t *testing.T) {
 	// Arrange
 	err := &appusecase.Error{
-		Kind: appusecase.ErrorKindInvalid, Code: appusecase.CodeGitFailed, Reason: "git failed", Message: "git: token=s3cr3t",
+		Kind: appusecase.ErrorKindInvalid, Code: appusecase.CodeGitFailed, Reason: "git failed", Message: "git: token=s3cr3t", FailureCause: "AUTH",
 		Detail: []appusecase.FieldError{{Field: "uri", Code: appusecase.CodeInvalidRequest, Reason: "token=s3cr3t"}},
 	}
 	engine := gin.New()
@@ -194,7 +194,7 @@ func TestWriteErrorsMasksRefusals(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.JSONEq(t, `{"code":"GIT_FAILED","reason":"git failed","message":"git: token=***","detail":[{"field":"uri","code":"INVALID_REQUEST","reason":"token=***"}]}`, w.Body.String())
+	assert.JSONEq(t, `{"code":"GIT_FAILED","reason":"git failed","message":"git: token=***","cause":"AUTH","detail":[{"field":"uri","code":"INVALID_REQUEST","reason":"token=***"}]}`, w.Body.String())
 	assert.Equal(t, "git: token=s3cr3t", err.Message, "the use case's error is not changed")
 }
 

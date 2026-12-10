@@ -29,25 +29,22 @@ export function sourceText(project: Project): string {
     .join(" · ");
 }
 
+// By name or by tag, as the filter box says.
 export function filterProjects(
   projects: readonly ProjectItem[],
   query: string,
-  tag?: string,
 ): readonly ProjectItem[] {
   const needle = query.trim().toLowerCase();
-  return projects.filter(
-    (p) =>
-      (tag === undefined || p.tags.includes(tag)) &&
-      (p.name.toLowerCase().includes(needle) ||
-        (p.description ?? "").toLowerCase().includes(needle)),
+  return projects.filter((p) =>
+    [p.name, ...p.tags].some((text) => text.toLowerCase().includes(needle)),
   );
 }
 
 export function homeHeading(projects: number, running: number): { title: string; line: string } {
   if (projects === 0) {
     return {
-      title: "No projects",
-      line: "Add a Git project, or put a folder with an index file in Sauron's home.",
+      title: "No projects yet",
+      line: "Sauron lists every project in its home, and any you add from Git.",
     };
   }
   return {

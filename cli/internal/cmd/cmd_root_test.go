@@ -199,11 +199,11 @@ func TestNewWithDrain(t *testing.T) {
 		wantDuring        Activity
 	}{
 		{
-			name:              "the option's drain reaches the run, which is Running and skips its scenarios as drained",
+			name:              "the option's drain reaches the run, which is Running and cancels its scenarios as drained",
 			opts:              func(d <-chan struct{}, s *ProcessState) []Option { return []Option{WithDrain(d, s)} },
-			wantErrOut:        []string{"sauron: DRAINING", "SKIPPED"},
+			wantErrOut:        []string{"sauron: DRAINING", "CANCELLED"},
 			wantNoErrOut:      []string{"FAILED"},
-			wantOut:           "1 skipped",
+			wantOut:           "1 cancelled",
 			wantDrainingLines: 1,
 			wantDuring:        Running,
 		},
@@ -735,8 +735,8 @@ func TestServeTwoSignalsMessage(t *testing.T) {
 	feature := filepath.Join(dir, "projects", "smoke", "deploy.feature")
 	reading, release := make(chan struct{}), make(chan struct{})
 	releaseOnce := sync.OnceFunc(func() { close(release) })
-	// Create validates the file and scans its parameters; the run's read is the third.
-	wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 3, func() {
+	// Create validates the file, scans its parameters and counts its scenarios; the run's read is the fourth.
+	wait := feedOnOpen(t, feature, "Feature: x\n  Scenario: Deploy waits\n    Given the project \"group/x\"\n", 4, func() {
 		close(reading)
 		<-release
 	})

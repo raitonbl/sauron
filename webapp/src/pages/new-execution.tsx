@@ -3,6 +3,7 @@ import { type ApiClient, isApiError } from "../api/client";
 import { openProject, validate } from "../api/open-project";
 import type { Execution, Info, Project } from "../api/types";
 import { Breadcrumb } from "../components/breadcrumb";
+import { Button } from "../components/button";
 import { ErrorNotice } from "../components/error-notice";
 import { FetchWarning } from "../components/fetch-warning";
 import { Icon } from "../components/icon";
@@ -11,10 +12,12 @@ import { Modal } from "../components/modal";
 import { useResource } from "../hooks/use-resource";
 import { useLeaveGuard, useRoute } from "../hooks/use-route";
 import { useWizardOpen } from "../hooks/use-wizard-open";
-import { selectionEntries } from "../state/files";
+import { plural } from "../lib/format";
+import { selectedCount, selectionEntries } from "../state/files";
 import {
   holdsChoices,
   initialWizard,
+  nextLock,
   stepsWithErrors,
   toExecutionCreate,
   WIZARD_STEPS,
@@ -127,8 +130,7 @@ function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Ele
   const guard = useLeaveGuard(holdsChoices(state));
   // Check again re-reads a local project's files; a Git project's commit already keys them.
   const [revision, setRevision] = useState(0);
-  const [fetchedAt, setFetchedAt] = useState<number>();
-  const gone = useWizardOpen(client, project.name, dispatch, setFetchedAt);
+  const gone = useWizardOpen(client, project.name, dispatch);
   const flagged = stepsWithErrors(state);
   const current = WIZARD_STEPS.indexOf(state.step);
   // Once the answer to Next or Start settles, focus goes to the first field in error; a new step
@@ -166,7 +168,7 @@ function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Ele
       client.listProjectParameters(project.name, query),
       // The presets failing does not stop the step: it says so in their section.
       client.listPresets(project.name, query).then(
-        (presets) => ({ presets: presets.items }),
+        (presets) => ({ presets: presets.items, presetScenarioCount: presets.scenarioCount }),
         (presetsError: unknown) => ({ presetsError }),
       ),
     ]).then(
@@ -178,6 +180,7 @@ function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Ele
             type: "scanned",
             parameters: state.scanned ?? [],
             presets: state.presets,
+            presetScenarioCount: state.presetScenarioCount,
             presetsError: state.presetsError,
           })),
     );
@@ -189,14 +192,12 @@ function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Ele
     }
   };
 
-  const fetchAgain = (): void => {
+  // Only for a project that did not open: once open, the wizard keeps the commit it showed.
+  const openAgain = (): void => {
     dispatch({ type: "check" });
-    reread();
     openProject(client, project.name, scenario()).then(
-      (opened) => {
-        setFetchedAt(opened.fetchedAt);
-        dispatch({ type: "opened", commit: opened.commit, validation: opened.validation });
-      },
+      (opened) =>
+        dispatch({ type: "opened", commit: opened.commit, validation: opened.validation }),
       (error: unknown) => dispatch({ type: "rejected", error }),
     );
   };
@@ -242,6 +243,7 @@ function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Ele
   };
 
   const blocked = state.step === "scope" && state.validation === undefined;
+  const locked = nextLock(state);
   return (
     <div className="wizard-page">
       <Breadcrumb items={crumbs} />
@@ -316,9 +318,8 @@ function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Ele
             project={project}
             state={state}
             dispatch={dispatch}
-            fetchedAt={fetchedAt}
             revision={revision}
-            onFetch={fetchAgain}
+            onFetch={openAgain}
             onCheck={check}
           />
         )}
@@ -337,44 +338,41 @@ function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Ele
           {state.step === "scope" ? (
             <span />
           ) : (
-            <button
-              type="button"
-              className="button"
-              disabled={state.busy}
-              onClick={() => dispatch({ type: "back" })}
-            >
-              <Icon name="back" />
+            <Button icon="back" disabled={state.busy} onClick={() => dispatch({ type: "back" })}>
               Back
-            </button>
+            </Button>
           )}
           <div className="wizard-actions-end">
-            <button
-              type="button"
-              className="button"
+            {state.step === "scope" && state.validation !== undefined && locked === undefined && (
+              <span className="wizard-count">
+                {plural(
+                  selectedCount(state.selection, state.validation).scenarios,
+                  "scenario",
+                  "scenarios",
+                )}{" "}
+                selected
+              </span>
+            )}
+            <Button
               onClick={() => navigate({ page: "project", name: project.name, tab: "executions" })}
             >
               Cancel
-            </button>
+            </Button>
             {state.step === "confirm" ? (
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={state.busy}
-                onClick={start}
-              >
-                <Icon name="play" />
+              <Button variant="primary" icon="play" disabled={state.busy} onClick={start}>
                 Start
-              </button>
+              </Button>
             ) : (
-              <button
-                type="button"
-                className="button button-primary"
+              // Locked, Next is drawn dashed with its reason, which the stylesheet puts before Cancel.
+              <Button
+                variant="primary"
+                icon="arrow"
                 disabled={state.busy || blocked}
                 onClick={next}
+                {...(locked === undefined ? {} : { locked })}
               >
                 Next
-                <Icon name="arrow" />
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -383,16 +381,16 @@ function Wizard({ client, info, project, source, crumbs }: WizardProps): JSX.Ele
         title="Leave the new execution?"
         open={guard.pending !== undefined}
         onClose={guard.stay}
+        actions={
+          <>
+            <Button onClick={guard.stay}>Stay</Button>
+            <Button variant="destructive" onClick={leave}>
+              Leave
+            </Button>
+          </>
+        }
       >
         <p>The choices made here are lost when you leave.</p>
-        <div className="leave-actions">
-          <button type="button" className="button" onClick={guard.stay}>
-            Stay
-          </button>
-          <button type="button" className="button button-danger" onClick={leave}>
-            Leave
-          </button>
-        </div>
       </Modal>
     </div>
   );

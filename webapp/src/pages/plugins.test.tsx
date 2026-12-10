@@ -20,6 +20,7 @@ describe("TestPlugins", () => {
     ["no filter: every plugin", "", 4],
     ["filter maven: one card", "maven", 1],
     ["filter over the description", "versions", 1],
+    ["nothing matches: said in the list's place", "zzz", 0],
   ])("%s", async (_, query, want) => {
     // Arrange
     await opened();
@@ -28,6 +29,7 @@ describe("TestPlugins", () => {
     // Assert
     expect(cards()).toHaveLength(want);
     expect(screen.getByText(`${want} ${want === 1 ? "plugin" : "plugins"}`)).toBeDefined();
+    expect(screen.queryByText("No plugin matches") === null).toBe(want > 0);
   });
 
   test.each<[string]>([["npm's settings open on demand, the token masked"]])("%s", async () => {
@@ -40,6 +42,8 @@ describe("TestPlugins", () => {
     fireEvent.click(toggle);
     // Assert
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.getAttribute("aria-label")).toBe("Hide settings of npm");
+    expect(screen.getByRole("heading", { name: "Settings", level: 3 })).toBeDefined();
     expect(toggle.closest(".plugin-card")?.classList.contains("card-open")).toBe(true);
     expect(screen.getByText("https://registry.npmjs.org")).toBeDefined();
     expect(screen.getByRole("img", { name: "Hidden value" }).textContent).toBe("*****");

@@ -127,6 +127,9 @@
         "error": {
           "type": "string"
         },
+        "errorCode": {
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },
@@ -135,6 +138,12 @@
         },
         "name": {
           "type": "string"
+        },
+        "numberOfFeatures": {
+          "type": "integer"
+        },
+        "numberOfSelectedScenarios": {
+          "type": "integer"
         },
         "parameters": {
           "additionalProperties": {
@@ -155,6 +164,9 @@
           "type": "object"
         },
         "project": {
+          "type": "string"
+        },
+        "ref": {
           "type": "string"
         },
         "reportDirectory": {
@@ -243,7 +255,7 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "description": "the preset's name: lowercase letters, digits and underscores",
+          "description": "the preset's name: lowercase letters, digits, underscores and dashes, not starting with a dash",
           "type": "string"
         },
         "project": {
@@ -407,6 +419,9 @@
         "error": {
           "type": "string"
         },
+        "errorCode": {
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },
@@ -415,6 +430,12 @@
         },
         "name": {
           "type": "string"
+        },
+        "numberOfFeatures": {
+          "type": "integer"
+        },
+        "numberOfSelectedScenarios": {
+          "type": "integer"
         },
         "parameters": {
           "additionalProperties": {
@@ -435,6 +456,9 @@
           "type": "object"
         },
         "project": {
+          "type": "string"
+        },
+        "ref": {
           "type": "string"
         },
         "reportDirectory": {
@@ -653,7 +677,7 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
-    "description": "Every sentence a feature file may use, with its parameters and an example, as a JSON document.",
+    "description": "Every sentence a feature file may use, with its parameters and an example, as a JSON document. A step of a feature file must be one of these sentences, copied with its placeholders filled; a sentence that is not here fails validation. The list depends on the configuration and its plugins, so read it again after either changes.",
     "inputSchema": {
       "additionalProperties": false,
       "type": "object"
@@ -717,6 +741,9 @@
               "error": {
                 "type": "string"
               },
+              "errorCode": {
+                "type": "string"
+              },
               "id": {
                 "type": "string"
               },
@@ -725,6 +752,12 @@
               },
               "name": {
                 "type": "string"
+              },
+              "numberOfFeatures": {
+                "type": "integer"
+              },
+              "numberOfSelectedScenarios": {
+                "type": "integer"
               },
               "parameters": {
                 "additionalProperties": {
@@ -745,6 +778,9 @@
                 "type": "object"
               },
               "project": {
+                "type": "string"
+              },
+              "ref": {
                 "type": "string"
               },
               "reportDirectory": {
@@ -891,6 +927,9 @@
                 "type": "string"
               },
               "path": {
+                "type": "string"
+              },
+              "preset": {
                 "type": "string"
               },
               "scenarioCount": {
@@ -1122,6 +1161,9 @@
               "numberOfScenarios": {
                 "type": "integer"
               },
+              "required": {
+                "type": "boolean"
+              },
               "schema": {
                 "additionalProperties": false,
                 "properties": {
@@ -1188,12 +1230,16 @@
                   "null",
                   "string"
                 ]
+              },
+              "valueSource": {
+                "type": "string"
               }
             },
             "required": [
               "name",
               "numberOfScenarios",
-              "schema"
+              "schema",
+              "required"
             ],
             "type": "object"
           },
@@ -1383,6 +1429,9 @@
                   "error": {
                     "type": "string"
                   },
+                  "errorCode": {
+                    "type": "string"
+                  },
                   "id": {
                     "type": "string"
                   },
@@ -1391,6 +1440,12 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "numberOfFeatures": {
+                    "type": "integer"
+                  },
+                  "numberOfSelectedScenarios": {
+                    "type": "integer"
                   },
                   "parameters": {
                     "additionalProperties": {
@@ -1411,6 +1466,9 @@
                     "type": "object"
                   },
                   "project": {
+                    "type": "string"
+                  },
+                  "ref": {
                     "type": "string"
                   },
                   "reportDirectory": {
@@ -1498,6 +1556,9 @@
               "name": {
                 "type": "string"
               },
+              "numberOfExecutions": {
+                "type": "integer"
+              },
               "numberOfFeatures": {
                 "type": "integer"
               },
@@ -1535,7 +1596,8 @@
               "path",
               "tags",
               "numberOfFeatures",
-              "numberOfRunningExecutions"
+              "numberOfRunningExecutions",
+              "numberOfExecutions"
             ],
             "type": "object"
           },
@@ -1995,7 +2057,7 @@
     }
   },
   {
-    "description": "Starts running a project's scenarios against the real repository and pipelines; wait_execution waits for it.",
+    "description": "Starts running a project's scenarios against the real repository and pipelines: its steps act on them. Validate first, and start one only when the user asked for a run. It returns the execution at once; wait_execution waits for it, and cancel_execution stops it.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -2070,6 +2132,9 @@
         "error": {
           "type": "string"
         },
+        "errorCode": {
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },
@@ -2078,6 +2143,12 @@
         },
         "name": {
           "type": "string"
+        },
+        "numberOfFeatures": {
+          "type": "integer"
+        },
+        "numberOfSelectedScenarios": {
+          "type": "integer"
         },
         "parameters": {
           "additionalProperties": {
@@ -2098,6 +2169,9 @@
           "type": "object"
         },
         "project": {
+          "type": "string"
+        },
+        "ref": {
           "type": "string"
         },
         "reportDirectory": {
@@ -2346,7 +2420,7 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
-    "description": "Checks a project's feature files against the vocabulary and its parameters, without running them.",
+    "description": "Checks a project's feature files against the vocabulary and its parameters, without running them. Call it after every edit and before start_execution, and fix every problem it reports. Each problem names its file, line and type. It runs no scenario.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -2420,11 +2494,26 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "firstLine": {
+                      "type": "integer"
+                    },
+                    "lastLine": {
+                      "type": "integer"
+                    },
                     "line": {
                       "type": "integer"
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "tags": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
                     }
                   },
                   "required": [
@@ -2506,6 +2595,9 @@
         "error": {
           "type": "string"
         },
+        "errorCode": {
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },
@@ -2514,6 +2606,12 @@
         },
         "name": {
           "type": "string"
+        },
+        "numberOfFeatures": {
+          "type": "integer"
+        },
+        "numberOfSelectedScenarios": {
+          "type": "integer"
         },
         "parameters": {
           "additionalProperties": {
@@ -2534,6 +2632,9 @@
           "type": "object"
         },
         "project": {
+          "type": "string"
+        },
+        "ref": {
           "type": "string"
         },
         "reportDirectory": {

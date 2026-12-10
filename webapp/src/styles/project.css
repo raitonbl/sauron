@@ -1,0 +1,627 @@
+/* Report dialog */
+/* The execution's name, close under the title. */
+.report-subject {
+  margin-top: calc(-1 * var(--space-2));
+  font-size: 13px;
+}
+
+.report-path {
+  display: flex;
+  gap: 8px;
+}
+
+.report-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.report-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.project-page {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.project-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px 36px;
+}
+
+.project-head-text {
+  flex: 1 1 420px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.project-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.project-source {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font: var(--type-mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.project-source > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.project-source > span {
+  min-width: 0;
+}
+
+.project-tabs-frame {
+  display: flex;
+  flex-direction: column;
+}
+
+.project-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+}
+
+.project-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.project-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.project-panel-title {
+  font: var(--type-section);
+}
+
+.project-panel-lead {
+  flex: 1 1 320px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.project-retention {
+  font-size: 13px;
+}
+
+/* Executions: the filter with the retention sentence beside it, then the table. */
+.project-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.project-search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 280px;
+  max-width: 100%;
+  min-height: var(--control-height);
+  padding: 0 10px;
+  color: var(--muted);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+/* The box takes the focus ring of the input inside it. */
+.project-search:focus-within {
+  outline: 2px solid var(--selected-line);
+  outline-offset: 2px;
+}
+
+.project-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.project-search-input::placeholder {
+  color: var(--muted);
+}
+
+.project-execution-name {
+  font-weight: 600;
+}
+
+.project-execution-description {
+  display: block;
+  font: var(--type-hint);
+}
+
+.project-execution-clock {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Remove an execution: what removing does, a line each. */
+.remove-consequences {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.remove-consequences li::marker {
+  color: var(--muted);
+}
+
+/* Files: a valid file's mark, and the icon before the name of the file shown. */
+.project-file-valid {
+  display: inline-flex;
+  margin-left: 6px;
+  vertical-align: middle;
+  color: var(--passed);
+}
+
+.file-viewer-path > svg {
+  margin-right: 6px;
+  vertical-align: -2px;
+  color: var(--muted);
+}
+
+.project-parameters {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.project-cell {
+  padding: 14px 24px 14px 0;
+  border-top: 1px solid var(--line);
+  vertical-align: baseline;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.project-cell-head {
+  border-top: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.project-cell-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.project-parameters .input {
+  width: 100%;
+  max-width: 280px;
+}
+
+.project-values-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.project-parameter-used {
+  display: block;
+  font-size: 13px;
+}
+
+.project-facts {
+  margin: 0;
+}
+
+.project-fact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 24px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.project-fact-term {
+  flex: 0 1 190px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.project-fact-detail {
+  flex: 1 1 280px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-fact:first-child {
+  border-top: 0;
+}
+
+.project-ref {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.project-ref .input {
+  width: 240px;
+}
+
+.project-remove {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 24px;
+  background: var(--failed-ground);
+  border: 1px solid var(--failed-line);
+  border-radius: var(--radius-md);
+}
+
+.project-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-4);
+}
+
+.project-confirm-input {
+  width: 280px;
+  max-width: 100%;
+}
+
+.project-running {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+/* Project, Presets: one card per preset file */
+.preset-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.preset-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.preset-item-head,
+.preset-item-sets,
+.preset-item-used {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.preset-item-head {
+  flex-direction: column;
+}
+
+.preset-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.preset-file {
+  font-size: 12px;
+}
+
+.preset-item-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.preset-foot {
+  font-size: 13px;
+}
+
+.modal.preset-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
+.preset-parameters {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.preset-parameter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 2px 16px;
+  align-items: center;
+}
+
+.preset-parameter-name {
+  font-weight: 700;
+}
+
+.preset-parameter-description {
+  grid-column: 1;
+  font-size: 13px;
+}
+
+.preset-parameter .input {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.preset-parameter-resolved,
+.preset-parameter .field-errors {
+  grid-column: 2;
+  font-size: 13px;
+}
+
+.preset-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Add a Git project */
+.add-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.add-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.add-repository {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-4);
+}
+
+.add-repository > .field {
+  flex: 0 1 240px;
+  min-width: 0;
+}
+
+.add-repository > .field:first-child {
+  flex: 1 1 360px;
+}
+
+/* Level with the boxes beside it: a label's line and the gap under it. */
+.add-fetch {
+  padding-top: calc(14px + var(--space-1));
+}
+
+.add-fetching {
+  border-color: var(--running-line);
+  background: var(--running-ground-2);
+}
+
+.add-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.add-folders,
+.add-details {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.add-folders {
+  flex: 2 1 420px;
+}
+
+.add-details {
+  flex: 1 1 320px;
+}
+
+.add-repository-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font: var(--type-mono);
+  overflow-wrap: anywhere;
+}
+
+.add-repository-name > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.add-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.add-tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.add-tree .add-tree {
+  margin-top: 2px;
+  padding-left: var(--space-5);
+}
+
+.add-folder {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: var(--type-mono);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.add-folder > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.add-folder input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.add-folder:hover {
+  background: var(--quiet-ground);
+}
+
+.add-folder-plain {
+  color: var(--muted);
+}
+
+/* A folder with nothing to open: under the folders that open, past their arrow. */
+.add-folder-leaf,
+.add-folder-leaf:hover {
+  padding-left: calc(var(--space-2) * 2 + 15px);
+  background: transparent;
+  cursor: default;
+}
+
+.add-folder:has(input:checked) {
+  background: var(--selected);
+  border-color: var(--selected-line);
+}
+
+.add-folder:has(input:checked) > svg {
+  color: var(--selected-line);
+}
+
+/* The arrow of a closed folder points right. */
+.add-folder-plain[aria-expanded="false"] > svg:first-child {
+  transform: rotate(-90deg);
+}
+
+.add-folder-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.add-folder:has(input:checked) .add-folder-name {
+  font-weight: 700;
+}
+
+.add-folder-chip {
+  font: 700 11px / 14px var(--font-sans);
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.add-folder:has(input:checked) .add-folder-chip {
+  color: var(--ink);
+}
+
+.add-total {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+  font: var(--type-hint);
+}
+
+.add-facts {
+  margin: 0;
+}
+
+.add-fact {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+  font: var(--type-table);
+}
+
+.add-fact dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* The reason reads before the locked button, as the board draws it. */
+.add-actions .locked {
+  flex-direction: row-reverse;
+}
