@@ -18,11 +18,21 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
+const (
+	valueSourceValues  = "values"
+	valueSourceWeb     = "web"
+	valueSourceDefault = "default"
+)
+
 // A parameter the index does not declare is a string, with no default.
 type ProjectParameter struct {
 	Name              string          `json:"name"`
 	NumberOfScenarios int             `json:"numberOfScenarios"`
 	Schema            ParameterSchema `json:"schema"`
+	// Whether it has neither a shared value nor a default.
+	Required bool `json:"required"`
+	// Where the value a run reads when given none comes from; "" when Required.
+	ValueSource string `json:"valueSource,omitempty"`
 	// The value a run takes when it is given none, as text.
 	Default *string `json:"default,omitempty"`
 	// The values file's value, the New execution form's prefill.
@@ -83,7 +93,8 @@ func newListProjectParametersUseCase(in listProjectParametersUseCaseParams) appu
 
 const listParametersRefused = "the parameters cannot be listed"
 
-// The parameters the selected scenarios refer to, masked; see projectReader.usedParameters.
+// The parameters the selected scenarios refer to and the ones the index declares, masked; see
+// projectReader.usedParameters.
 func (u *listProjectParametersUseCase) Execute(ctx context.Context, req ListProjectParametersRequest) (*ListProjectParametersResult, error) {
 	opened, err := openNamedProject(ctx, u.resolver, req.Project, req.Commit)
 	if err != nil {
@@ -97,7 +108,16 @@ func (u *listProjectParametersUseCase) Execute(ctx context.Context, req ListProj
 	if err != nil {
 		return nil, invalidRequest(listParametersRefused, scenarioDetails(err), nil)
 	}
-	used := u.reader.usedParameters(ctx, opened.source, selection)
+	scenarios := map[string]int{}
+	for name := range opened.source.Parameters {
+		scenarios[name] = 0
+	}
+	for _, counts := range u.reader.scenarioCounts(ctx, opened.source, selection) {
+		for name, n := range counts {
+			scenarios[name] += n
+		}
+	}
+	used := u.reader.parametersOf(scenarios, opened.source.Project)
 	for i := range used {
 		used[i] = u.masked(used[i])
 	}
@@ -135,12 +155,13 @@ func (r projectReader) parametersOf(scenarios map[string]int, project model.Proj
 	return all
 }
 
-// By the preset of the selected scenarios ("" for none), then by parameter name, how many of them use it. Every
-// preset of a selected scenario has an entry, even when its scenarios use no parameter.
+// By the preset of the selected scenarios ("" for none, or for a tag that names no preset of src), then by parameter
+// name, how many of them use it. Every preset of a selected scenario has an entry, even when its scenarios use no
+// parameter.
 func (r projectReader) scenarioCounts(ctx context.Context, src *service.ProjectSource, selection model.Selection) map[string]map[string]int {
 	scenarios := map[string]map[string]int{}
-	r.eachSelected(ctx, src, selection, func(p *messages.Pickle) {
-		preset := service.PresetOf(p)
+	r.eachSelected(ctx, src, selection, func(_ string, p *messages.Pickle) {
+		preset := service.PresetAmong(p, src.Presets)
 		if scenarios[preset] == nil {
 			scenarios[preset] = map[string]int{}
 		}
@@ -151,8 +172,28 @@ func (r projectReader) scenarioCounts(ctx context.Context, src *service.ProjectS
 	return scenarios
 }
 
-// Yields each selected scenario, after its outline is expanded; a feature file that cannot be read yields none.
-func (r projectReader) eachSelected(ctx context.Context, src *service.ProjectSource, selection model.Selection, yield func(p *messages.Pickle)) {
+// How many feature files the selection runs a scenario of, and every scenario of those files, selected or not, after
+// the outlines are expanded; a feature file that cannot be read counts none.
+// shortcut: reads the selected files once more than scenarioCounts does; count in its pass when creating gets slow.
+func (r projectReader) selectedFeatureCounts(ctx context.Context, src *service.ProjectSource, selection model.Selection) (features, scenarios int) {
+	sources, _ := r.discovery.Discover(ctx, src)
+	for _, fs := range sources {
+		file := fs.Name()
+		if !selection.SelectsFile(file) {
+			continue
+		}
+		feature, _ := r.parser.Parse(ctx, fs)
+		if slices.ContainsFunc(feature.Pickles, func(p *messages.Pickle) bool { return selection.Selects(file, p.Name) }) {
+			features++
+			scenarios += len(feature.Pickles)
+		}
+	}
+	return features, scenarios
+}
+
+// Yields each selected scenario with its file's name, after its outline is expanded, by file then line; a feature
+// file that cannot be read yields none.
+func (r projectReader) eachSelected(ctx context.Context, src *service.ProjectSource, selection model.Selection, yield func(file string, p *messages.Pickle)) {
 	sources, _ := r.discovery.Discover(ctx, src)
 	for _, fs := range sources {
 		file := fs.Name()
@@ -162,7 +203,7 @@ func (r projectReader) eachSelected(ctx context.Context, src *service.ProjectSou
 		feature, _ := r.parser.Parse(ctx, fs)
 		for _, p := range feature.Pickles {
 			if selection.Selects(file, p.Name) {
-				yield(p)
+				yield(file, p)
 			}
 		}
 	}
@@ -170,18 +211,28 @@ func (r projectReader) eachSelected(ctx context.Context, src *service.ProjectSou
 
 func (r projectReader) parameterOf(name string, scenarios int, project model.Project) ProjectParameter {
 	p := ProjectParameter{Name: name, NumberOfScenarios: scenarios, Schema: ParameterSchema{Type: config.TypeString}}
-	if v, ok := project.Values[name]; ok {
+	v, shared := project.Values[name]
+	if shared {
 		p.Value = &v
 	}
-	d, ok := project.Parameters[name]
-	if !ok {
-		return p
+	d, declared := project.Parameters[name]
+	if declared {
+		t := typeOf(name, d.Type)
+		p.Schema, p.Description, p.Examples = t.Schema, t.Description, t.Examples
 	}
-	t := typeOf(name, d.Type)
-	p.Schema, p.Description, p.Examples = t.Schema, t.Description, t.Examples
 	if d.Default != nil {
 		p.Default = new(config.ValueText(d.Default))
 	}
+	// A blank shared value is none, as model.Project.ParameterValues reads it.
+	switch {
+	case strings.TrimSpace(v) != "" && slices.Contains(project.WebValues, name):
+		p.ValueSource = valueSourceWeb
+	case strings.TrimSpace(v) != "":
+		p.ValueSource = valueSourceValues
+	case d.Default != nil:
+		p.ValueSource = valueSourceDefault
+	}
+	p.Required = p.ValueSource == ""
 	return p
 }
 

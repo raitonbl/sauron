@@ -1,9 +1,11 @@
 import { type JSX, useId, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Execution } from "../api/types";
+import { Button } from "../components/button";
 import { Icon } from "../components/icon";
 import { Modal } from "../components/modal";
 import { useResource } from "../hooks/use-resource";
+import { displayName } from "../lib/execution";
 import { projectLocation } from "../lib/project";
 
 interface ReportDialogProps {
@@ -20,21 +22,34 @@ export function ReportDialog({ client, execution, onClose }: ReportDialogProps):
     client.getProject(execution.project),
   );
   // Until the project answers, or if it is gone, the execution's own record of where it came from.
-  const location =
-    project.status === "ready" ? projectLocation(project.value, execution.commit) : execution.path;
+  // A Git project is given twice: on the branch the execution ran, and pinned at its commit.
+  const ready = project.status === "ready" ? project.value : undefined;
+  const branch = ready === undefined ? execution.path : projectLocation(ready, execution.ref);
+  const pinned =
+    ready === undefined || execution.commit === undefined
+      ? branch
+      : projectLocation(ready, execution.commit);
   const fields = [
-    { label: "Project", value: location },
+    { label: "Project", value: branch },
+    ...(pinned === branch ? [] : [{ label: "Commit", value: pinned }]),
     { label: "Report", value: execution.reportDirectory },
   ];
   const copy = (label: string, value: string): void => {
     navigator.clipboard.writeText(value).then(
-      () => setCopied(`${label} path copied.`),
-      () => setCopied(`Could not copy the ${label.toLowerCase()} path.`),
+      () => setCopied(`${label} URI copied.`),
+      () => setCopied(`Could not copy the ${label.toLowerCase()} URI.`),
     );
   };
 
   return (
-    <Modal title="Access the Report" open={true} onClose={onClose} className="report-dialog">
+    <Modal
+      title="Access the report"
+      open={true}
+      size="wide"
+      onClose={onClose}
+      actions={<Button onClick={onClose}>Close</Button>}
+    >
+      <p className="muted report-subject">{displayName(execution)}</p>
       {fields.map(({ label, value }) => (
         <div key={label} className="field">
           <label htmlFor={`${id}-${label}`} className="field-label">
@@ -48,15 +63,13 @@ export function ReportDialog({ client, execution, onClose }: ReportDialogProps):
               readOnly
               value={value}
             />
-            <button
-              type="button"
-              className="button button-primary"
-              aria-label={`Copy the ${label.toLowerCase()} path`}
+            <Button
+              icon="copy"
+              aria-label={`Copy the ${label.toLowerCase()} URI`}
               onClick={() => copy(label, value)}
             >
-              <Icon name="copy" size={16} />
               Copy
-            </button>
+            </Button>
           </div>
         </div>
       ))}
@@ -64,17 +77,12 @@ export function ReportDialog({ client, execution, onClose }: ReportDialogProps):
         {copied}
       </p>
       <p role="status" className="report-status">
-        <span className="badge badge-complete">
-          <span aria-hidden="true" className="badge-dot" />
+        <span className="badge badge-passed">
+          <Icon name="check" size={12} />
           READY
         </span>
         Written while the execution ran. It is kept until the execution is removed.
       </p>
-      <div className="stop-actions">
-        <button type="button" className="button" onClick={onClose}>
-          Close
-        </button>
-      </div>
     </Modal>
   );
 }

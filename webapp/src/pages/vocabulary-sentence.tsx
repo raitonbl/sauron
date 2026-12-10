@@ -1,6 +1,6 @@
 import { type JSX, useId, useState } from "react";
 import type { VocabularySentence, VocabularyType } from "../api/types";
-import { Icon } from "../components/icon";
+import { IconButton } from "../components/icon-button";
 import { Link } from "../components/link";
 import { splitSentence } from "../lib/sentence";
 
@@ -37,24 +37,14 @@ export function VocabularySentenceRow({
         </span>
         <span className="sentence-actions">
           <span className="pill">{sentence.source}</span>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Copy this sentence"
-            onClick={copy}
-          >
-            <Icon name="copy" />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
+          <IconButton icon="copy" label="Copy this sentence" onClick={copy} />
+          <IconButton
+            icon={open ? "chevron-up" : "chevron"}
+            label={open ? "Hide details" : "Show details"}
             aria-expanded={open}
             aria-controls={detailsId}
-            aria-label={open ? "Hide details" : "Show details"}
             onClick={() => setOpen((o) => !o)}
-          >
-            <Icon name={open ? "chevron-up" : "chevron"} />
-          </button>
+          />
         </span>
       </div>
       {open && (

@@ -82,8 +82,13 @@ export function schemaValueError(schema: ParameterSchema, text: string): string 
   }
 }
 
+// What a parameter with no value says: what to do, then why nothing else fills it.
+export function missingValueError(name: string): string {
+  return `Give ${name} a value to continue. No shared value sets it.`;
+}
+
 // A blank value takes the parameter's default, as the server does.
 export function parameterValueError(p: ProjectParameter, value: string): string | undefined {
   const text = value.trim() === "" ? (p.default ?? "") : value;
-  return text.trim() === "" ? "needs a value" : schemaValueError(p.schema, text);
+  return text.trim() === "" ? missingValueError(p.name) : schemaValueError(p.schema, text);
 }

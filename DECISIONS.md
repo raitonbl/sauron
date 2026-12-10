@@ -22,9 +22,9 @@ One line per decision, ascending by number; the record holds the detail, its sta
 | ADR-0014 | [A custom type applies where it is defined: the configuration everywhere, a project's to its parameters](https://raitonbl.github.io/sauron/specification/decisions/#adr-0014) | normal |
 | ADR-0015 | [The web API's contract is one hand-written OpenAPI document that the tests hold the samples to](https://raitonbl.github.io/sauron/specification/decisions/#adr-0015) | normal |
 | ADR-0016 | [A verifiable supply chain](https://raitonbl.github.io/sauron/specification/decisions/#adr-0016) | CRITICAL |
-| ADR-0031 | [A project's shared values are set in the web app; a Git project's live with Sauron's mark, over its repository's file](https://raitonbl.github.io/sauron/specification/decisions/#adr-0031) | normal |
+| ADR-0031 | [A Git project's shared values live with Sauron's mark, over its repository's file; a local project's in its values file](https://raitonbl.github.io/sauron/specification/decisions/#adr-0031) | normal |
 | ADR-0032 | [AI agents reach Sauron's operations as tools, on its local listener or through a command of their own](https://raitonbl.github.io/sauron/specification/decisions/#adr-0032) | CRITICAL |
-| ADR-0033 | [Every project lives in Sauron's home, one folder per project, its feature files up to one sub-folder deep](https://raitonbl.github.io/sauron/specification/decisions/#adr-0033) | normal |
+| ADR-0033 | [A project's feature files are read up to one sub-folder deep, each named by its path](https://raitonbl.github.io/sauron/specification/decisions/#adr-0033) | normal |
 | ADR-0034 | [A scenario may name the preset of parameter values it runs with](https://raitonbl.github.io/sauron/specification/decisions/#adr-0034) | normal |
 | ADR-0035 | [A scenario may put plain project variables in place for its run](https://raitonbl.github.io/sauron/specification/decisions/#adr-0035) | normal |
 
@@ -44,6 +44,7 @@ One line per decision, ascending by number; the record holds the detail, its sta
 | ADR-0026 | [A per-scenario report with its own traces and logs](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0026) | normal |
 | ADR-0027 | [Engine facts recorded as soon as known](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0027) | normal |
 | ADR-0028 | [Telemetry stays local: no network export](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0028) | normal |
+| ADR-0037 | [A scenario that a drain or a cancel keeps from starting ends cancelled, with the cause](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0037) | normal |
 
 ## Unpublished
 

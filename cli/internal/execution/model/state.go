@@ -25,6 +25,16 @@ const (
 	ExecutionStateStopped    ExecutionState = "STOPPED"
 )
 
+// Why an execution is ERRORED; empty in any other state, and for one errored before the code was recorded.
+type ExecutionErrorCode string
+
+const (
+	ExecutionErrorCodeInterrupted ExecutionErrorCode = "INTERRUPTED"
+	ExecutionErrorCodeNotStarted  ExecutionErrorCode = "NOT_STARTED"
+	ExecutionErrorCodeProject     ExecutionErrorCode = "PROJECT"
+	ExecutionErrorCodeInternal    ExecutionErrorCode = "INTERNAL"
+)
+
 // A scenario's state, which its feature and its steps also hold; a step is never PENDING.
 type State string
 

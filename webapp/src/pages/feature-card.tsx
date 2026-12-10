@@ -23,7 +23,7 @@ export function FeatureCard({
   const took = elapsedClock(feature.startDate, feature.completionDate, now);
   return (
     <article aria-labelledby={titleId} className="feature-card">
-      <div className="execution-card-head">
+      <div className="feature-card-head">
         <h3 id={titleId} className="feature-card-title">
           <Link to={{ page: "feature", executionId, featureId: feature.id }} className="card-link">
             {featureName(feature)}

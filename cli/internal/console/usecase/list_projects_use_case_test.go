@@ -33,6 +33,7 @@ func TestListProjectsUseCase(t *testing.T) {
 		wantTotal  int
 		wantLatest map[string]string
 		wantRuns   map[string]int
+		wantKept   map[string]int
 	}{
 		{
 			name:      "no executions",
@@ -50,13 +51,13 @@ func TestListProjectsUseCase(t *testing.T) {
 				run("5", "other", execmodel.ExecutionStateRunning, at),
 			},
 			wantNames: []string{"a", "b"}, wantTotal: 2,
-			wantLatest: map[string]string{"a": "2"}, wantRuns: map[string]int{"a": 3},
+			wantLatest: map[string]string{"a": "2"}, wantRuns: map[string]int{"a": 3}, wantKept: map[string]int{"a": 4},
 		},
 		{
 			name:       "a tie goes to the greater id",
 			projects:   []projectmodel.Summary{summary("a")},
 			executions: []execmodel.ExecutionSnapshot{run("1", "a", execmodel.ExecutionStateFailed, at), run("2", "a", execmodel.ExecutionStateFailed, at)},
-			wantNames:  []string{"a"}, wantTotal: 1, wantLatest: map[string]string{"a": "2"},
+			wantNames:  []string{"a"}, wantTotal: 1, wantLatest: map[string]string{"a": "2"}, wantKept: map[string]int{"a": 2},
 		},
 		{
 			name:      "paged",
@@ -89,6 +90,7 @@ func TestListProjectsUseCase(t *testing.T) {
 					assert.Nil(t, item.LatestExecution, item.Name)
 				}
 				assert.Equal(t, tt.wantRuns[item.Name], item.NumberOfRunningExecutions, item.Name)
+				assert.Equal(t, tt.wantKept[item.Name], item.NumberOfExecutions, item.Name)
 				assert.Equal(t, 2, item.NumberOfFeatures)
 			}
 			assert.Equal(t, tt.wantNames, names)

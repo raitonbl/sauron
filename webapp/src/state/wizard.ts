@@ -6,6 +6,7 @@ import type {
   ProjectParameter,
   Validation,
 } from "../api/types";
+import { plural } from "../lib/format";
 import { parameterValueError } from "../lib/parameter-schema";
 import { fieldErrorsOf } from "../lib/project";
 import {
@@ -13,6 +14,7 @@ import {
   reconcile,
   type Selection,
   scenarioChecked,
+  scopeLock,
   scopeProblems,
   selectEverything,
   selectionEntries,
@@ -73,6 +75,8 @@ export type WizardAction =
   | { type: "select-scenario"; path: string; name: string }
   // Selects every scenario the filters show; a file shown whole is selected whole.
   | { type: "select-shown"; shown: readonly { path: string; scenarios: readonly string[] }[] }
+  // Selects the scenarios the filters show and nothing else.
+  | { type: "select-only"; shown: readonly { path: string; scenarios: readonly string[] }[] }
   | { type: "parameter"; name: string; value: string }
   | { type: "parameter-blur"; name: string }
   | { type: "concurrency"; value: number }
@@ -95,7 +99,7 @@ export const MAX_DESCRIPTION = 280;
 const NOT_ANSWERING = "Sauron is not answering.";
 const SHUTTING_DOWN = "Sauron is shutting down.";
 const COMMIT_CHANGED =
-  "The project changed after it was fetched. Fetch again to run its latest commit.";
+  "The project changed after it was fetched. Open New execution again to run its latest commit.";
 const REQUIRED = "is required";
 
 // maximumConcurrency starts at 1, as `sauron run` does. A retry starts from the values its source
@@ -267,12 +271,31 @@ function scopeErrors(state: WizardState): Record<string, string[]> {
   }
   if (state.validation === undefined) {
     errors.scenario = ["The project is not fetched yet"];
-  } else if (selectionEntries(state.selection, state.validation) === undefined) {
-    errors.scenario = ["Select at least one scenario"];
-  } else if (scopeProblems(state.validation, state.selection).blocking.length > 0) {
-    errors.scenario = ["Fix the problems or deselect their files"];
+  } else {
+    const lock = scopeLock(state.validation, state.selection);
+    if (lock !== undefined) {
+      errors.scenario = [lock];
+    }
   }
   return errors;
+}
+
+// Why Next is locked on the step shown, written beside it; nothing while the project is not opened.
+export function nextLock(state: WizardState): string | undefined {
+  if (state.step === "scope") {
+    return state.validation === undefined
+      ? undefined
+      : scopeLock(state.validation, state.selection);
+  }
+  if (state.step !== "parameters") {
+    return undefined;
+  }
+  const missing = (state.scanned ?? []).filter(
+    (p) => parameterValue(state, p.name).trim() === "" && !parameterCovered(state, p),
+  ).length;
+  return missing === 0
+    ? undefined
+    : `${plural(missing, "parameter", "parameters")} still ${missing === 1 ? "needs" : "need"} a value`;
 }
 
 function parameterErrors(state: WizardState): Record<string, string[]> {
@@ -349,8 +372,9 @@ function featureOf(state: WizardState, path: string) {
 function selectedShown(
   state: WizardState,
   shown: readonly { path: string; scenarios: readonly string[] }[],
+  from: Selection = state.selection,
 ): WizardState {
-  let selection = state.selection;
+  let selection = from;
   for (const { path, scenarios } of shown) {
     const f = featureOf(state, path);
     if (f === undefined) {
@@ -446,6 +470,10 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
     }
     case "select-shown":
       return state.busy ? state : selectedShown(state, action.shown);
+    case "select-only":
+      return state.busy || state.validation === undefined
+        ? state
+        : selectedShown(state, action.shown, selectEverything(state.validation, false));
     case "parameter":
       return {
         ...state,

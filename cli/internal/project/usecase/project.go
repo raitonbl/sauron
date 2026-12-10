@@ -20,7 +20,7 @@ type Project struct {
 	URI              string   `json:"uri,omitempty"`
 	Ref              string   `json:"ref,omitempty"`
 	SubPath          string   `json:"subPath,omitempty"`
-	// The marker's addedAt, a Git project's only: the Settings page's Added row.
+	// The marker's addedAt; a local project's is when its folder was last changed.
 	AddedAt time.Time `json:"addedAt,omitzero"`
 	// A Git project's clone holds preset files that differ from its commit's, which a fetch discards; a GET's only.
 	PresetsChanged bool `json:"presetsChanged,omitzero"`

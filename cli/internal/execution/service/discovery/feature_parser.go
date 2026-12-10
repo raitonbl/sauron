@@ -67,9 +67,11 @@ func (p *featureParser) parse(ctx context.Context, src model.FeatureSource) (fea
 	feature = model.FeatureFile{ID: newID(), Source: src, Contents: content, Pickles: pickles}
 	if doc.Feature != nil {
 		feature.Name = doc.Feature.Name
+		feature.Preset = service.PresetOfFeature(doc.Feature)
 		feature.Description = p.descriptionOf(doc.Feature.Description)
 	}
 	feature.KeywordByStepID, feature.LineByStepID = p.stepKeywordsAndLines(doc, pickles)
+	feature.ScenarioByPickleID = p.writtenScenarios(doc, pickles)
 	return feature, nil
 }
 
@@ -178,6 +180,83 @@ func (p *featureParser) stepsByASTNodeID(doc *messages.GherkinDocument) map[stri
 		}
 	}
 	return written
+}
+
+// A pickle's first AST node id is its scenario's; the other is an outline's row.
+func (p *featureParser) writtenScenarios(doc *messages.GherkinDocument, pickles []*messages.Pickle) map[string]model.WrittenScenario {
+	written := map[string]model.WrittenScenario{}
+	if doc.Feature == nil {
+		return written
+	}
+	byNodeID := map[string]model.WrittenScenario{}
+	keep := func(sc *messages.Scenario, inherited ...[]*messages.Tag) {
+		if sc != nil {
+			byNodeID[sc.Id] = p.writtenScenario(sc, slices.Concat(inherited...))
+		}
+	}
+	for _, c := range doc.Feature.Children {
+		keep(c.Scenario, doc.Feature.Tags)
+		if c.Rule == nil {
+			continue
+		}
+		for _, rc := range c.Rule.Children {
+			keep(rc.Scenario, doc.Feature.Tags, c.Rule.Tags)
+		}
+	}
+	for _, pickle := range pickles {
+		written[pickle.Id] = byNodeID[pickle.AstNodeIds[0]]
+	}
+	return written
+}
+
+func (p *featureParser) writtenScenario(sc *messages.Scenario, inherited []*messages.Tag) model.WrittenScenario {
+	line := lineOf(sc.Location)
+	w := model.WrittenScenario{FirstLine: line, LastLine: line}
+	for _, t := range slices.Concat(inherited, sc.Tags) {
+		if !slices.Contains(w.Tags, t.Name) {
+			w.Tags = append(w.Tags, t.Name)
+		}
+	}
+	for _, t := range sc.Tags {
+		w.FirstLine = min(w.FirstLine, lineOf(t.Location))
+	}
+	for _, s := range sc.Steps {
+		w.LastLine = max(w.LastLine, p.lastLineOf(s))
+	}
+	for _, e := range sc.Examples {
+		w.LastLine = max(w.LastLine, lineOf(e.Location))
+		for _, row := range e.TableBody {
+			w.LastLine = max(w.LastLine, lineOf(row.Location))
+		}
+		if e.TableHeader != nil {
+			w.LastLine = max(w.LastLine, lineOf(e.TableHeader.Location))
+		}
+	}
+	return w
+}
+
+func (p *featureParser) lastLineOf(s *messages.Step) int64 {
+	last := lineOf(s.Location)
+	if d := s.DocString; d != nil {
+		// gherkin keeps the opening delimiter's line only: the closing one's follows the content's lines.
+		last = lineOf(d.Location) + 1
+		if d.Content != "" {
+			last += int64(strings.Count(d.Content, "\n")) + 1
+		}
+	}
+	if t := s.DataTable; t != nil {
+		for _, row := range t.Rows {
+			last = max(last, lineOf(row.Location))
+		}
+	}
+	return last
+}
+
+func lineOf(l *messages.Location) int64 {
+	if l == nil {
+		return 0
+	}
+	return l.Line
 }
 
 func (fp *featureParser) groupsOf(pickles []*messages.Pickle) (map[string]string, error) {

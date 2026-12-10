@@ -91,6 +91,24 @@ const PATHS = {
       <path d="M12 10v4M12 17v.5" />
     </>
   ),
+  skip: (
+    <>
+      <path d="M5 5l9 7-9 7z" />
+      <path d="M19 5v14" />
+    </>
+  ),
+  "circle-slash": (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M6 6l12 12" />
+    </>
+  ),
+  tag: (
+    <>
+      <path d="M3 12V4h8l10 10-8 8z" />
+      <circle cx="7.5" cy="8.5" r="1.5" />
+    </>
+  ),
   retry: (
     <>
       <path d="M3 12a9 9 0 1 0 3-6.7" />

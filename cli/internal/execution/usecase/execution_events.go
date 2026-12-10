@@ -37,7 +37,8 @@ type executionDeleteEvent struct {
 }
 
 type executionRef struct {
-	ID string `json:"id"`
+	ID      string `json:"id"`
+	Project string `json:"project,omitempty"`
 }
 
 type scenarioStateChangeEvent struct {
@@ -99,7 +100,7 @@ func encodeExecutionChange(c model.ExecutionChange) model.APIEvent {
 		return apiEventOf(id, model.AudienceOverview, eventTypeExecutionAttributeValueChange,
 			executionAttributeValueChangeEvent{Execution: executionCounts{ID: id, ScenarioCount: c.Execution.Count}})
 	case model.ExecutionDeleted:
-		return apiEventOf(id, model.AudienceAll, eventTypeExecutionDelete, executionDeleteEvent{Execution: executionRef{ID: id}})
+		return apiEventOf(id, model.AudienceAll, eventTypeExecutionDelete, executionDeleteEvent{Execution: executionRef{ID: id, Project: c.Execution.Project}})
 	case model.ScenarioStateChanged:
 		return apiEventOf(id, model.AudienceExecution, eventTypeScenarioStateChange, scenarioStateChangeEventOf(id, c.Run, c.Scenario))
 	case model.ScenarioAttributeChanged:

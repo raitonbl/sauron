@@ -9,6 +9,7 @@ import {
   decodeLogEntry,
   decodePlugin,
   decodePreset,
+  decodePresetScenario,
   decodeProject,
   decodeProjectItem,
   decodeProjectParameter,
@@ -34,6 +35,7 @@ import type {
   Plugin,
   Preset,
   PresetCreate,
+  PresetScenario,
   PresetUpdate,
   Project,
   ProjectItem,
@@ -55,6 +57,8 @@ export interface Listed<T> {
   items: T[];
   totalCount: number;
   resultCount: number;
+  // The selected scenarios, as a preset list counts them; only that list answers it.
+  scenarioCount?: number;
   eventId?: string;
 }
 
@@ -100,6 +104,12 @@ export type ApiClient = {
   // Each value is set as given, or removed when null; all or none.
   saveProjectValues(name: string, values: Readonly<Record<string, string | null>>): Promise<void>;
   listPresets(name: string, query?: SelectionQuery): Promise<Listed<Preset>>;
+  // The scenarios that read the preset; totalCount is all of them, whatever the limit.
+  listPresetScenarios(
+    name: string,
+    preset: string,
+    limit?: number,
+  ): Promise<Listed<PresetScenario>>;
   createPreset(name: string, body: PresetCreate): Promise<Preset>;
   updatePreset(name: string, preset: string, body: PresetUpdate): Promise<Preset>;
   removePreset(name: string, preset: string): Promise<void>;
@@ -163,6 +173,11 @@ function count(response: Response, name: string, fallback: number): number {
   return Number.isNaN(value) ? fallback : value;
 }
 
+function scenarioCountOf(response: Response): { scenarioCount?: number } {
+  const scenarioCount = count(response, "X-Scenario-Count", Number.NaN);
+  return Number.isNaN(scenarioCount) ? {} : { scenarioCount };
+}
+
 function eventIdOf(response: Response): { eventId?: string } {
   const eventId = response.headers.get("X-Event-Id");
   return eventId === null ? {} : { eventId };
@@ -213,6 +228,7 @@ export function createApiClient(fetchFn: FetchFn = fetch): ApiClient {
       items,
       totalCount: count(response, "X-Total-Count", items.length),
       resultCount: count(response, "X-Result-Count", items.length),
+      ...scenarioCountOf(response),
       ...eventIdOf(response),
     };
   }
@@ -260,6 +276,11 @@ export function createApiClient(fetchFn: FetchFn = fetch): ApiClient {
           scenario: query.scenario,
         }),
         decodePreset,
+      ),
+    listPresetScenarios: (name, preset, limit) =>
+      list(
+        withQuery(resourcePath("project", name, "preset", preset, "scenario"), { limit }),
+        decodePresetScenario,
       ),
     createPreset: (name, body) =>
       get(resourcePath("project", name, "preset"), decodePreset, {

@@ -38,10 +38,10 @@ describe("TestSchemaValueError", () => {
 describe("TestParameterValueError", () => {
   test.each<[string, ProjectParameter, string, string | undefined]>([
     [
-      "blank with no default: needs a value",
+      "blank with no default: told to give one",
       { name: "p", numberOfScenarios: 1, schema: { type: "string" } },
       "  ",
-      "needs a value",
+      "Give p a value to continue. No shared value sets it.",
     ],
     [
       "blank takes its default",

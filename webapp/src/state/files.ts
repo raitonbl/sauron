@@ -194,16 +194,29 @@ export function selectedCount(selection: Selection, v: Validation): SelectionCou
   return { files, scenarios };
 }
 
+const totalScenarios = (v: Validation): number =>
+  featuresOf(v).reduce((n, f) => n + f.numberOfScenarios, 0);
+
+// The scope panel's footer.
 export function selectionText(selection: Selection, v: Validation): string {
   const chosen = selectedCount(selection, v);
-  const total = featuresOf(v).reduce((n, f) => n + f.numberOfScenarios, 0);
-  const files = featuresOf(v).length;
+  const total = totalScenarios(v);
   if (chosen.scenarios === 0) {
-    return "Nothing selected";
+    return "No scenario selected";
   }
-  return chosen.files === files && chosen.scenarios === total
-    ? `All ${plural(files, "file", "files")} and ${plural(total, "scenario", "scenarios")} selected`
-    : `${chosen.files} of ${plural(files, "file", "files")}, ${chosen.scenarios} of ${plural(total, "scenario", "scenarios")} selected`;
+  return chosen.scenarios === total
+    ? `All ${plural(total, "scenario", "scenarios")} selected, in ${plural(chosen.files, "file", "files")}`
+    : `${chosen.scenarios} of ${plural(total, "scenario", "scenarios")} selected, in ${plural(chosen.files, "file", "files")}`;
+}
+
+// The Scope line of the summary a run is confirmed on.
+export function selectionSummary(selection: Selection, v: Validation): string {
+  const chosen = selectedCount(selection, v);
+  const total = totalScenarios(v);
+  const files = featuresOf(v).length;
+  return chosen.scenarios === total
+    ? `All ${plural(files, "file", "files")}, ${plural(total, "scenario", "scenarios")}`
+    : `${chosen.files} of ${plural(files, "file", "files")}, ${chosen.scenarios} of ${plural(total, "scenario", "scenarios")}`;
 }
 
 // The `scenario` entries of a request: none when everything is chosen (a run takes every
@@ -248,13 +261,40 @@ export function scopeProblems(v: Validation, selection: Selection): ScopeProblem
 const paths = (lines: readonly ProblemLine[]): string[] => [...new Set(lines.map((l) => l.path))];
 
 export function scopeSummary(v: Validation, selection: Selection): string {
-  const { blocking } = scopeProblems(v, selection);
+  const { blocking, notices } = scopeProblems(v, selection);
   if (blocking.length === 0) {
-    return `${filesCount(v)}. Every file the run reads is valid.`;
+    const files = plural(featuresOf(v).length, "file", "files");
+    const scenarios = plural(totalScenarios(v), "scenario", "scenarios");
+    return `${files}, ${scenarios}. ${notices.length === 0 ? "Every file is valid." : "Every selected file is valid."}`;
   }
   const where = paths(blocking);
-  const fix = where.some(isFeature) ? "Fix them or deselect the feature files" : "Fix them";
-  return `${plural(blocking.length, "problem", "problems")} in ${where.join(", ")}. ${fix}, then check again.`;
+  const count = `${plural(blocking.length, "problem", "problems")} in ${where.join(", ")}`;
+  const fix = where.length === 1 ? "Fix the file" : "Fix the files";
+  // The index, the values and the presets are never selectable: only a feature file can be deselected.
+  if (!where.some(isFeature)) {
+    return `${count}. ${fix}, then check again.`;
+  }
+  if (!where.every(isFeature)) {
+    return `${count}. ${fix} or deselect the feature files, then check again.`;
+  }
+  return where.length === 1
+    ? `${count}, which is selected. ${fix} or deselect it, then check again.`
+    : `${count}, which are selected. ${fix} or deselect them, then check again.`;
+}
+
+// Why the scope cannot be left yet, written beside Next.
+export function scopeLock(v: Validation, selection: Selection): string | undefined {
+  if (selectedCount(selection, v).scenarios === 0) {
+    return "Tick at least one scenario to continue";
+  }
+  const where = paths(scopeProblems(v, selection).blocking);
+  if (where.length === 0) {
+    return undefined;
+  }
+  const fixed = where.filter((p) => !isFeature(p));
+  return fixed.length > 0
+    ? `Fix ${fixed.join(", ")} to continue`
+    : `Fix or deselect ${where.join(", ")} to continue`;
 }
 
 // For the Files tab, where every file counts: no file can be deselected.
@@ -268,80 +308,106 @@ export function filesSummary(v: Validation): string {
   return `${plural(problems.length, "problem", "problems")} in ${paths(problems).join(", ")}. Fix ${paths(problems).length === 1 ? "the file" : "the files"}, then fetch again.`;
 }
 
-// A scenario as its file's text gives it: its tags, the feature's included, and its lines, from
-// its first tag to the line before the next scenario's.
-export interface ScenarioBlock {
-  name: string;
-  tags: readonly string[];
-  from: number;
-  to: number;
+type ListedScenario = NonNullable<ValidationFeature["scenario"]>[number];
+
+// A scenario's lines, from its first tag to its last step; its own line when the validation gave no more.
+export function scenarioLines(s: ListedScenario): { from: number; to: number } {
+  return { from: s.firstLine ?? s.line, to: s.lastLine ?? s.line };
 }
 
-const tagsOf = (line: string): string[] =>
-  line
-    .replace(/\s#.*$/, "")
-    .split(/\s+/)
-    .filter((t) => t.startsWith("@"));
-
-// The first line of the tags and comments right above line `at` (1-based).
-function headOf(lines: readonly string[], at: number): number {
-  let from = at;
-  while (from > 1 && /^\s*[@#]/.test(lines[from - 2] ?? "")) {
-    from--;
-  }
-  return from;
-}
-
-const BOUNDARY = /^\s*(Feature|Rule|Background):/;
-
-// shortcut: a Rule's tags are not inherited; read the Rule lines if a project tags its rules.
-export function scenarioBlocks(text: string, f: ValidationFeature): readonly ScenarioBlock[] {
-  const lines = text.replace(/\n$/, "").split("\n");
-  const feature = lines.findIndex((l) => /^\s*Feature:/.test(l)) + 1;
-  const featureTags =
-    feature > 0 ? lines.slice(headOf(lines, feature) - 1, feature - 1).flatMap(tagsOf) : [];
-  const scenarios = f.scenario ?? [];
-  return scenarios.map((s, i) => {
-    const from = headOf(lines, s.line);
-    const next = scenarios[i + 1];
-    let to = next === undefined ? lines.length : headOf(lines, next.line) - 1;
-    const boundary = lines.slice(s.line, to).findIndex((l) => BOUNDARY.test(l));
-    if (boundary >= 0) {
-      to = s.line + boundary;
-    }
-    while (to > s.line && (lines[to - 1] ?? "").trim() === "") {
-      to--;
-    }
-    const own = lines.slice(from - 1, s.line - 1).flatMap(tagsOf);
-    return { name: s.name, tags: [...new Set([...featureTags, ...own])], from, to };
+// The scenario of a file that holds a line.
+export function scenarioAt(f: ValidationFeature, line: number): ListedScenario | undefined {
+  return (f.scenario ?? []).find((s) => {
+    const { from, to } = scenarioLines(s);
+    return from <= line && line <= to;
   });
+}
+
+// Every tag a scenario of the project carries, sorted.
+export function scopeTags(v: Validation): readonly string[] {
+  const tags = featuresOf(v).flatMap((f) => (f.scenario ?? []).flatMap((s) => s.tags ?? []));
+  return [...new Set(tags)].sort();
 }
 
 export interface ScopeRow {
   file: ValidationFeature;
-  // The scenarios shown, by name; every one when the file matched as a whole.
+  // The scenarios shown, by name; none for a file shown whole, which names no scenario.
   scenarios: readonly string[];
 }
 
-// The feature files and scenarios a search and the tags pressed leave: a scenario shows when its
-// name or its file's path holds the search and, when tags are pressed, it carries one of them.
+// The feature files and scenarios a search, the tags pressed and Show leave: a scenario shows when
+// its name or its file's path holds the search, when it carries one of the tags pressed, and, with
+// `only`, when that selection holds it. Narrowing hides rows; it never deselects them.
 export function scopeRows(
   v: Validation,
   query: string,
   tags: readonly string[],
-  blocks: (path: string) => readonly ScenarioBlock[] | undefined,
+  only?: Selection,
 ): readonly ScopeRow[] {
   const needle = query.trim().toLowerCase();
   return featuresOf(v).flatMap((file) => {
     const byPath = file.path.toLowerCase().includes(needle);
-    const known = blocks(file.path);
-    const scenarios = namesOf(file).filter((name) => {
-      const tagged =
-        tags.length === 0 ||
-        (known?.find((b) => b.name === name)?.tags.some((t) => tags.includes(t)) ?? false);
-      return tagged && (byPath || name.toLowerCase().includes(needle));
-    });
-    const whole = namesOf(file).length === 0 && byPath && tags.length === 0;
+    const listed = file.scenario ?? [];
+    const scenarios = listed
+      .filter(
+        (s) =>
+          (tags.length === 0 || (s.tags ?? []).some((t) => tags.includes(t))) &&
+          (byPath || s.name.toLowerCase().includes(needle)) &&
+          (only === undefined || scenarioChecked(only, file, s.name)),
+      )
+      .map((s) => s.name);
+    const whole =
+      listed.length === 0 &&
+      byPath &&
+      tags.length === 0 &&
+      (only === undefined || fileCheck(only, file) !== "none");
     return scenarios.length > 0 || whole ? [{ file, scenarios }] : [];
   });
+}
+
+// How many scenarios the rows show; a file shown whole counts its every scenario.
+export function shownCount(rows: readonly ScopeRow[]): number {
+  return rows.reduce(
+    (n, r) => n + (r.scenarios.length > 0 ? r.scenarios.length : r.file.numberOfScenarios),
+    0,
+  );
+}
+
+export interface Narrowing {
+  query: string;
+  tags: readonly string[];
+  onlySelected: boolean;
+}
+
+// The scope panel's footer while the rows are narrowed: what shows, and that the rest keeps its choice.
+export function narrowedText(
+  v: Validation,
+  selection: Selection,
+  rows: readonly ScopeRow[],
+  { query, tags, onlySelected }: Narrowing,
+): string {
+  const shown = shownCount(rows);
+  const total = totalScenarios(v);
+  const selected = selectedCount(selection, v).scenarios;
+  const by = [
+    tags.length > 0 ? `tagged ${tags.join(" or ")}` : "",
+    query.trim() === "" ? "" : `matching "${query.trim()}"`,
+    onlySelected ? "selected only" : "",
+  ].filter((part) => part !== "");
+  const sentences = [
+    `Showing ${shown} of ${plural(total, "scenario", "scenarios")}, ${by.join(", ")}.`,
+  ];
+  if (!onlySelected) {
+    sentences.push(
+      selected === total
+        ? `All ${total} are still selected.`
+        : selected === 0
+          ? "None is selected."
+          : `${selected} ${selected === 1 ? "is" : "are"} still selected.`,
+    );
+  }
+  if (shown > 0 && (tags.length > 0 || query.trim() !== "")) {
+    sentences.push(`"Only these ${shown}" keeps just the ones shown.`);
+  }
+  return sentences.join(" ");
 }

@@ -1,33 +1,33 @@
-/* Colours measured from the boards: every dark value maps to one light value. */
+/* The design system's tokens: every dark value has one light value. */
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e0d0b;
-  --on-accent: #0e0d0b;
-  --surface: #17140f;
-  --surface-2: #1d1a15;
-  --surface-3: #211d16;
-  --border: #2c261b;
-  --border-strong: #3a3428;
-  --text: #f1eadb;
+  --ground: #0e0d0b;
+  --card: #17140f;
+  --line: #2c261b;
+  --ink: #f1eadb;
   --muted: #9a917f;
-  --accent: #e0a030;
-  --primary: #e0a030;
-  --on-primary: #0e0d0b;
-  --button-bg: #26221a;
-  --button-border: #5a5140;
-  --accent-bg: #2a2010;
+  --control: #26221a;
+  --control-line: #5a5140;
+  --action: #e1a030;
+  --action-ink: #0e0d0c;
+  --selected: #2a2010;
+  --selected-line: #e0a030;
   --passed: #7fc77a;
-  --passed-bg: #1b2a1a;
-  --running: #5fc8d8;
-  --running-bg: #132a2f;
-  --running-bg-2: #10201f;
-  --running-border: #1f4a52;
-  --running-text: #5fc8d8;
+  --passed-ground: #1b2a1a;
   --failed: #ff5f56;
-  --failed-bg: #2a1513;
-  --failed-border: #5a2622;
-  --warn: #f08a4b;
+  --failed-ground: #2a1513;
+  --failed-line: #5a2622;
+  --running: #5fc8d8;
+  --running-ground: #132a2f;
+  --cancelling: #f08a4b;
+  --idle: #3a3428;
+  --quiet-ground: #211d16;
+  /* Not in the design system: kept for the screens that still use them. */
+  --card-2: #1d1a15;
+  --running-ground-2: #10201f;
+  --running-line: #1f4a52;
+  --running-ink: #5fc8d8;
   --trace-row-open: #241f14;
   --trace-panel: #1d1a12;
   --scrim: rgba(0, 0, 0, 0.62);
@@ -35,32 +35,31 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f6f5f2;
-  --on-accent: #f6f5f2;
-  --surface: #ffffff;
-  --surface-2: #ebe7dd;
-  --surface-3: #ece8df;
-  --border: #e2ded5;
-  --border-strong: #d6d1c6;
-  --text: #1c1a16;
+  --ground: #f6f5f2;
+  --card: #ffffff;
+  --line: #e2ded5;
+  --ink: #1c1a16;
   --muted: #6b6557;
-  --accent: #8f6200;
-  --primary: #e9a829;
-  --on-primary: #1c1a16;
-  --button-bg: #ffffff;
-  --button-border: #a8a294;
-  --accent-bg: #f6ecd4;
+  --control: #ffffff;
+  --control-line: #a8a294;
+  --action: #e9a829;
+  --action-ink: #1c1a16;
+  --selected: #f6ecd4;
+  --selected-line: #8f6200;
   --passed: #2e7d32;
-  --passed-bg: #e3f1e2;
-  --running: #0e7490;
-  --running-bg: #dff1f5;
-  --running-bg-2: #e6f4f7;
-  --running-border: #9fd3de;
-  --running-text: #0a5f75;
+  --passed-ground: #e3f1e2;
   --failed: #c62828;
-  --failed-bg: #fbe9e7;
-  --failed-border: #f0b4ae;
-  --warn: #b45309;
+  --failed-ground: #fbe9e7;
+  --failed-line: #f0b4ae;
+  --running: #0e7490;
+  --running-ground: #dff1f5;
+  --cancelling: #b45309;
+  --idle: #d6d1c6;
+  --quiet-ground: #ece8df;
+  --card-2: #ebe7dd;
+  --running-ground-2: #e6f4f7;
+  --running-line: #9fd3de;
+  --running-ink: #0a5f75;
   --trace-row-open: #f6ecd4;
   --trace-panel: #f3efe6;
   --scrim: rgba(0, 0, 0, 0.62);
@@ -73,12 +72,42 @@
 }
 
 :root {
-  --font-body: Inter, system-ui, sans-serif;
-  --font-display: "Space Grotesk", Inter, sans-serif;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-head: "Space Grotesk", Inter, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --radius-xs: 4px;
-  --radius-s: 6px;
-  --radius-m: 10px;
-  --radius-l: 14px;
+
+  /* Type styles, as `font` shorthands: weight size/line-height family. */
+  --type-hero: 700 30px / 32px var(--font-head);
+  --type-page-title: 700 26px / 30px var(--font-head);
+  --type-dialog-title: 700 20px / 24px var(--font-head);
+  --type-section: 700 16px / 22px var(--font-head);
+  --type-card-title: 700 14px / 20px var(--font-head);
+  --type-body: 400 14px / 21px var(--font-sans);
+  --type-table: 400 13px / 19px var(--font-sans);
+  --type-hint: 400 12px / 18px var(--font-sans);
+  /* Set in capitals with --label-tracking. */
+  --type-label: 600 11px / 14px var(--font-sans);
+  --type-button: 600 14px / 20px var(--font-sans);
+  --type-mono: 400 13px / 20px var(--font-mono);
+  --type-mono-small: 400 12px / 18px var(--font-mono);
+  --label-tracking: 0.08em;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 28px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
   --radius-pill: 999px;
+
+  --control-height: 34px;
+  --icon-button: 32px;
+  --top-bar: 48px;
+  --dialog-small: 560px;
+  --dialog-wide: 1040px;
+  --side-panel: 520px;
 }

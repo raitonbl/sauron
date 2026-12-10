@@ -4,48 +4,46 @@
 // their colours, spacing, radii and text sizes come only from custom properties, so both modes apply.
 
 @mixin app-dark {
-  --bg: #0e0d0b;
-  --on-accent: #0e0d0b;
-  --surface: #17140f;
-  --surface-3: #211d16;
-  --border: #2c261b;
-  --text: #f1eadb;
+  --ground: #0e0d0b;
+  --card: #17140f;
+  --quiet-ground: #211d16;
+  --line: #2c261b;
+  --ink: #f1eadb;
   --muted: #9a917f;
-  --accent: #e0a030;
-  --accent-bg: #2a2010;
+  --selected-line: #e0a030;
+  --selected: #2a2010;
   --passed: #7fc77a;
-  --passed-bg: #1b2a1a;
+  --passed-ground: #1b2a1a;
   --running: #5fc8d8;
-  --running-bg: #132a2f;
+  --running-ground: #132a2f;
   --failed: #ff5f56;
-  --failed-bg: #2a1513;
-  --warn: #f08a4b;
+  --failed-ground: #2a1513;
+  --cancelling: #f08a4b;
   --scrim: rgba(0, 0, 0, 0.62);
 }
 
 @mixin app-light {
-  --bg: #f6f5f2;
-  --on-accent: #f6f5f2;
-  --surface: #ffffff;
-  --surface-3: #ece8df;
-  --border: #e2ded5;
-  --text: #1c1a16;
+  --ground: #f6f5f2;
+  --card: #ffffff;
+  --quiet-ground: #ece8df;
+  --line: #e2ded5;
+  --ink: #1c1a16;
   --muted: #6b6557;
-  --accent: #8f6200;
-  --accent-bg: #f6ecd4;
+  --selected-line: #8f6200;
+  --selected: #f6ecd4;
   --passed: #2e7d32;
-  --passed-bg: #e3f1e2;
+  --passed-ground: #e3f1e2;
   --running: #0e7490;
-  --running-bg: #dff1f5;
+  --running-ground: #dff1f5;
   --failed: #c62828;
-  --failed-bg: #fbe9e7;
-  --warn: #b45309;
+  --failed-ground: #fbe9e7;
+  --cancelling: #b45309;
   --scrim: rgba(0, 0, 0, 0.62);
 }
 
 @mixin app-base {
-  --font-body: Inter, system-ui, sans-serif;
-  --font-display: "Space Grotesk", Inter, sans-serif;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-head: "Space Grotesk", Inter, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
@@ -106,31 +104,31 @@
   @include app-light;
   @include app-base;
 
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-surface-strong: var(--surface-3);
-  --color-fg: var(--text);
+  --color-bg: var(--ground);
+  --color-surface: var(--card);
+  --color-surface-strong: var(--quiet-ground);
+  --color-fg: var(--ink);
   --color-muted: var(--muted);
-  --color-border: var(--border);
-  --color-accent: var(--accent);
-  --color-accent-contrast: var(--on-accent);
-  --color-code-bg: var(--accent-bg);
-  --color-code-fg: var(--text);
-  --color-pre-bg: var(--surface);
-  --color-pre-fg: var(--text);
-  --color-callout-info-bg: var(--running-bg);
+  --color-border: var(--line);
+  --color-accent: var(--selected-line);
+  --color-accent-contrast: var(--ground);
+  --color-code-bg: var(--selected);
+  --color-code-fg: var(--ink);
+  --color-pre-bg: var(--card);
+  --color-pre-fg: var(--ink);
+  --color-callout-info-bg: var(--running-ground);
   --color-callout-info-border: var(--running);
-  --color-callout-info-fg: var(--text);
-  --color-callout-tip-bg: var(--passed-bg);
+  --color-callout-info-fg: var(--ink);
+  --color-callout-tip-bg: var(--passed-ground);
   --color-callout-tip-border: var(--passed);
-  --color-callout-tip-fg: var(--text);
-  --color-callout-warning-bg: var(--surface-3);
-  --color-callout-warning-border: var(--warn);
-  --color-callout-warning-fg: var(--text);
-  --color-callout-error-bg: var(--failed-bg);
+  --color-callout-tip-fg: var(--ink);
+  --color-callout-warning-bg: var(--quiet-ground);
+  --color-callout-warning-border: var(--cancelling);
+  --color-callout-warning-fg: var(--ink);
+  --color-callout-error-bg: var(--failed-ground);
   --color-callout-error-border: var(--failed);
-  --color-callout-error-fg: var(--text);
-  --font-sans: var(--font-body);
+  --color-callout-error-fg: var(--ink);
+  --font-sans: var(--font-sans);
 }
 
 // The theme's three mode selectors (its _variables.scss), so the site follows the same switch.
@@ -152,7 +150,7 @@ h1,
 h2,
 h3,
 .site-logo-text {
-  font-family: var(--font-display);
+  font-family: var(--font-head);
 }
 
 .site-logo-mark {

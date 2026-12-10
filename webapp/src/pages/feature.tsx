@@ -5,19 +5,15 @@ import type { ExecutionState } from "../api/types";
 import { Breadcrumb } from "../components/breadcrumb";
 import { Chip } from "../components/chip";
 import { ConnectionBanner } from "../components/connection-banner";
+import { EmptyState } from "../components/empty-state";
 import { FilterInput } from "../components/filter-input";
+import { Icon } from "../components/icon";
 import { StateBadge } from "../components/state-badge";
 import { useExecution } from "../hooks/use-execution";
 import { useNow } from "../hooks/use-now";
 import { displayName, featureName } from "../lib/execution";
 import { countsLabel, elapsedClock } from "../lib/format";
-import {
-  featurePreset,
-  filterChips,
-  filterScenarios,
-  PRESET_TAG,
-  type ScenarioFilter,
-} from "../lib/scenario";
+import { filterChips, filterScenarios, PRESET_TAG, type ScenarioFilter } from "../lib/scenario";
 import { isFinished } from "../state/execution";
 import { ExecutionRemoved } from "./execution-removed";
 import { NotFound } from "./not-found";
@@ -41,7 +37,7 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
   const [query, setQuery] = useState("");
 
   if (view?.removed === true) {
-    return <ExecutionRemoved />;
+    return <ExecutionRemoved project={view.execution.project} />;
   }
   if (view === undefined) {
     return (
@@ -57,13 +53,17 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
   const scenarios = view.scenarios.filter((s) => s.featureId === feature.id);
   const rows = filterScenarios(scenarios, filter, query);
   const took = elapsedClock(feature.startDate, feature.completionDate, now);
-  const preset = featurePreset(scenarios);
+  const { preset } = feature;
   return (
     <div className="page">
       <ConnectionBanner live={live} />
       <Breadcrumb
         items={[
           { label: "Home", to: { page: "home" } },
+          {
+            label: view.execution.project,
+            to: { page: "project", name: view.execution.project, tab: "executions" },
+          },
           { label: displayName(view.execution), to: { page: "execution", executionId } },
           { label: featureName(feature) },
         ]}
@@ -74,7 +74,20 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
           <StateBadge state={feature.state} />
         </div>
         {feature.description !== undefined && <p className="page-lead">{feature.description}</p>}
-        <p className="execution-card-path">{feature.path}</p>
+        <p className="feature-path">{feature.path}</p>
+        {preset !== undefined && (
+          <p className="feature-preset">
+            <span className="feature-preset-label">Feature preset</span>
+            <span className="preset-chip">
+              <Icon name="sliders" size={14} />
+              preset: {preset}
+            </span>
+            <span className="pill">
+              {PRESET_TAG}
+              {preset}
+            </span>
+          </p>
+        )}
         <div className="feature-hero-facts">
           <ScenarioSquares
             scenarios={scenarios}
@@ -82,18 +95,8 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
             className="squares-l"
           />
           <span className="muted">{countsLabel(feature.scenarioCount)}</span>
-          <span className="execution-clock">{took}</span>
+          <span className="feature-clock">{took}</span>
         </div>
-        {preset !== undefined && (
-          <p className="feature-preset">
-            <span className="field-label">Feature preset</span>
-            <span className="preset-chip">preset: {preset}</span>
-            <span className="pill">
-              {PRESET_TAG}
-              {preset}
-            </span>
-          </p>
-        )}
       </section>
       <section className="live-section" aria-labelledby="feature-scenarios-title">
         <h2 id="feature-scenarios-title" className="visually-hidden">
@@ -129,6 +132,11 @@ export function FeaturePage({ client, executionId, featureId }: FeaturePageProps
             />
           ))}
         </ul>
+        {rows.length === 0 && (
+          <EmptyState icon="search" title="No scenario matches">
+            Choose another state or clear the filter.
+          </EmptyState>
+        )}
       </section>
     </div>
   );

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { executionClient, FakeSource, listed, scenarioList } from "../../tests/live";
+import { executionClient, FakeSource, featureList, listed, scenarioList } from "../../tests/live";
 import type { ScenarioSummary } from "../api/types";
 import { FeaturePage } from "./feature";
 
@@ -73,6 +73,13 @@ describe("TestFeature", () => {
         ).toBeDefined();
         expect(screen.getByText("merge_request.feature")).toBeDefined();
         expect(rows()).toHaveLength(8);
+        const trail = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+        expect(trail.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+          "/",
+          "/project/features",
+          `/execution/${EXECUTION_ID}`,
+        ]);
+        expect(screen.queryByText("No scenario matches")).toBeNull();
       },
     ],
     [
@@ -96,11 +103,22 @@ describe("TestFeature", () => {
       },
     ],
     [
-      "six tags: four and +2",
+      "a filter no scenario matches: said so",
+      () =>
+        fireEvent.change(screen.getByLabelText("Filter by name or tag"), {
+          target: { value: "no such scenario" },
+        }),
+      () => {
+        expect(rows()).toHaveLength(0);
+        expect(screen.getByText("No scenario matches")).toBeDefined();
+      },
+    ],
+    [
+      "six tags: four and +2 more",
       () => {},
       () => {
         const pills = [...row(TAGGED).querySelectorAll(".pill")].map((p) => p.textContent);
-        expect(pills).toEqual(["@gitlab", "@deploy", "@manual", "@approval", "+2"]);
+        expect(pills).toEqual(["@gitlab", "@deploy", "@manual", "@approval", "+2 more"]);
         expect(row(TAGGED).textContent).toContain("4 of 6 steps");
       },
     ],
@@ -110,6 +128,7 @@ describe("TestFeature", () => {
       () => {
         const chips = rows().map((r) => r.querySelector(".preset-chip")?.textContent);
         expect(chips.filter((c) => c !== undefined)).toEqual(["preset: staging"]);
+        expect(document.querySelector(".feature-preset, .scenario-row-overrides")).toBeNull();
         expect(row("A draft merge request starts no pipeline").textContent).toContain(
           "preset: staging",
         );
@@ -137,9 +156,22 @@ describe("TestFeature", () => {
     check();
   });
 
-  test.each<[string]>([
-    ["a feature preset: told in the header; a scenario whose own tag names another overrides it"],
-  ])("%s", async () => {
+  test.each<[string, string | undefined, string | undefined, string[], string[]]>([
+    [
+      "a feature preset: told in the header, on every row; a scenario's own overrides it",
+      "prod",
+      "Feature presetpreset: prod@sauron_preset_prod",
+      [...Array<string>(7).fill("preset: prod"), "preset: staging"],
+      ["overrides prod"],
+    ],
+    [
+      "the same tag on every scenario and none on the feature: no feature preset",
+      undefined,
+      undefined,
+      [...Array<string>(7).fill("preset: prod"), "preset: staging"],
+      [],
+    ],
+  ])("%s", async (_, preset, header, chips, overrides) => {
     // Arrange
     const items = (await scenarios()).map((s) =>
       s.featureId !== MERGE_REQUESTS
@@ -150,29 +182,39 @@ describe("TestFeature", () => {
               tag: ["@sauron_preset_prod", ...(s.tag ?? []), "@sauron_preset_staging"],
               preset: "staging",
             }
-          : { ...s, tag: ["@sauron_preset_prod", ...(s.tag ?? [])], preset: "prod" },
+          : {
+              ...s,
+              tag: ["@sauron_preset_prod", ...(s.tag ?? []).filter((t) => !t.includes("preset"))],
+              preset: "prod",
+            },
     );
-    const client = executionClient({ listScenarios: async () => listed(items) });
+    const features = (await featureList()).map((f) =>
+      f.id === MERGE_REQUESTS && preset !== undefined ? { ...f, preset } : f,
+    );
+    const client = executionClient({
+      listScenarios: async () => listed(items),
+      listFeatures: async () => listed(features),
+    });
 
     // Act
     render(<FeaturePage client={client} executionId={EXECUTION_ID} featureId={MERGE_REQUESTS} />);
     await screen.findByRole("heading", { level: 1 });
 
     // Assert
-    expect(document.querySelector(".feature-preset")?.textContent).toBe(
-      "Feature presetpreset: prod@sauron_preset_prod",
+    expect(document.querySelector(".feature-preset")?.textContent).toBe(header);
+    expect(rows().map((r) => r.querySelector(".preset-chip")?.textContent)).toEqual(chips);
+    expect(
+      [...document.querySelectorAll(".scenario-row-overrides")].map((o) => o.textContent),
+    ).toEqual(overrides);
+    expect([...document.querySelectorAll(".preset-chip-own")].map((c) => c.textContent)).toEqual(
+      overrides.length === 0 ? [] : ["preset: staging"],
     );
-    const marked = rows().filter((r) => r.querySelector(".scenario-row-preset") !== null);
-    expect(marked.map((r) => r.querySelector(".scenario-row-preset")?.textContent)).toEqual([
-      "preset: stagingoverrides prod@sauron_preset_staging",
-    ]);
-    expect([...row(TAGGED).querySelectorAll(".tags .pill")].map((p) => p.textContent)).toEqual([
-      "@gitlab",
-      "@deploy",
-      "@manual",
-      "@approval",
-      "+2",
-    ]);
+    // The feature's own preset tag is in the header only; without one every tag stays on the row.
+    expect([...row(TAGGED).querySelectorAll(".pill")].map((p) => p.textContent)).toEqual(
+      preset === undefined
+        ? ["@sauron_preset_prod", "@gitlab", "@deploy", "@manual", "+4 more"]
+        : ["@gitlab", "@deploy", "@manual", "@approval", "+3 more"],
+    );
   });
 
   test.each<[string]>([["unknown featureId: not found"]])("%s", async () => {

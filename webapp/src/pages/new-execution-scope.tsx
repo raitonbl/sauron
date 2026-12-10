@@ -1,38 +1,47 @@
-import { type JSX, useEffect, useMemo, useRef, useState } from "react";
+import { type JSX, useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
-import { readFeatureFiles } from "../api/open-project";
 import type { Project } from "../api/types";
+import { Button } from "../components/button";
+import { EmptyState } from "../components/empty-state";
+import { Field } from "../components/field";
 import { FilterInput } from "../components/filter-input";
 import { Icon } from "../components/icon";
+import { IconButton } from "../components/icon-button";
 import { useResource } from "../hooks/use-resource";
-import { plural, timeOfDay } from "../lib/format";
+import { plural } from "../lib/format";
 import {
   featuresOf,
   fileCheck,
   fileText,
+  narrowedText,
   type ProblemLine,
   problemLinesOf,
-  type ScenarioBlock,
-  scenarioBlocks,
+  scenarioAt,
   scenarioChecked,
+  scenarioLines,
   scopeProblems,
   scopeRows,
   scopeSummary,
+  scopeTags,
   selectionText,
+  shownCount,
 } from "../state/files";
-import { errorsUnder, MAX_DESCRIPTION, type WizardAction, type WizardState } from "../state/wizard";
-import { NewExecutionField } from "./new-execution-field";
+import { errorsUnder, type WizardAction, type WizardState } from "../state/wizard";
 import { ProblemList } from "./problem-list";
 import { FileLines, ProjectFileViewer } from "./project-file-viewer";
 import { RetryDropped } from "./retry-dropped";
+
+// The files of one page of the list; a search looks in every file, then pages what it leaves.
+const PAGE = 12;
+// Past two tags, a scenario's row names how many more it carries.
+const TAGS_SHOWN = 2;
 
 interface NewExecutionScopeProps {
   client: ApiClient;
   project: Project;
   state: WizardState;
   dispatch: (action: WizardAction) => void;
-  // When the project was fetched, and the reads of its files after a check.
-  fetchedAt: number | undefined;
+  // Counts the checks, so a local project's file is read again after one.
   revision: number;
   onFetch: () => void;
   onCheck: () => void;
@@ -43,64 +52,73 @@ export function NewExecutionScope({
   project,
   state,
   dispatch,
-  fetchedAt,
   revision,
   onFetch,
   onCheck,
 }: NewExecutionScopeProps): JSX.Element {
-  const length = [...state.description].length;
   const { validation, selection } = state;
+  const proposed =
+    state.retry !== undefined && !state.nameEdited && state.name !== state.retry.name;
+  // A retry arrives on the name it proposes, ready to be changed.
+  const name = useRef<HTMLInputElement>(null);
+  const retrying = state.retry !== undefined;
+  useEffect(() => {
+    if (retrying) {
+      name.current?.focus();
+    }
+  }, [retrying]);
   return (
     <div className="wizard-body">
       <section className="wizard-section" aria-labelledby="wizard-details">
         <h2 id="wizard-details" className="wizard-section-title">
           Details
         </h2>
-        <NewExecutionField
-          label="Name"
-          required
-          hint={
-            state.retry !== undefined && !state.nameEdited && state.name !== state.retry.name
-              ? `Proposed: ${state.retry.name} is taken.`
-              : "No other execution of this project may have the same name."
-          }
-          errors={state.fieldErrors.name}
-          input={(props) => (
-            <input
-              {...props}
-              type="text"
-              className="input"
-              required
-              autoComplete="off"
-              value={state.name}
-              onChange={(e) => dispatch({ type: "name", value: e.target.value })}
-            />
-          )}
-        />
-        <NewExecutionField
-          label="Description"
-          optional
-          hint={`${length} of ${MAX_DESCRIPTION} characters`}
-          errors={state.fieldErrors.description}
-          input={(props) => (
-            <textarea
-              {...props}
-              className="input wizard-textarea"
-              rows={2}
-              value={state.description}
-              onChange={(e) => dispatch({ type: "description", value: e.target.value })}
-            />
-          )}
-        />
+        <div className="wizard-details">
+          <Field
+            label="Name"
+            required
+            {...(proposed ? { hint: `Proposed: ${state.retry?.name} is taken.` } : {})}
+            errors={state.fieldErrors.name}
+            input={(props) => (
+              <input
+                {...props}
+                ref={name}
+                type="text"
+                className="input"
+                required
+                autoComplete="off"
+                value={state.name}
+                onChange={(e) => dispatch({ type: "name", value: e.target.value })}
+              />
+            )}
+          />
+          <Field
+            label="Description"
+            optional
+            errors={state.fieldErrors.description}
+            input={(props) => (
+              <input
+                {...props}
+                type="text"
+                className="input"
+                autoComplete="off"
+                value={state.description}
+                onChange={(e) => dispatch({ type: "description", value: e.target.value })}
+              />
+            )}
+          />
+        </div>
       </section>
       <section className="wizard-section" aria-labelledby="wizard-scope">
-        <h2 id="wizard-scope" className="wizard-section-title">
-          Scope
-        </h2>
-        <p className="field-hint">
-          One row per scenario, grouped by file. Search or filter by tag, tick what should run, and
-          open a scenario to read it.
-        </p>
+        <div className="wizard-section-head">
+          <h2 id="wizard-scope" className="wizard-section-title">
+            Scope
+          </h2>
+          <p className="field-hint">
+            One row per scenario, grouped by file. Search or filter by tag, tick what should run,
+            and open a scenario to read it.
+          </p>
+        </div>
         {validation === undefined ? (
           <>
             <p role="status" className="muted">
@@ -112,9 +130,9 @@ export function NewExecutionScope({
             </p>
             {state.formError !== undefined && (
               <div>
-                <button type="button" className="button" disabled={state.busy} onClick={onFetch}>
+                <Button disabled={state.busy} onClick={onFetch}>
                   Try again
-                </button>
+                </Button>
               </div>
             )}
           </>
@@ -126,9 +144,7 @@ export function NewExecutionScope({
             validation={validation}
             selection={selection}
             dispatch={dispatch}
-            fetchedAt={fetchedAt}
             revision={revision}
-            onFetch={onFetch}
             onCheck={onCheck}
             errors={errorsUnder(state, "scenario")}
           />
@@ -138,8 +154,7 @@ export function NewExecutionScope({
   );
 }
 
-interface ScopeBodyProps extends Omit<NewExecutionScopeProps, "state"> {
-  state: WizardState;
+interface ScopeBodyProps extends Omit<NewExecutionScopeProps, "onFetch"> {
   validation: NonNullable<WizardState["validation"]>;
   selection: WizardState["selection"];
   errors: readonly string[];
@@ -152,14 +167,15 @@ function ScopeBody({
   validation,
   selection,
   dispatch,
-  fetchedAt,
   revision,
-  onFetch,
   onCheck,
   errors,
 }: ScopeBodyProps): JSX.Element {
   const [query, setQuery] = useState("");
   const [tags, setTags] = useState<readonly string[]>([]);
+  const [onlySelected, setOnlySelected] = useState(false);
+  // The first file of the page shown, among the files the filters leave.
+  const [offset, setOffset] = useState(0);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   // The scenario read, and the problem line to focus in it.
   const [reading, setReading] = useState<{
@@ -169,43 +185,45 @@ function ScopeBody({
   }>();
   // A problem no scenario holds, shown in its whole file.
   const [chosen, setChosen] = useState<{ path: string; line: number | undefined }>();
-  const features = featuresOf(validation);
-  // The files' text gives each scenario its tags and its lines.
-  const texts = useResource(
-    [project.name, state.commit ?? "", revision, ...features.map((f) => f.path)].join("\n"),
-    () => readFeatureFiles(client, project.name, state.commit, features),
-  );
-  const blocks = useMemo(() => {
-    const out = new Map<string, readonly ScenarioBlock[]>();
-    for (const f of featuresOf(validation)) {
-      const text = texts.status === "ready" ? texts.value.get(f.path) : undefined;
-      if (text !== undefined) {
-        out.set(f.path, scenarioBlocks(text, f));
-      }
-    }
-    return out;
-  }, [texts, validation]);
-  const allTags = [...new Set([...blocks.values()].flat().flatMap((b) => b.tags))].sort();
+  const allTags = scopeTags(validation);
   const { blocking, notices } = scopeProblems(validation, selection);
   const ok = blocking.length === 0;
-  const rows = scopeRows(validation, query, tags, (path) => blocks.get(path));
+  const rows = scopeRows(validation, query, tags, onlySelected ? selection : undefined);
+  // A search or a tag can be kept as the selection; Show only hides what is not selected.
   const filtering = query.trim() !== "" || tags.length > 0;
+  const narrowed = filtering || onlySelected;
+  const shown = shownCount(rows);
+  const first = offset < rows.length ? offset : 0;
+  const page = rows.slice(first, first + PAGE);
+  const shownRows = rows.map((r) => ({ path: r.file.path, scenarios: r.scenarios }));
+  const search = (value: string): void => {
+    setQuery(value);
+    setOffset(0);
+  };
+  const show = (selectedOnly: boolean): void => {
+    setOnlySelected(selectedOnly);
+    setOffset(0);
+  };
+  const toggleTag = (tag: string): void => {
+    setTags((was) => (was.includes(tag) ? was.filter((t) => t !== tag) : [...was, tag]));
+    setOffset(0);
+  };
   const pick = (p: ProblemLine): void => {
-    const block =
-      p.line === undefined
-        ? undefined
-        : blocks
-            .get(p.path)
-            ?.find((b) => p.line !== undefined && b.from <= p.line && p.line <= b.to);
-    if (block === undefined || p.line === undefined) {
+    const at = featuresOf(validation).findIndex((f) => f.path === p.path);
+    const file = featuresOf(validation)[at];
+    const scenario =
+      file === undefined || p.line === undefined ? undefined : scenarioAt(file, p.line);
+    if (scenario === undefined || p.line === undefined) {
       setChosen({ path: p.path, line: p.line });
       return;
     }
     setChosen(undefined);
     setQuery("");
     setTags([]);
+    setOnlySelected(false);
+    setOffset(at - (at % PAGE));
     setOpened((was) => new Set([...was, p.path]));
-    setReading({ path: p.path, name: block.name, target: { line: p.line } });
+    setReading({ path: p.path, name: scenario.name, target: { line: p.line } });
   };
   const toggleOpen = (path: string): void =>
     setOpened((was) => {
@@ -215,96 +233,104 @@ function ScopeBody({
       }
       return next;
     });
-  const toggleTag = (tag: string): void =>
-    setTags((was) => (was.includes(tag) ? was.filter((t) => t !== tag) : [...was, tag]));
-  const selectShown = (): void =>
-    dispatch(
-      filtering
-        ? {
-            type: "select-shown",
-            shown: rows.map((r) => ({ path: r.file.path, scenarios: r.scenarios })),
-          }
-        : { type: "select-all", on: true },
-    );
   return (
     <>
-      <div className="wizard-status" role="status">
+      <div className={ok ? "wizard-status wizard-status-ok" : "wizard-status"} role="status">
         <span className={ok ? "wizard-status-badge" : "wizard-status-badge wizard-status-invalid"}>
+          <Icon name={ok ? "check" : "warning"} size={13} />
           {ok ? "OK" : "INVALID"}
         </span>
         <span className="wizard-status-text">
           {project.kind === "git" && (
             <>
               <code>{project.ref}</code> at{" "}
-              <code title={state.commit}>{state.commit?.slice(0, 7)}</code>
-              {fetchedAt === undefined
-                ? ""
-                : `, fetched at ${timeOfDay(new Date(fetchedAt).toISOString())}`}
-              .{" "}
+              <code title={state.commit}>{state.commit?.slice(0, 7)}</code>, fetched when this page
+              opened.{" "}
             </>
           )}
           {scopeSummary(validation, selection)}
         </span>
-        {project.kind === "git" && (
-          <button
-            type="button"
-            className="button wizard-status-check"
-            aria-disabled={state.busy}
-            onClick={() => state.busy || onFetch()}
-          >
-            Fetch again
-          </button>
-        )}
         {!ok && (
-          <button
-            type="button"
-            className="button wizard-status-check"
-            aria-disabled={state.busy}
-            onClick={() => state.busy || onCheck()}
-          >
+          <Button icon="retry" aria-disabled={state.busy} onClick={() => state.busy || onCheck()}>
             Check again
-          </button>
+          </Button>
         )}
       </div>
       {state.retry?.dropped !== undefined && state.retry.dropped.length > 0 && (
         <RetryDropped source={state.retry.name} dropped={state.retry.dropped} />
       )}
-      <section className="scope-panel" aria-label="Scope of the execution">
+      <section
+        className={reading !== undefined || !ok ? "scope-panel scope-panel-tall" : "scope-panel"}
+        aria-label="Scope of the execution"
+      >
         <div className="scope-tools">
           <FilterInput
             label="Search"
             value={query}
-            onChange={setQuery}
+            onChange={search}
             placeholder="scenario or file"
             grow
           />
+          <div className="field">
+            <span className="field-label">Show</span>
+            {/* biome-ignore lint/a11y/useSemanticElements: a fieldset draws its legend, and the caption is already above. */}
+            <div role="group" aria-label="Show" className="scope-pills">
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={!onlySelected}
+                onClick={() => show(false)}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={onlySelected}
+                onClick={() => show(true)}
+              >
+                Selected
+              </button>
+            </div>
+          </div>
           {allTags.length > 0 && (
-            <fieldset className="scope-tags">
-              <legend className="visually-hidden">Tags</legend>
-              {allTags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  className="scope-tag"
-                  aria-pressed={tags.includes(tag)}
-                  onClick={() => toggleTag(tag)}
-                >
-                  {tag}
-                </button>
-              ))}
-            </fieldset>
+            <div className="field">
+              <span className="field-label">Filter by tag</span>
+              {/* biome-ignore lint/a11y/useSemanticElements: a fieldset draws its legend, and the caption is already above. */}
+              <div role="group" aria-label="Tags" className="scope-pills">
+                {allTags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className="chip chip-mono"
+                    aria-pressed={tags.includes(tag)}
+                    onClick={() => toggleTag(tag)}
+                  >
+                    {tags.includes(tag) && <Icon name="check" size={13} />}
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
           <div className="scope-actions">
-            <button type="button" className="button" onClick={selectShown}>
-              Select shown
-            </button>
-            <button
-              type="button"
-              className="button"
-              onClick={() => dispatch({ type: "select-all", on: false })}
+            {filtering && shown > 0 && (
+              <Button onClick={() => dispatch({ type: "select-only", shown: shownRows })}>
+                Only these {shown}
+              </Button>
+            )}
+            <Button
+              onClick={() =>
+                dispatch(
+                  narrowed
+                    ? { type: "select-shown", shown: shownRows }
+                    : { type: "select-all", on: true },
+                )
+              }
             >
-              Clear
-            </button>
+              Select all shown
+            </Button>
+            <Button onClick={() => dispatch({ type: "select-all", on: false })}>Select none</Button>
           </div>
         </div>
         <div
@@ -313,21 +339,20 @@ function ScopeBody({
           tabIndex={0}
         >
           <ul aria-describedby={errors.length > 0 ? "scope-error" : undefined}>
-            {rows.map(({ file: f, scenarios }) => {
+            {page.map(({ file: f, scenarios }) => {
               const check = fileCheck(selection, f);
               const chosenScenarios = selection[f.path];
               const count =
                 chosenScenarios === true ? f.numberOfScenarios : (chosenScenarios?.length ?? 0);
               const failing = (f.problem?.length ?? 0) > 0;
               const expandable = (f.scenario ?? []).length > 0;
-              const open = expandable && (filtering || opened.has(f.path));
-              const fileBlocks = blocks.get(f.path);
+              const open = expandable && (narrowed || opened.has(f.path));
               const lines = problemLinesOf(validation, f.path);
               return [
                 <li key={f.path} className="scope-file">
                   <input
                     type="checkbox"
-                    aria-label={`Every scenario of ${f.path}`}
+                    aria-label={`${check === "some" ? "Some scenarios" : "Every scenario"} of ${f.path}`}
                     checked={check === "all"}
                     ref={(el) => {
                       if (el !== null) {
@@ -355,73 +380,114 @@ function ScopeBody({
                       }
                     >
                       {failing ? fileText(f) : `${count} of ${f.numberOfScenarios}`}
+                      {failing && <Icon name="warning" size={14} />}
                     </span>
                   </button>
                 </li>,
                 ...(open
-                  ? scenarios.map((name) => {
-                      const block = fileBlocks?.find((b) => b.name === name);
-                      const problems =
-                        block === undefined
-                          ? 0
-                          : lines.filter((l) => block.from <= l && l <= block.to).length;
-                      const isRead = reading?.path === f.path && reading.name === name;
-                      return (
-                        <li key={`${f.path}\n${name}`} className="scope-scenario-row">
-                          <div className="scope-scenario-head">
-                            <label className="scope-scenario">
-                              <input
-                                type="checkbox"
-                                checked={scenarioChecked(selection, f, name)}
-                                onChange={() =>
-                                  dispatch({ type: "select-scenario", path: f.path, name })
+                  ? (f.scenario ?? [])
+                      .filter((s) => scenarios.includes(s.name))
+                      .map((s) => {
+                        const { from, to } = scenarioLines(s);
+                        const problems = lines.filter((l) => from <= l && l <= to).length;
+                        const isRead = reading?.path === f.path && reading.name === s.name;
+                        const scenarioTags = s.tags ?? [];
+                        const more = scenarioTags.slice(TAGS_SHOWN);
+                        return (
+                          <li key={`${f.path}\n${s.name}`} className="scope-scenario-row">
+                            <div className="scope-scenario-head">
+                              <label className="scope-scenario">
+                                <input
+                                  type="checkbox"
+                                  checked={scenarioChecked(selection, f, s.name)}
+                                  onChange={() =>
+                                    dispatch({
+                                      type: "select-scenario",
+                                      path: f.path,
+                                      name: s.name,
+                                    })
+                                  }
+                                />
+                                <span className="scope-scenario-name">{s.name}</span>
+                                {problems > 0 && (
+                                  <span className="scope-scenario-problems">
+                                    <Icon name="warning" size={14} />
+                                    {plural(problems, "problem", "problems")}
+                                  </span>
+                                )}
+                                {scenarioTags.slice(0, TAGS_SHOWN).map((tag) => (
+                                  <span key={tag} className="tag">
+                                    {tag}
+                                  </span>
+                                ))}
+                                {more.length > 0 && (
+                                  <span className="tag-more scope-tag-more" title={more.join(" ")}>
+                                    +{more.length} more
+                                    <span className="visually-hidden">
+                                      {" "}
+                                      tags: {more.join(", ")}
+                                    </span>
+                                  </span>
+                                )}
+                              </label>
+                              <IconButton
+                                icon="file"
+                                label={`Read the scenario: ${s.name}`}
+                                aria-expanded={isRead}
+                                onClick={() =>
+                                  setReading(isRead ? undefined : { path: f.path, name: s.name })
                                 }
                               />
-                              <span className="scope-scenario-name">{name}</span>
-                              {problems > 0 && (
-                                <span className="scope-scenario-problems">
-                                  {plural(problems, "problem", "problems")}
-                                </span>
-                              )}
-                              {block?.tags.map((tag) => (
-                                <span key={tag} className="scope-scenario-tag">
-                                  {tag}
-                                </span>
-                              ))}
-                            </label>
-                            <button
-                              type="button"
-                              className="scope-read"
-                              aria-expanded={isRead}
-                              aria-label={`Read the scenario: ${name}`}
-                              onClick={() =>
-                                setReading(isRead ? undefined : { path: f.path, name })
-                              }
-                            >
-                              <Icon name="file" size={18} />
-                            </button>
-                          </div>
-                          {isRead && (
-                            <ScenarioReader
-                              path={f.path}
-                              text={texts.status === "ready" ? texts.value.get(f.path) : undefined}
-                              loading={texts.status === "loading"}
-                              block={block}
-                              problems={lines}
-                              target={reading.target}
-                            />
-                          )}
-                        </li>
-                      );
-                    })
+                            </div>
+                            {isRead && (
+                              <ScenarioReader
+                                client={client}
+                                project={project.name}
+                                commit={state.commit}
+                                revision={revision}
+                                path={f.path}
+                                from={from}
+                                to={to}
+                                problems={lines}
+                                target={reading.target}
+                              />
+                            )}
+                          </li>
+                        );
+                      })
                   : []),
               ];
             })}
           </ul>
-          {rows.length === 0 && <p className="muted scope-empty">No scenario matches.</p>}
+          {rows.length === 0 && (
+            <EmptyState icon="search" title="No scenario matches.">
+              Change the search, the tags pressed or what Show keeps.
+            </EmptyState>
+          )}
         </div>
+        {rows.length > PAGE && (
+          <nav aria-label="Pages of files" className="scope-pager">
+            <span>
+              Files {first + 1} to {Math.min(first + PAGE, rows.length)} of {rows.length}. Search
+              looks in all of them.
+            </span>
+            <span className="scope-actions">
+              <Button disabled={first === 0} onClick={() => setOffset(first - PAGE)}>
+                Previous
+              </Button>
+              <Button
+                disabled={first + PAGE >= rows.length}
+                onClick={() => setOffset(first + PAGE)}
+              >
+                Next files
+              </Button>
+            </span>
+          </nav>
+        )}
         <p className="wizard-files-total" aria-live="polite">
-          {selectionText(selection, validation)}
+          {narrowed
+            ? narrowedText(validation, selection, rows, { query, tags, onlySelected })
+            : selectionText(selection, validation)}
         </p>
         {errors.length > 0 && (
           <ul id="scope-error" className="field-errors">
@@ -450,55 +516,67 @@ function ScopeBody({
         title={`${plural(new Set(notices.map((n) => n.path)).size, "deselected file", "deselected files")} with problems, which do not stop this run`}
         problems={notices}
         onPick={pick}
-        notice
       />
     </>
   );
 }
 
 interface ScenarioReaderProps {
+  client: ApiClient;
+  project: string;
+  commit: string | undefined;
+  revision: number;
   path: string;
-  text: string | undefined;
-  loading: boolean;
-  block: ScenarioBlock | undefined;
+  // The scenario's first and last line in its file.
+  from: number;
+  to: number;
   problems: readonly number[];
   // A new object focuses its line.
   target: (object & { line: number }) | undefined;
 }
 
+// The file is read when a scenario of it is opened, not before.
 function ScenarioReader({
+  client,
+  project,
+  commit,
+  revision,
   path,
-  text,
-  loading,
-  block,
+  from,
+  to,
   problems,
   target,
 }: ScenarioReaderProps): JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
-  const ready = text !== undefined && block !== undefined;
+  const text = useResource([project, commit ?? "", revision, path].join("\n"), () =>
+    client.readProjectFile(project, path, commit),
+  );
+  const ready = text.status === "ready";
   useEffect(() => {
     if (ready && target !== undefined) {
       ref.current?.querySelector<HTMLElement>(`#line-${target.line}`)?.focus();
     }
   }, [ready, target]);
-  if (!ready) {
+  if (text.status !== "ready") {
     return (
       <p role="status" className="muted scope-reader-status">
-        {loading ? "Loading the scenario…" : "The file could not be read. Check again."}
+        {text.status === "loading"
+          ? "Loading the scenario…"
+          : "The file could not be read. Check again."}
       </p>
     );
   }
-  const lines = text
+  const lines = text.value
     .replace(/\n$/, "")
     .split("\n")
-    .slice(block.from - 1, block.to);
+    .slice(from - 1, to);
   return (
     <div ref={ref} className="scope-reader">
       <p className="scope-reader-head wizard-mono">
-        {path}, lines {block.from} to {block.to}
+        {path}, lines {from} to {to}
       </p>
       <div className="file-viewer-text scope-reader-text">
-        <FileLines lines={lines} first={block.from} gherkin problems={problems} />
+        <FileLines lines={lines} first={from} gherkin problems={problems} />
       </div>
     </div>
   );

@@ -55,8 +55,9 @@ func (r *ValidateResult) Valid() bool {
 }
 
 type ValidateFeature struct {
-	Path              string            `json:"path"`
-	Name              string            `json:"name,omitempty"`
+	Path string `json:"path"`
+	Name string `json:"name,omitempty"`
+	// As Scenario lists them: an outline is one, whatever its rows.
 	NumberOfScenarios int               `json:"numberOfScenarios"`
 	Problem           []ValidateProblem `json:"problem,omitempty"`
 	// Whether the selection runs any of its scenarios; true for the index and the values file, always checked.
@@ -66,8 +67,11 @@ type ValidateFeature struct {
 }
 
 type ValidateScenario struct {
-	Name string `json:"name"`
-	Line int64  `json:"line"`
+	Name      string   `json:"name"`
+	Line      int64    `json:"line"`
+	FirstLine int64    `json:"firstLine,omitzero"`
+	LastLine  int64    `json:"lastLine,omitzero"`
+	Tags      []string `json:"tags,omitempty"`
 }
 
 type ValidateProblem struct {
@@ -167,7 +171,7 @@ func (u *validateUseCase) check(ctx context.Context, src *service.ProjectSource,
 		}
 		return src.Name + "/" + file
 	}
-	result, names := u.features(ctx, sources, selection, src.Project, pathOf)
+	result, names := u.features(ctx, sources, selection, pathOf)
 	if err := selection.Check(names); err != nil {
 		return validation{refusal: u.masked(scenarioDetails(err))}, nil
 	}
@@ -182,7 +186,7 @@ func (u *validateUseCase) check(ctx context.Context, src *service.ProjectSource,
 }
 
 // Each feature file of sources, and each one's scenario names by file name for the selection's check.
-func (u *validateUseCase) features(ctx context.Context, sources []model.FeatureSource, selection model.Selection, project model.Project, pathOf func(string) string) (*ValidateResult, map[string][]string) {
+func (u *validateUseCase) features(ctx context.Context, sources []model.FeatureSource, selection model.Selection, pathOf func(string) string) (*ValidateResult, map[string][]string) {
 	result := &ValidateResult{State: validationOK, Feature: make([]ValidateFeature, 0, len(sources))}
 	names := map[string][]string{}
 	for _, fs := range sources {
@@ -190,13 +194,13 @@ func (u *validateUseCase) features(ctx context.Context, sources []model.FeatureS
 		// A group error comes with its feature, whose steps are still checked.
 		feature, err := u.parser.Parse(ctx, fs)
 		f := ValidateFeature{
-			Path:              u.mask.Mask(pathOf(file)),
-			Name:              feature.Name,
-			NumberOfScenarios: len(feature.Pickles),
-			Problem:           u.reportableProblems(slices.Concat(u.parseProblems(err), u.stepProblems(feature), u.presetProblems(project, feature))),
-			Selected:          u.selected(selection, file, feature),
-			Scenario:          u.scenariosOf(feature),
+			Path:     u.mask.Mask(pathOf(file)),
+			Name:     feature.Name,
+			Problem:  u.reportableProblems(slices.Concat(u.parseProblems(err), u.stepProblems(feature), u.presetProblems(feature))),
+			Selected: u.selected(selection, file, feature),
+			Scenario: u.scenariosOf(feature),
 		}
+		f.NumberOfScenarios = len(f.Scenario)
 		names[file] = make([]string, 0, len(f.Scenario))
 		for _, sc := range f.Scenario {
 			names[file] = append(names[file], sc.Name)
@@ -229,7 +233,8 @@ func (u *validateUseCase) scenariosOf(feature model.FeatureFile) []ValidateScena
 	var out []ValidateScenario
 	for _, p := range feature.Pickles {
 		if !slices.ContainsFunc(out, func(s ValidateScenario) bool { return s.Name == p.Name }) {
-			out = append(out, ValidateScenario{Name: p.Name, Line: model.SourcedPickle{Pickle: p}.Line()})
+			w := feature.ScenarioByPickleID[p.Id]
+			out = append(out, ValidateScenario{Name: p.Name, Line: model.SourcedPickle{Pickle: p}.Line(), FirstLine: w.FirstLine, LastLine: w.LastLine, Tags: w.Tags})
 		}
 	}
 	return out
@@ -295,29 +300,14 @@ func (u *validateUseCase) refusedValues(p model.Project, values map[string]strin
 	return problems
 }
 
-// A preset tag with an invalid name, or one that names no preset, on its scenario's line. A preset whose file has a
-// problem is reported on that file only.
-func (u *validateUseCase) presetProblems(project model.Project, feature model.FeatureFile) []ValidateProblem {
+// A preset tag with an invalid name, on its scenario's line. A tag that names no preset is no problem: its scenario
+// reads the shared values.
+func (u *validateUseCase) presetProblems(feature model.FeatureFile) []ValidateProblem {
 	var problems []ValidateProblem
 	for _, p := range feature.Pickles {
-		name := service.PresetOf(p)
-		if name == "" {
-			continue
+		if name := service.PresetOf(p); name != "" && !service.ValidPresetName(name) {
+			problems = append(problems, ValidateProblem{Type: problemPreset, Line: model.SourcedPickle{Pickle: p}.Line(), Reason: service.PresetTagPrefix + name + ": " + service.PresetNameRule})
 		}
-		tag := service.PresetTagPrefix + name
-		problem := ValidateProblem{Type: problemPreset, Line: model.SourcedPickle{Pickle: p}.Line()}
-		_, found := project.Presets[name]
-		_, yamlProblem := project.Problems[name+".preset.yaml"]
-		_, jsonProblem := project.Problems[name+".preset.json"]
-		switch {
-		case !service.ValidPresetName(name):
-			problem.Reason = tag + ": a preset's name holds lowercase letters, digits and underscores only"
-		case !found && !yamlProblem && !jsonProblem:
-			problem.Reason = fmt.Sprintf("%s names no preset: the project holds no %s.preset.yaml or %s.preset.json", tag, name, name)
-		default:
-			continue
-		}
-		problems = append(problems, problem)
 	}
 	return problems
 }

@@ -761,6 +761,7 @@ func TestFillScenarioParameters(t *testing.T) {
 		{name: "no preset reads the run's values", tags: []string{"@smoke"}, want: map[string]string{"env": "local"}},
 		{name: "a preset reads its own", tags: []string{"@sauron_preset_dev"}, want: map[string]string{"env": "dev"}},
 		{name: "the nearest tag wins", tags: []string{"@sauron_preset_dev", "@sauron_preset_staging"}, want: map[string]string{"env": "staging"}},
+		{name: "a tag that names no preset reads the run's values", tags: []string{"@sauron_preset_qa"}, want: map[string]string{"env": "local"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

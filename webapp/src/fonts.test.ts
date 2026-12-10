@@ -48,6 +48,7 @@ test.each<[string, string, string]>([
   ["Inter", "400", "inter"],
   ["Inter", "500", "inter"],
   ["Inter", "600", "inter"],
+  ["Inter", "700", "inter"],
   ["JetBrains Mono", "400", "jetbrains-mono"],
   ["JetBrains Mono", "700", "jetbrains-mono"],
 ])("TestRegisterFonts %s %s has latin and latin-ext", (family, weight, file) => {
@@ -66,12 +67,12 @@ test.each<[string, string, string]>([
   }
 });
 
-test("TestRegisterFonts adds fourteen faces", () => {
+test("TestRegisterFonts adds sixteen faces", () => {
   // Arrange: nothing
 
   // Act
   const faces = register();
 
   // Assert
-  expect(faces).toHaveLength(14);
+  expect(faces).toHaveLength(16);
 });

@@ -321,7 +321,7 @@ spec:
 
 ### Preset files {#preset-files}
 
-`<name>.preset.yaml` or `<name>.preset.json`, of `kind: Preset`, directly inside the project's folder. Its JSON Schema is [preset.schema.json](../../api/project/v1/preset.schema.json). `<name>` holds lowercase letters, digits and underscores. `spec` maps a parameter's name to a string, a number or a boolean, as the values file does: the values of the scenarios tagged `@sauron_preset_<name>` (see [Units of test](@/concepts/units-of-test.md#presets)). A preset may set a parameter the index does not declare, which is then a string. A preset file no scenario names is fine. The web app's [Presets tab](@/concepts/web-app.md#projects) and the [AI tools](@/concepts/ai-agents.md#the-tools) create, change, rename and remove them, in a Git project's clone too, where a fetch discards them.
+`<name>.preset.yaml` or `<name>.preset.json`, of `kind: Preset`, directly inside the project's folder. Its JSON Schema is [preset.schema.json](../../api/project/v1/preset.schema.json). `<name>` holds lowercase letters, digits, underscores and dashes, and does not start with a dash. `spec` maps a parameter's name to a string, a number or a boolean, as the values file does: the values of the scenarios tagged `@sauron_preset_<name>` (see [Units of test](@/concepts/units-of-test.md#presets)). A preset may set a parameter the index does not declare, which is then a string. A preset file no scenario names is fine. The web app's [Presets tab](@/concepts/web-app.md#projects) and the [AI tools](@/concepts/ai-agents.md#the-tools) create, change, rename and remove them, in a Git project's clone too, where a fetch discards them.
 
 ```yaml
 apiVersion: sauron.raitonbl.github.io/v1
@@ -348,7 +348,7 @@ A scenario with a preset reads, for each parameter, the value given to the run (
 
 - the header: `apiVersion "<got>" is not sauron.raitonbl.github.io/v1`, `kind "<got>" is not Project` (or `Values`, or `Preset`), `<key> is not apiVersion, kind or spec: every setting goes under spec`, `spec is not a mapping`, `<key> has no value`;
 - a parameter, each prefixed `parameter "<name>": `: `has no definition: a mapping of keywords`, `a name holds letters, digits and underscores only, not starting with a digit`, `$ref takes only default and description beside it, not <key>`, `$ref <value> is not a type's name`, `$ref "<type>" names no type of the project's or the configuration's types`, `description <value> is not a text`, `default: <value>: <reason>`, and the errors of [`types`](#types), one problem each;
-- the file: `index.yaml and index.json both exist: keep one` (and the same for the values file and a preset's files), `a preset's name holds lowercase letters, digits and underscores only`, `not a regular file`, `cannot be opened inside the project`, `the file is larger than 1 MiB`.
+- the file: `index.yaml and index.json both exist: keep one` (and the same for the values file and a preset's files), `a preset's name holds lowercase letters, digits, underscores and dashes only, not starting with a dash`, `not a regular file`, `cannot be opened inside the project`, `the file is larger than 1 MiB`.
 
 ## What's next
 

@@ -24,5 +24,5 @@ test("TestBundle obeys the bundle rules", () => {
 
   // Assert
   expect(violations).toEqual([]);
-  expect(files.filter((f) => f.path.endsWith(".woff2")).length).toBe(14);
+  expect(files.filter((f) => f.path.endsWith(".woff2")).length).toBe(16);
 });

@@ -81,7 +81,7 @@ func makeScenarioDir(featureDir service.FeatureWorkDirFunc, state *runtime.State
 // before any step reads it.
 func fillScenarioParameters(rc runtime.RunContext, parameters map[string]string) godog.BeforeScenarioHook {
 	return func(ctx context.Context, p *godog.Scenario) (context.Context, error) {
-		maps.Copy(parameters, rc.ParametersOf(service.PresetOf(p)))
+		maps.Copy(parameters, rc.ParametersOf(service.PresetAmong(p, rc.PresetParameters)))
 		return ctx, nil
 	}
 }

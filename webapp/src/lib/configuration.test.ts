@@ -57,7 +57,12 @@ describe("TestGroupEntries", () => {
     // Assert
     const other = sections.find((s) => s.title === "Other");
     expect(other?.rows.map((r) => r.key)).toEqual(["something.new"]);
-    expect(sections.flatMap((s) => s.rows)).toHaveLength(entries.length);
+    // Every entry has a row, but the age executions are kept for: it is in the note of their count.
+    const rows = sections.flatMap((s) => s.rows);
+    expect(rows).toHaveLength(entries.length - 1);
+    expect(rows.find((r) => r.key === "web.execution_cache.number_of_records")?.note).toContain(
+      "none older than 3 days",
+    );
   });
 
   test.each<[string, string, string, string]>([
@@ -133,7 +138,7 @@ describe("TestWithInfo", () => {
 });
 
 describe("TestStorage", () => {
-  test.each<[string]>([["the home and the retention are one section, labelled"]])(
+  test.each<[string]>([["the home and the retention are one section, the retention one row"]])(
     "%s",
     async () => {
       // Arrange
@@ -144,10 +149,15 @@ describe("TestStorage", () => {
       const storage = groupEntries(entries).find((s) => s.title === "Storage");
 
       // Assert
-      expect(storage?.rows.map((r) => [r.label, formatValue(plainValue(r.entry), r.key)])).toEqual([
-        ["Home directory", "/home/dev/.sauron"],
-        ["Executions kept", "10"],
-        ["Kept for", "3 days"],
+      expect(
+        storage?.rows.map((r) => [r.label, formatValue(plainValue(r.entry), r.key), r.note]),
+      ).toEqual([
+        ["Home directory", "/home/dev/.sauron", undefined],
+        [
+          "Executions kept",
+          "10",
+          "For each project, and none older than 3 days after it finished. The oldest is removed first.",
+        ],
       ]);
     },
   );

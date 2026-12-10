@@ -218,7 +218,7 @@ func TestProjectServiceReadsEveryProblemIntoTheProject(t *testing.T) {
 			check: func(t *testing.T, p execmodel.Project) {
 				assert.Equal(t, map[string]execmodel.Preset{"dev": {File: "dev.preset.yaml", Values: map[string]string{"env": "dev"}}}, p.Presets)
 				assert.ErrorContains(t, p.Problems["qa.preset.json"], "qa.preset.json and qa.preset.yaml both exist")
-				assert.ErrorContains(t, p.Problems["Prod.preset.yaml"], "lowercase letters, digits and underscores")
+				assert.ErrorContains(t, p.Problems["Prod.preset.yaml"], "lowercase letters, digits, underscores and dashes only, not starting with a dash")
 				assert.ErrorAs(t, p.Problems["bad.preset.yaml"], new(*config.SyntaxError))
 				assert.Len(t, p.Problems, 3)
 			},
@@ -705,12 +705,20 @@ func TestProjectServiceBrowse(t *testing.T) {
 			client.On("ListFiles", mock.Anything, mock.Anything, commitA).Return([]string{
 				"README.md", "a.feature",
 				"features/index.yaml", "features/b.feature", "features/c.feature", "features/deep/x.txt", "features/deep/y.feature", ".hidden/z.feature",
-				"other/index.yaml", "other/index.json",
-				"broken/index.yaml",
+				"features/values.json", "features/.hidden/h.feature", "features/deep/deeper/w.feature",
+				"other/index.yaml", "other/index.json", "other/values.yaml", "other/values.json", "other/o.feature",
+				"broken/index.yaml", "dotted./in/d.feature",
 			}, nil)
-			client.On("FetchBlobs", mock.Anything, mock.Anything, commitA, []string{"broken/index.yaml", "features/index.yaml"}).Return(tt.fetchBlobs)
-			client.On("Show", mock.Anything, mock.Anything, commitA, "features/index.yaml").Return([]byte("name: F\ndescription: features\ntags: [smoke]\n"), nil)
+			// The index files and, for a folder with an index, the feature files a run of it finds.
+			client.On("FetchBlobs", mock.Anything, mock.Anything, commitA, []string{
+				"broken/index.yaml", "features/b.feature", "features/c.feature", "features/deep/y.feature", "features/index.yaml", "other/o.feature",
+			}).Return(tt.fetchBlobs)
+			client.On("Show", mock.Anything, mock.Anything, commitA, "features/index.yaml").Return([]byte("name: F\ndescription: features\ntags: [smoke]\nparameters:\n  region: {}\n  pods: {}\ntypes:\n  replicas: {}\n"), nil)
 			client.On("Show", mock.Anything, mock.Anything, commitA, "broken/index.yaml").Return([]byte("tags: [unclosed"), nil)
+			client.On("Show", mock.Anything, mock.Anything, commitA, "features/b.feature").Return([]byte("Feature: B\n  Scenario: one\n    Given a\n  Scenario Outline: rows\n    Given <x>\n    Examples:\n      | x |\n      | 1 |\n      | 2 |\n"), nil)
+			client.On("Show", mock.Anything, mock.Anything, commitA, "features/c.feature").Return([]byte("not a feature\n"), nil)
+			client.On("Show", mock.Anything, mock.Anything, commitA, "features/deep/y.feature").Return([]byte("Feature: Y\n  Scenario: nested\n    Given a\n"), nil)
+			client.On("Show", mock.Anything, mock.Anything, commitA, "other/o.feature").Return(nil, errGitFailed)
 
 			// Act
 			got, err := s.Browse(t.Context(), "u", "v1")
@@ -718,12 +726,19 @@ func TestProjectServiceBrowse(t *testing.T) {
 			// Assert
 			require.NoError(t, err)
 			assert.Equal(t, model.Tree{Commit: commitA, Folders: []model.Folder{
-				{Path: "", NumberOfFeatures: 3},
+				{Path: "", NumberOfFeatures: 4},
 				{Path: ".hidden", NumberOfFeatures: 1},
-				{Path: "broken", Index: true},
-				{Path: "features", NumberOfFeatures: 3, Index: true, Name: "F", Description: "features", Tags: []string{"smoke"}},
-				{Path: "features/deep", NumberOfFeatures: 1},
-				{Path: "other", Index: true},
+				{Path: "broken", Index: true, IndexFile: "index.yaml"},
+				{Path: "dotted.", NumberOfFeatures: 1},
+				{Path: "dotted./in", NumberOfFeatures: 1},
+				{
+					Path: "features", NumberOfFeatures: 3, Index: true, Name: "F", Description: "features", Tags: []string{"smoke"},
+					IndexFile: "index.yaml", ValuesFile: "values.json", NumberOfScenarios: 4, NumberOfParameters: 2, NumberOfTypes: 1,
+				},
+				{Path: "features/.hidden", NumberOfFeatures: 1},
+				{Path: "features/deep", NumberOfFeatures: 2},
+				{Path: "features/deep/deeper", NumberOfFeatures: 1},
+				{Path: "other", NumberOfFeatures: 1, Index: true, IndexFile: "index.yaml", ValuesFile: "values.yaml"},
 			}}, got)
 			assert.NoDirExists(t, cloned, "the temporary clone is removed")
 			client.AssertExpectations(t)
@@ -841,6 +856,26 @@ func TestProjectServiceReadFileOfGitProject(t *testing.T) {
 			assert.Equal(t, tt.want, string(got))
 		})
 	}
+}
+
+func TestProjectServiceReportsALocalProjectsFolderChangeAsAddedAt(t *testing.T) {
+	// Arrange
+	home, projects := newHome(t)
+	writeFiles(t, projects, map[string]string{"local/index.yaml": "description: local\n"})
+	changed := time.Date(2026, 11, 30, 8, 0, 0, 0, time.FixedZone("", 3600))
+	require.NoError(t, os.Chtimes(filepath.Join(projects, "local"), changed, changed))
+	s := newTestService(t, home, nil)
+
+	// Act
+	got, getErr := s.Get(t.Context(), "local")
+	listed, listErr := s.List(t.Context())
+
+	// Assert
+	require.NoError(t, getErr)
+	require.NoError(t, listErr)
+	assert.Equal(t, changed.UTC(), got.AddedAt)
+	require.Len(t, listed, 1)
+	assert.Equal(t, changed.UTC(), listed[0].AddedAt)
 }
 
 func TestProjectServiceGetReportsAddedAt(t *testing.T) {

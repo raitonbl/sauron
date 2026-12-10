@@ -12,7 +12,7 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
-const reportAPIVersion = "sauron.raitonbl.github.io/v1"
+const reportAPIVersion = "sauron.raitonbl.github.io/v2"
 
 const maxOverviewErrorBytes = 300
 
@@ -181,7 +181,7 @@ func (w *Writer) executionReportOf(s *model.RunState, settings reportSettings) e
 		for _, sc := range f.Scenarios {
 			line := overviewScenario{
 				ID: sc.Pickle.Id, Line: sc.Pickle.Line(), State: sc.State, Reason: sc.Reason,
-				Name: sc.Pickle.Name, Directory: sc.Directory, ExecutionGroup: sc.Group, Preset: service.PresetOf(sc.Pickle.Pickle),
+				Name: sc.Pickle.Name, Directory: sc.Directory, ExecutionGroup: sc.Group, Preset: service.PresetAmong(sc.Pickle.Pickle, settings.PresetParameters),
 			}
 			if w.finishedNotPassed(sc) {
 				line.FailedStep, line.Error = w.failedStepOf(sc), w.overviewErrorOf(sc)
@@ -205,7 +205,7 @@ func (w *Writer) scenarioReportOf(s *model.RunState, sc *model.ScenarioState) sc
 		Line:           sc.Pickle.Line(),
 		Tag:            sc.Tags(),
 		ExecutionGroup: sc.Group,
-		Preset:         service.PresetOf(sc.Pickle.Pickle),
+		Preset:         service.PresetAmong(sc.Pickle.Pickle, w.settings.PresetParameters),
 		State:          sc.State,
 		Reason:         sc.Reason,
 		Error:          model.ErrorText(sc.Err),

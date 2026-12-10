@@ -1,5 +1,6 @@
 import { type JSX, useState } from "react";
 import type { ApiClient } from "../api/client";
+import { EmptyState } from "../components/empty-state";
 import { ErrorNotice } from "../components/error-notice";
 import { FilterInput } from "../components/filter-input";
 import { ReadOnlyBadge } from "../components/read-only-badge";
@@ -42,11 +43,22 @@ export function PluginsPage({ client }: PluginsPageProps): JSX.Element {
               placeholder="npm, package"
             />
           </div>
-          <ul className="plugin-list">
-            {shown.map((p) => (
-              <PluginCard key={p.id} plugin={p} />
-            ))}
-          </ul>
+          {shown.length === 0 ? (
+            <EmptyState
+              icon="plug"
+              title={query.trim() === "" ? "No plugins" : "No plugin matches"}
+            >
+              {query.trim() === ""
+                ? "This Sauron loaded no plugin when it started."
+                : "Check the spelling, or empty the filter to see every plugin."}
+            </EmptyState>
+          ) : (
+            <ul className="plugin-list">
+              {shown.map((p) => (
+                <PluginCard key={p.id} plugin={p} />
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </section>

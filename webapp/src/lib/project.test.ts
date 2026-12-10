@@ -84,18 +84,17 @@ describe("TestSourceText", () => {
 });
 
 describe("TestFilterProjects", () => {
-  test.each<{ name: string; query: string; tag: string | undefined; want: string[] }>([
-    { name: "no filter keeps all", query: "", tag: undefined, want: ["ci", "features"] },
-    { name: "a name", query: "FEAT", tag: undefined, want: ["features"] },
-    { name: "a description", query: "acme", tag: undefined, want: ["ci"] },
-    { name: "a tag", query: "", tag: "release", want: ["ci"] },
-    { name: "a tag no project has", query: "", tag: "nope", want: [] },
-    { name: "both", query: "feat", tag: "release", want: [] },
-  ])("$name", ({ query, tag, want }) => {
+  test.each<{ name: string; query: string; want: string[] }>([
+    { name: "no filter keeps all", query: "", want: ["ci", "features"] },
+    { name: "a name", query: "FEAT", want: ["features"] },
+    { name: "a tag", query: "release", want: ["ci"] },
+    { name: "a description is not searched", query: "acme", want: [] },
+    { name: "nothing matches", query: "nope", want: [] },
+  ])("$name", ({ query, want }) => {
     // Arrange (in the row)
 
     // Act
-    const got = filterProjects(PROJECT_LIST, query, tag).map((p) => p.name);
+    const got = filterProjects(PROJECT_LIST, query).map((p) => p.name);
 
     // Assert
     expect(got).toEqual(want);
@@ -108,8 +107,8 @@ describe("TestHomeHeading", () => {
       projects: 0,
       running: 0,
       want: {
-        title: "No projects",
-        line: "Add a Git project, or put a folder with an index file in Sauron's home.",
+        title: "No projects yet",
+        line: "Sauron lists every project in its home, and any you add from Git.",
       },
     },
     {

@@ -363,11 +363,12 @@ func TestStoreRecover(t *testing.T) {
 		state     model.ExecutionState
 		wantState model.ExecutionState
 		wantError string
+		wantCode  model.ExecutionErrorCode
 		wantEnd   time.Time
 	}{
-		{name: "a starting execution was interrupted", state: model.ExecutionStateStarting, wantState: model.ExecutionStateErrored, wantError: interruptedReason, wantEnd: testNow},
-		{name: "a running execution was interrupted", state: model.ExecutionStateRunning, wantState: model.ExecutionStateErrored, wantError: interruptedReason, wantEnd: testNow},
-		{name: "a cancelling execution was interrupted", state: model.ExecutionStateCancelling, wantState: model.ExecutionStateErrored, wantError: interruptedReason, wantEnd: testNow},
+		{name: "a starting execution was interrupted", state: model.ExecutionStateStarting, wantState: model.ExecutionStateErrored, wantError: interruptedReason, wantCode: model.ExecutionErrorCodeInterrupted, wantEnd: testNow},
+		{name: "a running execution was interrupted", state: model.ExecutionStateRunning, wantState: model.ExecutionStateErrored, wantError: interruptedReason, wantCode: model.ExecutionErrorCodeInterrupted, wantEnd: testNow},
+		{name: "a cancelling execution was interrupted", state: model.ExecutionStateCancelling, wantState: model.ExecutionStateErrored, wantError: interruptedReason, wantCode: model.ExecutionErrorCodeInterrupted, wantEnd: testNow},
 		{name: "a finished execution is kept as it was", state: model.ExecutionStateFailed, wantState: model.ExecutionStateFailed},
 	}
 	for _, tt := range tests {
@@ -384,6 +385,7 @@ func TestStoreRecover(t *testing.T) {
 			require.Len(t, got, 1)
 			assert.Equal(t, tt.wantState, got[0].Execution.State)
 			assert.Equal(t, tt.wantError, got[0].Execution.Error)
+			assert.Equal(t, tt.wantCode, got[0].Execution.ErrorCode)
 			assert.Equal(t, tt.wantEnd, got[0].Execution.CompletionDate)
 			saved, err := s.Load()
 			require.NoError(t, err)

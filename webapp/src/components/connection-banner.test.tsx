@@ -62,5 +62,7 @@ describe("TestConnectionBanner", () => {
     const banner = container.querySelector('[role="status"]');
     expect(banner?.textContent).toContain(text);
     expect(banner?.querySelector("a")?.getAttribute("href") ?? undefined).toBe(href);
+    // Only a state that is being retried spins.
+    expect(banner?.querySelector(".spinner") === null).toBe(href !== undefined);
   });
 });

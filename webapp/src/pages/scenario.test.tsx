@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { executionClient, FakeSource, golden, LOADED_AT, source } from "../../tests/live";
 import { decodeInfo, decodeScenario } from "../api/decoders";
 import type { Info, Scenario } from "../api/types";
@@ -58,6 +58,50 @@ describe("TestScenario", () => {
     expect(screen.getAllByRole("link", { name: /^#9185/ })).toHaveLength(2);
     expect(screen.getByRole("link", { name: "Logs" }).getAttribute("href")).toBe(
       `/execution/${EXECUTION_ID}/scenario/${value.id}/logs`,
+    );
+    const trail = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(trail.getAllByRole("link").map((a) => a.textContent)).toEqual([
+      "Home",
+      "features",
+      "Release check",
+      "Merge request pipelines",
+    ]);
+    expect(screen.queryByRole("region", { name: "Error outside the steps" })).toBeNull();
+  });
+
+  test.each<[string, Scenario["state"], string, string]>([
+    [
+      "errored before its first step",
+      "ERRORED",
+      "before the scenario: gitlab: create branch: 403 Forbidden",
+      "The scenario errored before its first step, so none of its steps ran.",
+    ],
+    [
+      "drained: shown as any error",
+      "CANCELLED",
+      "runner: run drained",
+      "The scenario was cancelled before its first step, so none of its steps ran.",
+    ],
+  ])("an error outside the steps, %s: its own section", async (_, state, error, sentence) => {
+    // Arrange
+    const value = await scenario("scenario.json");
+    const outside: Scenario = {
+      ...value,
+      state,
+      error,
+      step: value.step?.map(({ progress: _p, startDate: _s, duration: _d, ...step }) => ({
+        ...step,
+        state: "SKIPPED",
+      })),
+    };
+    // Act
+    await opened(outside);
+    // Assert
+    const section = screen.getByRole("region", { name: "Error outside the steps" });
+    expect(within(section).getByText(sentence)).toBeDefined();
+    expect(section.querySelector("pre")?.textContent).toBe(error);
+    expect(section.compareDocumentPosition(screen.getByRole("region", { name: "Steps" }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
     );
   });
 

@@ -27,6 +27,7 @@ func NewFxOption() fx.Option {
 		newListProjectTypesUseCase,
 		newSaveProjectValuesUseCase,
 		newListProjectPresetsUseCase,
+		newListPresetScenariosUseCase,
 		newCreateProjectPresetUseCase,
 		newUpdateProjectPresetUseCase,
 		newRemoveProjectPresetUseCase,

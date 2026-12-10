@@ -1,4 +1,4 @@
-import type { VocabularySentence, VocabularyType } from "../api/types";
+import type { ProjectType, VocabularySentence, VocabularyType } from "../api/types";
 
 export type SentenceSort = "keyword" | "text" | "source";
 
@@ -52,4 +52,34 @@ export function selectSentences(
 
 export function selectTypes(types: readonly VocabularyType[], query: string): VocabularyType[] {
   return types.filter((t) => matches(query, t.name, t.description));
+}
+
+// A type a project adds in its index file, with the project it is of.
+export interface ProjectTypeRow {
+  project: string;
+  type: ProjectType;
+}
+
+export function selectProjectTypes(
+  rows: readonly ProjectTypeRow[],
+  q: { project?: string; query: string },
+): ProjectTypeRow[] {
+  return rows.filter(
+    (r) =>
+      (q.project === undefined || r.project === q.project) &&
+      matches(q.query, r.type.name, r.type.description ?? ""),
+  );
+}
+
+// "11 built-in types, 1 from the configuration, 1 from a project": a part at zero is left out.
+export function typesCountText(types: readonly VocabularyType[], fromProjects: number): string {
+  const builtin = types.filter((t) => t.builtin).length;
+  const configured = types.length - builtin;
+  return [
+    `${builtin} built-in ${builtin === 1 ? "type" : "types"}`,
+    ...(configured === 0 ? [] : [`${configured} from the configuration`]),
+    ...(fromProjects === 0
+      ? []
+      : [`${fromProjects} from ${fromProjects === 1 ? "a project" : "projects"}`]),
+  ].join(", ");
 }

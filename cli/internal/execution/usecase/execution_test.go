@@ -267,7 +267,7 @@ func TestScenarioOfCopiesItsSlices(t *testing.T) {
 func TestFeatureOf(t *testing.T) {
 	// Arrange
 	f := &model.FeatureState{
-		ID: testFeatureID, Name: "F", Source: model.FeatureSource{Path: "/c/gitlab/a.feature", Project: "gitlab"},
+		ID: testFeatureID, Name: "F", Preset: "prod", Source: model.FeatureSource{Path: "/c/gitlab/a.feature", Project: "gitlab"},
 		State:     model.StateRunning,
 		StartDate: atSecond(1).In(time.FixedZone("x", 3600)),
 	}
@@ -277,6 +277,7 @@ func TestFeatureOf(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, "a.feature", got.Path)
+	assert.Equal(t, "prod", got.Preset)
 	assert.Equal(t, time.UTC, got.StartDate.Location())
 	assert.True(t, got.CompletionDate.IsZero())
 }
@@ -303,6 +304,27 @@ func TestFeatureOfARecordKeptBeforeSubFolders(t *testing.T) {
 	assert.NotContains(t, string(again), `"Dir"`, "a root-only record is written as it always was")
 }
 
+// A record kept before the ref, the counts and the error code were recorded still reads, and lists without them.
+func TestNewExecutionOfARecordKeptBeforeItsNewFields(t *testing.T) {
+	// Arrange
+	record := `{"ID":"` + testExecutionID + `","Name":"Release check","Path":"/home/dev/features","ReportDirectory":"",` +
+		`"Project":"features","Commit":"","Scenarios":null,"Parameters":null,"PresetParameters":null,"MaximumConcurrency":1,` +
+		`"Tags":null,"Description":"","State":"ERRORED","Error":"interrupted: Sauron stopped"}`
+	var snapshot model.ExecutionSnapshot
+
+	// Act
+	err := json.Unmarshal([]byte(record), &snapshot)
+
+	// Assert
+	require.NoError(t, err)
+	got, err := json.Marshal(NewExecution(snapshot))
+	require.NoError(t, err)
+	assert.Contains(t, string(got), `"state":"ERRORED"`)
+	for _, absent := range []string{`"ref"`, `"numberOfFeatures"`, `"numberOfSelectedScenarios"`, `"errorCode"`} {
+		assert.NotContains(t, string(got), absent)
+	}
+}
+
 func TestNewExecution(t *testing.T) {
 	tests := []struct {
 		name string
@@ -313,19 +335,20 @@ func TestNewExecution(t *testing.T) {
 			name: "every field is copied",
 			in: model.ExecutionSnapshot{
 				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", ReportDirectory: "/home/dev/report",
-				Project: "features", Commit: "0123abc", Scenarios: []string{"deploy.feature"},
+				Project: "features", Commit: "0123abc", Ref: "main", Scenarios: []string{"deploy.feature"},
+				NumberOfFeatures: 1, NumberOfSelectedScenarios: 4,
 				Parameters: map[string]string{"version": "1"}, PresetParameters: map[string]map[string]string{"prod": {"version": "2"}},
 				MaximumConcurrency: 2, Tags: []string{"release"}, Description: "Before the tag",
-				State: model.ExecutionStateFailed, Error: "run: boom",
+				State: model.ExecutionStateErrored, Error: "run: boom", ErrorCode: model.ExecutionErrorCodeInternal,
 				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),
 				Count: model.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 			},
 			want: Execution{
 				ID: testExecutionID, Name: "Release check", Path: "/home/dev/features", Project: "features", ReportDirectory: "/home/dev/report",
-				Commit: "0123abc", Scenario: []string{"deploy.feature"},
+				Commit: "0123abc", Ref: "main", Scenario: []string{"deploy.feature"}, NumberOfFeatures: 1, NumberOfSelectedScenarios: 4,
 				Parameters: map[string]string{"version": "1"}, PresetParameters: map[string]map[string]string{"prod": {"version": "2"}},
 				MaximumConcurrency: 2, Tags: []string{"release"}, Description: "Before the tag",
-				State: model.ExecutionStateFailed, Error: "run: boom",
+				State: model.ExecutionStateErrored, Error: "run: boom", ErrorCode: model.ExecutionErrorCodeInternal,
 				CreationDate: testNow, StartDate: testNow.Add(time.Second), CompletionDate: testNow.Add(time.Minute),
 				ScenarioCount: model.ScenarioCount{Passed: 1, Failed: 1}, EventID: "01JDZ8BBBBBBBBBBBBBBBBBBBB",
 			},

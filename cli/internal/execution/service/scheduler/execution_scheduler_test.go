@@ -152,6 +152,7 @@ func TestSchedulerSchedule(t *testing.T) {
 			require.NoError(t, getErr)
 			assert.Equal(t, model.ExecutionStateErrored, snapshot.State)
 			assert.Equal(t, tt.wantErr, snapshot.Error)
+			assert.Equal(t, model.ExecutionErrorCodeNotStarted, snapshot.ErrorCode)
 			assert.Equal(t, []model.ExecutionState{model.ExecutionStateStarting, model.ExecutionStateErrored}, rec.states(got.ID))
 			assert.Zero(t, calls.Load())
 		})

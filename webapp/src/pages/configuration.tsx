@@ -13,6 +13,8 @@ const ICONS: Readonly<Record<string, IconName>> = {
   Engine: "sliders",
   Scenarios: "clock",
   Commands: "terminal",
+  Storage: "folder",
+  "Web app": "home",
 };
 
 const REGISTRIES = "Package registries";

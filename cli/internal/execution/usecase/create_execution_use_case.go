@@ -77,7 +77,7 @@ func newClockedCreateExecutionUseCase(in createExecutionUseCaseParams, now func(
 			}
 			return nil, invalidRequest(createRefused, append(details, conflictDetails(conflicts)...), checked.validation)
 		}
-		return scheduleExecution(ctx, in.Executions, in.Resolver, opened.source.Project, req, checked.parameters, cfg.Date)
+		return scheduleExecution(ctx, in.Executions, in.Resolver, opened.source.Project, req, checked, cfg.Date)
 	})
 }
 
@@ -93,18 +93,21 @@ type createExecutionUseCaseParams struct {
 }
 
 // Schedules a checkout of project at the commit its validation read.
-func scheduleExecution(ctx context.Context, executions service.ExecutionService, resolver service.ProjectResolver, project model.Project, req CreateExecutionRequest, parameters scenarioParameters, date time.Time) (*CreateExecutionResult, error) {
+func scheduleExecution(ctx context.Context, executions service.ExecutionService, resolver service.ProjectResolver, project model.Project, req CreateExecutionRequest, checked projectCheck, date time.Time) (*CreateExecutionResult, error) {
 	snapshot, err := executions.Schedule(ctx, service.ExecutionSpec{
-		Name:      req.Name,
-		Path:      project.Location(),
-		Project:   req.Project,
-		Commit:    project.Commit,
-		Scenarios: req.Scenario,
+		Name:                      req.Name,
+		Path:                      project.Location(),
+		Project:                   req.Project,
+		Commit:                    project.Commit,
+		Ref:                       project.Ref,
+		Scenarios:                 req.Scenario,
+		NumberOfFeatures:          checked.numberOfFeatures,
+		NumberOfSelectedScenarios: checked.numberOfSelectedScenarios,
 		Open: func(ctx context.Context, dir string) (*service.ProjectSource, error) {
 			return resolver.Checkout(ctx, req.Project, project.Commit, dir)
 		},
-		Parameters:         parameters.Parameters,
-		PresetParameters:   parameters.PresetParameters,
+		Parameters:         checked.parameters.Parameters,
+		PresetParameters:   checked.parameters.PresetParameters,
 		Date:               date,
 		MaximumConcurrency: req.MaximumConcurrency,
 		Tags:               req.Tags,
@@ -134,11 +137,13 @@ func normaliseCreateRequest(req CreateExecutionRequest) CreateExecutionRequest {
 }
 
 // validation is set only when the project has problems; parameters, the values of those the selected scenarios
-// use, only when it has none.
+// use, and the counts, only when it has none.
 type projectCheck struct {
 	detail     []appusecase.FieldError
 	validation *ValidateResult
 	parameters scenarioParameters
+	// As ExecutionSpec's.
+	numberOfFeatures, numberOfSelectedScenarios int
 }
 
 // The request's own problems, the project aside.
@@ -185,7 +190,8 @@ func checkProject(ctx context.Context, validator *validateUseCase, reader projec
 		return presets[preset]
 	}
 	values, refusedValues := presetParameterValues(reader.usedParametersByPreset(ctx, src, selection), valuesOf)
-	return projectCheck{detail: refusedValues, parameters: values}, nil
+	features, scenarios := reader.selectedFeatureCounts(ctx, src, selection)
+	return projectCheck{detail: refusedValues, parameters: values, numberOfFeatures: features, numberOfSelectedScenarios: scenarios}, nil
 }
 
 func problemFileCountReason(result *ValidateResult) string {

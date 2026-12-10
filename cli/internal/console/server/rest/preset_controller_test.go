@@ -44,10 +44,34 @@ func presetRouteCases(t *testing.T) []routeCase {
 			arrange: func(m *fixtureMocks) {
 				m.ListPresets.On("Execute", mock.Anything, executionusecase.ListProjectPresetsRequest{
 					Project: "features", Commit: "abc", Scenario: []string{"deploy.feature"}, PageRequest: appusecase.PageRequest{Limit: 2},
-				}).Return(&appusecase.Page[executionusecase.ProjectPreset]{Items: []executionusecase.ProjectPreset{production, staging}, Total: 2}, nil).Once()
+				}).Return(&executionusecase.ListProjectPresetsResult{
+					Page: appusecase.Page[executionusecase.ProjectPreset]{Items: []executionusecase.ProjectPreset{production, staging}, Total: 2}, NumberOfScenarios: 27,
+				}, nil).Once()
 			},
-			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "2", "X-Result-Count": "2"},
+			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "2", "X-Result-Count": "2", "X-Scenario-Count": "27"},
 			assertBody: goldenBody("project-preset-list.json"),
+		},
+		{
+			name: "list the scenarios of a preset", method: http.MethodGet,
+			target: BasePath + "/project/features/preset/staging/scenario?commit=abc&offset=1&limit=2",
+			arrange: func(m *fixtureMocks) {
+				m.PresetScenarios.On("Execute", mock.Anything, executionusecase.ListPresetScenariosRequest{
+					Project: "features", Preset: "staging", Commit: "abc", PageRequest: appusecase.PageRequest{Offset: 1, Limit: 2},
+				}).Return(&appusecase.Page[executionusecase.PresetScenario]{Items: []executionusecase.PresetScenario{
+					{Path: "deploy.feature", Name: "Deploy to staging", Line: 12},
+					{Path: "release/tag.feature", Name: "Tag a release", Line: 4},
+				}, Total: 14}, nil).Once()
+			},
+			wantStatus: http.StatusOK, wantHeader: map[string]string{"X-Total-Count": "14", "X-Result-Count": "2"},
+			assertBody: goldenBody("project-preset-scenario-list.json"),
+		},
+		{
+			name: "list the scenarios of a preset that does not exist", method: http.MethodGet, target: BasePath + "/project/features/preset/missing/scenario",
+			arrange: func(m *fixtureMocks) {
+				m.PresetScenarios.On("Execute", mock.Anything, executionusecase.ListPresetScenariosRequest{Project: "features", Preset: "missing"}).
+					Return(nil, sampleError(t, appusecase.CodeNotFound, appusecase.ErrorKindNotFound)).Once()
+			},
+			wantStatus: http.StatusNotFound, assertBody: goldenBody("error/NOT_FOUND.json"),
 		},
 		{
 			name: "create", method: http.MethodPost, target: BasePath + "/project/features/preset", body: createBody,

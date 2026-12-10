@@ -67,7 +67,7 @@ func newPresetWriter(in saveProjectPresetUseCaseParams) presetWriter {
 const (
 	createPresetRefused = "the preset cannot be created"
 	updatePresetRefused = "the preset cannot be changed"
-	reasonPresetName    = "lowercase letters, digits and underscores only"
+	reasonPresetName    = "lowercase letters, digits, underscores and dashes only, not starting with a dash"
 	reasonPresetTaken   = "a preset of this name exists"
 )
 
@@ -185,7 +185,7 @@ func (w presetWriter) open(ctx context.Context, project string) (*service.Projec
 // By preset name, how many scenarios name it.
 func (w presetWriter) scenarios(ctx context.Context, src *service.ProjectSource) map[string]int {
 	scenarios := map[string]int{}
-	w.reader.eachSelected(ctx, src, nil, func(p *messages.Pickle) { scenarios[service.PresetOf(p)]++ })
+	w.reader.eachSelected(ctx, src, nil, func(_ string, p *messages.Pickle) { scenarios[service.PresetOf(p)]++ })
 	return scenarios
 }
 

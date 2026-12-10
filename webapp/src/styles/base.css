@@ -11,20 +11,31 @@ body {
 }
 
 body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-body);
-  font-size: 15px;
-  line-height: 1.5;
-  accent-color: var(--accent);
+  background: var(--ground);
+  color: var(--ink);
+  font: var(--type-body);
+  accent-color: var(--selected-line);
 }
 
 h1,
 h2,
 h3 {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-head);
   font-weight: 700;
+}
+
+/* The design system's roles: hero is .hero-title, label is .label (components.css). */
+h1 {
+  font: var(--type-page-title);
+}
+
+h2 {
+  font: var(--type-section);
+}
+
+h3 {
+  font: var(--type-card-title);
 }
 
 p {
@@ -32,11 +43,11 @@ p {
 }
 
 a {
-  color: var(--text);
+  color: var(--ink);
 }
 
 a:hover {
-  color: var(--accent);
+  color: var(--selected-line);
 }
 
 code,
@@ -53,7 +64,7 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--selected-line);
   outline-offset: 2px;
 }
 

@@ -1,11 +1,14 @@
 import { type JSX, useId, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Project } from "../api/types";
+import { Button } from "../components/button";
 import { ErrorNotice } from "../components/error-notice";
 import { Icon } from "../components/icon";
 import { Link } from "../components/link";
+import { StateBadge } from "../components/state-badge";
 import { useRoute } from "../hooks/use-route";
-import { dateOf, plural } from "../lib/format";
+import { plural } from "../lib/format";
+import { dayTime } from "../lib/history";
 import { isFinished } from "../state/execution";
 import type { ExecutionList } from "../state/home";
 
@@ -34,6 +37,21 @@ export function ProjectSettings({
   const [removeError, setRemoveError] = useState<unknown>();
   const running = executions.filter((e) => !isFinished(e.state));
   const git = project.kind === "git";
+  // Why Remove is not available yet; undefined once it is.
+  const locked =
+    running.length > 0
+      ? `Locked while ${plural(running.length, "execution runs", "executions run")}`
+      : typed !== project.name
+        ? "Type the project's name to unlock"
+        : undefined;
+  const added = project.addedAt !== undefined && (
+    <div className="project-fact">
+      <dt className="project-fact-term">{git ? "Added" : "Found"}</dt>
+      <dd className="project-fact-detail">
+        <time dateTime={project.addedAt}>{dayTime(project.addedAt)}</time>
+      </dd>
+    </div>
+  );
 
   const save = (): void => {
     setSaving(true);
@@ -71,7 +89,7 @@ export function ProjectSettings({
         <p className="muted project-panel-lead">
           {git
             ? "Where this project comes from. Only the ref can change; each execution keeps the commit it ran."
-            : "Where this project is. It is a folder in Sauron's home."}
+            : "A folder in Sauron's home with an index file. Sauron found it on its own; there is no repository and no ref."}
         </p>
       </div>
       <dl className="project-facts">
@@ -103,14 +121,12 @@ export function ProjectSettings({
                   autoComplete="off"
                   onChange={(e) => setRef(e.target.value)}
                 />
-                <button
-                  type="button"
-                  className="button"
+                <Button
                   disabled={saving || ref.trim() === "" || ref.trim() === project.ref}
                   onClick={save}
                 >
                   Save ref
-                </button>
+                </Button>
               </dd>
             </div>
             {project.subPath !== undefined && project.subPath !== "" && (
@@ -119,40 +135,40 @@ export function ProjectSettings({
                 <dd className="project-fact-detail wizard-mono">{project.subPath}</dd>
               </div>
             )}
-            {project.addedAt !== undefined && (
-              <div className="project-fact">
-                <dt className="project-fact-term">Added</dt>
-                <dd className="project-fact-detail">
-                  <time dateTime={project.addedAt}>{dateOf(project.addedAt)}</time>
-                </dd>
-              </div>
-            )}
+            {added}
           </>
         ) : (
-          <div className="project-fact">
-            <dt className="project-fact-term">Folder</dt>
-            <dd className="project-fact-detail wizard-mono">{project.path}</dd>
-          </div>
+          <>
+            <div className="project-fact">
+              <dt className="project-fact-term">Folder</dt>
+              <dd className="project-fact-detail wizard-mono">{project.path}</dd>
+            </div>
+            {added}
+          </>
         )}
       </dl>
       {saveError !== undefined && <ErrorNotice error={saveError} />}
       <section className="project-remove" aria-labelledby="remove-title">
         <h2 id="remove-title" className="project-panel-title">
-          Remove <span className="stop-title-name">{project.name}</span>
+          Remove <span className="modal-subject">{project.name}</span>
         </h2>
         <p>
-          {git
-            ? "Removing deletes the project's clone from Sauron's home, together with its "
-            : "Removing deletes the project's folder from Sauron's home, files included, together with its "}
+          {git ? (
+            "Removing deletes the project's clone from Sauron's home, together with its "
+          ) : (
+            <>
+              Removing deletes the folder <code>{project.path}</code>, files included, together with
+              its{" "}
+            </>
+          )}
           <strong>{plural(executions.length, "execution", "executions")}</strong> and their reports.
-          {git ? " The repository itself is not touched, and the project can be added again." : ""}
+          {git
+            ? " The repository itself is not touched, and the project can be added again."
+            : " There is no repository to add it back from."}
         </p>
         {running.length > 0 && (
           <p role="status" className="project-running">
-            <span className="badge badge-running">
-              <span aria-hidden="true" className="badge-dot" />
-              RUNNING
-            </span>
+            <StateBadge state="RUNNING" />
             <span>
               {plural(running.length, "execution is", "executions are")} still running:{" "}
               {running.map((e, i) => (
@@ -167,32 +183,39 @@ export function ProjectSettings({
             </span>
           </p>
         )}
-        <div className="field">
-          <label htmlFor={nameId} className="stop-label">
-            Type <strong className="stop-name">{project.name}</strong> to confirm
-          </label>
-          <input
-            id={nameId}
-            className="input stop-input"
-            autoComplete="off"
-            disabled={running.length > 0}
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-          />
-        </div>
-        {removeError !== undefined && <ErrorNotice error={removeError} />}
-        <div>
-          <button
-            type="button"
-            className="button button-danger"
-            disabled={running.length > 0 || typed !== project.name || removing}
+        <div className="project-confirm">
+          <div className="field">
+            <label htmlFor={nameId}>
+              Type <strong className="wizard-mono">{project.name}</strong> to confirm
+            </label>
+            <input
+              id={nameId}
+              type="text"
+              className="input input-mono project-confirm-input"
+              autoComplete="off"
+              disabled={running.length > 0}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+          </div>
+          <Button
+            variant="destructive"
+            icon="trash"
+            locked={locked}
+            disabled={removing}
             onClick={remove}
           >
-            <Icon name="trash" />
             Remove project
-          </button>
+          </Button>
         </div>
+        {removeError !== undefined && <ErrorNotice error={removeError} />}
       </section>
+      {git && (
+        <p className="muted project-retention">
+          A local project is removed the same way, and that deletes its folder in Sauron's home,
+          files included.
+        </p>
+      )}
     </section>
   );
 }

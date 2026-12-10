@@ -4,9 +4,11 @@
 import interLatin400 from "@fontsource/inter/files/inter-latin-400-normal.woff2";
 import interLatin500 from "@fontsource/inter/files/inter-latin-500-normal.woff2";
 import interLatin600 from "@fontsource/inter/files/inter-latin-600-normal.woff2";
+import interLatin700 from "@fontsource/inter/files/inter-latin-700-normal.woff2";
 import interLatinExt400 from "@fontsource/inter/files/inter-latin-ext-400-normal.woff2";
 import interLatinExt500 from "@fontsource/inter/files/inter-latin-ext-500-normal.woff2";
 import interLatinExt600 from "@fontsource/inter/files/inter-latin-ext-600-normal.woff2";
+import interLatinExt700 from "@fontsource/inter/files/inter-latin-ext-700-normal.woff2";
 import monoLatin400 from "@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2";
 import monoLatin700 from "@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2";
 import monoLatinExt400 from "@fontsource/jetbrains-mono/files/jetbrains-mono-latin-ext-400-normal.woff2";
@@ -35,6 +37,8 @@ const FACES: readonly Face[] = [
   { family: "Inter", weight: "400", latin: interLatin400, latinExt: interLatinExt400 },
   { family: "Inter", weight: "500", latin: interLatin500, latinExt: interLatinExt500 },
   { family: "Inter", weight: "600", latin: interLatin600, latinExt: interLatinExt600 },
+  // Status pills and the primary button are Inter bold.
+  { family: "Inter", weight: "700", latin: interLatin700, latinExt: interLatinExt700 },
   { family: "JetBrains Mono", weight: "400", latin: monoLatin400, latinExt: monoLatinExt400 },
   { family: "JetBrains Mono", weight: "700", latin: monoLatin700, latinExt: monoLatinExt700 },
 ];

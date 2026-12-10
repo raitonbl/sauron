@@ -10,7 +10,6 @@ export function useWizardOpen(
   client: ApiClient,
   project: string,
   dispatch: (action: WizardAction) => void,
-  onFetched: (fetchedAt: number) => void,
 ): RefObject<boolean> {
   const gone = useRef(false);
   useEffect(() => {
@@ -23,7 +22,6 @@ export function useWizardOpen(
     openProject(client, project).then(
       (opened) => {
         if (!gone.current) {
-          onFetched(opened.fetchedAt);
           dispatch({ type: "opened", commit: opened.commit, validation: opened.validation });
         }
       },
@@ -32,6 +30,6 @@ export function useWizardOpen(
     return () => {
       gone.current = true;
     };
-  }, [client, project, dispatch, onFetched]);
+  }, [client, project, dispatch]);
   return gone;
 }

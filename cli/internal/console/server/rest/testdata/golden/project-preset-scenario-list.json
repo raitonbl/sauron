@@ -1,0 +1,12 @@
+[
+  {
+    "path": "deploy.feature",
+    "name": "Deploy to staging",
+    "line": 12
+  },
+  {
+    "path": "release/tag.feature",
+    "name": "Tag a release",
+    "line": 4
+  }
+]

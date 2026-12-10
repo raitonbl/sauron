@@ -238,7 +238,7 @@ func TestSlotDecorator(t *testing.T) {
 		})
 	})
 
-	t.Run("drained while waiting: skipped without a start, a step or a binding", func(t *testing.T) {
+	t.Run("drained while waiting: cancelled without a start, a step or a binding", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			// Arrange
 			publish, events := recordEvents()
@@ -266,7 +266,7 @@ func TestSlotDecorator(t *testing.T) {
 			if ran == "one" {
 				waited = "two"
 			}
-			assert.ElementsMatch(t, []string{"started " + ran, "step " + ran, "finished " + ran + " PASSED", "finished " + waited + " SKIPPED DRAINED"}, slotEventsOf(events()))
+			assert.ElementsMatch(t, []string{"started " + ran, "step " + ran, "finished " + ran + " PASSED", "finished " + waited + " CANCELLED DRAINED"}, slotEventsOf(events()))
 			assert.Equal(t, int32(1), bound.Load(), "the initializer bound nothing for the waiting scenario")
 		})
 	})

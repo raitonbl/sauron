@@ -118,7 +118,7 @@ func (s *Store) Recover(now time.Time) ([]Record, error) {
 		if e.State.Finished() {
 			continue
 		}
-		e.State, e.Error, e.CompletionDate = model.ExecutionStateErrored, interruptedReason, now
+		e.State, e.Error, e.ErrorCode, e.CompletionDate = model.ExecutionStateErrored, interruptedReason, model.ExecutionErrorCodeInterrupted, now
 		errs = append(errs, s.Save(records[i]))
 	}
 	return records, errors.Join(errs...)

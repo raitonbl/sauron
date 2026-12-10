@@ -28,6 +28,7 @@ export type ProjectParameter = Schemas["ProjectParameter"];
 export type ProjectType = Schemas["ProjectType"];
 export type Preset = Schemas["PresetResource"];
 export type PresetParameter = Schemas["PresetParameter"];
+export type PresetScenario = Schemas["PresetScenario"];
 export type PresetCreate = Schemas["CreatePresetRequest"];
 export type PresetUpdate = Schemas["UpdatePresetRequest"];
 export type ProjectKind = Schemas["ProjectFields"]["kind"];

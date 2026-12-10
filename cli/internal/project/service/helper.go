@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -98,7 +99,7 @@ func (d decoder) describePresets(root *os.Root, p *execmodel.Project, problems m
 			continue
 		}
 		if !execservice.ValidPresetName(name) {
-			problems[found[0]] = errors.New("a preset's name holds lowercase letters, digits and underscores only")
+			problems[found[0]] = errors.New(execservice.PresetNameRule)
 			continue
 		}
 		values, err := decode(root, found[0], d.preset)
@@ -285,4 +286,22 @@ func countFeaturesIn(root *os.Root, dir string) (int, error) {
 }
 
 // Folders starting with a dot are Sauron's own (.git, the clone being added), never projects.
+// The '/' separated folder that holds p, "" for the root's.
+func folderOf(p string) string {
+	if dir := path.Dir(p); dir != "." {
+		return dir
+	}
+	return ""
+}
+
+// The one of names found holds that comes first in names, "" when none.
+func firstOf(names, found []string) string {
+	for _, name := range names {
+		if slices.Contains(found, name) {
+			return name
+		}
+	}
+	return ""
+}
+
 func isHidden(name string) bool { return strings.HasPrefix(name, ".") }

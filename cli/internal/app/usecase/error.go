@@ -18,13 +18,15 @@ const (
 // A refusal a caller can act on; its JSON is the API's error body. Validation is the validation result that refused
 // the request, nil when none did.
 type Error struct {
-	Kind       ErrorKind    `json:"-"`
-	Code       string       `json:"code"`
-	Reason     string       `json:"reason"`
-	Message    string       `json:"message,omitempty"`
-	Detail     []FieldError `json:"detail,omitempty"`
-	Validation any          `json:"validation,omitempty"`
-	cause      error
+	Kind    ErrorKind `json:"-"`
+	Code    string    `json:"code"`
+	Reason  string    `json:"reason"`
+	Message string    `json:"message,omitempty"`
+	// What made git fail, with CodeGitFailed only: AUTH, NOT_FOUND, NETWORK, REF or OTHER.
+	FailureCause string       `json:"cause,omitempty"`
+	Detail       []FieldError `json:"detail,omitempty"`
+	Validation   any          `json:"validation,omitempty"`
+	cause        error
 }
 
 func (e *Error) Error() string {

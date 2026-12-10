@@ -52,102 +52,138 @@ afterEach(cleanup);
 const control = (name: string): HTMLInputElement | HTMLSelectElement =>
   screen.getByLabelText<HTMLInputElement | HTMLSelectElement>(new RegExp(`^${name}`));
 
+const LEAD = "The parameters the project defines.";
+const extra: ProjectParameter[] = [
+  { name: "p", numberOfScenarios: 1, schema: { type: "string" }, description: "Where it goes" },
+  {
+    name: "q",
+    numberOfScenarios: 1,
+    schema: { type: "string" },
+    value: "x",
+    valueSource: "values",
+  },
+];
+
 describe("TestNewExecutionParameters", () => {
-  test.each<[string, ProjectParameter[], string, [string, boolean][]]>([
+  test.each<[string, ProjectParameter[], Partial<WizardState>, string, [string, boolean][]]>([
     [
-      "each scanned parameter a labelled input, required only when nothing else gives it a value",
+      "each parameter a labelled input, starred only when nothing else gives it a value",
       scanned,
-      "The parameters the scenarios to run use. Leave a field empty and each scenario keeps its preset's value, else the project's shared value, else the default. A value typed here beats them all, for every scenario.",
+      {},
+      `${LEAD} All 2 need a value. Leave a field empty and each scenario keeps the project's value. A value typed in a field overrides it for every scenario.`,
       [
         ["environment", false],
         ["replicas", true],
       ],
     ],
-    ["none: the step says so", [], "The scenarios to run use no parameter.", []],
-  ])("%s", (_, parameters, lead, fields) => {
+    [
+      "with presets: a field left empty keeps each scenario's preset",
+      scanned,
+      { presets },
+      `${LEAD} All 2 need a value. Leave a field empty and each scenario keeps its preset's value, or the project's. A value typed in a field overrides every scenario, presets included.`,
+      [
+        ["environment", false],
+        ["replicas", true],
+      ],
+    ],
+    [
+      "one parameter nothing fills: it needs a value",
+      scanned.slice(1),
+      {},
+      `${LEAD} It needs a value.`,
+      [["replicas", true]],
+    ],
+    ["none: the step says so", [], {}, "The scenarios to run use no parameter.", []],
+  ])("%s", (_, parameters, overrides, lead, fields) => {
     // Arrange
     // Act
-    renderStep(parameters);
+    renderStep(parameters, overrides);
     // Assert
-    expect(document.body.textContent).toContain(lead);
+    expect(screen.getByRole("region", { name: "Parameters" }).querySelector("p")?.textContent).toBe(
+      lead,
+    );
     const inputs = fields.map(([name]) => control(name));
     expect(inputs.map((i) => [i.labels?.[0]?.textContent, i.required])).toEqual(
       fields.map(([name, required]) => [required ? `${name} *` : name, required]),
     );
   });
 
-  test.each<[string, string, Partial<WizardState>, string, [string, string][]]>([
+  test.each<[string, string, Partial<WizardState>, string, [string, string][], boolean]>([
     [
-      "a default: its description, its scenarios, then the value each scenario takes",
+      "a default: what it is, then the value each scenario takes",
       "environment",
       {},
-      "Where the release goes. Used in 3 scenarios. Empty: each scenario uses its value below.",
-      [["Project, its default", "dev"]],
+      "Where the release goes. Used in 3 scenarios. | Empty: each scenario uses its value below.",
+      [["Project", "dev the default in index.yaml"]],
+      false,
     ],
     [
       "presets: each preset's value, then the project's",
       "environment",
       { presets },
-      "Where the release goes. Used in 3 scenarios. Empty: each scenario uses its value below.",
+      "Where the release goes. Used in 3 scenarios. | Empty: each scenario uses its value below.",
       [
         ["production", "prod"],
         ["staging", "staging"],
-        ["Project, its default", "dev"],
+        ["Project", "dev the default in index.yaml"],
       ],
+      false,
     ],
     [
-      "a value typed: it overrides them all",
+      "a value typed: it overrides them all, and the row is marked",
       "environment",
       { presets, parameters: { environment: "staging" } },
-      "Where the release goes. Used in 3 scenarios. Overrides every scenario. The values below are not used.",
+      "Where the release goes. Used in 3 scenarios. | Overrides every scenario. The values below are not used.",
       [
         ["production", "prod"],
         ["staging", "staging"],
-        ["Project, its default", "dev"],
+        ["Project", "dev the default in index.yaml"],
       ],
+      true,
     ],
     [
-      "nothing gives it a value: typed for every scenario",
+      "nothing gives it a value, presets in the selection: typed for every scenario",
       "replicas",
-      { presets },
-      "Used in 12 scenarios. No preset or shared value sets it. Typed for this execution, for every scenario.",
+      { presets, parameters: { replicas: "3" } },
+      "Used in 12 scenarios. | No preset or shared value sets it. Typed for this execution, for every scenario.",
       [],
+      false,
+    ],
+    [
+      "nothing gives it a value, no preset: typed for this execution",
+      "replicas",
+      { parameters: { replicas: "3" } },
+      "Used in 12 scenarios. | No shared value. Typed for this execution.",
+      [],
+      false,
     ],
     [
       "a description with no period: its own sentence still",
       "p",
-      {},
-      "Where it goes. Used in 1 scenario. No preset or shared value sets it. Typed for this execution, for every scenario.",
+      { parameters: { p: "eu" } },
+      "Where it goes. Used in 1 scenario. | No shared value. Typed for this execution.",
       [],
+      false,
     ],
     [
-      "a shared value: the project's",
+      "a shared value: the project's, and where it comes from",
       "q",
       {},
-      "Used in 1 scenario. Empty: each scenario uses its value below.",
-      [["Project, its shared value", "x"]],
+      "Used in 1 scenario. | Empty: each scenario uses its value below.",
+      [["Project", "x from values.yaml"]],
+      false,
     ],
-  ])("%s", (_, name, overrides, hint, sources) => {
+  ])("%s", (_, name, overrides, hint, sources, overriding) => {
     // Arrange
     // Act
-    renderStep(
-      [
-        ...scanned,
-        {
-          name: "p",
-          numberOfScenarios: 1,
-          schema: { type: "string" },
-          description: "Where it goes",
-        },
-        { name: "q", numberOfScenarios: 1, schema: { type: "string" }, value: "x" },
-      ],
-      overrides,
-    );
+    renderStep([...scanned, ...extra], overrides);
     // Assert
     const input = control(name);
-    const [hintId, detailsId] = (input.getAttribute("aria-describedby") ?? "").split(" ");
-    expect(document.getElementById(hintId ?? "")?.textContent).toBe(hint);
-    const details = document.getElementById(detailsId ?? "");
+    const [aboutId, hintId, sourcesId] = (input.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(
+      [aboutId, hintId].map((id) => document.getElementById(id ?? "")?.textContent).join(" | "),
+    ).toBe(hint);
+    const details = document.getElementById(sourcesId ?? "");
     expect(
       details === null
         ? []
@@ -159,19 +195,39 @@ describe("TestNewExecutionParameters", () => {
     expect(empty ?? undefined).toBe(
       sources.length === 0 ? undefined : "Override for every scenario",
     );
+    expect(input.closest(".params-field-overriding") !== null).toBe(overriding);
   });
+
+  test.each<[string]>([["a parameter nothing fills is told at once, in place of its hint"]])(
+    "%s",
+    () => {
+      // Arrange
+      // Act
+      renderStep(scanned, { presets });
+      // Assert
+      const input = control("replicas");
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(hintOf(input)).toBe(
+        "Used in 12 scenarios. | Give replicas a value to continue. No shared value sets it.",
+      );
+      expect(control("environment").getAttribute("aria-invalid")).toBeNull();
+    },
+  );
 
   test.each<[string]>([["a server error sits under its parameter"]])("%s", () => {
     // Arrange
     // Act
-    renderStep(scanned, { fieldErrors: { "parameters.replicas": ["needs a value"] } });
+    renderStep(scanned, {
+      parameters: { replicas: "9" },
+      fieldErrors: { "parameters.replicas": ["greater than 5"] },
+    });
     // Assert
     const input = control("replicas");
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(hintOf(input)).toBe(
-      "Used in 12 scenarios. No preset or shared value sets it. Typed for this execution, for every scenario. | needs a value",
+      "Used in 12 scenarios. | No shared value. Typed for this execution. | greater than 5",
     );
-    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["", "needs a value"]);
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["", "greater than 5"]);
   });
 
   test.each<[string, (input: HTMLElement) => void, WizardAction]>([
@@ -225,15 +281,24 @@ describe("TestNewExecutionParameters", () => {
     expect(document.body.textContent).toContain(project.ref ?? "never");
   });
 
-  test.each<[string]>([["a value changed is never saved, and the step says so"]])("%s", () => {
+  test.each<[string, Partial<WizardState>, string]>([
+    [
+      "a value changed is never saved, and the step says so",
+      {},
+      "A value changed here is used by this execution only. It is never saved to the project.",
+    ],
+    [
+      "with presets: nor to a preset",
+      { presets },
+      "A value typed here is used by this execution only. It is never saved to the project or to a preset.",
+    ],
+  ])("%s", (_, overrides, text) => {
     // Arrange
     // Act
-    renderStep(scanned);
+    renderStep(scanned, overrides);
 
     // Assert
-    expect(document.body.textContent).toContain(
-      "A value changed here is used by this execution only. It is never saved to the project.",
-    );
+    expect(document.querySelector(".params-card-foot")?.textContent).toBe(text);
   });
 
   test.each<[string, Preset[], string[]]>([

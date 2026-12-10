@@ -26,6 +26,7 @@ export function ConnectionBanner({
   // Any other failure is retried by watch, as a lost stream is.
   return (
     <div role="status" className="banner banner-warn">
+      <span className="spinner" aria-hidden="true" />
       {live.status === "disconnected"
         ? "Connection to Sauron lost. Showing the last known state; retrying."
         : "Sauron is not answering; retrying."}

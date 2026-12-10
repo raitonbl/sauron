@@ -94,7 +94,7 @@ func (l *scenarioEventPublisher) cancelledAtCleanup(s *scenarioHookState) bool {
 	return s.cancelled
 }
 
-// Once the run's admission has ended, a stepless scenario is skipped with the cause, like the others.
+// Once the run's admission has ended, a stepless scenario is cancelled with the cause, like the others.
 func (l *scenarioEventPublisher) finishStepless(s model.SourcedPickle, admission context.Context) {
 	result := model.ScenarioResult{
 		Outcome: model.OutcomeErrored,
@@ -114,7 +114,7 @@ func (l *scenarioEventPublisher) classifyOutcome(err error, undefined string, ti
 	case err == nil:
 		return model.ScenarioResult{Outcome: model.OutcomePassed}
 	case errors.Is(err, errDrained):
-		return model.ScenarioResult{Outcome: model.OutcomeSkipped, Reason: model.OutcomeReasonDrained, Err: err}
+		return model.ScenarioResult{Outcome: model.OutcomeCancelled, Reason: model.OutcomeReasonDrained, Err: err}
 	case errors.Is(err, errRunCancelled), cancelled:
 		return model.ScenarioResult{Outcome: model.OutcomeCancelled, Err: err}
 	case errors.Is(err, godog.ErrUndefined) && undefined != "":

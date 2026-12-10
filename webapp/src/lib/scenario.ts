@@ -46,19 +46,6 @@ export function filterScenarios(
 
 export const PRESET_TAG = "@sauron_preset_";
 
-const presetTags = (s: ScenarioSummary): readonly string[] =>
-  (s.tag ?? []).filter((t) => t.startsWith(PRESET_TAG));
-
-// The preset a feature's own tag names: a scenario's tags start with its feature's, so it is the
-// first preset tag every scenario of the feature carries.
-// shortcut: a preset tag every scenario carries on its own, and none on the feature, reads as the
-// feature's; the API would have to name the feature's tags to tell them apart.
-export function featurePreset(scenarios: readonly ScenarioSummary[]): string | undefined {
-  const firsts = new Set(scenarios.map((s) => presetTags(s)[0]));
-  const [only] = firsts;
-  return firsts.size === 1 && only !== undefined ? only.slice(PRESET_TAG.length) : undefined;
-}
-
 export function visibleTags(tags: readonly string[] = []): {
   shown: readonly string[];
   more: number;
@@ -117,6 +104,29 @@ export function stepSummary(scenario: Scenario): string {
       return `Step ${failing.index + 1} of ${n} failed.${skippedText(skipped)}`;
     }
   }
+}
+
+// An error no step holds, when there is one: a step's own card carries the step's.
+export function outsideError(scenario: Scenario): string | undefined {
+  return (scenario.step ?? []).some((s) => s.error !== undefined) ? undefined : scenario.error;
+}
+
+const ENDED: Readonly<Partial<Record<ScenarioState, string>>> = {
+  FAILED: "failed",
+  ERRORED: "errored",
+  CANCELLED: "was cancelled",
+  SKIPPED: "was skipped",
+};
+
+// Says where an error outside the steps fell: before the first step when none of them ran.
+export function outsideErrorText(scenario: Scenario): string {
+  const ended = ENDED[scenario.state] ?? "errored";
+  const ran = (scenario.step ?? []).some(
+    (s) => s.state !== undefined && s.state !== "PENDING" && s.state !== "SKIPPED",
+  );
+  return ran
+    ? `The scenario ${ended} outside its steps.`
+    : `The scenario ${ended} before its first step, so none of its steps ran.`;
 }
 
 export interface StepStatus {

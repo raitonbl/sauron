@@ -59,7 +59,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The projects of home, sorted by name, each with its latest execution and how many of its executions run.
+     * The projects of home, sorted by name, each with its latest execution and how many executions it keeps and runs.
      * @description Every folder of `<home>/projects` that is a project: a Git project Sauron added, or a local folder that holds
      *     an index file. Hidden folders are left out.
      */
@@ -68,7 +68,8 @@ export interface paths {
     /**
      * Clones a Git repository into home as a project.
      * @description The clone is fetched at `ref` and must hold `subPath` as a folder. A name another project has is refused with
-     *     `PROJECT_NAME_TAKEN`, a 409 when it is the only problem; a failure of git is refused with `GIT_FAILED`.
+     *     `PROJECT_NAME_TAKEN`, a 409 when it is the only problem; a failure of git is refused with `GIT_FAILED`, and
+     *     its `cause` says what failed.
      */
     post: operations["addProject"];
     delete?: never;
@@ -142,11 +143,11 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The parameters the project's scenarios use, sorted by name.
+     * The parameters the project's scenarios use and the ones its index declares, sorted by name.
      * @description Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
      *     are expanded, with the number of scenarios that use it, typed as the project's index declares it. A name the
-     *     index declares and no scenario uses is left out. A feature file, a dynamic value or an index that cannot be read
-     *     is skipped: validation reports it.
+     *     index declares and no selected scenario uses is listed too, with no scenario. A feature file, a dynamic value
+     *     or an index that cannot be read is skipped: validation reports it.
      */
     get: operations["listProjectParameters"];
     put?: never;
@@ -222,14 +223,16 @@ export interface paths {
      * The project's presets, sorted by name.
      * @description Each `<name>.preset.yaml` or `<name>.preset.json` directly inside the project that reads without a problem, with
      *     its values, masked, and the number of selected scenarios whose nearest `@sauron_preset_<name>` tag names it. A
-     *     preset file with a problem is left out: validation reports it.
+     *     preset file with a problem is left out: validation reports it. `X-Scenario-Count` gives the selected scenarios,
+     *     counted as the presets count them: the ones no preset counts read the shared values.
      */
     get: operations["listProjectPresets"];
     put?: never;
     /**
      * Writes a new preset file, `<name>.preset.yaml`.
-     * @description Each value is checked against its parameter's schema; a parameter the index does not declare is a string. Every
-     *     problem is in `detail`, as `name` or `values.<name>`, and nothing is written; a name a preset file already has
+     * @description The name holds lowercase letters, digits, underscores and dashes, and does not start with a dash. Each value is
+     *     checked against its parameter's schema; a parameter the index does not declare is a string. Every problem is
+     *     in `detail`, as `name` or `values.<name>`, and nothing is written; a name a preset file already has
      *     is refused with `PRESET_NAME_TAKEN`, a 409 when it is the only problem. A Git project's file is written in its
      *     clone, never committed or pushed: a fetch or a change of ref discards it.
      */
@@ -257,7 +260,8 @@ export interface paths {
     post?: never;
     /**
      * Deletes a preset's file.
-     * @description The scenarios tagged with it are left without a preset, and validation reports their tags.
+     * @description The scenarios tagged with it are left without a preset and run on the shared values: a tag that names no
+     *     preset file is not a problem.
      */
     delete: operations["removeProjectPreset"];
     options?: never;
@@ -266,10 +270,37 @@ export interface paths {
      * Renames a preset, sets its values, or both.
      * @description `values`, when present, become the preset's values, each checked as on create, and every value it leaves out
      *     is removed; the file keeps its comments and its format. `name`, when present, renames the file, keeping its
-     *     extension: the scenarios tagged with the old name are then left without a preset, and validation reports
-     *     their tags. A name another preset file has is refused with `PRESET_NAME_TAKEN`.
+     *     extension: the scenarios tagged with the old name are then left without a preset and run on the shared
+     *     values. A name another preset file has is refused with `PRESET_NAME_TAKEN`.
      */
     patch: operations["updateProjectPreset"];
+    trace?: never;
+  };
+  "/project/{name}/preset/{preset}/scenario": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+        /** @description The preset's name. */
+        preset: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * The scenarios that read a preset, sorted by file, then by line.
+     * @description Each scenario of the project whose nearest `@sauron_preset_<name>` tag names the preset, each outline row as a
+     *     scenario: as many as the preset's `numberOfScenarios` for the whole project. A feature file that cannot be read
+     *     is skipped: validation reports it.
+     */
+    get: operations["listProjectPresetScenarios"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/project/{name}/file": {
@@ -308,7 +339,9 @@ export interface paths {
     /**
      * The folders of a Git repository at a ref, to pick a project's sub-path from.
      * @description A `POST`, since it runs git against the URI. The repository is cloned into a temporary folder, with no working
-     *     tree, and removed once its folders are listed. A failure of git is refused with `GIT_FAILED`.
+     *     tree, and removed once its folders are listed. A failure of git is refused with `GIT_FAILED`, and its `cause`
+     *     says what failed. A folder that holds an index file is read further: its scenarios, parameters and custom
+     *     types are counted.
      */
     post: operations["browseRepository"];
     delete?: never;
@@ -576,10 +609,18 @@ export interface components {
       reason: string;
       /** @description The detail of the reason, masked. */
       message?: string;
+      cause?: components["schemas"]["GitFailureCause"];
       /** @description Each member or parameter at fault. */
       detail?: components["schemas"]["FieldError"][];
       validation?: components["schemas"]["ValidateResult"];
     };
+    /**
+     * @description What made git fail, only with `GIT_FAILED`: `AUTH`, the repository refused this machine's credentials;
+     *     `NOT_FOUND`, no repository is at the URI; `NETWORK`, the repository's host could not be reached, or did not
+     *     answer in time; `REF`, the repository has no such branch, tag or commit; `OTHER`, anything else.
+     * @enum {string}
+     */
+    GitFailureCause: "AUTH" | "NOT_FOUND" | "NETWORK" | "REF" | "OTHER";
     FieldError: {
       field: string;
       code: components["schemas"]["ErrorCode"];
@@ -640,7 +681,7 @@ export interface components {
       subPath?: string;
       /**
        * Format: date-time
-       * @description When a Git project was added; absent for a local project.
+       * @description When a Git project was added, or when a local project's folder was last changed.
        */
       addedAt?: string;
       /**
@@ -657,6 +698,8 @@ export interface components {
     ProjectItem: components["schemas"]["ProjectFields"] & {
       href: string;
       numberOfRunningExecutions: number;
+      /** @description The executions of the project that are kept, the running ones included. */
+      numberOfExecutions?: number;
       latestExecution?: components["schemas"]["Execution"];
     };
     AddProjectRequest: {
@@ -710,6 +753,19 @@ export interface components {
       numberOfFeatures: number;
       /** @description Whether it holds an index file. */
       index: boolean;
+      /** @description The index file's name, `index.yaml` or `index.json`; absent when the folder holds none. */
+      indexFile?: string;
+      /** @description The values file's name, `values.yaml` or `values.json`; absent when the folder holds none. */
+      valuesFile?: string;
+      /**
+       * @description The scenarios of its feature files, each outline row counted as a scenario; a file that cannot be read
+       *     counts none. Only for a folder that holds an index file.
+       */
+      numberOfScenarios?: number;
+      /** @description The parameters its index declares. Only for a folder that holds an index file. */
+      numberOfParameters?: number;
+      /** @description The custom types its index defines. Only for a folder that holds an index file. */
+      numberOfTypes?: number;
       /** @description The index's name, to prefill the project's. */
       name?: string;
       description?: string;
@@ -739,6 +795,14 @@ export interface components {
       parameters: components["schemas"]["PresetParameter"][];
       href: string;
     };
+    /** @description A scenario that reads a preset. */
+    PresetScenario: {
+      /** @description The feature file's `/` separated path inside the project. */
+      path: string;
+      name: string;
+      /** @description The scenario's line in the file; an outline row's is the row's. */
+      line: number;
+    };
     PresetParameter: {
       name: string;
       /** @description The value as the file holds it, masked; it may hold a dynamic value, filled when the project is read. */
@@ -747,12 +811,12 @@ export interface components {
       resolvedValue: string;
     };
     CreatePresetRequest: {
-      /** @description Lowercase letters, digits and underscores. */
+      /** @description Lowercase letters, digits, underscores and dashes, not starting with a dash. */
       name: string;
       values?: components["schemas"]["PresetValues"];
     };
     UpdatePresetRequest: {
-      /** @description The preset's new name; lowercase letters, digits and underscores. */
+      /** @description The preset's new name; lowercase letters, digits, underscores and dashes, not starting with a dash. */
       name?: string;
       values?: components["schemas"]["PresetValues"];
     };
@@ -762,13 +826,28 @@ export interface components {
     };
     ProjectParameter: {
       name: string;
-      /** @description The scenarios that use it, each outline row counted as a scenario. */
+      /**
+       * @description The selected scenarios that use it, each outline row counted as a scenario; 0 for a parameter the index
+       *     declares and none of them uses.
+       */
       numberOfScenarios: number;
       schema: components["schemas"]["ParameterSchema"];
+      /**
+       * @description Whether an execution must be given a value for it: true when it has neither a shared value nor a default
+       *     in the index.
+       */
+      required?: boolean;
       /** @description The index's default, written as text. */
       default?: string;
       /** @description The shared value, masked, to prefill the create request's; a Git project's set in the web app wins over its values file's. */
       value?: string;
+      /**
+       * @description Where the value a scenario reads comes from when the create request gives none: `values`, the project's
+       *     values file; `web`, the shared value set in the web app; `default`, the index's default. Absent when it
+       *     has none.
+       * @enum {string}
+       */
+      valueSource?: "values" | "web" | "default";
       description?: string;
       /** @description Values it takes, written as text. */
       examples?: string[];
@@ -814,6 +893,7 @@ export interface components {
        */
       path: string;
       name?: string;
+      /** @description The scenarios as the file lists them; an outline is one, whatever its rows. */
       numberOfScenarios: number;
       problem?: components["schemas"]["ValidateProblem"][];
       /**
@@ -825,6 +905,12 @@ export interface components {
       scenario?: {
         name: string;
         line: number;
+        /** @description The scenario's first line, its first tag's when it has tags. */
+        firstLine?: number;
+        /** @description The scenario's last line, the last of its steps or of its examples. */
+        lastLine?: number;
+        /** @description Its tags with its feature's and its rule's, each once, written with the `@`. */
+        tags?: string[];
       }[];
     };
     ValidateProblem: {
@@ -879,7 +965,8 @@ export interface components {
       | "ERRORED"
       | "STOPPED";
     /**
-     * @description The state of a scenario, of its feature and of its steps; a step is never PENDING.
+     * @description The state of a scenario, of its feature and of its steps; a step is never PENDING. A scenario still pending
+     *     when its execution is stopped ends CANCELLED, as the running ones do.
      * @enum {string}
      */
     State: "PENDING" | "RUNNING" | "PASSED" | "FAILED" | "ERRORED" | "SKIPPED" | "CANCELLED";
@@ -908,8 +995,17 @@ export interface components {
       project: string;
       /** @description The commit a Git project's execution read; absent for a local project. */
       commit?: string;
+      /** @description The branch, tag or commit a Git project read when the execution was created; absent for a local project. */
+      ref?: string;
       /** @description The selection as given; empty runs every scenario. */
       scenario: string[];
+      /** @description The feature files the selection runs a scenario of. */
+      numberOfFeatures?: number;
+      /**
+       * @description Every scenario of those files, selected or not, each outline row counted as a scenario, as they were when
+       *     the execution was created: the total the selection is a part of.
+       */
+      numberOfSelectedScenarios?: number;
       /** @description The values the scenarios with no preset read. */
       parameters?: {
         [key: string]: string;
@@ -929,6 +1025,7 @@ export interface components {
       reportDirectory: string;
       state: components["schemas"]["ExecutionState"];
       error?: string;
+      errorCode?: components["schemas"]["ExecutionErrorCode"];
       /** Format: date-time */
       creationDate: string;
       /** Format: date-time */
@@ -937,12 +1034,21 @@ export interface components {
       completionDate?: string;
       scenarioCount: components["schemas"]["ScenarioCount"];
     };
+    /**
+     * @description Why an execution is `ERRORED`, absent in any other state: `INTERRUPTED`, Sauron stopped while it ran;
+     *     `NOT_STARTED`, its run could not be started; `PROJECT`, the project could not be read when the run began;
+     *     `INTERNAL`, anything else.
+     * @enum {string}
+     */
+    ExecutionErrorCode: "INTERRUPTED" | "NOT_STARTED" | "PROJECT" | "INTERNAL";
     Feature: {
       id: string;
       name?: string;
       description?: string;
       /** @description The file's path inside the project. */
       path: string;
+      /** @description The preset the feature's own `@sauron_preset_<name>` tag names, which its scenarios read unless a nearer tag names another; absent when it has none. */
+      preset?: string;
       state: components["schemas"]["State"];
       /** Format: date-time */
       startDate?: string;
@@ -1132,6 +1238,8 @@ export interface components {
       event: {
         execution: {
           id: string;
+          /** @description The project the execution was of. */
+          project?: string;
         };
       };
     };
@@ -1403,6 +1511,8 @@ export interface components {
     "X-Total-Count": number;
     /** @description The number of items in this response. */
     "X-Result-Count": number;
+    /** @description The selected scenarios, each outline row counted as a scenario. */
+    "X-Scenario-Count": number;
     /** @description The last event this response reflects; absent before any event. */
     "X-Event-Id": string;
   };
@@ -1818,6 +1928,7 @@ export interface operations {
         headers: {
           "X-Total-Count": components["headers"]["X-Total-Count"];
           "X-Result-Count": components["headers"]["X-Result-Count"];
+          "X-Scenario-Count": components["headers"]["X-Scenario-Count"];
           [name: string]: unknown;
         };
         content: {
@@ -1925,6 +2036,48 @@ export interface operations {
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
       415: components["responses"]["UnsupportedMediaType"];
+      500: components["responses"]["Internal"];
+    };
+  };
+  listProjectPresetScenarios: {
+    parameters: {
+      query?: {
+        /**
+         * @description The commit New execution's fetch answered; a Git project's clone no longer at it is refused with
+         *     `COMMIT_CHANGED`. Absent reads the clone as it is; a local project ignores it.
+         */
+        commit?: components["parameters"]["commit"];
+        /** @description How many items to skip. */
+        offset?: components["parameters"]["offset"];
+        /** @description How many items to return at most; all of them when absent. */
+        limit?: components["parameters"]["limit"];
+      };
+      header?: never;
+      path: {
+        /** @description The project's name in home, URL-escaped. */
+        name: components["parameters"]["projectName"];
+        /** @description The preset's name. */
+        preset: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The scenarios. */
+      200: {
+        headers: {
+          "X-Total-Count": components["headers"]["X-Total-Count"];
+          "X-Result-Count": components["headers"]["X-Result-Count"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PresetScenario"][];
+        };
+      };
+      400: components["responses"]["Invalid"];
+      403: components["responses"]["ForbiddenOrigin"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
       500: components["responses"]["Internal"];
     };
   };

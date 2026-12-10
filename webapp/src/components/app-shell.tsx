@@ -17,14 +17,12 @@ export function AppShell({ info, route, children }: AppShellProps): JSX.Element 
     <div className="app">
       <header className="app-header">
         <div className="app-header-inner">
-          <div className="brand">
-            <Link to={{ page: "home" }} className="brand-link">
-              <Logo size={40} />
-              <span className="brand-name">sauron</span>
-            </Link>
-            <span className="pill">{info.version}</span>
-          </div>
+          <Link to={{ page: "home" }} className="brand-link">
+            <Logo size={26} />
+            <span className="brand-name">sauron</span>
+          </Link>
           <Nav route={route} />
+          <span className="app-version">{info.version}</span>
           <ThemeToggle />
         </div>
       </header>

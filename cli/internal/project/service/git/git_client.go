@@ -172,7 +172,8 @@ func (c *client) revParse(ctx context.Context, dir, rev string) (string, error) 
 func (c *client) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(childEnv(), "GIT_TERMINAL_PROMPT=0")
+	// LC_ALL=C: causeOf reads git's standard error, which a locale would translate.
+	cmd.Env = append(childEnv(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -186,10 +187,66 @@ func (c *client) run(ctx context.Context, dir string, args ...string) ([]byte, e
 	if msg == "" {
 		msg = err.Error()
 	}
+	cause := causeOf(msg)
 	if len(msg) > maxStderr {
 		msg = strings.ToValidUTF8(msg[:maxStderr], "")
 	}
-	return nil, fmt.Errorf("%w: %s", ErrGit, msg)
+	return nil, &failure{cause: cause, msg: msg}
+}
+
+// A failure of git itself, with what its standard error says of the cause.
+type failure struct {
+	cause Cause
+	msg   string
+}
+
+func (f *failure) Error() string {
+	return ErrGit.Error() + ": " + f.msg
+}
+
+func (f *failure) Unwrap() error {
+	return ErrGit
+}
+
+// What made git fail; CauseOther for an error git's standard error does not explain, as a cancelled command.
+func CauseOf(err error) Cause {
+	if f, ok := errors.AsType[*failure](err); ok {
+		return f.cause
+	}
+	return CauseOther
+}
+
+// Phrases of git, of its HTTP transport and of ssh, in the C locale and lower case; the first cause with a match wins.
+// The line ssh ends every failure with ("Could not read from remote repository") names no cause, so it is in none.
+var causePhrases = []struct {
+	cause   Cause
+	phrases []string
+}{
+	{CauseAuth, []string{
+		"authentication failed", "could not read username", "could not read password", "permission denied (",
+		"terminal prompts disabled", "returned error: 401", "returned error: 403", "host key verification failed",
+	}},
+	{CauseNetwork, []string{
+		"could not resolve host", "failed to connect to", "couldn't connect to server", "connection refused",
+		"connection timed out", "operation timed out", "network is unreachable", "no route to host", "connection reset",
+	}},
+	{CauseRef, []string{
+		"couldn't find remote ref", "not our ref", "not found in upstream", "unadvertised object",
+	}},
+	{CauseNotFound, []string{
+		"repository not found", "does not appear to be a git repository", "returned error: 404",
+		"fatal: repository '",
+	}},
+}
+
+func causeOf(stderr string) Cause {
+	stderr = strings.ToLower(stderr)
+	for _, c := range causePhrases {
+		if slices.ContainsFunc(c.phrases, func(p string) bool { return strings.Contains(stderr, p) }) {
+			return c.cause
+		}
+	}
+	return CauseOther
 }
 
 // The host's environment without the variables that point git at another repository, so an exported

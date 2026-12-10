@@ -16,7 +16,7 @@ The browser UI that `sauron` serves. It is a React app built by Bun into `cli/in
 | `src/state/`, `src/lib/` | pure functions: reducers, formatters, routing, grouping |
 | `src/hooks/` | the only code that touches `history`, `localStorage`, timers and the stream, and that reads from the client as a page renders |
 | `src/components/`, `src/pages/` | function components that render what hooks hand them |
-| `src/styles/` | colour tokens for both themes, base styles, components, page layouts |
+| `src/styles/` | `tokens.css` (the design tokens, colours for both themes), `base.css` (the type roles), `components.css` (the shared parts), then one file per group of pages: `home.css`, `project.css`, `parameters.css`, `wizard.css`, `execution.css`, `vocabulary.css` |
 
 ## Architecture
 
@@ -53,12 +53,29 @@ Three layers, each testable without the one above:
 
 Each page has its file in `src/pages/`, named after it, with its cards and dialogs beside it (a project's tabs and the new execution's steps one file each, `project-<tab>.tsx` and `new-execution-<step>.tsx`); the endpoints are in the web API's contract, [`cli/api/web/v1/openapi.yaml`](../cli/api/web/v1/openapi.yaml). Every page reads `/api/v1`; a live page holds its state through `watch`. What each page shows is on the documentation site, under [Web app](https://raitonbl.github.io/sauron/concepts/web-app/).
 
+| Pages | Files in `src/pages/` |
+|---|---|
+| Home | `home.tsx`, with `project-table.tsx` and `home-running-row.tsx` |
+| Add project | `add-project.tsx`, with `add-project-folders.tsx` (the tree) and `add-project-details.tsx` (the side card) |
+| A project | `project.tsx`; its tabs `project-executions.tsx`, `project-files.tsx` (with `fetched-ago.tsx`), `project-parameters.tsx`, `project-presets.tsx` (with `preset-item.tsx`, `preset-dialog.tsx` and `remove-preset-dialog.tsx`) and `project-settings.tsx`; `remove-execution-dialog.tsx` |
+| New execution | `new-execution.tsx`; its steps `new-execution-scope.tsx` (with `retry-dropped.tsx`), `new-execution-parameters.tsx` (with `new-execution-parameter-input.tsx`, `new-execution-presets.tsx` and `preset-view.tsx`) and `new-execution-confirm.tsx` |
+| An execution | `execution-live.tsx`, with `execution-overview.tsx`, `execution-error.tsx`, `execution-remove-dialog.tsx`, `execution-removed.tsx`, `running-card.tsx` and `feature-card.tsx` |
+| A feature | `feature.tsx`, with `scenario-row.tsx`, `scenario-progress.tsx` and `scenario-squares.tsx` |
+| A scenario, its logs and traces | `scenario.tsx`, `logs.tsx` and `traces.tsx`, in `scenario-frame.tsx`; `scenario-body.tsx`, `step-timeline.tsx`, `log-view.tsx`, `trace-view.tsx` and `trace-row.tsx` |
+| Vocabulary | `vocabulary.tsx` and `vocabulary-types.tsx`, in `vocabulary-frame.tsx`; `vocabulary-sentence.tsx` |
+| Configuration, plugins | `configuration.tsx` with `configuration-card.tsx`; `plugins.tsx` with `plugin-card.tsx` |
+| Shared by pages | `stop-dialog.tsx`, `report-dialog.tsx`, `project-file-viewer.tsx`, `problem-list.tsx`, `loading.tsx`, `not-found.tsx` |
+
 - The new execution page keeps its choices in `src/state/wizard.ts`, a reducer over its steps, and what the validation says of the chosen files in `src/state/files.ts`; `src/lib/parameter-schema.ts` checks a parameter's value against its schema, in the server's words, and `src/lib/gherkin.ts` highlights a feature file. `useLeaveGuard` (`src/hooks/use-route.ts`) holds a reload, a closed tab or an in-app link while a page holds a choice.
 - `src/lib/configuration.ts` groups the configuration's keys into sections by prefix and puts any key it does not know under "Other", so no entry is hidden.
 
 ### Look
 
-The tokens of `src/styles/tokens.css` are the colours, one dark and one light value per token. `<html data-theme>` selects the theme: the first visit follows `prefers-color-scheme`, then the toggle's choice is kept in `localStorage` under `sauron.theme`.
+The tokens of `src/styles/tokens.css` are the colours, one dark and one light value per token, and the sizes both themes share: the type scale, the spacing, the radii, and the heights and widths of a control, an icon button, the top bar, a dialog and the side panel. `<html data-theme>` selects the theme: the first visit follows `prefers-color-scheme`, then the toggle's choice is kept in `localStorage` under `sauron.theme`.
+
+The parts every page shares are components of `src/components/`, styled in `components.css`: `Button`, `IconButton`, `StateBadge`, `TagList`, `Modal`, `SidePanel`, `Banner`, `EmptyState`, `Tabs`, `Counters`, `Pager`, `DataTable` and `Field`. A page's own layout goes in its group's style file.
+
+`src/fonts.ts` loads Space Grotesk 500 and 700, Inter 400, 500, 600 and 700 and JetBrains Mono 400 and 700; Inter 700 is the weight of a status pill and of the primary button.
 
 ## Tests
 

@@ -1,10 +1,10 @@
-import { type JSX, useId, useState } from "react";
+import { type JSX, useState } from "react";
 import { isApiError } from "../api/client";
 import type { Execution } from "../api/types";
+import { Button } from "../components/button";
 import { ErrorNotice } from "../components/error-notice";
-import { Icon } from "../components/icon";
 import { Modal } from "../components/modal";
-import { displayName } from "../lib/execution";
+import { displayName, totalOf } from "../lib/execution";
 
 interface StopDialogProps {
   execution: Execution;
@@ -16,11 +16,9 @@ type Attempt = { status: "idle" } | { status: "busy" } | { status: "failed"; err
 
 export function StopDialog({ execution, onClose, onStop }: StopDialogProps): JSX.Element {
   const name = displayName(execution);
-  const inputId = useId();
-  const hintId = useId();
-  const [typed, setTyped] = useState("");
   const [attempt, setAttempt] = useState<Attempt>({ status: "idle" });
   const { RUNNING: running, PENDING: pending } = execution.scenarioCount;
+  const finished = totalOf(execution.scenarioCount) - running - pending;
 
   const stop = async (): Promise<void> => {
     setAttempt({ status: "busy" });
@@ -41,49 +39,41 @@ export function StopDialog({ execution, onClose, onStop }: StopDialogProps): JSX
     <Modal
       title={
         <>
-          Stop <span className="stop-title-name">{name}</span>?
+          Stop <span className="modal-subject">{name}</span>?
         </>
       }
       open={true}
       onClose={onClose}
-      className="stop-dialog"
+      actions={
+        <>
+          <Button onClick={onClose}>Keep running</Button>
+          <Button
+            variant="destructive"
+            icon="stop"
+            disabled={attempt.status === "busy"}
+            onClick={stop}
+          >
+            Stop
+          </Button>
+        </>
+      }
     >
-      <p className="stop-text">
-        Stopping cancels the execution. In the{" "}
-        <strong className="stop-running">{running} running</strong> scenarios the current step fails
-        and its cleanup runs, and the <strong>{pending} pending</strong> ones are skipped.
-      </p>
-      <div className="field">
-        <label htmlFor={inputId} className="stop-label">
-          Type <strong className="stop-name">{name}</strong> to confirm
-        </label>
-        <input
-          id={inputId}
-          className="input stop-input"
-          autoComplete="off"
-          aria-describedby={hintId}
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-        />
-      </div>
-      <p id={hintId} className="stop-hint">
-        The button unlocks when the name matches.
-      </p>
+      <ul className="stop-consequences">
+        <li>
+          In the <strong>{running} running</strong> {running === 1 ? "scenario" : "scenarios"}, the
+          current step fails and its cleanup runs.
+        </li>
+        <li>
+          The <strong>{pending} pending</strong>{" "}
+          {pending === 1 ? "scenario is skipped." : "scenarios are skipped."}
+        </li>
+        <li>
+          {finished === 1
+            ? "The 1 scenario that already finished keeps its result."
+            : `The ${finished} scenarios that already finished keep their results.`}
+        </li>
+      </ul>
       {attempt.status === "failed" && <ErrorNotice error={attempt.error} />}
-      <div className="stop-actions">
-        <button type="button" className="button" onClick={onClose}>
-          Keep running
-        </button>
-        <button
-          type="button"
-          className="button button-danger"
-          disabled={typed !== name || attempt.status === "busy"}
-          onClick={stop}
-        >
-          <Icon name="stop" />
-          Stop
-        </button>
-      </div>
     </Modal>
   );
 }

@@ -58,7 +58,7 @@ func newPlanRunner(in struct {
 func (s *planRunner) Run(ctx context.Context, plan service.RunPlan) (err error) {
 	suites, err := s.loadSuitePlan(ctx, plan)
 	if err != nil {
-		return err
+		return &service.PlanLoadError{Err: err}
 	}
 	r, err := s.newRun(suites, plan)
 	if err != nil {

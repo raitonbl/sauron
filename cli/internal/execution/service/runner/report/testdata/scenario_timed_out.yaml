@@ -1,4 +1,4 @@
-apiVersion: sauron.raitonbl.github.io/v1
+apiVersion: sauron.raitonbl.github.io/v2
 kind: ScenarioReport
 id: 01JDZA00000000000000000000
 executionId: 01JDZ8K3V7Q2M4N6P8R0S2T4V6

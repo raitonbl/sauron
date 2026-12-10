@@ -90,7 +90,7 @@ paths:
   /project:
     get:
       operationId: listProjects
-      summary: The projects of home, sorted by name, each with its latest execution and how many of its executions run.
+      summary: The projects of home, sorted by name, each with its latest execution and how many executions it keeps and runs.
       description: |
         Every folder of `<home>/projects` that is a project: a Git project Sauron added, or a local folder that holds
         an index file. Hidden folders are left out.
@@ -124,7 +124,8 @@ paths:
       summary: Clones a Git repository into home as a project.
       description: |
         The clone is fetched at `ref` and must hold `subPath` as a folder. A name another project has is refused with
-        `PROJECT_NAME_TAKEN`, a 409 when it is the only problem; a failure of git is refused with `GIT_FAILED`.
+        `PROJECT_NAME_TAKEN`, a 409 when it is the only problem; a failure of git is refused with `GIT_FAILED`, and
+        its `cause` says what failed.
       requestBody:
         required: true
         content:
@@ -252,12 +253,12 @@ paths:
       - $ref: "#/components/parameters/projectName"
     get:
       operationId: listProjectParameters
-      summary: The parameters the project's scenarios use, sorted by name.
+      summary: The parameters the project's scenarios use and the ones its index declares, sorted by name.
       description: |
         Each name a step's text, doc string or table cell refers to as `{{ .Parameters.<name> }}`, after the outlines
         are expanded, with the number of scenarios that use it, typed as the project's index declares it. A name the
-        index declares and no scenario uses is left out. A feature file, a dynamic value or an index that cannot be read
-        is skipped: validation reports it.
+        index declares and no selected scenario uses is listed too, with no scenario. A feature file, a dynamic value
+        or an index that cannot be read is skipped: validation reports it.
       parameters:
         - $ref: "#/components/parameters/commit"
         - $ref: "#/components/parameters/scenario"
@@ -367,7 +368,8 @@ paths:
       description: |
         Each `<name>.preset.yaml` or `<name>.preset.json` directly inside the project that reads without a problem, with
         its values, masked, and the number of selected scenarios whose nearest `@sauron_preset_<name>` tag names it. A
-        preset file with a problem is left out: validation reports it.
+        preset file with a problem is left out: validation reports it. `X-Scenario-Count` gives the selected scenarios,
+        counted as the presets count them: the ones no preset counts read the shared values.
       parameters:
         - $ref: "#/components/parameters/commit"
         - $ref: "#/components/parameters/scenario"
@@ -381,6 +383,8 @@ paths:
               $ref: "#/components/headers/X-Total-Count"
             X-Result-Count:
               $ref: "#/components/headers/X-Result-Count"
+            X-Scenario-Count:
+              $ref: "#/components/headers/X-Scenario-Count"
           content:
             application/json:
               schema:
@@ -401,8 +405,9 @@ paths:
       operationId: createProjectPreset
       summary: Writes a new preset file, `<name>.preset.yaml`.
       description: |
-        Each value is checked against its parameter's schema; a parameter the index does not declare is a string. Every
-        problem is in `detail`, as `name` or `values.<name>`, and nothing is written; a name a preset file already has
+        The name holds lowercase letters, digits, underscores and dashes, and does not start with a dash. Each value is
+        checked against its parameter's schema; a parameter the index does not declare is a string. Every problem is
+        in `detail`, as `name` or `values.<name>`, and nothing is written; a name a preset file already has
         is refused with `PRESET_NAME_TAKEN`, a 409 when it is the only problem. A Git project's file is written in its
         clone, never committed or pushed: a fetch or a change of ref discards it.
       requestBody:
@@ -450,8 +455,8 @@ paths:
       description: |
         `values`, when present, become the preset's values, each checked as on create, and every value it leaves out
         is removed; the file keeps its comments and its format. `name`, when present, renames the file, keeping its
-        extension: the scenarios tagged with the old name are then left without a preset, and validation reports
-        their tags. A name another preset file has is refused with `PRESET_NAME_TAKEN`.
+        extension: the scenarios tagged with the old name are then left without a preset and run on the shared
+        values. A name another preset file has is refused with `PRESET_NAME_TAKEN`.
       requestBody:
         required: true
         content:
@@ -484,7 +489,8 @@ paths:
       operationId: removeProjectPreset
       summary: Deletes a preset's file.
       description: |
-        The scenarios tagged with it are left without a preset, and validation reports their tags.
+        The scenarios tagged with it are left without a preset and run on the shared values: a tag that names no
+        preset file is not a problem.
       responses:
         "204":
           description: Removed.
@@ -492,6 +498,50 @@ paths:
           $ref: "#/components/responses/ForbiddenOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /project/{name}/preset/{preset}/scenario:
+    parameters:
+      - $ref: "#/components/parameters/projectName"
+      - name: preset
+        in: path
+        required: true
+        description: The preset's name.
+        schema:
+          type: string
+    get:
+      operationId: listProjectPresetScenarios
+      summary: The scenarios that read a preset, sorted by file, then by line.
+      description: |
+        Each scenario of the project whose nearest `@sauron_preset_<name>` tag names the preset, each outline row as a
+        scenario: as many as the preset's `numberOfScenarios` for the whole project. A feature file that cannot be read
+        is skipped: validation reports it.
+      parameters:
+        - $ref: "#/components/parameters/commit"
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: The scenarios.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/X-Total-Count"
+            X-Result-Count:
+              $ref: "#/components/headers/X-Result-Count"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PresetScenario"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/Internal"
   /project/{name}/file:
@@ -540,7 +590,9 @@ paths:
       summary: The folders of a Git repository at a ref, to pick a project's sub-path from.
       description: |
         A `POST`, since it runs git against the URI. The repository is cloned into a temporary folder, with no working
-        tree, and removed once its folders are listed. A failure of git is refused with `GIT_FAILED`.
+        tree, and removed once its folders are listed. A failure of git is refused with `GIT_FAILED`, and its `cause`
+        says what failed. A folder that holds an index file is read further: its scenarios, parameters and custom
+        types are counted.
       requestBody:
         required: true
         content:
@@ -1035,6 +1087,10 @@ components:
       description: The number of items in this response.
       schema:
         type: integer
+    X-Scenario-Count:
+      description: The selected scenarios, each outline row counted as a scenario.
+      schema:
+        type: integer
     X-Event-Id:
       description: The last event this response reflects; absent before any event.
       schema:
@@ -1128,6 +1184,8 @@ components:
         message:
           type: string
           description: The detail of the reason, masked.
+        cause:
+          $ref: "#/components/schemas/GitFailureCause"
         detail:
           type: array
           description: Each member or parameter at fault.
@@ -1135,6 +1193,13 @@ components:
             $ref: "#/components/schemas/FieldError"
         validation:
           $ref: "#/components/schemas/ValidateResult"
+    GitFailureCause:
+      description: |
+        What made git fail, only with `GIT_FAILED`: `AUTH`, the repository refused this machine's credentials;
+        `NOT_FOUND`, no repository is at the URI; `NETWORK`, the repository's host could not be reached, or did not
+        answer in time; `REF`, the repository has no such branch, tag or commit; `OTHER`, anything else.
+      type: string
+      enum: [AUTH, NOT_FOUND, NETWORK, REF, OTHER]
     FieldError:
       type: object
       additionalProperties: false
@@ -1246,7 +1311,7 @@ components:
         addedAt:
           type: string
           format: date-time
-          description: When a Git project was added; absent for a local project.
+          description: When a Git project was added, or when a local project's folder was last changed.
         presetsChanged:
           type: boolean
           description: |
@@ -1274,6 +1339,10 @@ components:
             numberOfRunningExecutions:
               type: integer
               minimum: 0
+            numberOfExecutions:
+              type: integer
+              minimum: 0
+              description: The executions of the project that are kept, the running ones included.
             latestExecution:
               $ref: "#/components/schemas/Execution"
       unevaluatedProperties: false
@@ -1362,6 +1431,26 @@ components:
         index:
           type: boolean
           description: Whether it holds an index file.
+        indexFile:
+          type: string
+          description: The index file's name, `index.yaml` or `index.json`; absent when the folder holds none.
+        valuesFile:
+          type: string
+          description: The values file's name, `values.yaml` or `values.json`; absent when the folder holds none.
+        numberOfScenarios:
+          type: integer
+          minimum: 0
+          description: |
+            The scenarios of its feature files, each outline row counted as a scenario; a file that cannot be read
+            counts none. Only for a folder that holds an index file.
+        numberOfParameters:
+          type: integer
+          minimum: 0
+          description: The parameters its index declares. Only for a folder that holds an index file.
+        numberOfTypes:
+          type: integer
+          minimum: 0
+          description: The custom types its index defines. Only for a folder that holds an index file.
         name:
           type: string
           description: The index's name, to prefill the project's.
@@ -1403,7 +1492,7 @@ components:
       properties:
         name:
           type: string
-          pattern: "^[a-z0-9_]+$"
+          pattern: "^[a-z0-9_][a-z0-9_-]*$"
         file:
           type: string
           description: The preset's file, directly inside the project.
@@ -1421,6 +1510,20 @@ components:
             $ref: "#/components/schemas/PresetParameter"
         href:
           type: string
+    PresetScenario:
+      description: A scenario that reads a preset.
+      type: object
+      additionalProperties: false
+      required: [path, name, line]
+      properties:
+        path:
+          type: string
+          description: The feature file's `/` separated path inside the project.
+        name:
+          type: string
+        line:
+          type: integer
+          description: The scenario's line in the file; an outline row's is the row's.
     PresetParameter:
       type: object
       additionalProperties: false
@@ -1441,7 +1544,7 @@ components:
       properties:
         name:
           type: string
-          description: Lowercase letters, digits and underscores.
+          description: Lowercase letters, digits, underscores and dashes, not starting with a dash.
         values:
           $ref: "#/components/schemas/PresetValues"
     UpdatePresetRequest:
@@ -1451,7 +1554,7 @@ components:
       properties:
         name:
           type: string
-          description: The preset's new name; lowercase letters, digits and underscores.
+          description: The preset's new name; lowercase letters, digits, underscores and dashes, not starting with a dash.
         values:
           $ref: "#/components/schemas/PresetValues"
     PresetValues:
@@ -1470,16 +1573,30 @@ components:
           type: string
         numberOfScenarios:
           type: integer
-          minimum: 1
-          description: The scenarios that use it, each outline row counted as a scenario.
+          minimum: 0
+          description: |
+            The selected scenarios that use it, each outline row counted as a scenario; 0 for a parameter the index
+            declares and none of them uses.
         schema:
           $ref: "#/components/schemas/ParameterSchema"
+        required:
+          type: boolean
+          description: |
+            Whether an execution must be given a value for it: true when it has neither a shared value nor a default
+            in the index.
         default:
           type: string
           description: The index's default, written as text.
         value:
           type: string
           description: The shared value, masked, to prefill the create request's; a Git project's set in the web app wins over its values file's.
+        valueSource:
+          type: string
+          enum: [values, web, default]
+          description: |
+            Where the value a scenario reads comes from when the create request gives none: `values`, the project's
+            values file; `web`, the shared value set in the web app; `default`, the index's default. Absent when it
+            has none.
         description:
           type: string
         examples:
@@ -1570,6 +1687,7 @@ components:
           type: string
         numberOfScenarios:
           type: integer
+          description: The scenarios as the file lists them; an outline is one, whatever its rows.
         problem:
           type: array
           items:
@@ -1591,6 +1709,17 @@ components:
                 type: string
               line:
                 type: integer
+              firstLine:
+                type: integer
+                description: The scenario's first line, its first tag's when it has tags.
+              lastLine:
+                type: integer
+                description: The scenario's last line, the last of its steps or of its examples.
+              tags:
+                type: array
+                description: Its tags with its feature's and its rule's, each once, written with the `@`.
+                items:
+                  type: string
     ValidateProblem:
       type: object
       additionalProperties: false
@@ -1655,7 +1784,9 @@ components:
       type: string
       enum: [STARTING, RUNNING, CANCELLING, COMPLETE, FAILED, ERRORED, STOPPED]
     State:
-      description: The state of a scenario, of its feature and of its steps; a step is never PENDING.
+      description: |
+        The state of a scenario, of its feature and of its steps; a step is never PENDING. A scenario still pending
+        when its execution is stopped ends CANCELLED, as the running ones do.
       type: string
       enum: [PENDING, RUNNING, PASSED, FAILED, ERRORED, SKIPPED, CANCELLED]
     ScenarioCount:
@@ -1710,11 +1841,24 @@ components:
         commit:
           type: string
           description: The commit a Git project's execution read; absent for a local project.
+        ref:
+          type: string
+          description: The branch, tag or commit a Git project read when the execution was created; absent for a local project.
         scenario:
           type: array
           description: The selection as given; empty runs every scenario.
           items:
             type: string
+        numberOfFeatures:
+          type: integer
+          minimum: 0
+          description: The feature files the selection runs a scenario of.
+        numberOfSelectedScenarios:
+          type: integer
+          minimum: 0
+          description: |
+            Every scenario of those files, selected or not, each outline row counted as a scenario, as they were when
+            the execution was created: the total the selection is a part of.
         parameters:
           type: object
           description: The values the scenarios with no preset read.
@@ -1745,6 +1889,8 @@ components:
           $ref: "#/components/schemas/ExecutionState"
         error:
           type: string
+        errorCode:
+          $ref: "#/components/schemas/ExecutionErrorCode"
         creationDate:
           type: string
           format: date-time
@@ -1756,6 +1902,13 @@ components:
           format: date-time
         scenarioCount:
           $ref: "#/components/schemas/ScenarioCount"
+    ExecutionErrorCode:
+      description: |
+        Why an execution is `ERRORED`, absent in any other state: `INTERRUPTED`, Sauron stopped while it ran;
+        `NOT_STARTED`, its run could not be started; `PROJECT`, the project could not be read when the run began;
+        `INTERNAL`, anything else.
+      type: string
+      enum: [INTERRUPTED, NOT_STARTED, PROJECT, INTERNAL]
     Feature:
       type: object
       additionalProperties: false
@@ -1770,6 +1923,9 @@ components:
         path:
           type: string
           description: The file's path inside the project.
+        preset:
+          type: string
+          description: The preset the feature's own `@sauron_preset_<name>` tag names, which its scenarios read unless a nearer tag names another; absent when it has none.
         state:
           $ref: "#/components/schemas/State"
         startDate:
@@ -2117,6 +2273,9 @@ components:
               properties:
                 id:
                   type: string
+                project:
+                  type: string
+                  description: The project the execution was of.
     ScenarioStateChangeEvent:
       description: A scenario's state changed, with its feature and its execution's counts.
       type: object

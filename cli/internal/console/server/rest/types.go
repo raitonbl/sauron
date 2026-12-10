@@ -62,6 +62,11 @@ type listProjectPresetsRequest struct {
 	pageRequest
 }
 
+type listPresetScenariosRequest struct {
+	Commit string `form:"commit"`
+	pageRequest
+}
+
 type createPresetRequest struct {
 	Name   string            `json:"name"`
 	Values map[string]string `json:"values"`

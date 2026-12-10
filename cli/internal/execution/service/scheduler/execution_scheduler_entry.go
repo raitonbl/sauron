@@ -153,10 +153,23 @@ func (e *execution) finish(err error) {
 		// The run returned without telling its end.
 		e.snapshot.State = model.ExecutionStateErrored
 	}
+	if e.snapshot.State == model.ExecutionStateErrored {
+		e.snapshot.ErrorCode = e.errorCodeOf(err)
+	}
 	e.snapshot.CompletionDate = e.now().UTC()
 	e.err = err
 	e.publish(model.ExecutionChange{Kind: model.ExecutionStateChanged, Execution: e.snapshotLocked()})
 	close(e.done)
+}
+
+func (e *execution) errorCodeOf(err error) model.ExecutionErrorCode {
+	if errors.Is(err, errNotStarted) {
+		return model.ExecutionErrorCodeNotStarted
+	}
+	if _, ok := errors.AsType[*service.PlanLoadError](err); ok {
+		return model.ExecutionErrorCodeProject
+	}
+	return model.ExecutionErrorCodeInternal
 }
 
 func (e *execution) truncateOnRune(s string, n int) string {

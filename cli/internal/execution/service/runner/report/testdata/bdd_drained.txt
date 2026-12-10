@@ -1,4 +1,4 @@
 # deploy.feature:7
 @sauron_group_db @slow
 Scenario: Deploys on tag
-Outcome: SKIPPED (DRAINED)
+Outcome: CANCELLED (DRAINED)

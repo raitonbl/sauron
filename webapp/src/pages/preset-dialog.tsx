@@ -1,10 +1,11 @@
 import { type JSX, useId, useState } from "react";
-import type { ApiClient } from "../api/client";
+import { type ApiClient, isApiError } from "../api/client";
 import type { Preset, Project, ProjectParameter } from "../api/types";
-import { ErrorNotice } from "../components/error-notice";
-import { Icon } from "../components/icon";
-import { Modal } from "../components/modal";
+import { Banner } from "../components/banner";
+import { Button } from "../components/button";
+import { SidePanel } from "../components/side-panel";
 import { plural } from "../lib/format";
+import { presetFile, presetNameError } from "../lib/preset";
 import { fieldErrorsOf } from "../lib/project";
 import { PRESET_TAG } from "../lib/scenario";
 
@@ -14,11 +15,13 @@ interface PresetDialogProps {
   // Absent for a new preset.
   preset?: Preset;
   parameters: readonly ProjectParameter[];
+  // The names of the project's other presets.
+  taken: readonly string[];
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (preset: Preset) => void;
 }
 
-// A row of the dialog: an index parameter, or one only presets set.
+// A row of the panel: an index parameter, or one only presets set.
 interface Row {
   name: string;
   description?: string;
@@ -46,6 +49,16 @@ function rowsOf(parameters: readonly ProjectParameter[], preset?: Preset): Row[]
   return rows;
 }
 
+// What an empty field of the row means.
+function emptyText(row: Row): string {
+  if (!row.indexed) {
+    return "Not set";
+  }
+  return row.shared === undefined
+    ? "Not set: no shared value"
+    : `Not set: shared value ${row.shared}`;
+}
+
 // The values a save sends: every filled field, trimmed.
 export function presetValues(drafts: Readonly<Record<string, string>>): Record<string, string> {
   return Object.fromEntries(
@@ -60,6 +73,7 @@ export function PresetDialog({
   project,
   preset,
   parameters,
+  taken,
   onClose,
   onSaved,
 }: PresetDialogProps): JSX.Element {
@@ -69,20 +83,22 @@ export function PresetDialog({
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
     Object.fromEntries((preset?.parameters ?? []).map((p) => [p.name, p.value])),
   );
-  const [added, setAdded] = useState("");
+  // The name of a parameter being added; undefined while none is.
+  const [added, setAdded] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>();
   const valueErrors = fieldErrorsOf(error, "values.");
-  const nameError = fieldErrorsOf(error).name?.at(-1);
   const trimmed = name.trim();
-  const file = `${trimmed === "" ? "<name>" : trimmed}.preset.yaml`;
+  // The rule is checked while typing; the server's refusal of the name sent shows until it changes.
+  const nameError = presetNameError(trimmed, taken) ?? fieldErrorsOf(error).name?.at(-1);
+  const file = presetFile(trimmed, preset);
 
   const add = (): void => {
-    const n = added.trim();
+    const n = (added ?? "").trim();
     if (n !== "" && !rows.some((r) => r.name === n)) {
       setRows((r) => [...r, { name: n, indexed: false }]);
     }
-    setAdded("");
+    setAdded(undefined);
   };
 
   const save = (): void => {
@@ -103,24 +119,48 @@ export function PresetDialog({
   };
 
   const handled = nameError !== undefined || Object.keys(valueErrors).length > 0;
+  // Why the preset cannot be saved yet.
+  const locked =
+    trimmed === ""
+      ? "Give the preset a name."
+      : nameError === undefined
+        ? undefined
+        : "Fix the name to save.";
+  const why = isApiError(error)
+    ? `: ${(error.body.message ?? error.body.reason).replace(/\.$/, "")}`
+    : "";
   return (
-    <Modal
+    <SidePanel
       open
-      className="preset-dialog"
       title={
         preset === undefined ? (
           "New preset"
         ) : (
           <>
-            Edit preset <span className="wizard-mono">{preset.name}</span>
+            Edit preset <span className="modal-subject">{preset.name}</span>
           </>
         )
       }
       onClose={onClose}
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          {locked === undefined ? (
+            <Button variant="primary" disabled={saving} onClick={save}>
+              Save preset
+            </Button>
+          ) : (
+            <Button locked={locked}>Save preset</Button>
+          )}
+        </>
+      }
     >
       <div className="field">
         <label htmlFor={`${id}-name`} className="field-label">
-          Name <span aria-hidden="true">*</span>
+          Name{" "}
+          <span className="field-required" aria-hidden="true">
+            *
+          </span>
         </label>
         <input
           id={`${id}-name`}
@@ -129,38 +169,55 @@ export function PresetDialog({
           required
           value={name}
           aria-invalid={nameError === undefined ? undefined : true}
-          aria-describedby={`${id}-name-hint`}
-          onChange={(e) => setName(e.target.value)}
+          aria-describedby={
+            nameError === undefined ? `${id}-name-hint` : `${id}-name-error ${id}-name-hint`
+          }
+          onChange={(e) => {
+            setName(e.target.value);
+            setError(undefined);
+          }}
         />
-        <p id={`${id}-name-hint`} className="field-hint">
-          Saved as <code>{file}</code>. Scenarios pick it with{" "}
-          <code>
-            {PRESET_TAG}
-            {trimmed === "" ? "<name>" : trimmed}
-          </code>
-          .
-          {preset !== undefined &&
-            preset.numberOfScenarios > 0 &&
-            ` Renaming it leaves the ${plural(preset.numberOfScenarios, "scenario", "scenarios")} that use the old tag without a preset.`}
-        </p>
         {nameError !== undefined && (
-          <p className="field-errors" role="alert">
+          <p id={`${id}-name-error`} className="field-errors" role="alert">
             {nameError}
           </p>
         )}
+        <p id={`${id}-name-hint`} className="field-hint">
+          {preset === undefined ? (
+            <>
+              The name becomes the file <span className="params-mono">{file}</span> and the tag{" "}
+              <span className="params-mono">
+                {PRESET_TAG}
+                {trimmed === "" ? "<name>" : trimmed}
+              </span>
+              . It cannot be one the project already has.
+            </>
+          ) : (
+            <>
+              Saved as <span className="params-mono">{file}</span>. Scenarios pick it with{" "}
+              <span className="params-mono">
+                {PRESET_TAG}
+                {trimmed === "" ? "<name>" : trimmed}
+              </span>
+              .
+              {preset.numberOfScenarios > 0 &&
+                ` Renaming it leaves the ${plural(preset.numberOfScenarios, "scenario", "scenarios")} that use the old tag without a preset.`}
+            </>
+          )}
+        </p>
       </div>
-      <fieldset className="preset-parameters">
+      <fieldset className="preset-form">
         <legend className="field-label">Parameters</legend>
         {rows.length === 0 && <p className="muted">The project's index declares no parameter.</p>}
         {rows.map((r) => {
           const fieldId = `${id}-value-${r.name}`;
           const reason = valueErrors[r.name]?.at(-1);
           return (
-            <div key={r.name} className="preset-parameter">
-              <label htmlFor={fieldId} className="wizard-mono preset-parameter-name">
+            <div key={r.name} className="preset-form-row">
+              <label htmlFor={fieldId} className="preset-form-name">
                 {r.name}
               </label>
-              <span id={`${fieldId}-description`} className="muted preset-parameter-description">
+              <span id={`${fieldId}-description`} className="preset-form-description">
                 {r.indexed ? r.description : "Preset only, not in the index"}{" "}
                 <span className="visually-hidden">
                   {r.shared === undefined
@@ -168,77 +225,78 @@ export function PresetDialog({
                     : `Empty: the shared value ${r.shared}.`}
                 </span>
               </span>
-              <input
-                id={fieldId}
-                className="input input-mono"
-                autoComplete="off"
-                placeholder={
-                  r.shared === undefined
-                    ? "Not set: no shared value"
-                    : `Not set: shared value ${r.shared}`
-                }
-                value={drafts[r.name] ?? ""}
-                aria-invalid={reason === undefined ? undefined : true}
-                aria-describedby={[
-                  `${fieldId}-description`,
-                  r.resolved === undefined ? "" : `${fieldId}-resolved`,
-                  reason === undefined ? "" : `${fieldId}-error`,
-                ]
-                  .filter((s) => s !== "")
-                  .join(" ")}
-                onChange={(e) => setDrafts((d) => ({ ...d, [r.name]: e.target.value }))}
-              />
-              {r.resolved !== undefined && (
-                <span id={`${fieldId}-resolved`} className="muted preset-parameter-resolved">
-                  Resolves to <code>{r.resolved}</code>
-                </span>
-              )}
-              {reason !== undefined && (
-                <p id={`${fieldId}-error`} className="field-errors" role="alert">
-                  {reason}
-                </p>
-              )}
+              <div className="preset-form-value">
+                <input
+                  id={fieldId}
+                  className="input input-mono"
+                  autoComplete="off"
+                  placeholder={emptyText(r)}
+                  value={drafts[r.name] ?? ""}
+                  aria-invalid={reason === undefined ? undefined : true}
+                  aria-describedby={[
+                    `${fieldId}-description`,
+                    r.resolved === undefined ? "" : `${fieldId}-resolved`,
+                    reason === undefined ? "" : `${fieldId}-error`,
+                  ]
+                    .filter((s) => s !== "")
+                    .join(" ")}
+                  onChange={(e) => setDrafts((d) => ({ ...d, [r.name]: e.target.value }))}
+                />
+                {r.resolved !== undefined && (
+                  <span id={`${fieldId}-resolved`} className="field-hint">
+                    Resolves to <span className="params-mono">{r.resolved}</span>
+                  </span>
+                )}
+                {reason !== undefined && (
+                  <p id={`${fieldId}-error`} className="field-errors" role="alert">
+                    {reason}
+                  </p>
+                )}
+              </div>
             </div>
           );
         })}
-        <label htmlFor={`${id}-add`} className="field-label">
-          Parameter to add
-        </label>
-        <div className="preset-add">
-          <input
-            id={`${id}-add`}
-            className="input input-mono"
-            autoComplete="off"
-            placeholder="parameterName"
-            value={added}
-            onChange={(e) => setAdded(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                add();
-              }
-            }}
-          />
-          <button type="button" className="button" disabled={added.trim() === ""} onClick={add}>
-            <Icon name="plus" />
-            Add a parameter
-          </button>
+        <div className="preset-form-add">
+          {added === undefined ? (
+            <Button icon="plus" onClick={() => setAdded("")}>
+              Add a parameter
+            </Button>
+          ) : (
+            <>
+              <div className="field field-grow">
+                <label htmlFor={`${id}-add`} className="field-label">
+                  Parameter to add
+                </label>
+                <input
+                  id={`${id}-add`}
+                  className="input input-mono"
+                  autoComplete="off"
+                  // biome-ignore lint/a11y/noAutofocus: the field appears because its button was pressed.
+                  autoFocus
+                  placeholder="parameterName"
+                  value={added}
+                  onChange={(e) => setAdded(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      add();
+                    }
+                  }}
+                />
+              </div>
+              <Button icon="plus" disabled={added.trim() === ""} onClick={add}>
+                Add
+              </Button>
+            </>
+          )}
         </div>
       </fieldset>
-      {error !== undefined && !handled && <ErrorNotice error={error} />}
-      <div className="leave-actions">
-        <button type="button" className="button" onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="button button-primary"
-          disabled={saving || trimmed === ""}
-          onClick={save}
-        >
-          Save preset
-        </button>
-      </div>
-    </Modal>
+      {error !== undefined && !handled && (
+        <Banner kind="failed">
+          Could not save <span className="params-mono">{file}</span>
+          {why}. Your changes are still here. Fix what stops the save, then save again.
+        </Banner>
+      )}
+    </SidePanel>
   );
 }

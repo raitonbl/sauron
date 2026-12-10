@@ -1,4 +1,5 @@
 import { type JSX, useId } from "react";
+import { Icon } from "./icon";
 
 export interface FieldInputProps {
   id: string;
@@ -6,7 +7,7 @@ export interface FieldInputProps {
   "aria-invalid"?: true;
 }
 
-interface NewExecutionFieldProps {
+interface FieldProps {
   label: string;
   optional?: boolean;
   // Marks the label with *; the input carries required itself.
@@ -21,7 +22,7 @@ interface NewExecutionFieldProps {
   input: (props: FieldInputProps) => JSX.Element;
 }
 
-export function NewExecutionField({
+export function Field({
   label,
   optional = false,
   required = false,
@@ -31,7 +32,7 @@ export function NewExecutionField({
   errors = [],
   announce = false,
   input,
-}: NewExecutionFieldProps): JSX.Element {
+}: FieldProps): JSX.Element {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -56,7 +57,10 @@ export function NewExecutionField({
   const errorList = errors.length > 0 && (
     <ul id={errorId} className="field-errors">
       {errors.map((e) => (
-        <li key={e}>{e}</li>
+        <li key={e}>
+          <Icon name="warning" size={14} />
+          {e}
+        </li>
       ))}
     </ul>
   );

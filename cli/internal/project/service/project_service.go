@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,11 +11,13 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	gherkin "github.com/cucumber/gherkin/go/v42"
 	"go.uber.org/zap"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
@@ -271,11 +274,55 @@ func (s *projectService) Browse(ctx context.Context, uri, ref string) (model.Tre
 	return model.Tree{Commit: commit, Folders: s.folders(ctx, dir, commit, files)}, nil
 }
 
-// Every folder of files, sorted, with its feature files and its index's prefill.
+// Every folder of files, sorted, with its feature files, its index's prefill and, when it holds an index, its counts.
 func (s *projectService) folders(ctx context.Context, dir, commit string, files []string) []model.Folder {
-	byPath := map[string]*model.Folder{"": {}}
-	indexes := map[string][]string{}
-	features := map[string]int{}
+	byPath, indexes, features := s.foldersOf(files)
+	prefilled := map[string]*model.Folder{}
+	var blobs []string
+	for p, f := range byPath {
+		f.NumberOfFeatures = len(features[p])
+		if !f.Index {
+			continue
+		}
+		blobs = append(blobs, features[p]...)
+		// Two index files leave the prefill empty: neither is the project's.
+		if len(indexes[p]) == 1 {
+			prefilled[path.Join(p, f.IndexFile)] = f
+		}
+	}
+	blobs = slices.AppendSeq(blobs, maps.Keys(prefilled))
+	slices.Sort(blobs)
+	// Not fatal: Show fetches a missing blob itself, one round trip each.
+	_ = s.git.FetchBlobs(ctx, dir, commit, slices.Compact(blobs))
+	for file, f := range prefilled {
+		s.prefill(ctx, dir, commit, file, f)
+	}
+	// A feature file of a folder with an index and of its parent's is read once.
+	scenarios := map[string]int{}
+	all := make([]model.Folder, 0, len(byPath))
+	for p, f := range byPath {
+		for _, file := range features[p] {
+			if !f.Index {
+				break
+			}
+			if _, ok := scenarios[file]; !ok {
+				scenarios[file] = s.countScenarios(ctx, dir, commit, file)
+			}
+			f.NumberOfScenarios += scenarios[file]
+		}
+		all = append(all, *f)
+	}
+	slices.SortFunc(all, func(a, b model.Folder) int { return strings.Compare(a.Path, b.Path) })
+	return all
+}
+
+// Each folder of files with its index and values file set, the index files each holds, and the feature files a run of
+// each finds.
+func (s *projectService) foldersOf(files []string) (byPath map[string]*model.Folder, indexes, features map[string][]string) {
+	byPath = map[string]*model.Folder{"": {}}
+	indexes = map[string][]string{}
+	values := map[string][]string{}
+	direct := map[string][]string{}
 	for _, file := range files {
 		for p := path.Dir(file); p != "."; p = path.Dir(p) {
 			if _, ok := byPath[p]; ok {
@@ -283,48 +330,51 @@ func (s *projectService) folders(ctx context.Context, dir, commit string, files 
 			}
 			byPath[p] = &model.Folder{Path: p}
 		}
-		folder := path.Dir(file)
-		if folder == "." {
-			folder = ""
-		}
+		folder := folderOf(file)
 		switch name := path.Base(file); {
 		case path.Ext(name) == execmodel.FeatureExtension:
-			features[folder]++
+			direct[folder] = append(direct[folder], file)
 		case slices.Contains(indexFiles, name):
 			indexes[folder] = append(indexes[folder], name)
+		case slices.Contains(valuesFiles, name):
+			values[folder] = append(values[folder], name)
 		}
 	}
-	s.countFeatures(byPath, features)
-	prefilled := map[string]*model.Folder{}
 	for p, f := range byPath {
 		f.Index = len(indexes[p]) > 0
-		// Two index files leave the prefill empty: neither is the project's.
-		if len(indexes[p]) == 1 {
-			prefilled[path.Join(p, indexes[p][0])] = f
+		f.IndexFile, f.ValuesFile = firstOf(indexFiles, indexes[p]), firstOf(valuesFiles, values[p])
+	}
+	return byPath, indexes, s.runFeatures(direct)
+}
+
+// direct holds the feature files directly in each folder; a folder has those of its folders one level down that are
+// not hidden as well, as a run of it finds them.
+func (s *projectService) runFeatures(direct map[string][]string) map[string][]string {
+	all := map[string][]string{}
+	for p, files := range direct {
+		all[p] = append(all[p], files...)
+		if p != "" && !isHidden(path.Base(p)) {
+			all[folderOf(p)] = append(all[folderOf(p)], files...)
 		}
 	}
-	// Not fatal: Show fetches a missing blob itself, one round trip each.
-	_ = s.git.FetchBlobs(ctx, dir, commit, slices.Sorted(maps.Keys(prefilled)))
-	for file, f := range prefilled {
-		s.prefill(ctx, dir, commit, file, f)
-	}
-	all := make([]model.Folder, 0, len(byPath))
-	for _, f := range byPath {
-		all = append(all, *f)
-	}
-	slices.SortFunc(all, func(a, b model.Folder) int { return strings.Compare(a.Path, b.Path) })
 	return all
 }
 
-// direct holds the feature files directly in each folder; a folder counts those of its folders one level down that are
-// not hidden as well, as a run of it finds them.
-func (s *projectService) countFeatures(byPath map[string]*model.Folder, direct map[string]int) {
-	for p, n := range direct {
-		byPath[p].NumberOfFeatures += n
-		if p != "" && !isHidden(path.Base(p)) {
-			byPath[strings.TrimSuffix(path.Dir(p), ".")].NumberOfFeatures += n
-		}
+// The scenarios of the feature file at commit, each outline row as one; none when it cannot be read.
+// shortcut: one git process per feature file, their blobs already fetched together; batch with cat-file --batch if a
+// repository with thousands of feature files browses slowly.
+func (s *projectService) countScenarios(ctx context.Context, dir, commit, file string) int {
+	data, err := s.git.Show(ctx, dir, commit, file)
+	if err != nil || len(data) > maxFileBytes {
+		return 0
 	}
+	n := 0
+	newID := func() string { n++; return strconv.Itoa(n) }
+	doc, err := gherkin.ParseGherkinDocument(bytes.NewReader(data), newID)
+	if err != nil {
+		return 0
+	}
+	return len(gherkin.Pickles(*doc, file, newID))
 }
 
 // Left empty when the index cannot be read.
@@ -339,6 +389,7 @@ func (s *projectService) prefill(ctx context.Context, dir, commit, file string, 
 		return
 	}
 	f.Name, f.Description, f.Tags = index.Name, index.Description, index.Tags
+	f.NumberOfParameters, f.NumberOfTypes = len(index.Parameters), len(index.Types)
 }
 
 // A Git project's clone is read at its HEAD under the clone's lock, which Open releases before it returns (a Create
@@ -535,6 +586,7 @@ func (s *projectService) describe(e entry, base *os.Root, release func() error) 
 			p.Values = map[string]string{}
 		}
 		maps.Copy(p.Values, e.marker.Values)
+		p.WebValues = slices.Sorted(maps.Keys(e.marker.Values))
 	}
 	return execservice.NewProjectSource(p, content, release), nil
 }
@@ -549,7 +601,15 @@ func (s *projectService) summary(projects *os.Root, e entry) (model.Summary, err
 	if err != nil {
 		return model.Summary{}, err
 	}
-	return model.Summary{Project: src.Project, NumberOfFeatures: n, AddedAt: e.marker.AddedAt}, nil
+	addedAt := e.marker.AddedAt
+	if e.Kind == execmodel.ProjectKindLocal {
+		info, err := src.Root.Stat(".")
+		if err != nil {
+			return model.Summary{}, fmt.Errorf("project: stat %s: %w", e.Name, err)
+		}
+		addedAt = info.ModTime().UTC()
+	}
+	return model.Summary{Project: src.Project, NumberOfFeatures: n, AddedAt: addedAt}, nil
 }
 
 // A name that is not a project is execservice.ErrProjectNotFound: a path, a hidden folder, a file, a link out, a

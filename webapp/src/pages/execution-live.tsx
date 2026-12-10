@@ -4,9 +4,11 @@ import { stateOf } from "../api/stream";
 import { ConnectionBanner } from "../components/connection-banner";
 import { useExecution } from "../hooks/use-execution";
 import { useNow } from "../hooks/use-now";
+import { useRoute } from "../hooks/use-route";
 import { executionActions } from "../lib/execution";
 import { isFinished } from "../state/execution";
 import { ExecutionOverview } from "./execution-overview";
+import { ExecutionRemoveDialog } from "./execution-remove-dialog";
 import { ExecutionRemoved } from "./execution-removed";
 import { ReportDialog } from "./report-dialog";
 import { StopDialog } from "./stop-dialog";
@@ -23,9 +25,11 @@ export function ExecutionLive({ client, executionId }: ExecutionLiveProps): JSX.
   const now = useNow(ticking);
   const [stopping, setStopping] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const { navigate } = useRoute();
 
   if (view?.removed === true) {
-    return <ExecutionRemoved />;
+    return <ExecutionRemoved project={view.execution.project} />;
   }
   return (
     <div className="page">
@@ -36,6 +40,7 @@ export function ExecutionLive({ client, executionId }: ExecutionLiveProps): JSX.
           now={now}
           onStop={() => setStopping(true)}
           onReport={() => setReporting(true)}
+          onRemove={() => setRemoving(true)}
         />
       )}
       {stopping &&
@@ -46,6 +51,18 @@ export function ExecutionLive({ client, executionId }: ExecutionLiveProps): JSX.
             onClose={() => setStopping(false)}
             onStop={async () => {
               await client.cancelExecution(executionId);
+            }}
+          />
+        )}
+      {removing &&
+        view !== undefined &&
+        executionActions(view.execution.state).includes("remove") && (
+          <ExecutionRemoveDialog
+            execution={view.execution}
+            onClose={() => setRemoving(false)}
+            onRemove={async () => {
+              await client.deleteExecution(executionId);
+              navigate({ page: "project", name: view.execution.project, tab: "executions" });
             }}
           />
         )}

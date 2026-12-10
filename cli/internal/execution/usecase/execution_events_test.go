@@ -189,7 +189,7 @@ func TestEncodeExecutionChange(t *testing.T) {
 			name:     "deleted",
 			given:    model.ExecutionChange{Kind: model.ExecutionDeleted, Execution: created},
 			wantType: "ExecutionDeleteEvent", wantAudience: model.AudienceAll,
-			wantData: `{"execution":{"id":"` + testExecutionID + `"}}`,
+			wantData: `{"execution":{"id":"` + testExecutionID + `","project":"features"}}`,
 		},
 		{
 			name: "scenario state",
@@ -347,6 +347,7 @@ func TestEncodeExecutionChangeMatchesTheGoldenFixtures(t *testing.T) {
 	starting := model.ExecutionSnapshot{
 		ID: goldenExecutionID, Name: "Release check", Path: "/home/dev/cli/features", Project: "features",
 		ReportDirectory: "/home/dev/cli/reports/release-check", Parameters: map[string]string{"version": "0.1.0"},
+		NumberOfFeatures: 5, NumberOfSelectedScenarios: 27,
 		MaximumConcurrency: 4, Tags: []string{"release", "smoke"}, Description: "The release candidate, before the tag",
 		State: model.ExecutionStateStarting, CreationDate: goldenAt("08:59:55"), EventID: "01M8GP57N8D72FM5VP5V1KK7QG",
 	}

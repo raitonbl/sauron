@@ -1,13 +1,19 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { arr } from "../api/decode";
-import { decodeEventEnvelope, decodeExecution } from "../api/decoders";
-import { EVENT_TYPES, type EventEnvelope, type EventType, type Execution } from "../api/types";
+import { decodeEventEnvelope, decodeExecution, decodeProjectItem } from "../api/decoders";
+import {
+  EVENT_TYPES,
+  type EventEnvelope,
+  type EventType,
+  type Execution,
+  type ProjectItem,
+} from "../api/types";
 import {
   applyExecutionListEvent,
   applyHome,
   type ExecutionList,
-  projectCard,
+  type HomeView,
   runningNow,
   sortedExecutions,
 } from "./home";
@@ -17,6 +23,7 @@ const GOLDEN = join(import.meta.dir, "../../../cli/internal/console/server/rest/
 // The executions of the project the event fixtures belong to, newest first, and all of them.
 let list: Execution[] = [];
 let all: Execution[] = [];
+let projects: ProjectItem[] = [];
 const events = new Map<EventType, EventEnvelope>();
 
 type Of<T extends EventType> = Extract<EventEnvelope, { eventType: T }>;
@@ -44,6 +51,7 @@ function at<T>(items: readonly T[], index: number): T {
 beforeAll(async () => {
   all = arr(decodeExecution)(await Bun.file(join(GOLDEN, "execution-list.json")).json());
   list = all.filter((e) => e.project === "features");
+  projects = arr(decodeProjectItem)(await Bun.file(join(GOLDEN, "project-list.json")).json());
   for (const type of EVENT_TYPES) {
     events.set(
       type,
@@ -84,67 +92,96 @@ describe("TestRunningNow", () => {
   });
 });
 
-describe("TestProjectCard", () => {
-  test.each<[string]>([
-    ["the newest execution of the project, how many run and how many are kept"],
-  ])("%s", () => {
-    // Arrange
-    const state = sortedExecutions(list);
-
-    // Act
-    const got = projectCard("features", state);
-
-    // Assert
-    expect(got.latest?.id).toBe(at(state, 0).id);
-    expect(got.kept).toBe(state.length);
-    expect(got.running).toBe(runningNow(state).length);
-  });
-
-  test.each<[string]>([["another project's card counts only its own executions"]])("%s", () => {
-    // Arrange
-    const state = sortedExecutions(all);
-
-    // Act
-    const got = projectCard("ci", state);
-
-    // Assert
-    expect(got).toEqual({ latest: at(all, 0), running: 1, kept: 1 });
-  });
-
-  test.each<[string]>([["a project with no execution"]])("%s", () => {
-    // Arrange
-    const state = sortedExecutions(list);
-
-    // Act
-    const got = projectCard("nobody", state);
-
-    // Assert
-    expect(got).toEqual({ running: 0, kept: 0 });
-  });
-});
-
 describe("TestApplyHome", () => {
-  test.each<[string]>([["an event changes the executions and keeps the projects"]])("%s", () => {
+  const view = (): HomeView => ({ projects, executions: sortedExecutions(list), removed: [] });
+  const features = (v: HomeView): ProjectItem => at(v.projects, 1);
+  // The fixture's execution as one created after every execution the project holds.
+  const fresh = (): EventEnvelope => {
+    const event = eventOf("ExecutionCreateEvent");
+    const execution = {
+      ...event.event.execution,
+      id: "01M8GP9999NEW",
+      creationDate: "2026-11-29T08:00:00Z",
+    };
+    return { ...event, event: { execution } };
+  };
+  const finished = (): EventEnvelope => {
+    const event = eventOf("ExecutionStateChangeEvent");
+    const execution: Execution = { ...event.event.execution, state: "FAILED" };
+    return { ...event, event: { execution } };
+  };
+  const removalOf = (id: string): EventEnvelope => {
+    const event = eventOf("ExecutionDeleteEvent");
+    return { ...event, event: { execution: { id, project: "features" } } };
+  };
+
+  interface Row {
+    name: string;
+    event: () => EventEnvelope;
+    count: number;
+    latest: string | undefined;
+    state?: Execution["state"];
+  }
+
+  test.each<Row>([
+    {
+      name: "a new execution is counted and becomes the latest",
+      event: fresh,
+      count: 7,
+      latest: "01M8GP9999NEW",
+    },
+    {
+      name: "the create of the latest one held is not counted again",
+      event: () => eventOf("ExecutionCreateEvent"),
+      count: 6,
+      latest: "01M8GP3TQRW088ZJQAN1ZWNZ86",
+    },
+    {
+      name: "a state change of the latest replaces it",
+      event: finished,
+      count: 6,
+      latest: "01M8GP3TQRW088ZJQAN1ZWNZ86",
+      state: "FAILED",
+    },
+    {
+      name: "a removal is counted",
+      event: () => eventOf("ExecutionDeleteEvent"),
+      count: 5,
+      latest: "01M8GP3TQRW088ZJQAN1ZWNZ86",
+    },
+    {
+      name: "the removal of the latest leaves none",
+      event: () => removalOf("01M8GP3TQRW088ZJQAN1ZWNZ86"),
+      count: 5,
+      latest: undefined,
+    },
+  ])("$name, once however often it arrives", ({ event, count, latest, state }) => {
     // Arrange
-    const view = { projects: [], executions: sortedExecutions(list.slice(1)) };
+    const before = view();
 
     // Act
-    const got = applyHome(view, eventOf("ExecutionCreateEvent"));
+    const once = applyHome(before, event());
+    const twice = applyHome(once, event());
 
     // Assert
-    expect(got.projects).toBe(view.projects);
-    expect(got.executions[0]).toEqual(eventOf("ExecutionCreateEvent").event.execution);
+    expect(features(once).numberOfExecutions).toBe(count);
+    expect(features(once).latestExecution?.id).toBe(latest);
+    if (state !== undefined) {
+      expect(features(once).latestExecution?.state).toBe(state);
+    }
+    expect(twice).toEqual(once);
+    expect(at(once.projects, 0)).toBe(at(before.projects, 0));
   });
 
   test.each<[string]>([["an event that changes nothing returns the same view"]])("%s", () => {
     // Arrange
-    const view = { projects: [], executions: sortedExecutions(list) };
+    const before = view();
 
     // Act
-    const got = applyHome(view, eventOf("StreamResetEvent"));
+    const got = applyHome(before, eventOf("StreamResetEvent"));
 
     // Assert
-    expect(got).toBe(view);
+    expect(got).toBe(before);
   });
 });
 

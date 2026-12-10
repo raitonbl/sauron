@@ -1,8 +1,8 @@
 import { type JSX, type ReactNode, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Vocabulary } from "../api/types";
+import { Button } from "../components/button";
 import { ErrorNotice } from "../components/error-notice";
-import { Icon } from "../components/icon";
 import { Link } from "../components/link";
 import { useResource } from "../hooks/use-resource";
 
@@ -63,30 +63,28 @@ export function VocabularyFrame({
           )}
         </div>
         <div className="vocabulary-downloads">
-          <button type="button" className="button" onClick={() => download("json")}>
-            <Icon name="download" />
+          <Button icon="download" onClick={() => download("json")}>
             JSON
-          </button>
-          <button type="button" className="button" onClick={() => download("yaml")}>
-            <Icon name="download" />
+          </Button>
+          <Button icon="download" onClick={() => download("yaml")}>
             YAML
-          </button>
+          </Button>
         </div>
       </header>
       <section className="vocabulary-body">
         {downloadError !== undefined && <ErrorNotice error={downloadError} />}
         <div className="vocabulary-toolbar">
-          <nav className="vocabulary-tabs" aria-label="Vocabulary">
+          <nav className="vocabulary-tabs" aria-label="View">
             <Link
               to={{ page: "vocabulary" }}
-              className="vocabulary-tab"
+              className="chip"
               current={tab === "sentences" ? "page" : undefined}
             >
               Sentences
             </Link>
             <Link
               to={{ page: "vocabulary-types" }}
-              className="vocabulary-tab"
+              className="chip"
               current={tab === "types" ? "page" : undefined}
             >
               Types and values

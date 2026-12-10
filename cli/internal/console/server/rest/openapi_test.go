@@ -252,6 +252,7 @@ func TestRESTGoldensFollowTheOpenAPIContract(t *testing.T) {
 		{golden: "project-parameter-list.json", method: http.MethodGet, target: "/project/features/parameter", status: http.StatusOK},
 		{golden: "project-type-list.json", method: http.MethodGet, target: "/project/features/type", status: http.StatusOK},
 		{golden: "project-preset-list.json", method: http.MethodGet, target: "/project/features/preset", status: http.StatusOK},
+		{golden: "project-preset-scenario-list.json", method: http.MethodGet, target: "/project/features/preset/staging/scenario", status: http.StatusOK},
 		{golden: "project-preset.json", method: http.MethodPost, target: "/project/features/preset", status: http.StatusCreated},
 		{golden: "project-preset.json", method: http.MethodPatch, target: "/project/features/preset/stage", status: http.StatusOK},
 		{golden: createPresetBodyFixture, method: http.MethodPost, target: "/project/features/preset", request: true},

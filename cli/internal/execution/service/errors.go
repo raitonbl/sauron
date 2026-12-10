@@ -11,6 +11,17 @@ var (
 	ErrShuttingDown             = errors.New("service: shutting down")
 )
 
+// Marks a Runner's error as a failure to load its plan from the project; the text is Err's.
+type PlanLoadError struct{ Err error }
+
+func (e *PlanLoadError) Error() string {
+	return e.Err.Error()
+}
+
+func (e *PlanLoadError) Unwrap() error {
+	return e.Err
+}
+
 var (
 	ErrProjectNotFound = errors.New("service: no such project")
 	ErrProjectRunning  = errors.New("service: an execution of the project runs")

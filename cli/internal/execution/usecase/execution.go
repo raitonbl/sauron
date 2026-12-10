@@ -16,9 +16,13 @@ type Execution struct {
 	Path    string `json:"path"`
 	Project string `json:"project"`
 	Commit  string `json:"commit,omitempty"`
+	Ref     string `json:"ref,omitempty"`
 	// The selection as given; empty runs every scenario.
-	Scenario   []string          `json:"scenario"`
-	Parameters map[string]string `json:"parameters,omitempty"`
+	Scenario []string `json:"scenario"`
+	// Absent for an execution kept before they were counted.
+	NumberOfFeatures          int               `json:"numberOfFeatures,omitzero"`
+	NumberOfSelectedScenarios int               `json:"numberOfSelectedScenarios,omitzero"`
+	Parameters                map[string]string `json:"parameters,omitempty"`
 	// By preset name, the values the scenarios tagged with it read; Parameters are the others'.
 	PresetParameters   map[string]map[string]string `json:"presetParameters,omitempty"`
 	MaximumConcurrency int                          `json:"maximumConcurrency"`
@@ -27,6 +31,7 @@ type Execution struct {
 	ReportDirectory    string                       `json:"reportDirectory"`
 	State              model.ExecutionState         `json:"state"`
 	Error              string                       `json:"error,omitempty"`
+	ErrorCode          model.ExecutionErrorCode     `json:"errorCode,omitempty"`
 	CreationDate       time.Time                    `json:"creationDate"`
 	StartDate          time.Time                    `json:"startDate,omitzero"`
 	CompletionDate     time.Time                    `json:"completionDate,omitzero"`
@@ -36,10 +41,12 @@ type Execution struct {
 }
 
 type Feature struct {
-	ID             string              `json:"id"`
-	Name           string              `json:"name,omitempty"`
-	Description    string              `json:"description,omitempty"`
-	Path           string              `json:"path"`
+	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+	Path        string `json:"path"`
+	// The preset the feature's own tag names.
+	Preset         string              `json:"preset,omitempty"`
 	State          model.State         `json:"state"`
 	StartDate      time.Time           `json:"startDate,omitzero"`
 	CompletionDate time.Time           `json:"completionDate,omitzero"`
@@ -126,25 +133,29 @@ func NewExecution(s model.ExecutionSnapshot) Execution {
 	// Never nil, so that the events' encoding writes [], as the API's does.
 	tags := append([]string{}, s.Tags...)
 	return Execution{
-		ID:                 s.ID,
-		Name:               s.Name,
-		Path:               s.Path,
-		Project:            s.Project,
-		Commit:             s.Commit,
-		Scenario:           append([]string{}, s.Scenarios...),
-		Parameters:         s.Parameters,
-		PresetParameters:   s.PresetParameters,
-		MaximumConcurrency: s.MaximumConcurrency,
-		Tags:               tags,
-		Description:        s.Description,
-		ReportDirectory:    s.ReportDirectory,
-		State:              s.State,
-		Error:              s.Error,
-		CreationDate:       s.CreationDate,
-		StartDate:          s.StartDate,
-		CompletionDate:     s.CompletionDate,
-		ScenarioCount:      s.Count,
-		EventID:            s.EventID,
+		ID:                        s.ID,
+		Name:                      s.Name,
+		Path:                      s.Path,
+		Project:                   s.Project,
+		Commit:                    s.Commit,
+		Ref:                       s.Ref,
+		Scenario:                  append([]string{}, s.Scenarios...),
+		NumberOfFeatures:          s.NumberOfFeatures,
+		NumberOfSelectedScenarios: s.NumberOfSelectedScenarios,
+		Parameters:                s.Parameters,
+		PresetParameters:          s.PresetParameters,
+		MaximumConcurrency:        s.MaximumConcurrency,
+		Tags:                      tags,
+		Description:               s.Description,
+		ReportDirectory:           s.ReportDirectory,
+		State:                     s.State,
+		Error:                     s.Error,
+		ErrorCode:                 s.ErrorCode,
+		CreationDate:              s.CreationDate,
+		StartDate:                 s.StartDate,
+		CompletionDate:            s.CompletionDate,
+		ScenarioCount:             s.Count,
+		EventID:                   s.EventID,
 	}
 }
 
@@ -157,6 +168,7 @@ func featureOf(f *model.FeatureState) Feature {
 		Name:           f.Name,
 		Description:    f.Description,
 		Path:           f.Source.Name(),
+		Preset:         f.Preset,
 		State:          f.State,
 		StartDate:      f.StartDate.UTC(),
 		CompletionDate: f.CompletionDate.UTC(),

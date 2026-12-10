@@ -23,16 +23,19 @@ import (
 func TestFeatureParserParse(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
 		"deploy.feature": "Feature: Deploy\n  Scenario Outline: Deploy on <service>\n    Given service \"<service>\"\n\n    Examples:\n      | service         |\n      | internal-gitlab |\n      | github-org      |\n",
+		"preset.feature": "@sauron_preset_prod\nFeature: Deploy\n  @sauron_preset_dev\n  Scenario: y\n    Given a\n",
 		"empty.feature":  "",
 		"broken.feature": "Feature: x\n  Scenario: y\n    Given a\n    this line is not a step\n",
 	})
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "folder.feature"), 0o750))
 	tests := []struct {
-		name      string
-		path      string
-		wantNames []string
-		wantMsg   string
+		name       string
+		path       string
+		wantNames  []string
+		wantPreset string
+		wantMsg    string
 	}{
+		{name: "the feature's own preset tag, not its scenario's", path: "preset.feature", wantNames: []string{"y"}, wantPreset: "prod"},
 		{name: "an outline compiles one scenario per row", path: "deploy.feature", wantNames: []string{"Deploy on internal-gitlab", "Deploy on github-org"}},
 		{name: "an empty file has no scenario", path: "empty.feature"},
 		{name: "a syntax error names the file", path: "broken.feature", wantMsg: "parser: " + filepath.Join(dir, "broken.feature")},
@@ -59,6 +62,7 @@ func TestFeatureParserParse(t *testing.T) {
 				names = append(names, p.Name)
 			}
 			assert.Equal(t, tt.wantNames, names)
+			assert.Equal(t, tt.wantPreset, got.Preset)
 		})
 	}
 }
@@ -281,6 +285,57 @@ func TestFeatureParserKeepsStepKeywords(t *testing.T) {
 			assert.Equal(t, tt.wantKeywords, keywords)
 		})
 	}
+}
+
+func TestFeatureParserKeepsScenariosAsWritten(t *testing.T) {
+	// Arrange
+	content := `@release
+Feature: x
+
+  @smoke @release
+  @slow
+  Scenario: tagged
+    Given a table:
+      | a |
+      | b |
+
+  Scenario: a doc string
+    Given a text:
+      """
+      one
+      two
+      """
+
+  Rule: r
+
+    @rule
+    Scenario Outline: <v>
+      Given <v>
+
+      @examples
+      Examples:
+        | v |
+        | 1 |
+        | 2 |
+`
+	dir := writeFiles(t, map[string]string{"a.feature": content})
+
+	// Act
+	got, err := newFeatureParser(noop.NewTracerProvider().Tracer("")).Parse(t.Context(), model.FeatureSource{Path: filepath.Join(dir, "a.feature")})
+
+	// Assert
+	require.NoError(t, err)
+	written := map[string]model.WrittenScenario{}
+	for _, p := range got.Pickles {
+		written[p.Name] = got.ScenarioByPickleID[p.Id]
+	}
+	outline := model.WrittenScenario{FirstLine: 20, LastLine: 28, Tags: []string{"@release", "@rule"}}
+	assert.Equal(t, map[string]model.WrittenScenario{
+		"tagged":       {FirstLine: 4, LastLine: 9, Tags: []string{"@release", "@smoke", "@slow"}},
+		"a doc string": {FirstLine: 11, LastLine: 16, Tags: []string{"@release"}},
+		"1":            outline,
+		"2":            outline,
+	}, written)
 }
 
 func TestFeatureParser(t *testing.T) {

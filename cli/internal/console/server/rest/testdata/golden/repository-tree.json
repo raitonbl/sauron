@@ -10,6 +10,11 @@
       "path": "features",
       "numberOfFeatures": 5,
       "index": true,
+      "indexFile": "index.yaml",
+      "valuesFile": "values.yaml",
+      "numberOfScenarios": 27,
+      "numberOfParameters": 2,
+      "numberOfTypes": 0,
       "name": "ci",
       "description": "CI pipelines of Acme",
       "tags": [

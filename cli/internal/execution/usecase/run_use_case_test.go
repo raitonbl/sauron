@@ -379,24 +379,30 @@ func TestRunUseCaseChecksAProjectsParameters(t *testing.T) {
 func TestRunUseCaseChecksEachPresetsParameters(t *testing.T) {
 	const feature = "Feature: Deploy\n  Scenario: Local\n    Given {{ .Parameters.stage }}\n\n  @sauron_preset_prod\n  Scenario: Prod\n    Given {{ .Parameters.stage }}\n"
 	stages := map[string]config.Parameter{"stage": {Type: config.Type{Type: config.TypeString, Enum: []any{"dev", "prod"}}}}
+	prod := map[string]model.Preset{"prod": {File: "prod.preset.yaml"}}
 	tests := []struct {
 		name    string
+		presets map[string]model.Preset
 		cfg     config.Configuration
 		wantMsg string
 	}{
 		{
-			name: "each scenario reads its own values",
-			cfg:  config.Configuration{Parameters: map[string]string{"stage": "dev"}, PresetParameters: map[string]map[string]string{"prod": {"stage": "prod"}}},
+			name: "each scenario reads its own values", presets: prod,
+			cfg: config.Configuration{Parameters: map[string]string{"stage": "dev"}, PresetParameters: map[string]map[string]string{"prod": {"stage": "prod"}}},
 		},
 		{
-			name:    "a preset's refused value names the preset",
+			name: "a preset's refused value names the preset", presets: prod,
 			cfg:     config.Configuration{Parameters: map[string]string{"stage": "dev"}, PresetParameters: map[string]map[string]string{"prod": {"stage": "qa"}}},
 			wantMsg: `the run cannot start: parameters.stage: preset "prod": not one of dev, prod`,
 		},
 		{
-			name:    "the scenarios with no preset still need their values",
+			name: "the scenarios with no preset still need their values", presets: prod,
 			cfg:     config.Configuration{PresetParameters: map[string]map[string]string{"prod": {"stage": "prod"}}},
 			wantMsg: "the run cannot start: parameters.stage: needs a value",
+		},
+		{
+			name: "a tag that names no preset reads the shared values",
+			cfg:  config.Configuration{Parameters: map[string]string{"stage": "dev"}},
 		},
 	}
 	for _, tt := range tests {
@@ -406,7 +412,7 @@ func TestRunUseCaseChecksEachPresetsParameters(t *testing.T) {
 			writeFiles(t, dir, map[string]string{"smoke/deploy.feature": feature})
 			root, err := os.OpenRoot(filepath.Join(dir, "smoke"))
 			require.NoError(t, err)
-			src := service.NewProjectSource(model.Project{Name: "smoke", Parameters: stages}, root, nil)
+			src := service.NewProjectSource(model.Project{Name: "smoke", Parameters: stages, Presets: tt.presets}, root, nil)
 			t.Cleanup(func() { _ = src.Close() })
 			discovery, parser := featureServices(t)
 			uc := &runUseCase{reader: projectReader{parser: parser, discovery: discovery}, cfg: tt.cfg}

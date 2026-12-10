@@ -13,6 +13,7 @@ import (
 
 // Runs a plan: the ungrouped scenarios in parallel, each group's one at a time in the order
 // written, never more than the run's limit at once. What ran is told on the plan's Events.
+// A plan that cannot be loaded from its project fails with a *PlanLoadError.
 type Runner interface {
 	Run(ctx context.Context, plan RunPlan) error
 }
@@ -59,8 +60,13 @@ type ExecutionSpec struct {
 	Project string
 	// Recorded with the parameter values; "" for a local project.
 	Commit string
+	// The branch, tag or commit a Git project was read at; "" for a local project.
+	Ref string
 	// As given to ParseSelection; none runs every scenario.
 	Scenarios []string
+	// The feature files Scenarios runs a scenario of, and every scenario of those files, selected or not, each
+	// outline row counted; 0 when the caller did not count them.
+	NumberOfFeatures, NumberOfSelectedScenarios int
 	// Called under the project's lock once the execution's folder dir exists ("" without a store), for the tree the
 	// run reads. The execution closes the source when its run ends. Its error refuses the Schedule.
 	Open func(ctx context.Context, dir string) (*ProjectSource, error)
