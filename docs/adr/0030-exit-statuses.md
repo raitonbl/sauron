@@ -1,6 +1,6 @@
 # ADR-0030: Every command exits 0, 1, 2, 3, 64, 69 or 130, and a run's status is its execution's outcome
 
-Status: Proposed · Date: 2026-12-21
+Status: Accepted · Date: 2026-12-21
 
 ## Decision
 

@@ -49,7 +49,7 @@ elements = ["cmp.run.execution", "cmp.run.app", "cmp.host.registry"]
 
 [[extra.records]]
 id = "ADR-0023"
-status = "proposed"
+status = "accepted"
 date = "2026-12-21"
 requirements = ["REQ-F-015"]
 elements = ["cmp.run.main", "cmp.run.cmd", "cmp.run.execution", "cmp.int.initializer"]
@@ -91,7 +91,7 @@ elements = ["cmp.run.telemetry", "ctr.report"]
 
 [[extra.records]]
 id = "ADR-0037"
-status = "proposed"
+status = "accepted"
 date = "2026-12-21"
 requirements = ["REQ-F-015"]
 elements = ["cmp.run.execution", "ctr.report"]

@@ -142,7 +142,7 @@ elements = ["ctr.webapp", "ctr.report", "cmp.run.config", "cmp.run.discovery", "
 
 [[extra.records]]
 id = "ADR-0034"
-status = "proposed"
+status = "accepted"
 date = "2026-12-21"
 requirements = ["REQ-F-022"]
 elements = ["ctx.scenarioauthor", "ctx.agent", "ctr.webapp", "cmp.run.config", "cmp.run.usecase"]
@@ -156,7 +156,7 @@ elements = ["ctx.scenarioauthor", "cmp.int.providers"]
 
 [[extra.records]]
 id = "ADR-0039"
-status = "proposed"
+status = "accepted"
 date = "2026-12-21"
 requirements = ["REQ-F-008", "REQ-F-017", "REQ-F-018", "REQ-F-019", "NFR-SEC-006"]
 elements = ["ctx.operator", "ctr.cli", "ctr.webapp", "cmp.run.cmd"]
