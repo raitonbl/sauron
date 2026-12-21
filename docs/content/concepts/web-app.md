@@ -75,6 +75,8 @@ Opening **New execution** on a Git project fetches its ref. Validation, the scen
 - **The parameter values** are filled in with the ones its scenarios read, and each can be edited; sent as they are, they win over the presets, the shared values and the defaults. A value its scenarios with no preset read is taken as given only when every preset's scenarios that read the parameter read it too, so a value a preset gave is not resent and the preset still applies. A parameter the selected scenarios no longer read is left out.
 - **The maximum concurrency and the description** are its own; its tags are not copied.
 
+[`sauron retry execution`](@/reference/commands.md#sauron-retry) retries one from a terminal by the same rules, and names it `<name>-retry-1` unless told otherwise.
+
 The new execution runs at the project's current commit, not the one the finished execution read. Every choice can still be changed before **Start**. A retry of an execution removed since shows the page-not-found page.
 
 ## The API {#the-api}

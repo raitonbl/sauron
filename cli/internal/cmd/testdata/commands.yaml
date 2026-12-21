@@ -577,6 +577,11 @@ spec:
           type: bool
           default: "false"
           usage: 'print more: the server asked, on the error output'
+        - name: watch
+          shorthand: w
+          type: bool
+          default: "false"
+          usage: print the list again each time it changes, until Ctrl+C
       inheritedFlags: []
     - path: sauron get features
       synopsis: sauron get features [flags]
@@ -629,6 +634,11 @@ spec:
           type: bool
           default: "false"
           usage: 'print more: the server asked, on the error output'
+        - name: watch
+          shorthand: w
+          type: bool
+          default: "false"
+          usage: print the list again each time it changes, until Ctrl+C
       inheritedFlags: []
     - path: sauron get groups
       synopsis: sauron get groups [flags]
@@ -673,6 +683,11 @@ spec:
           type: bool
           default: "false"
           usage: 'print more: the server asked, on the error output'
+        - name: watch
+          shorthand: w
+          type: bool
+          default: "false"
+          usage: print the list again each time it changes, until Ctrl+C
       inheritedFlags: []
     - path: sauron get plugins
       synopsis: sauron get plugins [flags]
@@ -785,6 +800,11 @@ spec:
           type: bool
           default: "false"
           usage: 'print more: the server asked, on the error output'
+        - name: watch
+          shorthand: w
+          type: bool
+          default: "false"
+          usage: print the list again each time it changes, until Ctrl+C
       inheritedFlags: []
     - path: sauron get scenarios
       synopsis: sauron get scenarios [flags]
@@ -837,6 +857,11 @@ spec:
           type: bool
           default: "false"
           usage: 'print more: the server asked, on the error output'
+        - name: watch
+          shorthand: w
+          type: bool
+          default: "false"
+          usage: print the list again each time it changes, until Ctrl+C
       inheritedFlags: []
     - path: sauron get sentences
       synopsis: sauron get sentences [flags]
@@ -965,6 +990,66 @@ spec:
           default: "false"
           usage: 'print more: the server asked, on the error output'
       inheritedFlags: []
+    - path: sauron logs
+      synopsis: sauron logs [flags]
+      short: Print the log of an execution's scenarios, and with -f follow it as it runs
+      long: |-
+        Print the log lines of an execution's scenarios, oldest first, each with its time. With more than one scenario, a line ==> <file>: <scenario> <== comes before each one's lines. -t and -l narrow the scenarios, --tail keeps the last lines of each.
+
+        With -f it then follows the execution: each scenario that starts or ends prints a line, and each new log line prints as it comes, until the execution ends; Ctrl+C stops following and leaves the execution running.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: execution
+          shorthand: e
+          type: string
+          usage: the execution, by its name (with -p when two projects hold one of that name)
+        - name: follow
+          shorthand: f
+          type: bool
+          default: "false"
+          usage: 'follow the execution until it ends: scenarios that start and end, and new log lines'
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: selector
+          shorthand: l
+          type: string
+          usage: 'the rows to keep, key=value joined with commas; the keys: group=, tag=, status=, feature='
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: tail
+          type: int
+          default: "-1"
+          usage: 'print only the last lines of each scenario''s log (default: all)'
+        - name: test
+          shorthand: t
+          type: stringArray
+          usage: 'a feature file or folder of the project, and optionally a scenario: path[:scenario]; repeat it'
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
     - path: sauron mcp
       synopsis: sauron mcp [flags]
       short: Serve Sauron's tools to an AI agent over MCP on stdin and stdout
@@ -1079,6 +1164,68 @@ spec:
           type: bool
           default: "false"
           usage: do it without asking
+      inheritedFlags: []
+    - path: sauron retry
+      synopsis: sauron retry [flags]
+      short: Run a finished execution again, as a new execution, here in the terminal
+      flags: []
+      inheritedFlags: []
+    - path: sauron retry execution
+      synopsis: sauron retry execution <name> [flags]
+      short: 'Run a finished execution again: its scenarios, its parameters and its maximum concurrency, under a new name'
+      long: |-
+        Run a finished execution again, as the web app's Retry does, as a new execution: the old one stays in the history. It runs the scenarios the execution selected that the project still has, and says which it dropped, with the parameter values it was given; --set, --preset and --max-concurrency change them, and -l narrows the scenarios: -l status=failed keeps those that failed or errored.
+
+        Like run -p, the running Sauron runs it; with no server, this process runs it and keeps it in Sauron's home. The exit status is the answer: 0 passed, 1 failed, 2 errored, 3 cancelled.
+      flags:
+        - name: dry-run
+          type: bool
+          default: "false"
+          usage: 'check the project and print what would run, then stop: nothing runs'
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: max-concurrency
+          type: int
+          default: "0"
+          usage: 'the most scenarios that run at once (default: the execution''s)'
+        - name: name
+          type: string
+          usage: 'the new execution''s name (default: the execution''s with -retry-1, -retry-2…, the first no kept execution has)'
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: preset
+          type: string
+          usage: a preset of the project for every scenario that names none of its own
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project of the execution; needed only when two projects have one of that name
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: report
+          type: string
+          usage: 'the folder the report is copied to: new, or empty'
+        - name: selector
+          shorthand: l
+          type: string
+          usage: 'only the scenarios with these labels: status=, tag=, group= and feature=, comma separated'
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: a parameter's value, name=value, repeatable; it wins over the execution's
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
       inheritedFlags: []
     - path: sauron run
       synopsis: sauron run [flags]

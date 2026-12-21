@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -36,6 +35,8 @@ var (
 
 // The flags of run: where the project comes from, which scenarios, with what, and how it prints.
 type runFlags struct {
+	// The execution retry runs again; empty for run.
+	retry          string
 	config         configFlags
 	server         serverFlags
 	output         outputFlags
@@ -183,7 +184,7 @@ func (p runPlan) runProject(c *cobra.Command, build config.BuildInfo, o options)
 		if !cl.Answers(ctx) {
 			return errNoServer
 		}
-		return p.onServer(ctx, cl, out, c.ErrOrStderr(), style)
+		return p.start(ctx, remoteHost{remoteDriver{client: cl}}, out, c.ErrOrStderr(), style)
 	}, newFxOption()))
 	if !errors.Is(err, errNoServer) {
 		return err
@@ -191,45 +192,66 @@ func (p runPlan) runProject(c *cobra.Command, build config.BuildInfo, o options)
 	return p.inProcess(c, build, o, cfg.Home, server, out, style)
 }
 
-func (p runPlan) onServer(ctx context.Context, cl *client.Client, out, errOut io.Writer, style components.Style) error {
-	raw, err := cl.Validate(ctx, client.Validate{Project: p.project})
+// What the execution is created with, the check it follows, and what its header says before the count.
+type startPlan struct {
+	req        client.CreateExecution
+	validation *executionusecase.ValidateResult
+	note       string
+}
+
+// Checks the project, creates the execution on h and follows it until it ends; with --dry-run, prints what would run.
+func (p runPlan) start(ctx context.Context, h runHost, out, errOut io.Writer, style components.Style) error {
+	plan, err := p.planOn(ctx, h, out, errOut)
 	if err != nil {
 		return err
 	}
-	var validation executionusecase.ValidateResult
-	if err := json.Unmarshal(raw, &validation); err != nil {
-		return fmt.Errorf("check: %w", err)
+	if p.dryRun {
+		return p.printDryRun(out, plan)
 	}
-	selection, err := p.selection(&validation, "", errOut)
-	if err != nil || p.dryRun {
-		return errors.Join(err, p.printDryRun(out, &validation, "", selection))
-	}
-	created, err := cl.CreateExecution(ctx, client.CreateExecution{
-		Name: p.name, Project: p.project, Scenario: selection, Parameters: p.parameters, Preset: p.preset, MaximumConcurrency: p.maxConcurrency,
-	})
+	id, err := h.create(ctx, plan.req)
 	if err != nil {
 		return err
 	}
-	printer := newRunPrinter(out, style, p.output.verbose, nil)
-	e, items, err := followRun(ctx, remoteDriver{client: cl}, created.Value.ID, printer)
+	printer := newRunPrinter(out, style, p.output.verbose, h.mask())
+	printer.note = plan.note
+	e, items, err := followRun(ctx, h, id, printer)
 	return p.finish(printer, e, items, err)
+}
+
+func (p runPlan) planOn(ctx context.Context, h runHost, out, errOut io.Writer) (startPlan, error) {
+	if p.retry != "" {
+		return p.retryPlan(ctx, h, out, errOut)
+	}
+	validation, err := h.validate(ctx, p.project)
+	if err != nil {
+		return startPlan{}, err
+	}
+	selection, err := p.selection(validation, "", errOut)
+	if err != nil {
+		return startPlan{}, err
+	}
+	return startPlan{validation: validation, req: client.CreateExecution{
+		Name: p.name, Project: p.project, Scenario: selection, Parameters: p.parameters, Preset: p.preset, MaximumConcurrency: p.maxConcurrency,
+	}}, nil
 }
 
 type recorderDeps struct {
 	fx.In
-	Executions service.ExecutionService
-	Mask       *config.SecretMask
-	Validate   appusecase.UseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]
-	Create     appusecase.UseCase[executionusecase.CreateExecutionRequest, *executionusecase.CreateExecutionResult]
-	Get        appusecase.UseCase[executionusecase.GetExecutionRequest, *executionusecase.GetExecutionResult]
-	List       appusecase.UseCase[executionusecase.ListScenariosRequest, *executionusecase.ListScenariosResult]
-	Cancel     appusecase.UseCase[executionusecase.CancelExecutionRequest, *executionusecase.CancelExecutionResult]
+	Executions     service.ExecutionService
+	Mask           *config.SecretMask
+	Validate       appusecase.UseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]
+	Create         appusecase.UseCase[executionusecase.CreateExecutionRequest, *executionusecase.CreateExecutionResult]
+	Get            appusecase.UseCase[executionusecase.GetExecutionRequest, *executionusecase.GetExecutionResult]
+	List           appusecase.UseCase[executionusecase.ListScenariosRequest, *executionusecase.ListScenariosResult]
+	ListExecutions appusecase.UseCase[executionusecase.ListExecutionsRequest, *executionusecase.ListExecutionsResult]
+	ListFeatures   appusecase.UseCase[executionusecase.ListFeaturesRequest, *executionusecase.ListFeaturesResult]
+	Cancel         appusecase.UseCase[executionusecase.CancelExecutionRequest, *executionusecase.CancelExecutionResult]
 }
 
 // No server answers: this process runs the execution as the server would, and keeps it in home, which it holds
 // meanwhile. A home another process holds is refused: that process is a server that does not answer, or a run.
 func (p runPlan) inProcess(c *cobra.Command, build config.BuildInfo, o options, home, server string, out io.Writer, style components.Style) (err error) {
-	lock, err := lockHome(home, "run")
+	lock, err := lockHome(home, c.Name())
 	if held, ok := errors.AsType[*HomeLockedError](err); ok {
 		return asUnreachable(fmt.Errorf("no Sauron answers at %s, and %w: run again once it answers, or once that process ends", server, held))
 	}
@@ -242,39 +264,33 @@ func (p runPlan) inProcess(c *cobra.Command, build config.BuildInfo, o options, 
 		return err
 	}
 	return asErrored(execute(c.Context(), build, cfg, func(ctx context.Context, d recorderDeps) error {
-		validation, err := d.Validate.Execute(ctx, executionusecase.ValidateRequest{Project: p.project})
-		if err != nil {
-			return err
-		}
-		selection, err := p.selection(validation, "", c.ErrOrStderr())
-		if err != nil || p.dryRun {
-			return errors.Join(err, p.printDryRun(out, validation, "", selection))
-		}
-		created, err := d.Create.Execute(ctx, executionusecase.CreateExecutionRequest{
-			Name: p.name, Project: p.project, Scenario: selection, Parameters: p.parameters, Preset: p.preset, MaximumConcurrency: p.maxConcurrency,
-		})
-		if err != nil {
-			return err
-		}
-		printer := newRunPrinter(out, style, p.output.verbose, d.Mask.Mask)
-		e, items, err := followRun(ctx, localDriver{executions: d.Executions, get: d.Get, list: d.List, stop: d.Cancel}, created.ID, printer)
-		return p.finish(printer, e, items, err)
+		return p.start(ctx, newLocalHost(d), out, c.ErrOrStderr(), style)
 	}, fx.Options(newFxOption(asRecorder(), withStepGroups(o.drain.stepGroups())), fx.Options(o.runGraph...))))
 }
 
 // What -t and -l select of a valid project; an invalid one prints its problems and fails.
 func (p runPlan) selection(validation *executionusecase.ValidateResult, project string, errOut io.Writer) ([]string, error) {
-	if !validation.Valid() {
-		return nil, asFailure(errors.Join(errInvalidFeatures, components.WriteValidation(errOut, validation)))
+	if err := checkValid(validation, errOut); err != nil {
+		return nil, err
 	}
 	return resolveSelection(candidatesOf(validation, project), p.tests, p.selector)
 }
 
-// --dry-run: what would run, by group, and nothing more.
-func (p runPlan) printDryRun(out io.Writer, validation *executionusecase.ValidateResult, project string, selection []string) error {
-	if !p.dryRun || !validation.Valid() {
-		return nil
+// An invalid project prints its problems and fails.
+func checkValid(validation *executionusecase.ValidateResult, errOut io.Writer) error {
+	if !validation.Valid() {
+		return asFailure(errors.Join(errInvalidFeatures, components.WriteValidation(errOut, validation)))
 	}
+	return nil
+}
+
+// --dry-run: what would run, by group, and nothing more.
+func (p runPlan) printDryRun(out io.Writer, plan startPlan) error {
+	return printDryRun(out, plan.validation, "", plan.req.Name, plan.note, plan.req.Scenario)
+}
+
+// What would run of validation, the project read from disk under project when it is not empty, by group.
+func printDryRun(out io.Writer, validation *executionusecase.ValidateResult, project, name, note string, selection []string) error {
 	var items []client.Item[client.Scenario]
 	for _, c := range candidatesOf(validation, project) {
 		if len(selection) == 0 || matchesSelection(selection, c) {
@@ -286,7 +302,7 @@ func (p runPlan) printDryRun(out io.Writer, validation *executionusecase.Validat
 	for _, g := range groups {
 		t.Rows = append(t.Rows, []string{g.name, modeOf(g), fmt.Sprint(g.total)})
 	}
-	if _, err := fmt.Fprintf(out, "%s: %s in %s\n", p.name, plural(len(items), "scenario"), plural(len(groups), "group")); err != nil {
+	if _, err := fmt.Fprintf(out, "%s: %s%s in %s\n", name, note, plural(len(items), "scenario"), plural(len(groups), "group")); err != nil {
 		return fmt.Errorf("print: %w", err)
 	}
 	if err := t.Write(out, false); err != nil {
@@ -416,8 +432,11 @@ func (p runPlan) runWith(ctx context.Context, out, errOut io.Writer, deps runDep
 		return err
 	}
 	selection, err := p.selection(validation, req.Source.Name, errOut)
-	if err != nil || p.dryRun {
-		return errors.Join(err, p.printDryRun(out, validation, req.Source.Name, selection))
+	if err != nil {
+		return err
+	}
+	if p.dryRun {
+		return printDryRun(out, validation, req.Source.Name, p.name, "", selection)
 	}
 	if selection != nil {
 		req.Scenario = selection

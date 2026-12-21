@@ -246,6 +246,56 @@ func TestRunAProjectWithNoServerKeepsIt(t *testing.T) {
 	assert.Equal(t, "execution/offline\n", listed)
 }
 
+// retry runs a finished execution again under a new name, and logs reads an execution's log.
+func TestRetryAndLogsOnTheServer(t *testing.T) {
+	// Arrange
+	home := t.TempDir()
+	require.NoError(t, os.CopyFS(filepath.Join(home, "projects", "smoke"), os.DirFS(projectSmoke)))
+	server, stop := serve(t, home)
+	t.Cleanup(func() { stop() })
+	out, err := sauronIn(t, home, "run", "-p", "smoke", "--name", "first", "--server", server)
+	require.Equal(t, 1, exitCode(err), out)
+
+	// Act
+	retried, retryErr := sauronIn(t, home, "retry", "execution", "first", "--server", server)
+	planned, planErr := sauronIn(t, home, "retry", "execution", "first", "-l", "status=failed", "--name", "failed-only", "--dry-run", "--server", server)
+	logs, logsErr := sauronIn(t, home, "logs", "-e", "first", "-p", "smoke", "--server", server)
+	followed, followErr := sauronIn(t, home, "logs", "-e", "first", "-f", "--server", server)
+	listed, listErr := sauronIn(t, home, "get", "ex", "-p", "smoke", "--server", server, "-o", "name")
+
+	// Assert
+	require.Equal(t, 1, exitCode(retryErr), retried)
+	assert.Contains(t, retried, "first-retry-1: same scope and parameters as first, 2 scenarios in ")
+	assert.Contains(t, retried, "✗ FAILED    0 passed, 2 failed in ")
+	require.NoError(t, planErr, planned)
+	assert.Contains(t, planned, "failed-only: 2 scenarios in ")
+	assert.Contains(t, planned, "Nothing was started: --dry-run.\n")
+	require.NoError(t, logsErr, logs)
+	require.NoError(t, followErr, followed)
+	assert.Equal(t, logs, followed, "following a finished execution prints its log and ends")
+	require.NoError(t, listErr, listed)
+	assert.Equal(t, "execution/first-retry-1\nexecution/first\n", listed)
+}
+
+// With no server, retry runs in its own process and keeps the new execution in home, as run -p does.
+func TestRetryWithNoServerKeepsIt(t *testing.T) {
+	// Arrange
+	home := t.TempDir()
+	require.NoError(t, os.CopyFS(filepath.Join(home, "projects", "smoke"), os.DirFS(projectSmoke)))
+	require.NoError(t, os.WriteFile(filepath.Join(home, "configuration.yaml"), []byte(readFile(t, unreachable)), 0o600))
+	nowhere := "http://127.0.0.1:" + freePort(t)
+	out, err := sauronIn(t, home, "run", "-p", "smoke", "--name", "offline", "-t", "release.feature", "--server", nowhere)
+	require.Equal(t, 1, exitCode(err), out)
+
+	// Act
+	retried, retryErr := sauronIn(t, home, "retry", "execution", "offline", "--name", "again", "--server", nowhere)
+
+	// Assert
+	require.Equal(t, 1, exitCode(retryErr), retried)
+	assert.Contains(t, retried, "again: same scope and parameters as offline, 1 scenario in 1 group\n")
+	assert.NoFileExists(t, filepath.Join(home, "sauron.lock"))
+}
+
 // One process writes to home: a server and an in-process run refuse a home another live process holds.
 func TestHomeHasOneWriter(t *testing.T) {
 	// Arrange

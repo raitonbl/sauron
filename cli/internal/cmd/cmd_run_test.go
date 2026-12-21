@@ -132,15 +132,17 @@ func assertRunEnded(t *testing.T, r commandOutput, kind Kind, want []string) {
 // A web API with one project, "cli", whose execution "e1" runs a scenario in the group "release" and ends as end
 // says; it records what it received.
 type runAPI struct {
-	url      string
-	report   string
+	url    string
+	report string
+	// The state of nightly, the finished execution a retry reads.
+	oldState string
 	mu       sync.Mutex
 	received []string
 }
 
 func newRunAPI(t *testing.T, end, scenarioState string) *runAPI {
 	t.Helper()
-	a := &runAPI{report: t.TempDir()}
+	a := &runAPI{report: t.TempDir(), oldState: "FAILED"}
 	require.NoError(t, os.WriteFile(filepath.Join(a.report, "overview.yaml"), []byte("state: x\n"), 0o600))
 	started, done := `"2026-12-21T10:00:00Z"`, `"2026-12-21T10:01:30Z"`
 	execution := `{"id":"e1","name":"release-check","path":"/p","project":"cli","scenario":[],"maximumConcurrency":1,"tags":[],"reportDirectory":` +
@@ -166,6 +168,16 @@ func newRunAPI(t *testing.T, end, scenarioState string) *runAPI {
 			_, _ = io.WriteString(w, execution)
 		case "GET /api/v1/execution/e1/scenario":
 			_, _ = io.WriteString(w, scenarios)
+		case "GET /api/v1/execution":
+			_, _ = io.WriteString(w, `[{"id":"e0","name":"nightly","path":"/p","project":"cli","scenario":["release.feature","gone.feature:Gone"],`+
+				`"parameters":{"version":"1","env":"staging"},"presetParameters":{"prod":{"env":"prod"}},"maximumConcurrency":3,"tags":[],`+
+				`"reportDirectory":"/r","state":"`+a.oldState+`","creationDate":`+started+`,"scenarioCount":{}},`+
+				`{"id":"e9","name":"nightly-retry-1","path":"/p","project":"cli","scenario":[],"maximumConcurrency":1,"tags":[],"reportDirectory":"/r","state":"COMPLETE","creationDate":`+started+`,"scenarioCount":{}}]`)
+		case "GET /api/v1/execution/e0/feature":
+			_, _ = io.WriteString(w, `[{"id":"f1","path":"release.feature","state":"FAILED","scenarioCount":{}}]`)
+		case "GET /api/v1/execution/e0/scenario":
+			_, _ = io.WriteString(w, `[{"id":"s1","featureId":"f1","name":"Tag starts the release","line":3,"state":"ERRORED","stepCount":4,"finishedStepCount":4},`+
+				`{"id":"s2","featureId":"f1","name":"Merge train","line":9,"state":"PASSED","stepCount":4,"finishedStepCount":4}]`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"code":"NOT_FOUND","reason":"not found"}`)

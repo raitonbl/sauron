@@ -26,6 +26,8 @@ type runPrinter struct {
 	now   func() time.Time
 	err   error
 	head  bool
+	// What the header says before the count, as "same scope and parameters as X, ".
+	note string
 	drawn int
 	shown map[string]bool
 	width [2]int
@@ -68,7 +70,7 @@ func (p *runPrinter) header(e client.Execution, items []client.Item[client.Scena
 	}
 	p.head = true
 	groups := groupsOf(items)
-	p.write(fmt.Sprintf("%s: %s in %s\n", e.Name, plural(len(items), "scenario"), plural(len(groups), "group")))
+	p.write(fmt.Sprintf("%s: %s%s in %s\n", e.Name, p.note, plural(len(items), "scenario"), plural(len(groups), "group")))
 	for _, item := range items {
 		p.width[0] = max(p.width[0], len("NAME"), len(item.Value.Name))
 		p.width[1] = max(p.width[1], len("GROUP"), len(cellOf(item.Value.ExecutionGroup)))

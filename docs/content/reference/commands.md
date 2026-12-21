@@ -29,7 +29,7 @@ sauron serve --config sauron.yaml
 
 ## Reading a running Sauron {#reads}
 
-`get`, `describe` and `config view` ask the Sauron that `sauron serve` started, through its [web API](@/concepts/web-app.md#the-api): at `--server`, or on `127.0.0.1` at the port [`web.port`](@/reference/configuration.md#web) names. `--server` takes only `http://127.0.0.1:<port>` or `http://localhost:<port>`. A server that does not answer fails the command with status 69: `cannot reach Sauron at http://127.0.0.1:7878 (connection refused).`, then how to start one. What they print, they read from the API, so it is what the web app shows.
+`get`, `describe`, `logs` and `config view` ask the Sauron that `sauron serve` started, through its [web API](@/concepts/web-app.md#the-api): at `--server`, or on `127.0.0.1` at the port [`web.port`](@/reference/configuration.md#web) names. `--server` takes only `http://127.0.0.1:<port>` or `http://localhost:<port>`. A server that does not answer fails the command with status 69: `cannot reach Sauron at http://127.0.0.1:7878 (connection refused).`, then how to start one. What they print, they read from the API, so it is what the web app shows.
 
 - **`-o`** chooses the output. `table`, the default, has a header row in capitals and aligned columns three spaces apart, no border, and `<none>` in an empty cell; `wide` adds the columns a table leaves out; `name` prints one `<kind>/<name>` per line, for a pipe or a loop; `json` and `yaml` print the web API's own representation of what the table lists. A state is shown as a symbol and a word, with `COMPLETE` as `PASSED` and `STOPPED` as `CANCELLED`, as the web app shows them; colour is added only on a terminal, and never with `--no-color` or `NO_COLOR`.
 - **`-q`** prints nothing but errors, and **`-v`** prints the server it asks on the error output.
@@ -54,9 +54,12 @@ sauron serve --config sauron.yaml
 
 `get` lists one kind of thing, one row each; each kind has a short name: `proj`, `ex`, `ft`, `sc`, `grp`, `ps`, `pl`. `get executions` lists the newest first, and shows the project when no `-p` is given. `get scenarios` lists an execution's scenarios with their group and their order in it, and `get groups` shows each group as the web app's queue does: its mode (`queue` for a named group, which runs one scenario at a time in order, `pool` for the scenarios in none, shown as `<none>`), its state, how many finished, the one running now and the next. `get groups` prints `table`, `wide` or `name` only.
 
+**`-w` watches.** `get projects`, `executions`, `features`, `scenarios` and `groups` take `-w`: the list is printed, then printed again each time the server sends an event of what it lists, until Ctrl+C, which exits with status 130. On a terminal each print replaces the last; elsewhere a blank line separates them. A server that stops answering ends the watch with status 69.
+
 ```sh
 sauron get executions -p cli-features
 sauron get scenarios -e release-check -l group=gitlab,status=failed -o name
+sauron get groups -e release-check -w
 ```
 
 ### sauron describe {#sauron-describe}
@@ -76,6 +79,23 @@ sauron get scenarios -e release-check -l group=gitlab,status=failed -o name
 ```sh
 sauron describe execution release-check
 sauron describe scenario "New push cancels the old pipeline" -e release-check
+```
+
+### sauron logs {#sauron-logs}
+
+{{ <commands path="sauron logs" /> }}
+
+`sauron logs -e <execution>` prints the log lines of an execution's scenarios, oldest first, each with its time; the lines are masked as every output is. With more than one scenario, each one's lines come after a line `==> <file>: <scenario> <==`. `-t` and `-l` (`group=`, `tag=`, `status=`, `feature=`) narrow the scenarios, and one that keeps none fails with status 1; `--tail <n>` keeps the last `n` lines of each.
+
+`-f` then follows the execution until it ends: a scenario that starts or ends prints a line, and each new log line prints as it comes. Ctrl+C stops following and leaves the execution running, with status 130.
+
+```text
+$ sauron logs -e release-check -t "pipelines/release.feature:A failed test blocks the release" --tail 2
+14:05:47  gitlab: job "test" finished: SUCCEEDED
+14:05:48  step 4 failed: expected FAILED, got SUCCEEDED
+$ sauron logs -e release-check -f
+14:06:02  [release]  started   "Release notes are generated"
+14:06:30  [<none>]  passed    "Merge train runs in order"
 ```
 
 ### sauron config view {#sauron-config-view}
@@ -109,6 +129,28 @@ sauron describe scenario "New push cancels the old pipeline" -e release-check
 `sauron stop execution <name>` stops an execution as the web app's Stop does: its running steps fail and clean up, and its scenarios not started never run. It returns once the server has the request, with `execution/<name> stopping`. An execution that has ended is refused with status 1: `execution smoke already ended: PASSED`.
 
 **They ask first.** `remove` and `stop` say what will happen, on the error output, and ask for the name to be typed: `Type the project name to confirm:`. Another answer changes nothing and exits with status 1. `-y` acts without asking. When the input is not a terminal, as in a script, the command is refused with status 64 unless `-y` is given.
+
+## sauron retry execution {#sauron-retry}
+
+{{ <commands path="sauron retry execution" /> }}
+
+`sauron retry execution <name>` runs a finished execution again, as the web app's [Retry](@/concepts/web-app.md#retrying-an-execution) does, as a new execution: the old one stays in the history. An execution that has not ended is refused with status 1. It runs like [`run -p`](#sauron-run): through the running Sauron, or, with none answering, in its own process, which keeps it in the home.
+
+- **The scenarios** are the ones the execution selected. One the project no longer has is dropped, and a line says which: `1 scenario no longer exists and was dropped: release.feature, "Release notes are posted to the team channel".` When none is left, the command fails with status 1. `-l` narrows them by `tag=`, `group=`, `feature=` and `status=`, which reads how each ended in the execution; `status=failed` keeps the scenarios that failed or errored.
+- **The parameter values** are the ones the execution was given, as the web app's Retry fills them, so a value a preset gave is not resent and the preset still applies; `--set` changes one, and `--preset` names a preset for the scenarios with none of their own.
+- **The maximum concurrency** is the execution's unless `--max-concurrency` is given.
+- **The name** is `--name`, else the execution's with `-retry-1`, `-retry-2`…, the first no kept execution of the project has.
+
+It prints as `run` does, its first line saying what it copied, and exits the same way; `--dry-run` and `--report` work as for `run`. `-p` is needed only when two projects have an execution of that name.
+
+```text
+$ sauron retry execution nightly-deploy --name nightly-deploy-2
+nightly-deploy-2: same scope and parameters as nightly-deploy, 26 scenarios in 4 groups
+✓ PASSED    26 passed in 20m05s
+$ sauron retry execution nightly-deploy --name nightly-failed -l status=failed
+nightly-failed: 3 scenarios in 2 groups
+✓ PASSED    3 passed in 7m41s
+```
 
 ## sauron run {#sauron-run}
 
@@ -157,7 +199,7 @@ sauron run --config sauron.yaml --git https://git.example.com/team/specs.git --r
 
 ### Sauron home: one writer {#sauron-home}
 
-The server, and a run of `-p` in its own process, each hold Sauron's home for as long as they write to it, with a lock file in the home that names the process (`sauron.lock`). A lock whose process has ended is free. `sauron serve` started while a run holds the home fails at once with status 2: ``Sauron home is in use by `sauron run` (pid 4242)``. A run of `-p` that finds no server answering and the home held fails with status 69, and names the process that holds it.
+The server, and a run of `-p` or a `retry` in its own process, each hold Sauron's home for as long as they write to it, with a lock file in the home that names the process (`sauron.lock`). A lock whose process has ended is free. `sauron serve` started while a run holds the home fails at once with status 2: ``Sauron home is in use by `sauron run` (pid 4242)``. A run of `-p` that finds no server answering and the home held fails with status 69, and names the process that holds it.
 
 ## sauron check {#sauron-check}
 

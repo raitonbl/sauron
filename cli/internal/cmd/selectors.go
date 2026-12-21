@@ -87,6 +87,11 @@ func (r *reader) execution(ctx context.Context, project, name string) (client.It
 	if err != nil {
 		return client.Item[client.Execution]{}, err
 	}
+	return pickExecution(all, project, name)
+}
+
+// The one of all, the executions of project or of every project, named name or whose id is name.
+func pickExecution(all []client.Item[client.Execution], project, name string) (client.Item[client.Execution], error) {
 	var found []client.Item[client.Execution]
 	for _, e := range all {
 		if e.Value.Name == name || e.Value.ID == name {

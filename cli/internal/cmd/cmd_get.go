@@ -41,7 +41,10 @@ func newGetCmd(build config.BuildInfo) *cobra.Command {
 }
 
 func newGetProjectsCmd(build config.BuildInfo) *cobra.Command {
-	var flags readFlags
+	var (
+		flags readFlags
+		watch bool
+	)
 	c := &cobra.Command{
 		Use:     "projects",
 		Aliases: []string{"project", "proj"},
@@ -49,15 +52,18 @@ func newGetProjectsCmd(build config.BuildInfo) *cobra.Command {
 		Args:    cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			return flags.run(c, build, listFormats, func(ctx context.Context, r *reader) error {
-				items, err := r.client.Projects(ctx)
-				if err != nil {
-					return err
-				}
-				return r.list("project", projectsTable(items, r.now), names(items, func(p client.Project) string { return p.Name }), raws(items))
+				return r.repeat(ctx, watch, "", func(ctx context.Context) error {
+					items, err := r.client.Projects(ctx)
+					if err != nil {
+						return err
+					}
+					return r.list("project", projectsTable(items, time.Now()), names(items, func(p client.Project) string { return p.Name }), raws(items))
+				})
 			})
 		},
 	}
 	flags.bind(c, build, listFormats...)
+	bindWatch(c, &watch)
 	return c
 }
 
@@ -66,6 +72,7 @@ func newGetExecutionsCmd(build config.BuildInfo) *cobra.Command {
 		flags    readFlags
 		project  string
 		selected string
+		watch    bool
 	)
 	c := &cobra.Command{
 		Use:     "executions",
@@ -78,19 +85,23 @@ func newGetExecutionsCmd(build config.BuildInfo) *cobra.Command {
 				return err
 			}
 			return flags.run(c, build, listFormats, func(ctx context.Context, r *reader) error {
-				items, err := r.client.Executions(ctx, project)
-				if err != nil {
-					return err
-				}
-				items = filter(items, func(e client.Execution) bool { return sel.matchesState("status", e.State) })
-				slices.SortStableFunc(items, func(a, b client.Item[client.Execution]) int {
-					return b.Value.CreationDate.Compare(a.Value.CreationDate)
+				return r.repeat(ctx, watch, "", func(ctx context.Context) error {
+					items, err := r.client.Executions(ctx, project)
+					if err != nil {
+						return err
+					}
+					items = filter(items, func(e client.Execution) bool { return sel.matchesState("status", e.State) })
+					slices.SortStableFunc(items, func(a, b client.Item[client.Execution]) int {
+						return b.Value.CreationDate.Compare(a.Value.CreationDate)
+					})
+					r.now = time.Now()
+					return r.list("execution", executionsTable(items, project == "", r), names(items, func(e client.Execution) string { return e.Name }), raws(items))
 				})
-				return r.list("execution", executionsTable(items, project == "", r), names(items, func(e client.Execution) string { return e.Name }), raws(items))
 			})
 		},
 	}
 	flags.bind(c, build, listFormats...)
+	bindWatch(c, &watch)
 	bindProject(c, &project)
 	bindSelector(c, &selected, "status=")
 	return c
@@ -102,6 +113,7 @@ func newGetFeaturesCmd(build config.BuildInfo) *cobra.Command {
 		project, ex string
 		tests       []string
 		selected    string
+		watch       bool
 	)
 	c := &cobra.Command{
 		Use:     "features",
@@ -118,18 +130,22 @@ func newGetFeaturesCmd(build config.BuildInfo) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				items, err := r.client.Features(ctx, e.Value.ID)
-				if err != nil {
-					return err
-				}
-				items = filter(items, func(f client.Feature) bool {
-					return testFilter(tests).matches(f.Path, "") && sel.matchesState("status", f.State)
+				return r.repeat(ctx, watch, e.Value.ID, func(ctx context.Context) error {
+					items, err := r.client.Features(ctx, e.Value.ID)
+					if err != nil {
+						return err
+					}
+					items = filter(items, func(f client.Feature) bool {
+						return testFilter(tests).matches(f.Path, "") && sel.matchesState("status", f.State)
+					})
+					r.now = time.Now()
+					return r.list("feature", featuresTable(items, r), names(items, func(f client.Feature) string { return f.Path }), raws(items))
 				})
-				return r.list("feature", featuresTable(items, r), names(items, func(f client.Feature) string { return f.Path }), raws(items))
 			})
 		},
 	}
 	flags.bind(c, build, listFormats...)
+	bindWatch(c, &watch)
 	bindProject(c, &project)
 	bindExecution(c, &ex)
 	bindTests(c, &tests)
@@ -143,6 +159,7 @@ func newGetScenariosCmd(build config.BuildInfo) *cobra.Command {
 		project, ex string
 		tests       []string
 		selected    string
+		watch       bool
 	)
 	c := &cobra.Command{
 		Use:     "scenarios",
@@ -159,28 +176,32 @@ func newGetScenariosCmd(build config.BuildInfo) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				features, err := r.client.Features(ctx, e.Value.ID)
-				if err != nil {
-					return err
-				}
-				items, err := r.client.Scenarios(ctx, e.Value.ID)
-				if err != nil {
-					return err
-				}
-				rows := scenarioRows(items, features)
-				rows = slices.DeleteFunc(rows, func(row scenarioRow) bool {
-					s := row.item.Value
-					return !testFilter(tests).matches(row.feature.Path, s.Name) ||
-						!sel.matches("group", cmp.Or(s.ExecutionGroup, components.None)) ||
-						!sel.matches("tag", tagValues(s.Tag)...) ||
-						!sel.matchesState("status", s.State) ||
-						!sel.matches("feature", row.feature.Path, row.feature.Name)
+				return r.repeat(ctx, watch, e.Value.ID, func(ctx context.Context) error {
+					features, err := r.client.Features(ctx, e.Value.ID)
+					if err != nil {
+						return err
+					}
+					items, err := r.client.Scenarios(ctx, e.Value.ID)
+					if err != nil {
+						return err
+					}
+					rows := scenarioRows(items, features)
+					rows = slices.DeleteFunc(rows, func(row scenarioRow) bool {
+						s := row.item.Value
+						return !testFilter(tests).matches(row.feature.Path, s.Name) ||
+							!sel.matches("group", cmp.Or(s.ExecutionGroup, components.None)) ||
+							!sel.matches("tag", tagValues(s.Tag)...) ||
+							!sel.matchesState("status", s.State) ||
+							!sel.matches("feature", row.feature.Path, row.feature.Name)
+					})
+					r.now = time.Now()
+					return r.list("scenario", scenariosTable(rows, r), scenarioNames(rows), scenarioRaws(rows))
 				})
-				return r.list("scenario", scenariosTable(rows, r), scenarioNames(rows), scenarioRaws(rows))
 			})
 		},
 	}
 	flags.bind(c, build, listFormats...)
+	bindWatch(c, &watch)
 	bindProject(c, &project)
 	bindExecution(c, &ex)
 	bindTests(c, &tests)
@@ -192,6 +213,7 @@ func newGetGroupsCmd(build config.BuildInfo) *cobra.Command {
 	var (
 		flags       readFlags
 		project, ex string
+		watch       bool
 	)
 	c := &cobra.Command{
 		Use:     "groups",
@@ -205,20 +227,23 @@ func newGetGroupsCmd(build config.BuildInfo) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				items, err := r.client.Scenarios(ctx, e.Value.ID)
-				if err != nil {
-					return err
-				}
-				groups := groupsOf(items)
-				groupNames := make([]string, len(groups))
-				for i, g := range groups {
-					groupNames[i] = g.name
-				}
-				return r.list("group", groupsTable(groups, r.style), groupNames, nil)
+				return r.repeat(ctx, watch, e.Value.ID, func(ctx context.Context) error {
+					items, err := r.client.Scenarios(ctx, e.Value.ID)
+					if err != nil {
+						return err
+					}
+					groups := groupsOf(items)
+					groupNames := make([]string, len(groups))
+					for i, g := range groups {
+						groupNames[i] = g.name
+					}
+					return r.list("group", groupsTable(groups, r.style), groupNames, nil)
+				})
 			})
 		},
 	}
 	flags.bind(c, build, components.FormatTable, components.FormatWide, components.FormatName)
+	bindWatch(c, &watch)
 	bindProject(c, &project)
 	bindExecution(c, &ex)
 	return c
@@ -269,6 +294,11 @@ func newGetPluginsCmd(build config.BuildInfo) *cobra.Command {
 	}
 	flags.bind(c, build, listFormats...)
 	return c
+}
+
+// -w: print again each time what is listed changes, until Ctrl+C.
+func bindWatch(c *cobra.Command, watch *bool) {
+	c.Flags().BoolVarP(watch, "watch", "w", false, "print the list again each time it changes, until Ctrl+C")
 }
 
 func bindProject(c *cobra.Command, project *string) {

@@ -3,10 +3,13 @@ package client
 import (
 	"bufio"
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // What run sends: POST /execution's CreateExecutionRequest.
@@ -25,11 +28,15 @@ func (c *Client) CreateExecution(ctx context.Context, req CreateExecution) (Item
 	return send[Execution](ctx, c, http.MethodPost, "/execution", req)
 }
 
-// Signals on the returned channel each time the server sends an event of the execution, coalescing those that come
-// while the last one is unread; the channel closes when the stream ends or ctx does. Following is best effort: the
-// caller reads the execution itself on each signal.
+// Signals on the returned channel each time the server sends an event of the execution, or of the list of executions
+// when executionID is empty, coalescing those that come while the last one is unread; the channel closes when the
+// stream ends or ctx does. Following is best effort: the caller reads what it shows itself on each signal.
 func (c *Client) Changes(ctx context.Context, executionID string) (<-chan struct{}, error) {
-	req, err := c.newRequest(ctx, http.MethodGet, "/event", url.Values{"executionId": {executionID}}, nil)
+	query := url.Values{}
+	if executionID != "" {
+		query.Set("executionId", executionID)
+	}
+	req, err := c.newRequest(ctx, http.MethodGet, "/event", query, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -64,4 +71,35 @@ func (c *Client) Changes(ctx context.Context, executionID string) (<-chan struct
 		}
 	}()
 	return changes, nil
+}
+
+// One line of a scenario's log.
+type LogEntry struct {
+	Time    time.Time `json:"time"`
+	Level   string    `json:"level,omitempty"`
+	Message string    `json:"message"`
+}
+
+// The most lines one read of a log asks for: the API refuses more.
+const logPage = 10000
+
+// The lines of a scenario's log from offset on, oldest first, and how many the log holds.
+func (c *Client) Log(ctx context.Context, execution, scenario string, offset int) ([]LogEntry, int, error) {
+	path := "/execution/" + url.PathEscape(execution) + "/scenario/" + url.PathEscape(scenario) + "/log"
+	var out []LogEntry
+	for {
+		resp, err := c.Get(ctx, path, url.Values{"offset": {strconv.Itoa(offset)}, "limit": {strconv.Itoa(logPage)}})
+		if err != nil {
+			return nil, 0, err
+		}
+		var page []LogEntry
+		if err := json.Unmarshal(resp.Body, &page); err != nil {
+			return nil, 0, fmt.Errorf("GET %s: read the answer: %w", path, err)
+		}
+		out = append(out, page...)
+		offset += len(page)
+		if len(page) == 0 || offset >= resp.Total {
+			return out, max(resp.Total, offset), nil
+		}
+	}
 }
