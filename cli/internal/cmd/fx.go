@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	consoleusecase "github.com/raitonbl/sauron/cli/internal/console/usecase"
 	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/console"
@@ -47,7 +48,8 @@ func newFxOption(opts ...graphOption) fx.Option {
 		opt(&o)
 	}
 	if !o.server {
-		return execution.NewFxOption(o.execution...)
+		// The console's use cases only provide, so a command that reads none builds none; config view reads one.
+		return fx.Options(execution.NewFxOption(o.execution...), consoleusecase.NewFxOption())
 	}
 	executionOpts := append(o.execution, execution.WithRunner(newExecutionRunner))
 	var projectOpts []project.Option

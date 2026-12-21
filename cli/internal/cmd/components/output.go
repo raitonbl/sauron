@@ -159,6 +159,20 @@ func WriteDocument(out io.Writer, format Format, raw []byte) error {
 	}
 }
 
+// The items as one JSON array, printed as json or yaml: the API's own representation of each.
+func WriteList(out io.Writer, format Format, items []jsontext.Value) error {
+	var b bytes.Buffer
+	b.WriteByte('[')
+	for i, item := range items {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.Write(item)
+	}
+	b.WriteByte(']')
+	return WriteDocument(out, format, b.Bytes())
+}
+
 // The next JSON value as a YAML node, its members in the order the API sent them.
 func yamlNode(dec *jsontext.Decoder) (*yaml.Node, error) {
 	tok, err := dec.ReadToken()

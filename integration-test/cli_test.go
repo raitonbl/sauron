@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -78,12 +79,11 @@ func TestVersion(t *testing.T) {
 	assert.Regexp(t, `^Client:  \S+ \(\S+\)\nServer:  <none>  cannot reach http://127\.0\.0\.1:\d+\n$`, out)
 }
 
-// sauron serve answers the other commands on its port, and a signal ends it with 130.
-func TestServeAnswersVersion(t *testing.T) {
-	// Arrange
-	port := freePort(t)
-	home := t.TempDir()
-	cmd := exec.CommandContext(t.Context(), binary(t), "serve", "--config", unreachable, "--port", port, "--no-browser")
+// Starts sauron serve on a free port with home as its home, and returns its address and how to stop it: a signal,
+// then its exit status.
+func serve(t *testing.T, home string) (string, func() (int, string)) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), binary(t), "serve", "--config", unreachable, "--port", freePort(t), "--no-browser")
 	cmd.Env = append(os.Environ(), "SAURON_HOME="+home)
 	var errOut bytes.Buffer
 	cmd.Stderr = &errOut
@@ -92,18 +92,72 @@ func TestServeAnswersVersion(t *testing.T) {
 	require.NoError(t, cmd.Start())
 	lines := bufio.NewScanner(stdout)
 	require.True(t, lines.Scan(), "serve printed no address; stderr: %s", errOut.String())
-	server := lines.Text()
+	return lines.Text(), func() (int, string) {
+		require.NoError(t, cmd.Process.Signal(os.Interrupt))
+		return exitCode(cmd.Wait()), errOut.String()
+	}
+}
+
+// sauron serve answers the other commands on its port, and a signal ends it with 130.
+func TestServeAnswersVersion(t *testing.T) {
+	// Arrange
+	home := t.TempDir()
+	server, stop := serve(t, home)
 
 	// Act
 	out, versionErr := sauronIn(t, home, "version", "--server", server)
-	require.NoError(t, cmd.Process.Signal(os.Interrupt))
-	waitErr := cmd.Wait()
+	status, errOut := stop()
 
 	// Assert
-	assert.Equal(t, "http://127.0.0.1:"+port+"/", server)
+	assert.Regexp(t, `^http://127\.0\.0\.1:\d+/$`, server)
 	require.NoError(t, versionErr, out)
-	assert.Regexp(t, `\nServer:  \S+ \(\S+\)  http://127\.0\.0\.1:`+port+`\n$`, out)
-	assert.Equal(t, 130, exitCode(waitErr), errOut.String())
+	assert.Regexp(t, `\nServer:  \S+ \(\S+\)  http://127\.0\.0\.1:\d+\n$`, out)
+	assert.Equal(t, 130, status, errOut)
+}
+
+// get, describe and config view read what the web API answers.
+func TestServeAnswersTheReads(t *testing.T) {
+	// Arrange
+	home := t.TempDir()
+	require.NoError(t, os.CopyFS(filepath.Join(home, "projects", "smoke"), os.DirFS(projectSmoke)))
+	server, stop := serve(t, home)
+	t.Cleanup(func() { stop() })
+	resp, err := http.Post(server+"api/v1/execution", "application/json", strings.NewReader(`{"name":"first","project":"smoke","maximumConcurrency":2}`))
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	tests := []struct {
+		name     string
+		args     []string
+		want     []string
+		wantCode int
+	}{
+		{name: "the projects", args: []string{"get", "projects"}, want: []string{"NAME    SOURCE   REF      FILES   EXECUTIONS   RUNNING   AGE\nsmoke   local    <none>   2       1"}},
+		{name: "the executions, by name", args: []string{"get", "ex", "-p", "smoke", "-o", "name"}, want: []string{"execution/first\n"}},
+		{name: "the scenarios of one", args: []string{"get", "sc", "-e", "first", "-o", "name"}, want: []string{"scenario/Release publishes the version from the commit\n"}},
+		{name: "one execution in full", args: []string{"describe", "ex", "first"}, want: []string{"Name:         first\n", "Project:      smoke\n", "Scope:        2 files, 2 scenarios\n"}},
+		{name: "the configuration, no secret", args: []string{"config", "view"}, want: []string{"repository.token", "<sensitive>"}},
+		{name: "an execution nothing holds", args: []string{"describe", "ex", "nope"}, want: []string{`execution "nope" not found`}, wantCode: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			out, err := sauronIn(t, home, append(tt.args, "--config", unreachable, "--server", server)...)
+
+			// Assert
+			require.Equal(t, tt.wantCode, exitCode(err), out)
+			for _, w := range tt.want {
+				assert.Contains(t, out, w)
+			}
+		})
+	}
+}
+
+func TestAReadWithNoServerIsUnreachable(t *testing.T) {
+	out, err := sauron(t, "get", "projects", "--config", unreachable, "--server", "http://127.0.0.1:"+freePort(t))
+	require.Equal(t, 69, exitCode(err), out)
+	assert.Contains(t, out, "cannot reach Sauron at http://127.0.0.1:")
+	assert.Contains(t, out, `Start it with "sauron serve"`)
 }
 
 func TestTheServerIsNoLongerTheRoot(t *testing.T) {

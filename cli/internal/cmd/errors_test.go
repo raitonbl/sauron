@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
+	"github.com/raitonbl/sauron/cli/internal/cmd/client"
 )
 
 func TestKindOf(t *testing.T) {
@@ -120,6 +121,8 @@ func TestMarkKeepsARefusalAFailure(t *testing.T) {
 		{name: "a refusal marked cancelled stays cancelled", err: asCancelled(refusal), want: KindCancelled},
 		{name: "an error that is no refusal stays errored", err: asErrored(errors.New("plugin did not start")), want: KindErrored},
 		{name: "the first mark wins", err: asErrored(asFailure(errors.New("invalid"))), want: KindFailed},
+		{name: "the web API's refusal keeps its status's kind", err: asErrored(&client.APIError{Status: 404}), want: KindFailed},
+		{name: "the web API's error keeps its status's kind", err: asErrored(&client.APIError{Status: 500}), want: KindErrored},
 		{name: "nil stays nil", err: asErrored(nil), want: KindUsage},
 	}
 	for _, tt := range tests {

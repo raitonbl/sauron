@@ -27,6 +27,63 @@ Needs: the repository's token, and an engine.
 sauron serve --config sauron.yaml
 ```
 
+## Reading a running Sauron {#reads}
+
+`get`, `describe` and `config view` ask the Sauron that `sauron serve` started, through its [web API](@/concepts/web-app.md#the-api): at `--server`, or on `127.0.0.1` at the port [`web.port`](@/reference/configuration.md#web) names. `--server` takes only `http://127.0.0.1:<port>` or `http://localhost:<port>`. A server that does not answer fails the command with status 69: `cannot reach Sauron at http://127.0.0.1:7878 (connection refused).`, then how to start one. What they print, they read from the API, so it is what the web app shows.
+
+- **`-o`** chooses the output. `table`, the default, has a header row in capitals and aligned columns three spaces apart, no border, and `<none>` in an empty cell; `wide` adds the columns a table leaves out; `name` prints one `<kind>/<name>` per line, for a pipe or a loop; `json` and `yaml` print the web API's own representation of what the table lists. A state is shown as a symbol and a word, with `COMPLETE` as `PASSED` and `STOPPED` as `CANCELLED`, as the web app shows them; colour is added only on a terminal, and never with `--no-color` or `NO_COLOR`.
+- **`-q`** prints nothing but errors, and **`-v`** prints the server it asks on the error output.
+- **`-p <project>`** is a project by its name in [Sauron's home](@/reference/configuration.md#home). **`-e <execution>`** is an execution by its name, or its id; with no `-p` every project is searched, and a name two projects hold fails with status 1 and lists them: `execution "smoke" is in more than one project: cli/smoke, sandbox/smoke; name one with -p`. A name nothing holds fails with status 1.
+- **`-l key=value,..`** keeps the rows that match every entry, letter case aside; each command names its keys, and another key is refused with status 64. **`-t path[:scenario]`**, repeatable, keeps a feature file or a folder of the project and, with a name, one scenario.
+
+### sauron get {#sauron-get}
+
+{{ <commands path="sauron get projects" /> }}
+
+{{ <commands path="sauron get executions" /> }}
+
+{{ <commands path="sauron get features" /> }}
+
+{{ <commands path="sauron get scenarios" /> }}
+
+{{ <commands path="sauron get groups" /> }}
+
+{{ <commands path="sauron get presets" /> }}
+
+{{ <commands path="sauron get plugins" /> }}
+
+`get` lists one kind of thing, one row each; each kind has a short name: `proj`, `ex`, `ft`, `sc`, `grp`, `ps`, `pl`. `get executions` lists the newest first, and shows the project when no `-p` is given. `get scenarios` lists an execution's scenarios with their group and their order in it, and `get groups` shows each group as the web app's queue does: its mode (`queue` for a named group, which runs one scenario at a time in order, `pool` for the scenarios in none, shown as `<none>`), its state, how many finished, the one running now and the next. `get groups` prints `table`, `wide` or `name` only.
+
+```sh
+sauron get executions -p cli-features
+sauron get scenarios -e release-check -l group=gitlab,status=failed -o name
+```
+
+### sauron describe {#sauron-describe}
+
+{{ <commands path="sauron describe project" /> }}
+
+{{ <commands path="sauron describe execution" /> }}
+
+{{ <commands path="sauron describe scenario" /> }}
+
+{{ <commands path="sauron describe preset" /> }}
+
+{{ <commands path="sauron describe plugin" /> }}
+
+`describe` shows one thing in full, as labelled lines in the order of the web app's detail page, then a table for what it holds: an execution's groups, a scenario's steps as written with their state, duration and error, a preset's values and the scenarios its tag reaches, a plugin's settings. A secret setting shows `<sensitive>`, never its value. `-o json` or `-o yaml` prints the web API's representation instead. A scenario is named by its name or its id; two scenarios of one name fail with status 1 and list their ids.
+
+```sh
+sauron describe execution release-check
+sauron describe scenario "New push cancels the old pipeline" -e release-check
+```
+
+### sauron config view {#sauron-config-view}
+
+{{ <commands path="sauron config view" /> }}
+
+`config view` prints the configuration the running Sauron was started with, one key per line, as the web app's Configuration page shows it; a secret key shows `<sensitive>`. When no Sauron answers, it prints the configuration this machine loads, and says so on the error output.
+
 ## sauron run {#sauron-run}
 
 {{ <commands path="sauron run" /> }}
@@ -84,6 +141,21 @@ Needs: the repository's token, and an engine, as `sauron serve` does.
 
 ```sh
 sauron mcp --config sauron.yaml
+```
+
+## sauron get sentences, types and vocabulary {#sauron-get-vocabulary}
+
+{{ <commands path="sauron get sentences" /> }}
+
+{{ <commands path="sauron get types" /> }}
+
+{{ <commands path="sauron get vocabulary" /> }}
+
+Needs: an engine, as `show vocabulary` does. They read [The vocabulary](#the-vocabulary) in this process, and ask no server. `get sentences` (`sen`) lists the sentences with their keyword and source, filtered by `-l kind=,source=` and `--search`, which keeps the rows whose text or description holds it; `get types` (`ty`) lists the placeholder types. `-o json` or `-o yaml` prints the document's own entries for the rows kept. `get vocabulary` (`voc`) prints the whole [document](@/reference/vocabulary-document.md), the bytes `export vocabulary` writes, and has no table: without `-o json` or `-o yaml` it fails with status 64.
+
+```sh
+sauron get sentences --search "merge request"
+sauron get vocabulary -o yaml > vocabulary.yaml
 ```
 
 ## sauron show vocabulary {#sauron-show-vocabulary}

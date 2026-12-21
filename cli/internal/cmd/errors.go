@@ -59,13 +59,17 @@ func asCancelled(err error) error { return mark(err, KindCancelled) }
 
 // Marks err with kind unless it already carries a mark, so a cause keeps the kind it was given. A use case's refusal
 // (a request it cannot act on: a name nothing holds, a value its type refuses) is a failure, never an error of
-// Sauron's.
+// Sauron's, and the web API's refusal keeps the kind its status gives.
 func mark(err error, kind Kind) error {
 	if err == nil || errors.As(err, new(kindError)) {
 		return err
 	}
 	if kind == KindErrored && errors.As(err, new(*appusecase.Error)) {
 		kind = KindFailed
+	}
+	// The web API's answer already says which it is: KindOf reads its status.
+	if kind == KindErrored && errors.As(err, new(*client.APIError)) {
+		return err
 	}
 	return kindError{error: err, kind: kind}
 }

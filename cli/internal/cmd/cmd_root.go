@@ -27,7 +27,8 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 	}
 	c.SetFlagErrorFunc(refuseFlag)
 	c.AddCommand(
-		newServeCmd(build, o), newRunCmd(build, o), newValidateCmd(build, o), newMCPCmd(build, o), newShowCmd(build), newExportCmd(build), newVersionCmd(build),
+		newServeCmd(build, o), newRunCmd(build, o), newValidateCmd(build, o), newMCPCmd(build, o),
+		newGetCmd(build), newDescribeCmd(build), newConfigCmd(build), newShowCmd(build), newExportCmd(build), newVersionCmd(build),
 	)
 	return c
 }
