@@ -227,7 +227,7 @@ func TestRunAProjectOnTheServer(t *testing.T) {
 			wantCreate: `POST /api/v1/execution {"name":"release-check","project":"cli","maximumConcurrency":1}`,
 			want: []string{"NAME                     GROUP     STEP   REASON\n",
 				"Tag starts the release   release   2      job \"test\" did not end as expected (expected \"FAILED\", got \"SUCCEEDED\")\n", "✗ FAILED    0 passed, 1 failed in 1m30s\n"},
-			wantKind:   KindFailed,
+			wantKind: KindFailed,
 		},
 		{name: "a cancelled execution exits 3", end: "STOPPED", state: "CANCELLED", wantKind: KindCancelled, want: []string{"⊘ CANCELLED    0 passed, 0 failed in 1m30s\n"}},
 		{name: "--dry-run creates nothing", end: "COMPLETE", state: "PASSED", args: []string{"--dry-run"}, want: []string{"Nothing was started: --dry-run.\n"}, wantNoReport: true},

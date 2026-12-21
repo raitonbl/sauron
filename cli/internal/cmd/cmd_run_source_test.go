@@ -21,7 +21,7 @@ func TestRunSourceCheck(t *testing.T) {
 		target  string
 		wantMsg string
 	}{
-				{name: "a git repository with everything", source: runSource{kind: "git", ref: "v1", subPath: "a/b"}, target: "https://example.com/r.git"},
+		{name: "a git repository with everything", source: runSource{kind: "git", ref: "v1", subPath: "a/b"}, target: "https://example.com/r.git"},
 		{name: "an ssh URI", source: runSource{kind: "git"}, target: "git@example.com:o/r.git"},
 		{name: "a ref read as an option", source: runSource{kind: "git", ref: "-x"}, target: "u", wantMsg: `--ref "-x": must not start with -`},
 		{name: "a sub-path leaving the repository", source: runSource{kind: "git", subPath: "../x"}, target: "u", wantMsg: `--path "../x": a relative path inside the repository`},

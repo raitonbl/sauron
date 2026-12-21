@@ -22,12 +22,12 @@ type runPrinter struct {
 	mask    func(string) string
 	verbose bool
 	// Redraws the group table in place: the output is a terminal.
-	live  bool
-	now   func() time.Time
-	err   error
-	head  bool
+	live bool
+	now  func() time.Time
+	err  error
+	head bool
 	// What the header says before the count, as "same scope and parameters as X, ".
-	note string
+	note  string
 	drawn int
 	shown map[string]bool
 	width [2]int
@@ -260,7 +260,6 @@ func plural(n int, word string) string {
 	}
 	return strconv.Itoa(n) + " " + word + "s"
 }
-
 
 // The step that did not pass, counted from 1, and why on one line: its own error, else the scenario's. A scenario read without its
 // steps names the step it was on.

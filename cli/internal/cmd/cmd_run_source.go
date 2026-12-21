@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	"github.com/raitonbl/sauron/cli/internal/execution/model"
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
@@ -48,7 +47,6 @@ func checkURI(uri string) error {
 	}
 	return fmt.Errorf("<uri> %q: %s", uri, strings.Join(reasons, "; "))
 }
-
 
 // A .feature file given as the local target selects only that file, which the project (its folder) does not say.
 func (s runSource) selection(target string) []string {
