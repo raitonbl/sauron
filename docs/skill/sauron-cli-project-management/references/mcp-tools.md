@@ -4,7 +4,7 @@ What each tool does, its inputs and its limits: https://raitonbl.github.io/sauro
 
 | Step | MCP tool | CLI only |
 |---|---|---|
-| Check the connection, find the home | `get_info` | `sauron version`; the home: https://raitonbl.github.io/sauron/reference/configuration/#home |
+| Check the connection, find the home | `get_info` | `sauron status`; the home: https://raitonbl.github.io/sauron/reference/configuration/#home |
 | Read the vocabulary | `get_vocabulary` | `sauron get vocabulary` |
 | See the plugins | `list_plugins` | the user's configuration |
 | Find a project | `list_projects`, `get_project` | the folder the user names |

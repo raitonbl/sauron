@@ -9,5 +9,6 @@
     "name": "gitlab-ci",
     "kind": "gitlab"
   },
-  "maximumConcurrency": 10
+  "maximumConcurrency": 10,
+  "startDate": "2026-12-21T10:00:00Z"
 }

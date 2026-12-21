@@ -640,6 +640,11 @@ export interface components {
       };
       /** @description The highest maximumConcurrency an execution may ask for. */
       maximumConcurrency: number;
+      /**
+       * Format: date-time
+       * @description When this Sauron started; `sauron status` shows how long it has been up.
+       */
+      startDate: string;
     };
     SettingEntry: {
       key: string;

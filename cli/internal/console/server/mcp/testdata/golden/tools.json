@@ -585,6 +585,9 @@
           },
           "type": "object"
         },
+        "startDate": {
+          "type": "string"
+        },
         "version": {
           "type": "string"
         }
@@ -594,7 +597,8 @@
         "home",
         "repository",
         "engine",
-        "maximumConcurrency"
+        "maximumConcurrency",
+        "startDate"
       ],
       "type": "object"
     }

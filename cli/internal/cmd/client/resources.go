@@ -199,6 +199,25 @@ func (c *Client) Plugins(ctx context.Context) ([]Item[Plugin], error) {
 	return list[Plugin](ctx, c, "/plugin", nil)
 }
 
+// How many sentences of the vocabulary each source declares: core, or a plugin by its alias.
+func (c *Client) SentencesBySource(ctx context.Context) (map[string]int, error) {
+	vocabulary, err := one[struct {
+		Spec struct {
+			Sentences []struct {
+				Source string `json:"source"`
+			} `json:"sentences"`
+		} `json:"spec"`
+	}](ctx, c, "/vocabulary")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	for _, s := range vocabulary.Value.Spec.Sentences {
+		out[s.Source]++
+	}
+	return out, nil
+}
+
 func (c *Client) Configuration(ctx context.Context) ([]Item[SettingEntry], error) {
 	return list[SettingEntry](ctx, c, "/configuration", nil)
 }

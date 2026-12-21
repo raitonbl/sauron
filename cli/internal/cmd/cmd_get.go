@@ -288,7 +288,7 @@ func newGetPluginsCmd(build config.BuildInfo) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return r.list("plugin", pluginsTable(items), names(items, func(p client.Plugin) string { return p.ID }), raws(items))
+				return r.list("plugin", pluginsTable(items, r.sentences(ctx)), names(items, func(p client.Plugin) string { return p.ID }), raws(items))
 			})
 		},
 	}
@@ -530,13 +530,19 @@ func presetsTable(items []client.Item[client.Preset]) components.Table {
 	return t
 }
 
-func pluginsTable(items []client.Item[client.Plugin]) components.Table {
+// A plugin's row; sentences counts the vocabulary's sentences by source, nil when it could not be read, which leaves
+// the column empty.
+func pluginsTable(items []client.Item[client.Plugin], sentences map[string]int) components.Table {
 	t := components.Table{Columns: []components.Column{
-		{Header: "name"}, {Header: "kind"}, {Header: "version"}, {Header: "title", Wide: true}, {Header: "settings", Wide: true},
+		{Header: "name"}, {Header: "kind"}, {Header: "version"}, {Header: "sentences"}, {Header: "title", Wide: true}, {Header: "settings", Wide: true},
 	}}
 	for _, item := range items {
 		p := item.Value
-		t.Rows = append(t.Rows, []string{p.ID, p.Kind, p.Version, p.Name, strconv.Itoa(len(p.Setting))})
+		count := ""
+		if sentences != nil {
+			count = strconv.Itoa(sentences[p.ID])
+		}
+		t.Rows = append(t.Rows, []string{p.ID, p.Kind, p.Version, count, p.Name, strconv.Itoa(len(p.Setting))})
 	}
 	return t
 }

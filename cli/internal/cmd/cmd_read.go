@@ -92,6 +92,20 @@ func (r *reader) list(kind string, table components.Table, names []string, raws 
 	}
 }
 
+// How many sentences each plugin declares, read from the vocabulary only for a table, the one form that shows them.
+// The vocabulary launches every plugin: one that fails leaves the counts unknown, and the plugins are listed all the
+// same.
+func (r *reader) sentences(ctx context.Context) map[string]int {
+	if r.format != components.FormatTable && r.format != components.FormatWide {
+		return nil
+	}
+	counts, err := r.client.SentencesBySource(ctx)
+	if err != nil {
+		return nil
+	}
+	return counts
+}
+
 // Marks a failure to print as Sauron's own error.
 func (r *reader) check(err error) error {
 	if err != nil {

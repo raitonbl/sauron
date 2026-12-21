@@ -42,6 +42,8 @@ type Info struct {
 		Name string `json:"name,omitempty"`
 		Kind string `json:"kind,omitempty"`
 	} `json:"engine"`
+	// When the server started; zero from a server older than 2.0.
+	StartDate time.Time `json:"startDate"`
 }
 
 // An answer: its body, raw, as the API sent it, and its total count when the route pages.

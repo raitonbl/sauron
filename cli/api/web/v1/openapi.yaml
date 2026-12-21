@@ -1219,7 +1219,7 @@ components:
     Info:
       type: object
       additionalProperties: false
-      required: [version, home, repository, engine, maximumConcurrency]
+      required: [version, home, repository, engine, maximumConcurrency, startDate]
       properties:
         version:
           type: string
@@ -1245,6 +1245,10 @@ components:
         maximumConcurrency:
           type: integer
           description: The highest maximumConcurrency an execution may ask for.
+        startDate:
+          type: string
+          format: date-time
+          description: When this Sauron started; `sauron status` shows how long it has been up.
     SettingEntry:
       type: object
       additionalProperties: false

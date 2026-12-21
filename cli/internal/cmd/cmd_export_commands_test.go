@@ -195,6 +195,7 @@ func TestExportCommandsListsEveryCommandOfTheRoot(t *testing.T) {
 		"sauron retry execution",
 		"sauron run",
 		"sauron serve",
+		"sauron status",
 		"sauron stop",
 		"sauron stop execution",
 		"sauron version",

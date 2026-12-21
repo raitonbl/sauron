@@ -52,7 +52,7 @@ sauron serve --config sauron.yaml
 
 {{ <commands path="sauron get plugins" /> }}
 
-`get` lists one kind of thing, one row each; each kind has a short name: `proj`, `ex`, `ft`, `sc`, `grp`, `ps`, `pl`. `get executions` lists the newest first, and shows the project when no `-p` is given. `get scenarios` lists an execution's scenarios with their group and their order in it, and `get groups` shows each group as the web app's queue does: its mode (`queue` for a named group, which runs one scenario at a time in order, `pool` for the scenarios in none, shown as `<none>`), its state, how many finished, the one running now and the next. `get groups` prints `table`, `wide` or `name` only.
+`get` lists one kind of thing, one row each; each kind has a short name: `proj`, `ex`, `ft`, `sc`, `grp`, `ps`, `pl`. `get executions` lists the newest first, and shows the project when no `-p` is given. `get scenarios` lists an execution's scenarios with their group and their order in it, and `get groups` shows each group as the web app's queue does: its mode (`queue` for a named group, which runs one scenario at a time in order, `pool` for the scenarios in none, shown as `<none>`), its state, how many finished, the one running now and the next. `get groups` prints `table`, `wide` or `name` only. `get plugins` shows how many sentences each plugin declares, counted from the server's [vocabulary](#the-vocabulary), which launches every plugin: when that fails, the plugins are listed all the same, with `<none>` in that column.
 
 **`-w` watches.** `get projects`, `executions`, `features`, `scenarios` and `groups` take `-w`: the list is printed, then printed again each time the server sends an event of what it lists, until Ctrl+C, which exits with status 130. On a terminal each print replaces the last; elsewhere a blank line separates them. A server that stops answering ends the watch with status 69.
 
@@ -278,6 +278,24 @@ Server:  2.0.0 (<commit>)  http://127.0.0.1:7878
 ```
 
 A server that does not answer, or a configuration that does not load, is the line `Server:  <none>` and the reason, and the command still exits with status 0. A build without ldflags is `dev (none)`. `--server` takes only `http://127.0.0.1:<port>` or `http://localhost:<port>`, the addresses the web app answers on; any other is refused with status 64.
+
+## sauron status {#sauron-status}
+
+{{ <commands path="sauron status" /> }}
+
+Needs: a running Sauron.
+
+`sauron status` asks the Sauron server it reaches, as [the reads](#reads) do, how long it has been up, what it was started with, and what runs now:
+
+```text
+Server:      http://127.0.0.1:7878, up 3d4h
+Repository:  gitlab
+Engine:      gitlab-ci (gitlab)
+Projects:    3
+Running:     1 execution, 3 scenarios
+```
+
+How long it has been up is counted from the `startDate` that [`GET /info`](@/concepts/web-app.md#the-api) answers; `Projects` is how many projects its home holds, and `Running` the executions that have not ended and their scenarios running now. A server that does not answer fails it with status 69.
 
 ## sauron completion {#sauron-completion}
 

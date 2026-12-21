@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -38,7 +39,12 @@ func fakeAPI(t *testing.T) string {
 		"/api/v1/project/cli/preset":                  `[{"name":"staging","file":"presets/staging.preset.yaml","tag":"@sauron_preset_staging","numberOfScenarios":2,"parameters":[{"name":"env","value":"staging","resolvedValue":"staging"}],"href":"/x"}]`,
 		"/api/v1/project/cli/preset/staging/scenario": `[{"path":"mr.feature","name":"Push starts a pipeline","line":3}]`,
 		"/api/v1/plugin":                              `[{"id":"slack","name":"Slack","version":"1.2.0","kind":"grpc","setting":[{"key":"token","sensitive":true},{"key":"retries","value":3}]}]`,
-		"/api/v1/configuration":                       `[{"key":"repository.kind","value":"gitlab"},{"key":"repository.token","sensitive":true}]`,
+		"/api/v1/vocabulary": `{"apiVersion":"sauron.raitonbl.github.io/v1","kind":"Vocabulary","spec":{"sentences":[
+			{"keyword":"Given","text":"a project","source":"core"},{"keyword":"When","text":"a message is sent","source":"slack"},
+			{"keyword":"Then","text":"the channel has it","source":"slack"}]}}`,
+		"/api/v1/info": `{"version":"2.0.0","home":"/h","repository":{"kind":"gitlab"},"engine":{"name":"gitlab-ci","kind":"gitlab"},` +
+			`"maximumConcurrency":4,"startDate":"2026-12-18T07:00:00Z"}`,
+		"/api/v1/configuration": `[{"key":"repository.kind","value":"gitlab"},{"key":"repository.token","sensitive":true}]`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := answers[r.URL.Path]
@@ -96,7 +102,7 @@ func TestReadCommands(t *testing.T) {
 			want: []string{"gitlab   queue   ▶ RUNNING   1/2    New push cancels the old pipeline   <none>", "<none>   pool    ✗ FAILED    1/1"},
 		},
 		{name: "presets of a project", cmd: func() *cobra.Command { return newGetCmd(build) }, args: []string{"ps", "-p", "cli"}, want: []string{"staging   @sauron_preset_staging   2           1"}},
-		{name: "plugins", cmd: func() *cobra.Command { return newGetCmd(build) }, args: []string{"pl"}, want: []string{"slack   grpc   1.2.0"}},
+		{name: "plugins, with the sentences each declares", cmd: func() *cobra.Command { return newGetCmd(build) }, args: []string{"pl"}, want: []string{"NAME    KIND   VERSION   SENTENCES\nslack   grpc   1.2.0     2\n"}},
 		{name: "two projects hold the name", cmd: func() *cobra.Command { return newGetCmd(build) }, args: []string{"sc", "-e", "smoke"}, wantMsg: `execution "smoke" is in more than one project: cli/smoke, sandbox/smoke; name one with -p`, wantKind: KindFailed},
 		{name: "no execution of that name", cmd: func() *cobra.Command { return newGetCmd(build) }, args: []string{"sc", "-e", "nope"}, wantMsg: `execution "nope" not found`, wantKind: KindFailed},
 		{name: "a selector key it does not filter on", cmd: func() *cobra.Command { return newGetCmd(build) }, args: []string{"ex", "-l", "group=x"}, wantMsg: "the keys are status", wantKind: KindUsage},
@@ -122,6 +128,11 @@ func TestReadCommands(t *testing.T) {
 		{name: "describe a preset", cmd: func() *cobra.Command { return newDescribeCmd(build) }, args: []string{"ps", "staging", "-p", "cli"}, want: []string{"Tag:        @sauron_preset_staging\n", "env    staging   staging", "Reaches:\nNAME                     FILE\nPush starts a pipeline   mr.feature:3\n"}},
 		{name: "describe a plugin hides a secret", cmd: func() *cobra.Command { return newDescribeCmd(build) }, args: []string{"pl", "slack"}, want: []string{"token     <sensitive>", "retries   3"}},
 		{name: "describe a plugin as json", cmd: func() *cobra.Command { return newDescribeCmd(build) }, args: []string{"pl", "slack", "-o", "json"}, want: []string{"{\n  \"id\": \"slack\","}},
+		{
+			name: "status: the server, its setup and what runs",
+			cmd:  func() *cobra.Command { return newStatusCmd(build) },
+			want: []string{"Server:      http://127.0.0.1:", ", up ", "Repository:  gitlab\n", "Engine:      gitlab-ci (gitlab)\n", "Projects:    2\n", "Running:     1 execution, 1 scenario\n"},
+		},
 		{name: "config view of the server", cmd: func() *cobra.Command { return newConfigCmd(build) }, args: []string{"view"}, want: []string{"repository.kind    gitlab\nrepository.token   <sensitive>\n"}},
 	}
 	for _, tt := range tests {
@@ -288,4 +299,17 @@ func TestVocabularyReads(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPluginsTableWithNoVocabulary(t *testing.T) {
+	// Arrange
+	items := []client.Item[client.Plugin]{{Value: client.Plugin{ID: "slack", Kind: "grpc", Version: "1.2.0"}}}
+	var out strings.Builder
+
+	// Act
+	err := pluginsTable(items, nil).Write(&out, false)
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, "NAME    KIND   VERSION   SENTENCES\nslack   grpc   1.2.0     <none>\n", out.String())
 }

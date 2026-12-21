@@ -1320,6 +1320,41 @@ spec:
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
       inheritedFlags: []
+    - path: sauron status
+      synopsis: sauron status [flags]
+      short: Print whether the Sauron server answers, how long it has been up, what it is set up with and what runs
+      long: |-
+        Print the Sauron server this command reaches and how long it has been up, the repository and engine it was started with, how many projects its home holds, and the executions and scenarios running now.
+
+        A server that does not answer fails the command with status 69, as every read does.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
     - path: sauron stop
       synopsis: sauron stop [flags]
       short: Stop an execution of a running Sauron
