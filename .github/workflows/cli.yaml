@@ -26,6 +26,9 @@ permissions:
 
 env:
   VERSION_SUFFIX: ${{ inputs.version-suffix }}
+  # The build image sets GOTOOLCHAIN=local and has an older Go; auto builds with the toolchain cli/go.mod
+  # names, fetched from proxy.golang.org, so a Go fix reaches the binaries before the image has it.
+  GOTOOLCHAIN: auto
   # The commit stamped into the binary, given here so the Makefile never falls back to `none`.
   APP_HASH: ${{ github.sha }}
 
