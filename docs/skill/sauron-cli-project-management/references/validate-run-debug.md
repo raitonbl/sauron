@@ -11,7 +11,7 @@
 ## Run (only when the user asks)
 
 1. State the project, the scenarios, the parameter values and the concurrency, and wait for the user's yes.
-2. MCP: `start_execution`. CLI: `sauron run <path>` (https://raitonbl.github.io/sauron/reference/commands/#sauron-run); a token comes from the user's configuration or environment, never from you.
+2. MCP: `start_execution`. CLI: `sauron run -p <project> --name <name>`, or `-d <path>` for a folder (https://raitonbl.github.io/sauron/reference/commands/#sauron-run); a token comes from the user's configuration or environment, never from you.
 3. When the run refuses to start, read its message and go back to Validate.
 
 ## Follow an execution

@@ -28,12 +28,18 @@ func newServeCmd(build config.BuildInfo, o options) *cobra.Command {
 		Short: "Start the web app and the web API the other commands ask",
 		Long:  "Start the web app on 127.0.0.1, on port 7878 unless --port or web.port says otherwise, print its URL and open it in the default browser.\n\nThe other commands reach it at that address, or at the one --server names.",
 		Args:  cobra.NoArgs,
-		RunE: func(c *cobra.Command, _ []string) error {
+		RunE: func(c *cobra.Command, _ []string) (err error) {
 			flags.hasPort = c.Flags().Changed("port")
 			cfg, err := serverConfig(build, flags)
 			if err != nil {
 				return err
 			}
+			// The server is home's one writer for its whole life.
+			lock, err := lockHome(cfg.Home, "serve")
+			if err != nil {
+				return asErrored(err)
+			}
+			defer func() { err = errors.Join(err, asErrored(lock.release())) }()
 			open := o.openBrowser
 			switch {
 			case noBrowser:

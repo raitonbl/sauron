@@ -20,14 +20,14 @@ Boundary_End()
 $ctr_report()
 
 Rel(ctx_operator, cmp_run_main, "sauron run <path> <report-dir>")
-Rel(cmp_run_main, cmp_run_cmd, "execute the root command, with the drain")
+Rel(cmp_run_main, cmp_run_cmd, "execute the root command")
 Rel(cmp_run_cmd, cmp_run_config, "load the configuration; require the credentials")
 note right of cmp_run_cmd: a failure here is one error line,\nbefore any graph exists
 Rel(cmp_run_cmd, cmp_run_app, "execute the function, with the options of the run use case, the discovery and the plan runner")
 == the application starts ==
 Rel(cmp_run_app, cmp_host_registry, "start: launch every plugin, check each one's settings against its schema, then configure each")
 Rel(cmp_run_app, cmp_run_cmd, "call the function with the run use case from the graph")
-Rel(cmp_run_cmd, cmp_run_usecase, "call Execute with the request, inside the drain")
+Rel(cmp_run_cmd, cmp_run_usecase, "call Execute with the request, and follow the execution")
 Rel(cmp_run_usecase, cmp_run_execution, "run the plan, with the printer of the run's lines attached to its events")
 Rel(cmp_run_execution, cmp_run_discovery, "discover the feature files; parse every one")
 Rel(cmp_run_execution, ctr_report, "refuse a folder that is not empty; write the run's overview.yaml on RunStartedEvent")

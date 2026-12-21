@@ -74,7 +74,7 @@ OK
 
 ```sh
 export SAURON_REPOSITORY_TOKEN=<token>
-sauron run --config sauron.yaml merge_request.feature report
+sauron run --config sauron.yaml --name first-run -d merge_request.feature --report report
 ```
 
 The [report directory](@/reference/report-directory.md#report-directory) is made when it does not exist. While the run goes, the error output carries one plain line when it starts (`sauron: RUNNING  1 scenario in 1 feature`) and one for each scenario that finishes, such as `PASSED     A merge request starts a workflow  merge_request.feature:3  1/1  12.4s`. At the end the output holds the totals line, such as `sauron: COMPLETE  1 passed, 0 failed  12.4s`, then `Report: report`. The command exits with status 1 when the feature file did not pass: see [Exit status](@/reference/commands.md#exit-status), and [`sauron run`](@/reference/commands.md#sauron-run) for the lines.

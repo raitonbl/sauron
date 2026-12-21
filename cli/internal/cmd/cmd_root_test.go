@@ -172,15 +172,15 @@ func TestNewRunNeverDrains(t *testing.T) {
 	root := New(build.Name, build.Version, build.Hash, WithDrain(drain, &state))
 
 	// Act
-	r := executeWithErrOut(t, root, "run", "--config", w.cfg, feature, filepath.Join(t.TempDir(), "report"))
+	r := executeWithErrOut(t, root, "run", "--config", w.cfg, "--name", "x", "-d", feature)
 	wait()
 
 	// Assert
 	require.ErrorIs(t, r.err, errScenariosFailed)
 	assert.Equal(t, Idle, during)
 	assert.Equal(t, Idle, state.Activity())
-	assert.Contains(t, r.errOut, "FAILED")
-	assert.NotContains(t, r.errOut, "DRAINING")
+	assert.Contains(t, r.out, "FAILED")
+	assert.NotContains(t, r.out+r.errOut, "DRAINING")
 	assert.Contains(t, r.out, "1 failed")
 }
 
@@ -197,7 +197,7 @@ func TestNewMasksSecrets(t *testing.T) {
 		{
 			name: "run",
 			args: func(cfg, secretDir string) []string {
-				return []string{"run", "--config", cfg, secretDir + "/a.feature", secretDir + "/report"}
+				return []string{"run", "--config", cfg, "--name", "x", "-d", secretDir + "/a.feature"}
 			},
 			wantErr: fs.ErrNotExist,
 			wantMsg: "project: stat ***/a.feature: no such file or directory",
@@ -284,7 +284,7 @@ func TestNewRootFlagsStayOnTheRoot(t *testing.T) {
 	root := New(build.Name, build.Version, build.Hash)
 
 	// Act
-	out, err := executeCommand(t, root, "run", "--help")
+	out, err := executeCommand(t, root, "serve", "--help")
 
 	// Assert
 	require.NoError(t, err)

@@ -50,13 +50,13 @@ func newCheckCmd(build config.BuildInfo, o options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			source := runSource{kind: sourceLocal, scenarios: tests}
+			source := runSource{kind: sourceLocal}
 			src, err := source.open(c.Context(), cfg, dir, o.openLocal, nil)
 			if err != nil {
 				return asFailure(maskBeforeGraph(cfg, err))
 			}
 			defer func() { err = closeSource(cfg, src, err) }()
-			return validate(c.Context(), flags.output.writer(c.OutOrStdout()), build, cfg, executionusecase.ValidateRequest{Source: src, Scenario: source.selection(dir)})
+			return validate(c.Context(), flags.output.writer(c.OutOrStdout()), build, cfg, executionusecase.ValidateRequest{Source: src, Scenario: checkSelection(tests, source.selection(dir))})
 		},
 	}
 	flags.bind(c, build)
@@ -103,4 +103,12 @@ func printValidation(out io.Writer, result *executionusecase.ValidateResult) err
 		return asFailure(errInvalidFeatures)
 	}
 	return nil
+}
+
+// The -t entries, else the feature file -d names.
+func checkSelection(tests, file []string) []string {
+	if len(tests) > 0 {
+		return tests
+	}
+	return file
 }

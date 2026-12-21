@@ -29,6 +29,7 @@ type createExecutionRequest struct {
 	Commit             string            `json:"commit"`
 	Scenario           []string          `json:"scenario"`
 	Parameters         map[string]string `json:"parameters"`
+	Preset             string            `json:"preset"`
 	MaximumConcurrency int               `json:"maximumConcurrency"`
 	Tags               []string          `json:"tags"`
 	Description        string            `json:"description"`
@@ -36,6 +37,7 @@ type createExecutionRequest struct {
 
 type listExecutionsRequest struct {
 	Project string   `form:"project"`
+	Name    string   `form:"name"`
 	State   []string `form:"state"`
 	pageRequest
 }

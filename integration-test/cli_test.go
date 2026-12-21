@@ -200,6 +200,70 @@ func TestServeTakesTheActions(t *testing.T) {
 	assert.NoDirExists(t, project)
 }
 
+// run -p hands the run to the server, which keeps it and lists it.
+func TestRunAProjectOnTheServer(t *testing.T) {
+	// Arrange
+	home := t.TempDir()
+	require.NoError(t, os.CopyFS(filepath.Join(home, "projects", "smoke"), os.DirFS(projectSmoke)))
+	server, stop := serve(t, home)
+	t.Cleanup(func() { stop() })
+	report := filepath.Join(t.TempDir(), "report")
+
+	// Act
+	out, err := sauronIn(t, home, "run", "-p", "smoke", "--name", "first", "-t", "release.feature", "--server", server, "--report", report)
+
+	// Assert
+	// The repository is unreachable, so the scenario fails.
+	require.Equal(t, 1, exitCode(err), out)
+	assert.Contains(t, out, "first: 1 scenario in 1 group\n")
+	assert.Contains(t, out, "✗ FAILED    0 passed, 1 failed in ")
+	assert.Contains(t, out, "Report: "+report+"\n")
+	assert.FileExists(t, filepath.Join(report, "overview.yaml"))
+	listed, err := sauronIn(t, home, "get", "ex", "-p", "smoke", "--server", server, "-o", "name")
+	require.NoError(t, err, listed)
+	assert.Equal(t, "execution/first\n", listed)
+}
+
+// With no server, run -p runs in its own process and keeps the execution in home, where the server lists it.
+func TestRunAProjectWithNoServerKeepsIt(t *testing.T) {
+	// Arrange
+	home := t.TempDir()
+	require.NoError(t, os.CopyFS(filepath.Join(home, "projects", "smoke"), os.DirFS(projectSmoke)))
+	require.NoError(t, os.WriteFile(filepath.Join(home, "configuration.yaml"), []byte(readFile(t, unreachable)), 0o600))
+
+	// Act
+	out, err := sauronIn(t, home, "run", "-p", "smoke", "--name", "offline", "--server", "http://127.0.0.1:"+freePort(t))
+
+	// Assert
+	require.Equal(t, 1, exitCode(err), out)
+	assert.Contains(t, out, "✗ FAILED    0 passed, 2 failed in ")
+	assert.Contains(t, out, "Report: "+home)
+	assert.NoFileExists(t, filepath.Join(home, "sauron.lock"), "the run frees home when it ends")
+	server, stop := serve(t, home)
+	t.Cleanup(func() { stop() })
+	listed, err := sauronIn(t, home, "get", "ex", "-p", "smoke", "--server", server, "-o", "name")
+	require.NoError(t, err, listed)
+	assert.Equal(t, "execution/offline\n", listed)
+}
+
+// One process writes to home: a server and an in-process run refuse a home another live process holds.
+func TestHomeHasOneWriter(t *testing.T) {
+	// Arrange
+	home := t.TempDir()
+	holder := strconv.Itoa(os.Getpid())
+	require.NoError(t, os.WriteFile(filepath.Join(home, "sauron.lock"), []byte(holder+" run\n"), 0o600))
+
+	// Act
+	served, serveErr := sauronIn(t, home, "serve", "--config", unreachable, "--port", freePort(t), "--no-browser")
+	ran, runErr := sauronIn(t, home, "run", "-p", "smoke", "--name", "x", "--server", "http://127.0.0.1:"+freePort(t))
+
+	// Assert
+	require.Equal(t, 2, exitCode(serveErr), served)
+	assert.Contains(t, served, "Sauron home is in use by `sauron run` (pid "+holder+")")
+	require.Equal(t, 69, exitCode(runErr), ran)
+	assert.Contains(t, ran, "and Sauron home is in use by `sauron run` (pid "+holder+")")
+}
+
 func TestAReadWithNoServerIsUnreachable(t *testing.T) {
 	out, err := sauron(t, "get", "projects", "--config", unreachable, "--server", "http://127.0.0.1:"+freePort(t))
 	require.Equal(t, 69, exitCode(err), out)
@@ -296,16 +360,15 @@ func TestRunWritesReport(t *testing.T) {
 	}
 
 	// Act
-	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "unused_secret=p4ram-value", projectSmoke, report)
+	out, err := sauron(t, "run", "--config", unreachable, "--name", "it", "-v", "--set", "unused_secret=p4ram-value", "-d", projectSmoke, "--report", report)
 
 	// Assert
 	// The repository is unreachable, so every scenario fails.
 	require.Equal(t, 1, exitCode(err), out)
-	assert.Contains(t, out, "sauron: FAILED  0 passed, 2 failed")
+	assert.Contains(t, out, "✗ FAILED    0 passed, 2 failed in ")
 	assert.Contains(t, out, "Report: "+report)
-	assert.Regexp(t, `(?m)^Execution: [0-9A-Z]{26}$`, out)
-	assert.Regexp(t, finishedLine(projectSmoke+"/merge_request.feature", 3, "FAILED"), out)
-	assert.Regexp(t, finishedLine(projectSmoke+"/release.feature", 3, "FAILED"), out)
+	assert.Regexp(t, finishedLine("Deploy waits for a manual trigger", "FAILED"), out)
+	assert.Regexp(t, finishedLine("Release publishes the version from the commit", "FAILED"), out)
 	run := readFile(t, filepath.Join(report, "overview.yaml"))
 	assert.Regexp(t, `(?m)^kind: ExecutionReport$`, run)
 	assert.Regexp(t, `(?m)^state: FAILED$`, run)
@@ -326,15 +389,15 @@ func TestRunSelectsScenarios(t *testing.T) {
 		args []string
 		want string
 	}{
-		{name: "a whole file", args: []string{"--scenario", "release.feature"}, want: "0 passed, 1 failed"},
-		{name: "a scenario by name", args: []string{"--scenario", "merge_request.feature:Deploy waits for a manual trigger"}, want: "0 passed, 1 failed"},
-		{name: "two entries", args: []string{"--scenario", "release.feature", "--scenario", "merge_request.feature"}, want: "0 passed, 2 failed"},
+		{name: "a whole file", args: []string{"-t", "release.feature"}, want: "0 passed, 1 failed"},
+		{name: "a scenario by name", args: []string{"-t", "merge_request.feature:Deploy waits for a manual trigger"}, want: "0 passed, 1 failed"},
+		{name: "two entries", args: []string{"-t", "release.feature", "-t", "merge_request.feature"}, want: "0 passed, 2 failed"},
 		{name: "none: everything", want: "0 passed, 2 failed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			args := append([]string{"run", "--config", unreachable, projectSmoke, t.TempDir()}, tt.args...)
+			args := append([]string{"run", "--config", unreachable, "--name", "it", "-d", projectSmoke}, tt.args...)
 
 			// Act
 			out, err := sauron(t, args...)
@@ -351,13 +414,13 @@ func TestRunReadsAFolderOneLevelDown(t *testing.T) {
 	report := filepath.Join(t.TempDir(), "report")
 
 	// Act
-	out, err := sauron(t, "run", "--config", unreachable, projectFolders, report)
+	out, err := sauron(t, "run", "--config", unreachable, "--name", "it", "-v", "-d", projectFolders, "--report", report)
 
 	// Assert
 	// The repository is unreachable, so every scenario fails; the broken files are never read.
 	require.Equal(t, 1, exitCode(err), out)
-	assert.Contains(t, out, "sauron: FAILED  0 passed, 3 failed")
-	assert.Regexp(t, finishedLine(projectFolders+"/sub/a.feature", 3, "FAILED"), out)
+	assert.Contains(t, out, "✗ FAILED    0 passed, 3 failed in ")
+	assert.Regexp(t, finishedLine("Sub a", "FAILED"), out)
 	for _, dir := range [][]string{{"a", "Root-a"}, {"sub", "a"}, {"sub", "a.feature", "Sub-a"}} {
 		scenario := filepath.Join(append([]string{report, "folders"}, dir...)...)
 		assert.Regexp(t, `(?m)^state: FAILED$`, readFile(t, filepath.Join(scenario, "scenario.yaml")))
@@ -371,17 +434,18 @@ func TestRunSelectsAFolderFile(t *testing.T) {
 		want     string
 		wantCode int
 	}{
-		{name: "a folder's file by its path", args: []string{"--scenario", "sub/a.feature"}, want: "0 passed, 1 failed", wantCode: 1},
-		{name: "a folder's scenario by name", args: []string{"--scenario", "sub/a.feature:Sub a"}, want: "0 passed, 1 failed", wantCode: 1},
-		{name: "a bare name is the root's file only", args: []string{"--scenario", "a.feature"}, want: "0 passed, 1 failed", wantCode: 1},
-		{name: "a backslash", args: []string{"--scenario", `sub\a.feature`}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 64},
-		{name: "a parent", args: []string{"--scenario", "../x.feature"}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 64},
-		{name: "two folders down", args: []string{"--scenario", "a/b/c.feature"}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 64},
+		{name: "a folder's file by its path", args: []string{"-t", "sub/a.feature"}, want: "0 passed, 1 failed", wantCode: 1},
+		{name: "a folder's scenario by name", args: []string{"-t", "sub/a.feature:Sub a"}, want: "0 passed, 1 failed", wantCode: 1},
+		{name: "a bare name is the root's file only", args: []string{"-t", "a.feature"}, want: "0 passed, 1 failed", wantCode: 1},
+		{name: "a folder", args: []string{"-t", "sub/"}, want: "0 passed, 1 failed", wantCode: 1},
+		{name: "a backslash", args: []string{"-t", `sub\a.feature`}, want: "no feature file of the project is there", wantCode: 1},
+		{name: "a parent", args: []string{"-t", "../x.feature"}, want: "no feature file of the project is there", wantCode: 1},
+		{name: "two folders down", args: []string{"-t", "a/b/c.feature"}, want: "no feature file of the project is there", wantCode: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			args := append([]string{"run", "--config", unreachable, projectFolders, t.TempDir()}, tt.args...)
+			args := append([]string{"run", "--config", unreachable, "--name", "it", "-d", projectFolders}, tt.args...)
 
 			// Act
 			out, err := sauron(t, args...)
@@ -394,15 +458,15 @@ func TestRunSelectsAFolderFile(t *testing.T) {
 }
 
 func TestRunRefusesAScenarioNothingMatches(t *testing.T) {
-	out, err := sauron(t, "run", "--config", unreachable, "--scenario", "release.feature:Nope", projectSmoke, t.TempDir())
+	out, err := sauron(t, "run", "--config", unreachable, "--name", "it", "-t", "release.feature:Nope", "-d", projectSmoke)
 	require.Equal(t, 1, exitCode(err), out)
 	assert.Contains(t, out, `no scenario named "Nope" in release.feature`)
 }
 
 func TestRunRefusesGitFlagsOnALocalProject(t *testing.T) {
-	out, err := sauron(t, "run", "--config", unreachable, "--ref", "main", projectSmoke, t.TempDir())
+	out, err := sauron(t, "run", "--config", unreachable, "--name", "it", "--ref", "main", "-d", projectSmoke)
 	require.Equal(t, 64, exitCode(err), out)
-	assert.Contains(t, out, "--ref takes --type git")
+	assert.Contains(t, out, "--ref and --path take --git")
 }
 
 // A bare repository holding the smoke project on main, under sub when it is not empty.
@@ -432,13 +496,13 @@ func TestRunAGitProjectWritesNothingInHome(t *testing.T) {
 		want string
 	}{
 		{name: "the whole repository", args: []string{"--ref", "main"}, want: "0 passed, 2 failed"},
-		{name: "a sub-path and a scenario", sub: "apps/smoke", args: []string{"--sub-path", "apps/smoke", "--scenario", "release.feature"}, want: "0 passed, 1 failed"},
+		{name: "a sub-path and a scenario", sub: "apps/smoke", args: []string{"--path", "apps/smoke", "-t", "release.feature"}, want: "0 passed, 1 failed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
 			home, report := t.TempDir(), filepath.Join(t.TempDir(), "report")
-			args := append([]string{"run", "--config", unreachable, "--type", "git", bareRepository(t, tt.sub), report}, tt.args...)
+			args := append([]string{"run", "--config", unreachable, "--name", "it", "--git", bareRepository(t, tt.sub), "--report", report}, tt.args...)
 
 			// Act
 			out, err := sauronIn(t, home, args...)
@@ -458,7 +522,7 @@ func TestRunALocalProjectWritesNothingInHome(t *testing.T) {
 	home := t.TempDir()
 
 	// Act
-	out, err := sauronIn(t, home, "run", "--config", unreachable, projectSmoke, t.TempDir())
+	out, err := sauronIn(t, home, "run", "--config", unreachable, "--name", "it", "-d", projectSmoke)
 
 	// Assert
 	require.Equal(t, 1, exitCode(err), out)
@@ -471,7 +535,7 @@ func TestRunRefusesAParameterItsTypeRefuses(t *testing.T) {
 	report := filepath.Join(t.TempDir(), "report")
 
 	// Act
-	out, err := sauron(t, "run", "--config", unreachable, "--parameter", "project=Group/App", projectSmoke, report)
+	out, err := sauron(t, "run", "--config", unreachable, "--name", "it", "--set", "project=Group/App", "-d", projectSmoke, "--report", report)
 
 	// Assert
 	require.Equal(t, 1, exitCode(err), out)
@@ -485,7 +549,7 @@ func TestRunRefusesAPresetValueItsTypeRefuses(t *testing.T) {
 	report := filepath.Join(t.TempDir(), "report")
 
 	// Act
-	out, err := sauron(t, "run", "--config", unreachable, "--scenario", "deploy.feature", projectPresets, report)
+	out, err := sauron(t, "run", "--config", unreachable, "--name", "it", "-t", "deploy.feature", "-d", projectPresets, "--report", report)
 
 	// Assert
 	require.Equal(t, 1, exitCode(err), out)
@@ -499,7 +563,7 @@ func TestRunRefusesAnInvalidFeature(t *testing.T) {
 	report := filepath.Join(t.TempDir(), "report")
 
 	// Act
-	out, err := sauron(t, "run", "--config", unreachable, singletonUndefined, report)
+	out, err := sauron(t, "run", "--config", unreachable, "--name", "it", "-d", singletonUndefined, "--report", report)
 
 	// Assert
 	require.Equal(t, 1, exitCode(err), out)
@@ -531,9 +595,9 @@ func release(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// Matches the line of the scenario of feature at line, finished with status.
-func finishedLine(feature string, line int, status string) string {
-	return fmt.Sprintf(`(?m)^%s +.+  %s:%d  \d+/\d+  \S+$`, status, regexp.QuoteMeta(feature), line)
+// Matches -v's row of the scenario named name, ended with status.
+func finishedLine(name, status string) string {
+	return fmt.Sprintf(`(?m)^%s +\S+ +%s +\S+$`, regexp.QuoteMeta(name), status)
 }
 
 func TestRunDownloadsAndChecksAFile(t *testing.T) {
@@ -551,12 +615,12 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 				sum := sha256.Sum256(archive)
 				return hex.EncodeToString(sum[:]) + "  app.zip\n"
 			},
-			want: []string{finishedLine(singletonDownload, 3, "PASSED"), `sauron: COMPLETE  1 passed, 0 failed`},
+			want: []string{finishedLine("A downloaded archive matches its checksum file and holds the release", "PASSED"), `✓ PASSED    1 passed in `},
 		},
 		{
 			name:       "the archive does not match its checksum file",
 			sums:       func([]byte) string { return hex.EncodeToString(make([]byte, sha256.Size)) + "  app.zip\n" },
-			want:       []string{finishedLine(singletonDownload, 3, "FAILED"), `sauron: FAILED  0 passed, 1 failed`},
+			want:       []string{finishedLine("A downloaded archive matches its checksum file and holds the release", "FAILED"), `✗ FAILED    0 passed, 1 failed in `},
 			wantReport: "app.zip has the sha256 checksum",
 			wantErr:    true,
 		},
@@ -579,7 +643,7 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 			report := t.TempDir()
 
 			// Act
-			out, err := sauron(t, "run", "--config", unreachable, "--parameter", "base="+srv.URL, singletonDownload, report)
+			out, err := sauron(t, "run", "--config", unreachable, "--name", "it", "-v", "--set", "base="+srv.URL, "-d", singletonDownload, "--report", report)
 
 			// Assert
 			if tt.wantErr {

@@ -87,7 +87,7 @@ type validateInput struct {
 	Scenario []string `json:"scenario,omitempty" jsonschema:"the scenarios to check, each as <file>[:<line>]; absent checks every one"`
 }
 
-// Converts to executionusecase.CreateExecutionRequest: same fields, its own tags.
+// Converts to executionusecase.CreateExecutionRequest, with no run-wide preset.
 type startExecutionInput struct {
 	Name               string            `json:"name"                         jsonschema:"the execution's name, unique among the project's running executions"`
 	Project            string            `json:"project"                      jsonschema:"the project's name"`

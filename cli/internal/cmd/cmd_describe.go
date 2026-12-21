@@ -236,7 +236,7 @@ func describeExecution(r *reader, e client.Execution, scenarios []client.Item[cl
 	if err := components.WriteSection(r.out, "Groups"); err != nil {
 		return err
 	}
-	return groupsTable(groupsOf(scenarios), r).Write(r.out, false)
+	return groupsTable(groupsOf(scenarios), r.style).Write(r.out, false)
 }
 
 func describeScenario(r *reader, s client.Scenario, all []scenarioRow) error {

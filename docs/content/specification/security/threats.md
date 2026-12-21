@@ -377,7 +377,7 @@ Any account or program on the computer can use the web app and its tools as the 
 
 ## Git is run against any URI it is given {#thr-011}
 
-A Git project's URI, given to `sauron run --type git` or added in the web app, is passed to the host's git as it is, so it can name anything git accepts: a remote repository, a path on the computer or a transport that runs a program.
+A Git project's URI, given to `sauron run --git` or added in the web app, is passed to the host's git as it is, so it can name anything git accepts: a remote repository, a path on the computer or a transport that runs a program.
 
 ### How it could happen
 

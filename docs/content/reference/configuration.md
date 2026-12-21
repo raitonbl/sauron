@@ -81,7 +81,7 @@ Named. The scenarios of a command run on one engine: the one `--engine <name>` n
 
 ## execution {#execution}
 
-- There is no `concurrency` key: the scenarios that run at once are the run's own, `run --concurrency` or the maximum concurrency of an execution made in the web app, 1 by default and at most the machine's logical CPUs (see [`sauron run`](@/reference/commands.md#sauron-run)). A key `concurrency` under `execution`, or under an engine, is an unknown key and fails the load (`config: invalid: engine "argo": unknown keys concurrency`).
+- There is no `concurrency` key: the scenarios that run at once are the run's own, `run --max-concurrency` or the maximum concurrency of an execution made in the web app, 1 by default and at most the machine's logical CPUs (see [`sauron run`](@/reference/commands.md#sauron-run)). A key `concurrency` under `execution`, or under an engine, is an unknown key and fails the load (`config: invalid: engine "argo": unknown keys concurrency`).
 - `logs.max_size`: the most one job log file may hold; a log over it fails the step with `job <name> log: more than execution.logs.max_size (<n> bytes)`.
 - `poll.initial` and `poll.max`: how often a waiting step probes. The first probe is immediate, the interval doubles up to `max`. It drives the expectation waits and the `pull_wait` waits.
 - `scenario_timeout`: how long a scenario may take.
@@ -342,7 +342,7 @@ spec:
 ```
 {% endraw %}
 
-A scenario with a preset reads, for each parameter, the value given to the run (`--parameter`, or the execution's request), else its preset's, else the values file's, else the default; a scenario with none reads them as before. Each scenario's values are checked against the parameter's type before the run starts, and a refused value of a preset's scenarios names the preset: `parameters.retries: preset "staging": not an integer`.
+A scenario with a preset reads, for each parameter, the value given to the run (`run --set`, or the execution's request), else its preset's, else the values file's, else the default; a scenario with none reads the run-wide preset's in its place when the run names one (`run --preset`, or the request's `preset`), and the values file's and the default as before. Each scenario's values are checked against the parameter's type before the run starts, and a refused value of a preset's scenarios names the preset: `parameters.retries: preset "staging": not an integer`.
 
 **What validation reports.** `check`, `run` and the web app always check the index, the values file and the preset files, and list them with the project's feature files whenever they exist, with no scenarios. Their problems are problems with no line ([`sauron check`](@/reference/commands.md#sauron-check)): `SYNTAX` when a file is neither YAML nor JSON, or holds `more than one JSON value`, else one `INVALID-INDEX` per error of the index, one `INVALID-VALUES` per error of the values file and one `INVALID-PRESET` per error of a preset file, each of the last two including a value its parameter's type refuses:
 

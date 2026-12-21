@@ -31,7 +31,7 @@ The control that does it is {{ <ref id="CTL-001" /> }}; its Limits say what the 
 Traces are OpenTelemetry, and only `run` records them: `check` and the vocabulary commands record none and read no `OTEL_*`. `run` writes every span to the report's `traces.jsonl` files (see [Report directory](@/reference/report-directory.md)), and also writes it to stderr when `OTEL_TRACES_EXPORTER` is `console`: OTLP JSON Lines, one span per line, masked as the files are, written as log lines are. Sauron exports no span over the network, so it reads none of OpenTelemetry's exporter endpoint, header or protocol variables. Any other value of `OTEL_TRACES_EXPORTER` (`otlp`, `none`, an unknown name) is ignored, with no error and no warning: the spans go to the files only. Every span is recorded: `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` are ignored.
 
 ```sh
-OTEL_TRACES_EXPORTER=console sauron run --config sauron.yaml --parameter project=group/x --parameter version=1.4.0 smoke report
+OTEL_TRACES_EXPORTER=console sauron run --config sauron.yaml --name smoke --set project=group/x --set version=1.4.0 -d smoke --report report
 ```
 
 Why a run has one trace per scenario, each span and log line filed by its trace id: {{ <ref id="ADR-0026" /> }}. Why no span leaves the host and Sauron ignores OpenTelemetry's exporter and sampler variables: {{ <ref id="ADR-0028" /> }}.

@@ -40,7 +40,7 @@ The steps read {% raw %}`{{ .Parameters.project }}`{% endraw %} and {% raw %}`{{
 1. Run the project with its parameters:
 
    ```sh
-   sauron run --config sauron.yaml --parameter project=group/x --parameter version=1.4.0 smoke report
+   sauron run --config sauron.yaml --name smoke --set project=group/x --set version=1.4.0 -d smoke --report report
    ```
 
 ## What's next

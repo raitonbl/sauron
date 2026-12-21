@@ -18,6 +18,8 @@ type graphOptions struct {
 	execution []execution.Option
 	server    bool
 	store     bool
+	// The server's graph without its web server and web API.
+	noHTTP bool
 }
 
 // The plugins' mode; by default they launch with their settings checked and are never configured.
@@ -33,6 +35,12 @@ func withStepGroups(groups *procgroup.Registry) graphOption {
 // executions.
 func asServer() graphOption {
 	return func(o *graphOptions) { o.server, o.store = true, true }
+}
+
+// The server's executions and their store, with no web server: a run of a project in the command's own process,
+// kept in home as the server keeps it. It holds home's lock while it runs.
+func asRecorder() graphOption {
+	return func(o *graphOptions) { o.server, o.store, o.noHTTP = true, true, true }
 }
 
 // The server's graph with no store: two processes on one home would share the store's files, so sauron mcp keeps no
@@ -58,12 +66,16 @@ func newFxOption(opts ...graphOption) fx.Option {
 		// The cleanup deletes kept executions only.
 		projectOpts = append(projectOpts, project.WithVanishedCleanup())
 	}
+	web := console.NewFxOption()
+	if o.noHTTP {
+		web = consoleusecase.NewFxOption()
+	}
 	return fx.Options(
 		// The scheduler is built first so that its stop, which waits for the cancelled runs, comes last: the
 		// plugins are closed before that wait, which may outlast the stop deadline.
 		fx.Invoke(func(service.ExecutionService) {}),
 		execution.NewFxOption(executionOpts...),
 		project.NewFxOption(projectOpts...),
-		console.NewFxOption(),
+		web,
 	)
 }

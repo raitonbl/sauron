@@ -57,6 +57,8 @@ func asErrored(err error) error { return mark(err, KindErrored) }
 
 func asCancelled(err error) error { return mark(err, KindCancelled) }
 
+func asUnreachable(err error) error { return mark(err, KindUnreachable) }
+
 // Marks err with kind unless it already carries a mark, so a cause keeps the kind it was given. A use case's refusal
 // (a request it cannot act on: a name nothing holds, a value its type refuses) is a failure, never an error of
 // Sauron's, and the web API's refusal keeps the kind its status gives.

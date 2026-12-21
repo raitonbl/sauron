@@ -35,16 +35,16 @@ func TestKindOf(t *testing.T) {
 			wantMsg: `unknown command "nope"`,
 		},
 		{
-			name:    "too few arguments",
-			act:     func(t *testing.T) error { return executeRoot(t, "run") },
+			name:    "a required flag",
+			act:     func(t *testing.T) error { return executeRoot(t, "run", "-d", "a") },
 			want:    KindUsage,
-			wantMsg: "accepts between 1 and 2 arg(s), received 0",
+			wantMsg: `required flag(s) "name" not set`,
 		},
 		{
-			name:    "--refresh 0",
-			act:     func(t *testing.T) error { return executeRoot(t, "run", "--refresh", "0", "a", "b") },
+			name:    "two sources",
+			act:     func(t *testing.T) error { return executeRoot(t, "run", "--name", "x", "-p", "a", "-d", "b") },
 			want:    KindUsage,
-			wantMsg: errRefreshNotPositive.Error(),
+			wantMsg: errRunWhich.Error(),
 		},
 		{
 			name: "a configuration file that does not exist",

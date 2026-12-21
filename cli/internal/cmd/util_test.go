@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -13,10 +12,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
-	messages "github.com/cucumber/messages/go/v34"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
@@ -27,7 +25,6 @@ import (
 
 	"github.com/raitonbl/sauron/cli/internal/app"
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/execution/model"
 )
 
 const testConfigHeader = "apiVersion: sauron.raitonbl.github.io/v1\nkind: Configuration\n"
@@ -196,47 +193,6 @@ func newWriter(t *testing.T, err error) (*MockBasedWriter, *bytes.Buffer) {
 	return w, &written
 }
 
-var epoch = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
-
-func epochPlus(d time.Duration) time.Time { return epoch.Add(d) }
-
-// Each step is "<keyword> <text>".
-func tableScenario(path string, line int64, name, group string, steps ...string) model.Scenario {
-	pickle := &messages.Pickle{Id: fmt.Sprintf("%s:%d", path, line), Name: name, Location: &messages.Location{Line: line}}
-	planned := model.Scenario{Group: group, StepKeywords: make([]string, 0, len(steps))}
-	for i, step := range steps {
-		keyword, text, _ := strings.Cut(step, " ")
-		planned.StepKeywords = append(planned.StepKeywords, keyword)
-		pickle.Steps = append(pickle.Steps, &messages.PickleStep{Id: fmt.Sprintf("%s.%d", pickle.Id, i), Text: text})
-	}
-	planned.Pickle = model.SourcedPickle{Source: model.FeatureSource{Path: path}, Pickle: pickle}
-	return planned
-}
-
-func runStartedEvent(planned ...model.Scenario) model.RunStartedEvent {
-	return model.RunStartedEvent{RunID: "run-1", At: epoch, Scenarios: planned}
-}
-
-func scenarioStartedEvent(p model.Scenario, at time.Duration) model.ScenarioStartedEvent {
-	return model.ScenarioStartedEvent{Scenario: p.Pickle, TraceID: "trace-1", At: epochPlus(at)}
-}
-
-func stepStartedEvent(p model.Scenario, index int, at time.Duration) model.StepStartedEvent {
-	return model.StepStartedEvent{Scenario: p.Pickle, Index: index, At: epochPlus(at)}
-}
-
-func stepFinishedEvent(p model.Scenario, index int, status model.StepStatus, err error, at time.Duration) model.StepFinishedEvent {
-	return model.StepFinishedEvent{Scenario: p.Pickle, Index: index, Status: status, Err: err, At: epochPlus(at)}
-}
-
-func scenarioFinishedEvent(result model.ScenarioResult, at time.Duration) model.ScenarioFinishedEvent {
-	return model.ScenarioFinishedEvent{Result: result, At: epochPlus(at)}
-}
-
-func runDrainingEvent(at time.Duration) model.RunDrainingEvent {
-	return model.RunDrainingEvent{At: epochPlus(at)}
-}
-
 var repository = config.Repository{Kind: config.KindGitHub, Token: "t"}
 
 // A command's graph on the base graph, as execute builds it, with the error output silenced.
@@ -266,4 +222,22 @@ func optionsWith(set func(*options)) options {
 	o := newOptions(nil)
 	set(&o)
 	return o
+}
+
+// A buffer two goroutines may write and read.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

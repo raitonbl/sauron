@@ -63,7 +63,7 @@ Container(ctr_containerruntime, "Container runtime", "Docker or Podman", "Runs t
 
 ' C3: the CLI run pipeline
 !procedure $cmp_run_main()
-Component(cmp_run_main, "Entry point", "cli/cmd", "Builds the root context and turns SIGINT and SIGTERM into drain and cancel")
+Component(cmp_run_main, "Entry point", "cli/cmd", "Builds the root context and turns SIGINT and SIGTERM into the server's stop and a cancel")
 !endprocedure
 
 !procedure $cmp_run_cmd()

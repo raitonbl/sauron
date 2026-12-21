@@ -675,6 +675,11 @@ paths:
           description: Only the executions of this project.
           schema:
             type: string
+        - name: name
+          in: query
+          description: Only the executions of this name, matched exactly; with `project`, at most one.
+          schema:
+            type: string
         - name: state
           in: query
           description: Only the executions in one of these states; repeat it for each.
@@ -1758,6 +1763,12 @@ components:
             blanks, takes the values file's, else the index's default. A parameter they do not use is dropped.
           additionalProperties:
             type: string
+        preset:
+          type: string
+          description: |
+            A preset of the project whose values fill the parameters of every selected scenario that names no preset
+            of its own; a scenario's own preset tag wins for that scenario, and a given parameter wins over both. A
+            name no preset file of the project holds refuses the request.
         maximumConcurrency:
           type: integer
           minimum: 0

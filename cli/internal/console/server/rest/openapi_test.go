@@ -172,7 +172,7 @@ func declaredQueryParameters(item *v3.PathItem, op *v3.Operation) []string {
 // the ones its route reads: a route reads a parameter when sending it changes the request its use case gets.
 func TestOpenAPIDeclaresEveryQueryParameter(t *testing.T) {
 	values := map[string]string{
-		"offset": "1", "limit": "1", "state": "RUNNING", "featureId": featureID, "executionId": executionID, "path": "deploy.feature",
+		"offset": "1", "limit": "1", "state": "RUNNING", "name": "release-check", "featureId": featureID, "executionId": executionID, "path": "deploy.feature",
 		"project": "features", "commit": "0123abc", "scenario": "deploy.feature",
 	}
 	bodies := map[string]string{

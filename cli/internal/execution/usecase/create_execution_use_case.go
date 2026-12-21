@@ -24,11 +24,13 @@ type CreateExecutionRequest struct {
 	// The commit New execution's fetch read; "" for a local project.
 	Commit string `json:"commit"`
 	// As model.ParseSelection takes them; none runs every scenario.
-	Scenario           []string          `json:"scenario"`
-	Parameters         map[string]string `json:"parameters"`
-	MaximumConcurrency int               `json:"maximumConcurrency"`
-	Tags               []string          `json:"tags"`
-	Description        string            `json:"description"`
+	Scenario   []string          `json:"scenario"`
+	Parameters map[string]string `json:"parameters"`
+	// A preset of the project for every selected scenario that names none of its own; "" for none.
+	Preset             string   `json:"preset"`
+	MaximumConcurrency int      `json:"maximumConcurrency"`
+	Tags               []string `json:"tags"`
+	Description        string   `json:"description"`
 }
 
 type CreateExecutionResult = Execution
@@ -39,7 +41,8 @@ const createRefused = "the execution cannot be created"
 // its conflicts are only listed. The project is opened once, at the request's commit, for its validation and its
 // values; the execution then runs a checkout at the commit that validation read.
 // A parameter the selected scenarios use needs a value its schema takes: the one given, else the scenario's preset's,
-// else the values file's, else the index default; the others are dropped.
+// else the values file's, else the index default; the others are dropped. A run-wide Preset stands in for the
+// scenario's own preset when it names none.
 // The execution's date is pinned here, at creation: its presets are filled with it, and every step's .Date reads it,
 // however long the execution waits before it starts.
 func newCreateExecutionUseCase(in createExecutionUseCaseParams) appusecase.UseCase[CreateExecutionRequest, *CreateExecutionResult] {
@@ -183,11 +186,17 @@ func checkProject(ctx context.Context, validator *validateUseCase, reader projec
 	// The check above refused a selection that does not parse.
 	selection, _ := model.ParseSelection(req.Scenario)
 	presets := src.PresetParameterValues(req.Parameters)
+	if _, ok := presets[req.Preset]; req.Preset != "" && !ok {
+		return projectCheck{detail: []appusecase.FieldError{{Field: "preset", Code: appusecase.CodeNotFound, Reason: "no preset file of the project holds it"}}}, nil
+	}
 	valuesOf := func(preset string) map[string]string {
-		if preset == "" {
-			return src.ParameterValues(req.Parameters)
+		switch {
+		case preset != "":
+			return presets[preset]
+		case req.Preset != "":
+			return presets[req.Preset]
 		}
-		return presets[preset]
+		return src.ParameterValues(req.Parameters)
 	}
 	values, refusedValues := presetParameterValues(reader.usedParametersByPreset(ctx, src, selection), valuesOf)
 	features, scenarios := reader.selectedFeatureCounts(ctx, src, selection)

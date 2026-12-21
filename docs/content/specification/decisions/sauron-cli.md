@@ -297,7 +297,7 @@ The web app holds several executions in one process, and each starts the plugins
 
 The process has one pool with no limit, and every other pool is a part of it: one limits the scenarios running at once in the whole process to the machine's logical CPUs, one limits plugin starts to the same number, and one runs the suites, with no limit. A run takes N slots from the scenario limit, and all its suites draw on those N slots, so a run never runs more than N scenarios at once. Every suite starts at once and keeps its task while its scenarios run, so a suite never waits for a worker; only a scenario waits, for a slot.
 
-What only waits (an execution's run, the readers of its events, an open event stream, a run's drain and cancel watcher) runs on the pool with no limit directly, so no task waits for a task of the same limited pool or of a limited pool above it. The application's stop waits for every task, for at most 15 seconds.
+What only waits (an execution's run, the readers of its events, an open event stream, a run's cancel watcher) runs on the pool with no limit directly, so no task waits for a task of the same limited pool or of a limited pool above it. The application's stop waits for every task, for at most 15 seconds.
 
 **Executions are unbounded.** Every limit belongs to the process, so executions share it: the web server starts every execution at once, and only their scenarios, and their plugin starts, wait for each other. There is no queued state and no configuration key for one; a bound on executions is added only when a measurement shows a cost.
 
@@ -318,7 +318,7 @@ The base graph builds the tree: the process's pool, the scenarios' and the plugi
 ### Consequences
 
 - A scenario takes one of the run's slots before it binds its steps, and gives it back after its cleanup. A scenario that has not taken one shows `PENDING`, and its wait is outside its timeout and its duration.
-- When the run is drained or cancelled, a scenario that has not taken a slot ends `CANCELLED` with an error naming the drain or the cancel, without calling the scenario runner: no hook runs and no folder is made.
+- When the run is cancelled, a scenario that has not taken a slot ends `CANCELLED` with an error naming the cancel (a drain, which no signal now asks for, did the same), without calling the scenario runner: no hook runs and no folder is made.
 - `run --concurrency` above the machine's logical CPUs is refused before anything starts.
 - Plugins start at most one per logical CPU in the whole process, so one execution may wait for another's plugins to start.
 

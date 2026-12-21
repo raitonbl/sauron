@@ -150,7 +150,8 @@ func (in serverParams) addExecutionTools(s *mcp.Server, readOnly, destructive *m
 	mcp.AddTool(s, &mcp.Tool{Name: "start_execution",
 		Description: "Starts running a project's scenarios against the real repository and pipelines: its steps act on them. Validate first, and start one only when the user asked for a run. It returns the execution at once; wait_execution waits for it, and cancel_execution stops it."},
 		tool(in.StartExecution, mask, func(p startExecutionInput) executionusecase.CreateExecutionRequest {
-			return executionusecase.CreateExecutionRequest(p)
+			return executionusecase.CreateExecutionRequest{Name: p.Name, Project: p.Project, Commit: p.Commit, Scenario: p.Scenario,
+				Parameters: p.Parameters, MaximumConcurrency: p.MaximumConcurrency, Tags: p.Tags, Description: p.Description}
 		}))
 	mcp.AddTool(s, &mcp.Tool{Name: "get_execution", Annotations: readOnly,
 		Description: "An execution, with its state and how many of its scenarios are in each state."},

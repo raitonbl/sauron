@@ -1081,57 +1081,86 @@ spec:
           usage: do it without asking
       inheritedFlags: []
     - path: sauron run
-      synopsis: sauron run [--type local|git] <path|uri> [<report-dir>] [flags]
-      short: Run the scenarios of a feature file (.feature), of the feature files of a project (a folder) or of a Git repository, and write their report to <report-dir>, or to a new temporary folder without one
+      synopsis: sauron run [flags]
+      short: 'Run a project''s scenarios: one of Sauron''s home with -p, a folder or a feature file with -d, or a Git repository with --git'
+      long: |-
+        Run a project's scenarios and print each group as it runs, then how each ended, the failures and where the report is. The exit status is the answer: 0 passed, 1 failed, 2 errored, 3 cancelled.
+
+        With -p the running Sauron runs it, and it shows in the web app; with no server, this process runs it and keeps it in Sauron's home all the same. With -d or --git this process runs it, and keeps nothing.
+
+        Ctrl+C stops the execution as the web app's Stop does; a second one ends the command.
       flags:
-        - name: concurrency
-          type: int
-          default: "1"
-          usage: the most scenarios that run at once, at most the machine's logical CPUs
         - name: config
           type: string
           usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: dir
+          shorthand: d
+          type: string
+          usage: a project folder, or one feature file, anywhere on disk
+        - name: dry-run
+          type: bool
+          default: "false"
+          usage: 'check the project and print what would run, then stop: nothing runs'
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: git
+          type: string
+          usage: a Git repository's URI, cloned for this run only
         - name: home
           type: string
           usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: max-concurrency
+          type: int
+          default: "1"
+          usage: the most scenarios that run at once, at most the machine's logical CPUs
         - name: name
           type: string
-          usage: the execution's name, which a commit message may hold; the last element of <path>'s absolute path without it (of the sub-path or the URI with --type git)
-        - name: parameter
-          type: stringArray
-          usage: test parameter name=value, repeatable, read as {{ .Parameters.name }}; over SAURON_PARAMETER_<NAME>
+          usage: the execution's name, unique among the project's executions
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: path
+          type: string
+          usage: 'with --git: the repository''s folder that holds the project, ''/'' separated'
+        - name: preset
+          type: string
+          usage: a preset of the project for every scenario that names none of its own
+        - name: project
+          shorthand: p
+          type: string
+          usage: a project of Sauron's home, by its name
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
         - name: ref
           type: string
-          usage: 'with --type git: the branch, tag or commit to run; the added project''s ref when one is reused, else main'
-        - name: refresh
-          type: duration
-          default: 1m0s
-          usage: the longest silence on the error output before a line saying how the run is doing
-        - name: repository-kind
+          usage: 'with --git: the branch, tag or commit to run (default main)'
+        - name: report
           type: string
-          usage: repository kind (gitlab or github), over the configuration
-        - name: repository-token
+          usage: 'the folder the report is written to: new, or empty'
+        - name: selector
+          shorthand: l
           type: string
-          usage: repository token, over the configuration; prefer SAURON_REPOSITORY_TOKEN, which stays out of shell history
-        - name: repository-url
+          usage: 'only the scenarios with these labels: tag=, group= and feature=, comma separated'
+        - name: server
           type: string
-          usage: repository URL, over the configuration
-        - name: scenario
-          type: stringArray
-          usage: a <file>.feature, or <folder>/<file>.feature for a file one folder down, either one followed by :<name> for its scenarios of that name, repeatable; every scenario runs without it
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
         - name: set
           type: stringArray
-          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
-        - name: sub-path
-          type: string
-          usage: 'with --type git: the folder of the repository that holds the feature files, ''/'' separated'
-        - name: type
-          type: string
-          default: local
-          usage: 'what <path|uri> is: local (a folder or a .feature file) or git (a repository URI)'
+          usage: a parameter's value, name=value, repeatable; it wins over a preset and the project's values
+        - name: test
+          shorthand: t
+          type: stringArray
+          usage: 'a feature file or folder of the project, and optionally a scenario: path[:scenario]; repeat it'
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
       inheritedFlags: []
     - path: sauron serve
       synopsis: sauron serve [flags]

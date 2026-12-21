@@ -214,7 +214,7 @@ func newGetGroupsCmd(build config.BuildInfo) *cobra.Command {
 				for i, g := range groups {
 					groupNames[i] = g.name
 				}
-				return r.list("group", groupsTable(groups, r), groupNames, nil)
+				return r.list("group", groupsTable(groups, r.style), groupNames, nil)
 			})
 		},
 	}
@@ -479,16 +479,12 @@ func rank(state string) int {
 	return slices.Index([]string{"", "SKIPPED", "PASSED", "CANCELLED", "FAILED", "ERRORED"}, state)
 }
 
-func groupsTable(groups []group, r *reader) components.Table {
+func groupsTable(groups []group, style components.Style) components.Table {
 	t := components.Table{Columns: []components.Column{
 		{Header: "name"}, {Header: "mode"}, {Header: "status"}, {Header: "done"}, {Header: "now"}, {Header: "next"},
 	}}
 	for _, g := range groups {
-		mode := "queue"
-		if g.name == "" {
-			mode = "pool"
-		}
-		t.Rows = append(t.Rows, []string{g.name, mode, r.status(g.state), strconv.Itoa(g.done) + "/" + strconv.Itoa(g.total), g.now, g.next})
+		t.Rows = append(t.Rows, []string{g.name, modeOf(g), style.Status(g.state), strconv.Itoa(g.done) + "/" + strconv.Itoa(g.total), g.now, g.next})
 	}
 	return t
 }

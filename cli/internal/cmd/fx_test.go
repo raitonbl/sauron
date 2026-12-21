@@ -136,7 +136,7 @@ func TestCommandsTracing(t *testing.T) {
 		{
 			name: "run",
 			execute: func(ctx context.Context, probe fx.Option) error {
-				return run(ctx, io.Discard, io.Discard, build, cfg, executionusecase.RunRequest{}, time.Second, newOptions(nil).drain, probe)
+				return runPlan{runFlags: &runFlags{}}.inline(ctx, io.Discard, io.Discard, build, cfg, executionusecase.RunRequest{}, optionsWith(func(o *options) { o.runGraph = []fx.Option{probe} }))
 			},
 			wantRouter: true,
 		},
@@ -209,7 +209,7 @@ func TestCommandsPluginMode(t *testing.T) {
 			settings: refused,
 			execute: func(ctx context.Context, cfg config.Configuration, dir string) error {
 				req := executionusecase.RunRequest{Path: filepath.Join(dir, "a.feature"), ReportDirectory: filepath.Join(dir, "report")}
-				return run(ctx, io.Discard, io.Discard, build, cfg, req, time.Second, newOptions(nil).drain)
+				return runPlan{runFlags: &runFlags{}}.inline(ctx, io.Discard, io.Discard, build, cfg, req, newOptions(nil))
 			},
 			assertErr: func(t assert.TestingT, err error, msgAndArgs ...any) bool {
 				return assert.ErrorContains(t, err, `plugin "p": refused`, msgAndArgs...)

@@ -24,8 +24,12 @@ type configFlags struct {
 }
 
 func (f *configFlags) bindSource(flags *pflag.FlagSet, build config.BuildInfo) {
-	flags.StringVar(&f.file, "config", "", "configuration file, YAML or JSON (default "+build.EnvPrefix()+"_HOME/configuration.yaml, else .json); environment variables "+build.EnvPrefix()+"_* override it")
+	f.bindFile(flags, build)
 	flags.StringArrayVar(&f.set, "set", nil, "key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)")
+}
+
+func (f *configFlags) bindFile(flags *pflag.FlagSet, build config.BuildInfo) {
+	flags.StringVar(&f.file, "config", "", "configuration file, YAML or JSON (default "+build.EnvPrefix()+"_HOME/configuration.yaml, else .json); environment variables "+build.EnvPrefix()+"_* override it")
 }
 
 func (f *configFlags) bindHome(flags *pflag.FlagSet, build config.BuildInfo) {

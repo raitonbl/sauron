@@ -32,12 +32,12 @@ How the run judges each feature file, and where its report puts each scenario, i
 
 ## Choose how many scenarios overlap
 
-The scenarios in no group may overlap, up to the run's number of slots, N, which you set with `run --concurrency <n>`: [`sauron run`](@/reference/commands.md#sauron-run) gives its default and its range.
+The scenarios in no group may overlap, up to the run's number of slots, N, which you set with `run --max-concurrency <n>`: [`sauron run`](@/reference/commands.md#sauron-run) gives its default and its range.
 
 1. Run the project with its number of slots:
 
    ```sh
-   sauron run --config sauron.yaml --concurrency 2 smoke report
+   sauron run --config sauron.yaml --name smoke --max-concurrency 2 -d smoke --report report
    ```
 
 How the scenarios share the slots, and what they may not assume of each other, is in [Units of test](@/concepts/units-of-test.md#units-of-test).

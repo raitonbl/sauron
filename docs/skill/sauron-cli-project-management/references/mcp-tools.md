@@ -12,7 +12,7 @@ What each tool does, its inputs and its limits: https://raitonbl.github.io/sauro
 | Read parameters | `list_project_parameters` | read the index and the values file |
 | Read presets | `list_project_presets` | read the preset files |
 | Write presets | `create_project_preset`, `update_project_preset`, `remove_project_preset` | write the preset file |
-| Add a Git project | `add_project` | none: `sauron run --type git` (https://raitonbl.github.io/sauron/reference/commands/#sauron-run) |
+| Add a Git project | `add_project` | none: `sauron run --git` (https://raitonbl.github.io/sauron/reference/commands/#sauron-run) |
 | Refresh or switch a Git project | `fetch_project`, `update_project` | none |
 | Remove a project | `remove_project` | none |
 | Validate | `validate` | `sauron check` |

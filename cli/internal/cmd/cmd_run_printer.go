@@ -1,173 +1,267 @@
 package cmd
 
 import (
+	"bytes"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/execution/model"
-	"github.com/raitonbl/sauron/cli/pkg/event"
+	"github.com/raitonbl/sauron/cli/internal/cmd/client"
+	"github.com/raitonbl/sauron/cli/internal/cmd/components"
 )
 
-// The heartbeat's word while the run drains: the run has no state of that name.
-const drainingLabel = "DRAINING"
-
-// One plain line per event that matters, and a heartbeat after refresh of silence; write errors are
-// ignored.
+// Prints a run as the terminal shows it: a line that says what runs, then one line per group, redrawn in place on a
+// terminal, or with -v a line per scenario as it ends; when it ends, one result row per group, the failures, the
+// result line and where the report is. -q prints nothing. Every line passes through mask.
 type runPrinter struct {
-	w                                       io.Writer
-	mu                                      sync.Mutex
-	timer                                   *time.Timer
-	refresh                                 time.Duration
-	state                                   model.RunState
-	mask                                    *config.SecretMask
-	runStartedAt, runFinishedAt, lastLineAt time.Time
-	silenced, closed                        bool
+	out     io.Writer
+	style   components.Style
+	mask    func(string) string
+	verbose bool
+	// Redraws the group table in place: the output is a terminal.
+	live  bool
+	now   func() time.Time
+	err   error
+	head  bool
+	drawn int
+	shown map[string]bool
+	width [2]int
 }
 
-func newRunPrinter(w io.Writer, refresh time.Duration, mask *config.SecretMask) *runPrinter {
-	return &runPrinter{w: w, refresh: refresh, mask: mask}
-}
-
-// Blocks until events closes: run it as a task of its own.
-func (p *runPrinter) Consume(events <-chan event.Envelope[model.Event]) {
-	for env := range events {
-		p.notify(env.Event)
+func newRunPrinter(out io.Writer, style components.Style, verbose bool, mask func(string) string) *runPrinter {
+	if mask == nil {
+		mask = func(s string) string { return s }
 	}
+	return &runPrinter{out: out, style: style, mask: mask, verbose: verbose, live: !verbose && isTerminal(out), now: time.Now, shown: map[string]bool{}}
 }
 
-func (p *runPrinter) notify(e model.Event) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.closed {
+// A terminal, not a file, a pipe or the null device.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull)
+	return err != nil || !os.SameFile(info, null)
+}
+
+func (p *runPrinter) write(s string) {
+	if p.err != nil || s == "" {
 		return
 	}
-	change := p.state.Apply(e)
-	switch e := e.(type) {
-	case model.RunStartedEvent:
-		if !change.RunChanged {
-			return
-		}
-		p.runStartedAt = time.Now()
-		p.writeLine(fmt.Sprintf("sauron: %s  %s in %s", model.StateRunning,
-			p.plural(p.state.Count.Total(), "scenario"), p.plural(len(e.Features), "feature")))
-		p.timer = time.AfterFunc(p.refresh, p.printHeartbeat)
-	case model.ScenarioFinishedEvent:
-		if !change.ScenarioStatesChanged {
-			return
-		}
-		r := e.Result
-		var name string
-		if r.Scenario.Pickle != nil {
-			name = r.Scenario.Name
-		}
-		p.writeLine(fmt.Sprintf("%-9s  %s  %s  %d/%d  %s", r.Outcome, name, r.Scenario.Location(),
-			p.finishedCount(), p.state.Count.Total(), p.formatElapsed(r.Duration)))
-	case model.RunDrainingEvent:
-		if change.RunChanged {
-			p.writeLine(p.progress(drainingLabel))
-		}
-	case model.RunCancellingEvent:
-		if change.RunChanged {
-			p.writeLine(p.progress(string(model.ExecutionStateCancelling)))
-		}
-	case model.RunFinishedEvent:
-		if change.RunChanged {
-			p.runFinishedAt = time.Now()
-			p.silence()
-		}
+	if _, err := io.WriteString(p.out, p.mask(s)); err != nil {
+		p.err = fmt.Errorf("print: %w", err)
 	}
 }
 
-// Empty before RunStartedEvent.
-func (p *runPrinter) ClosingLine() string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.runStartedAt.IsZero() {
-		return ""
-	}
-	c := p.state.Count
-	var b strings.Builder
-	fmt.Fprintf(&b, "sauron: %s  %d passed, %d failed", p.state.State, c.Passed, c.Failed)
-	for _, n := range []struct {
-		count int
-		word  string
-	}{{c.Errored, "errored"}, {c.Skipped, "skipped"}, {c.Cancelled, "cancelled"}} {
-		if n.count > 0 {
-			fmt.Fprintf(&b, ", %d %s", n.count, n.word)
-		}
-	}
-	end := p.runFinishedAt
-	if end.IsZero() {
-		end = time.Now()
-	}
-	fmt.Fprintf(&b, "  %s", p.formatElapsed(end.Sub(p.runStartedAt)))
-	return b.String()
-}
-
-func (p *runPrinter) Close() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.closed = true
-	p.silence()
-}
-
-func (p *runPrinter) printHeartbeat() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	// A line written while this callback waited for the lock has re-armed the timer already.
-	if p.silenced || time.Since(p.lastLineAt) < p.refresh {
+// What runs, once the scenarios are known.
+func (p *runPrinter) header(e client.Execution, items []client.Item[client.Scenario]) {
+	if p.head || len(items) == 0 {
 		return
 	}
-	word := string(p.state.State)
-	if p.state.State != model.ExecutionStateCancelling && p.state.Draining() {
-		word = drainingLabel
+	p.head = true
+	groups := groupsOf(items)
+	p.write(fmt.Sprintf("%s: %s in %s\n", e.Name, plural(len(items), "scenario"), plural(len(groups), "group")))
+	for _, item := range items {
+		p.width[0] = max(p.width[0], len("NAME"), len(item.Value.Name))
+		p.width[1] = max(p.width[1], len("GROUP"), len(cellOf(item.Value.ExecutionGroup)))
 	}
-	p.writeLine(p.progress(word))
+	if p.verbose {
+		p.write(p.scenarioRow("NAME", "GROUP", "STATUS", "DURATION"))
+	}
 }
 
-func (p *runPrinter) progress(word string) string {
-	return fmt.Sprintf("sauron: %s  %d running, %d/%d finished, %s", word, p.state.Count.Running,
-		p.finishedCount(), p.state.Count.Total(), p.formatElapsed(time.Since(p.runStartedAt)))
-}
-
-func (p *runPrinter) finishedCount() int {
-	c := p.state.Count
-	return c.Total() - c.Pending - c.Running
-}
-
-// Must be called with mu held; it restarts the heartbeat.
-func (p *runPrinter) writeLine(line string) {
-	if p.silenced {
+// The execution as it is now.
+func (p *runPrinter) update(e client.Execution, items []client.Item[client.Scenario]) {
+	p.header(e, items)
+	if p.verbose {
+		p.ended(items)
 		return
 	}
-	_, _ = io.WriteString(p.w, p.mask.Mask(line)+"\n")
-	p.lastLineAt = time.Now()
-	if p.timer != nil {
-		p.timer.Reset(p.refresh)
+	if p.live {
+		p.redraw(groupsTable(groupsOf(items), p.style))
 	}
 }
 
-func (p *runPrinter) silence() {
-	p.silenced = true
-	if p.timer != nil {
-		p.timer.Stop()
+// With -v, a row for each scenario that ended since the last update.
+func (p *runPrinter) ended(items []client.Item[client.Scenario]) {
+	for _, item := range items {
+		s := item.Value
+		if s.CompletionDate == nil || p.shown[s.ID] {
+			continue
+		}
+		p.shown[s.ID] = true
+		p.write(p.scenarioRow(s.Name, cellOf(s.ExecutionGroup), p.style.Word(s.State), components.Elapsed(s.StartDate, s.CompletionDate, p.now())))
 	}
 }
 
-func (p *runPrinter) formatElapsed(d time.Duration) string {
-	if d < time.Minute {
-		return d.Round(100 * time.Millisecond).String()
-	}
-	return d.Round(time.Second).String()
+func (p *runPrinter) scenarioRow(name, group, status, duration string) string {
+	return fmt.Sprintf("%-*s   %-*s   %s   %s\n", p.width[0], name, p.width[1], group, status, duration)
 }
 
-func (p *runPrinter) plural(n int, word string) string {
+// Replaces the table last drawn with t.
+func (p *runPrinter) redraw(t components.Table) {
+	var buf bytes.Buffer
+	if err := t.Write(&buf, false); err != nil {
+		p.err = err
+		return
+	}
+	p.clear()
+	p.write(buf.String())
+	p.drawn = strings.Count(buf.String(), "\n")
+}
+
+func (p *runPrinter) clear() {
+	if p.drawn > 0 {
+		p.write(fmt.Sprintf("\x1b[%dA\x1b[J", p.drawn))
+		p.drawn = 0
+	}
+}
+
+// The first signal asked the execution to stop.
+func (p *runPrinter) stopping(items []client.Item[client.Scenario]) {
+	p.clear()
+	running, waiting := 0, 0
+	for _, item := range items {
+		switch item.Value.State {
+		case "RUNNING":
+			running++
+		case "PENDING":
+			waiting++
+		}
+	}
+	p.write(fmt.Sprintf("Stopping: %s stopped, %d did not start.\n", plural(running, "running scenario"), waiting))
+}
+
+// How the execution ended, then report, the line that says where the report is.
+func (p *runPrinter) final(e client.Execution, items []client.Item[client.Scenario], report string) error {
+	p.header(e, items)
+	if p.verbose {
+		p.ended(items)
+	}
+	p.clear()
+	groups := groupsOf(items)
+	if len(groups) > 0 {
+		p.table(resultsTable(groups, p.style, p.now()))
+	}
+	if failures := failuresTable(items); len(failures.Rows) > 0 {
+		p.table(failures)
+	}
+	p.write(p.resultLine(e, items) + "\n")
+	p.write(report)
+	return p.err
+}
+
+func (p *runPrinter) table(t components.Table) {
+	var buf bytes.Buffer
+	if err := t.Write(&buf, false); err != nil && p.err == nil {
+		p.err = err
+	}
+	p.write(buf.String())
+}
+
+// "✓ PASSED    9 passed in 19m20s", or the execution's error when it errored before a scenario ran.
+func (p *runPrinter) resultLine(e client.Execution, items []client.Item[client.Scenario]) string {
+	took := components.Elapsed(e.StartDate, e.CompletionDate, p.now())
+	if len(items) == 0 && e.Error != "" {
+		return p.style.Status(e.State) + "    " + e.Error
+	}
+	counts := map[string]int{}
+	for _, item := range items {
+		counts[item.Value.State]++
+	}
+	summary := strconv.Itoa(counts["PASSED"]) + " passed"
+	if counts["PASSED"] != len(items) || e.State != "COMPLETE" {
+		summary += ", " + strconv.Itoa(counts["FAILED"]) + " failed"
+		if counts["ERRORED"] > 0 {
+			summary += ", " + strconv.Itoa(counts["ERRORED"]) + " errored"
+		}
+	}
+	return p.style.Status(e.State) + "    " + summary + " in " + took
+}
+
+// One row per group: its mode, how it ended, its counts and how long it took.
+func resultsTable(groups []group, style components.Style, now time.Time) components.Table {
+	t := components.Table{Columns: []components.Column{
+		{Header: "name"}, {Header: "mode"}, {Header: "status"}, {Header: "passed"}, {Header: "failed"}, {Header: "duration"},
+	}}
+	for _, g := range groups {
+		var passed, failed int
+		var start, end *time.Time
+		for _, s := range g.scenarios {
+			switch s.State {
+			case "PASSED":
+				passed++
+			case "FAILED", "ERRORED":
+				failed++
+			}
+			start, end = earliest(start, s.StartDate), latest(end, s.CompletionDate)
+		}
+		t.Rows = append(t.Rows, []string{g.name, modeOf(g), style.Word(g.state), strconv.Itoa(passed), strconv.Itoa(failed), components.Elapsed(start, end, now)})
+	}
+	return t
+}
+
+// One row per scenario that failed or errored: its group, the step it failed on and why.
+func failuresTable(items []client.Item[client.Scenario]) components.Table {
+	t := components.Table{Columns: []components.Column{{Header: "name"}, {Header: "group"}, {Header: "step"}, {Header: "reason"}}}
+	for _, item := range items {
+		s := item.Value
+		if s.State != "FAILED" && s.State != "ERRORED" {
+			continue
+		}
+		step := ""
+		switch {
+		case s.CurrentStep != nil:
+			step = strconv.Itoa(s.CurrentStep.Index + 1)
+		case s.FinishedStepCount > 0:
+			step = strconv.Itoa(s.FinishedStepCount)
+		}
+		reason, _, _ := strings.Cut(s.Error, "\n")
+		t.Rows = append(t.Rows, []string{s.Name, s.ExecutionGroup, step, reason})
+	}
+	return t
+}
+
+func modeOf(g group) string {
+	if g.name == "" {
+		return "pool"
+	}
+	return "queue"
+}
+
+func earliest(a, b *time.Time) *time.Time {
+	if a == nil || (b != nil && b.Before(*a)) {
+		return b
+	}
+	return a
+}
+
+func latest(a, b *time.Time) *time.Time {
+	if a == nil || (b != nil && b.After(*a)) {
+		return b
+	}
+	return a
+}
+
+func cellOf(s string) string {
+	if s == "" {
+		return "<none>"
+	}
+	return s
+}
+
+func plural(n int, word string) string {
 	if n == 1 {
-		return fmt.Sprintf("%d %s", n, word)
+		return "1 " + word
 	}
-	return fmt.Sprintf("%d %ss", n, word)
+	return strconv.Itoa(n) + " " + word + "s"
 }
+
