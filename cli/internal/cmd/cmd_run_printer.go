@@ -219,14 +219,8 @@ func failuresTable(items []client.Item[client.Scenario]) components.Table {
 		if s.State != "FAILED" && s.State != "ERRORED" {
 			continue
 		}
-		step := ""
-		switch {
-		case s.CurrentStep != nil:
-			step = strconv.Itoa(s.CurrentStep.Index + 1)
-		case s.FinishedStepCount > 0:
-			step = strconv.Itoa(s.FinishedStepCount)
-		}
-		reason, _, _ := strings.Cut(s.Error, "\n")
+		step, reason := failedStep(s)
+		reason, _, _ = strings.Cut(reason, "\n")
 		t.Rows = append(t.Rows, []string{s.Name, s.ExecutionGroup, step, reason})
 	}
 	return t
@@ -267,3 +261,22 @@ func plural(n int, word string) string {
 	return strconv.Itoa(n) + " " + word + "s"
 }
 
+
+// The step that did not pass, counted from 1, and why on one line: its own error, else the scenario's. A scenario read without its
+// steps names the step it was on.
+func failedStep(s client.Scenario) (step, reason string) {
+	for _, st := range s.Step {
+		if st.State == "FAILED" || st.State == "ERRORED" {
+			st.Error, _, _ = strings.Cut(st.Error, "\n")
+			return strconv.Itoa(st.Index + 1), stepError(st)
+		}
+	}
+	reason = s.Error
+	if reason == "" {
+		reason = s.Reason
+	}
+	if s.CurrentStep != nil {
+		return strconv.Itoa(s.CurrentStep.Index + 1), reason
+	}
+	return "", reason
+}

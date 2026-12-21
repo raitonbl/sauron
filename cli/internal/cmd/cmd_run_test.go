@@ -148,7 +148,11 @@ func newRunAPI(t *testing.T, end, scenarioState string) *runAPI {
 	execution := `{"id":"e1","name":"release-check","path":"/p","project":"cli","scenario":[],"maximumConcurrency":1,"tags":[],"reportDirectory":` +
 		strconv.Quote(a.report) + `,"state":"` + end + `","creationDate":` + started + `,"startDate":` + started + `,"completionDate":` + done + `,"scenarioCount":{}}`
 	scenarios := `[{"id":"s1","featureId":"f1","name":"Tag starts the release","line":3,"executionGroup":"release","state":"` + scenarioState +
-		`","error":"expected job \"test\" status FAILED, got SUCCEEDED","startDate":` + started + `,"completionDate":` + done + `,"stepCount":4,"finishedStepCount":4}]`
+		`","startDate":` + started + `,"completionDate":` + done + `,"stepCount":4,"finishedStepCount":4}]`
+	scenario := strings.TrimSuffix(strings.TrimPrefix(scenarios, "["), "}]") + `,"step":[` +
+		`{"index":0,"keyword":"Given","text":"a tag","state":"PASSED"},{"index":1,"keyword":"When","text":"the pipeline runs","state":"FAILED",` +
+		`"error":"job \"test\" did not end as expected\nat line 9","expected":"FAILED","actual":"SUCCEEDED"},` +
+		`{"index":2,"keyword":"Then","text":"it is released","state":"SKIPPED"}]}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		a.mu.Lock()
@@ -168,6 +172,8 @@ func newRunAPI(t *testing.T, end, scenarioState string) *runAPI {
 			_, _ = io.WriteString(w, execution)
 		case "GET /api/v1/execution/e1/scenario":
 			_, _ = io.WriteString(w, scenarios)
+		case "GET /api/v1/execution/e1/scenario/s1":
+			_, _ = io.WriteString(w, scenario)
 		case "GET /api/v1/execution":
 			_, _ = io.WriteString(w, `[{"id":"e0","name":"nightly","path":"/p","project":"cli","scenario":["release.feature","gone.feature:Gone"],`+
 				`"parameters":{"version":"1","env":"staging"},"presetParameters":{"prod":{"env":"prod"}},"maximumConcurrency":3,"tags":[],`+
@@ -217,9 +223,10 @@ func TestRunAProjectOnTheServer(t *testing.T) {
 			want:       []string{"release-check: 1 scenario in 1 group\n", "release   queue   PASSED   1        0        1m30s\n", "✓ PASSED    1 passed in 1m30s\n"},
 		},
 		{
-			name: "a failure prints its row, and exits 1", end: "FAILED", state: "FAILED",
+			name: "a failure prints the step that failed and why, and exits 1", end: "FAILED", state: "FAILED",
 			wantCreate: `POST /api/v1/execution {"name":"release-check","project":"cli","maximumConcurrency":1}`,
-			want:       []string{"NAME                     GROUP     STEP   REASON\n", "Tag starts the release   release   4      expected job \"test\" status FAILED, got SUCCEEDED\n", "✗ FAILED    0 passed, 1 failed in 1m30s\n"},
+			want: []string{"NAME                     GROUP     STEP   REASON\n",
+				"Tag starts the release   release   2      job \"test\" did not end as expected (expected \"FAILED\", got \"SUCCEEDED\")\n", "✗ FAILED    0 passed, 1 failed in 1m30s\n"},
 			wantKind:   KindFailed,
 		},
 		{name: "a cancelled execution exits 3", end: "STOPPED", state: "CANCELLED", wantKind: KindCancelled, want: []string{"⊘ CANCELLED    0 passed, 0 failed in 1m30s\n"}},
@@ -240,6 +247,7 @@ func TestRunAProjectOnTheServer(t *testing.T) {
 
 			// Assert
 			assertRunEnded(t, r, tt.wantKind, tt.want)
+			assert.NotContains(t, r.errOut, "Error:", "the result line says how the execution ended")
 			if tt.wantCreate != "" {
 				assert.Equal(t, []string{tt.wantCreate}, api.sent("POST /api/v1/execution"))
 			}

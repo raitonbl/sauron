@@ -25,6 +25,8 @@ const (
 type runDriver interface {
 	execution(ctx context.Context, id string) (client.Execution, error)
 	scenarios(ctx context.Context, id string) ([]client.Item[client.Scenario], error)
+	// One scenario with its steps, which a list of them leaves out.
+	scenario(ctx context.Context, id, scenarioID string) (client.Scenario, error)
 	// Signals each change of the execution, until ctx ends; nil when changes cannot be followed, so the follower reads
 	// on its poll alone.
 	changes(ctx context.Context, id string) <-chan struct{}
@@ -42,6 +44,11 @@ func (d remoteDriver) execution(ctx context.Context, id string) (client.Executio
 
 func (d remoteDriver) scenarios(ctx context.Context, id string) ([]client.Item[client.Scenario], error) {
 	return d.client.Scenarios(ctx, id)
+}
+
+func (d remoteDriver) scenario(ctx context.Context, id, scenarioID string) (client.Scenario, error) {
+	item, err := d.client.Scenario(ctx, id, scenarioID)
+	return item.Value, err
 }
 
 func (d remoteDriver) changes(ctx context.Context, id string) <-chan struct{} {
@@ -62,6 +69,7 @@ type localDriver struct {
 	executions service.ExecutionService
 	get        appusecase.UseCase[executionusecase.GetExecutionRequest, *executionusecase.GetExecutionResult]
 	list       appusecase.UseCase[executionusecase.ListScenariosRequest, *executionusecase.ListScenariosResult]
+	one        appusecase.UseCase[executionusecase.GetScenarioRequest, *executionusecase.GetScenarioResult]
 	stop       appusecase.UseCase[executionusecase.CancelExecutionRequest, *executionusecase.CancelExecutionResult]
 }
 
@@ -86,6 +94,15 @@ func (d localDriver) scenarios(ctx context.Context, id string) ([]client.Item[cl
 		}
 	}
 	return out, nil
+}
+
+func (d localDriver) scenario(ctx context.Context, id, scenarioID string) (client.Scenario, error) {
+	s, err := d.one.Execute(ctx, executionusecase.GetScenarioRequest{ExecutionID: id, ScenarioID: scenarioID})
+	if err != nil {
+		return client.Scenario{}, err
+	}
+	var out client.Scenario
+	return out, asAPI(s, &out)
 }
 
 func (d localDriver) changes(ctx context.Context, id string) <-chan struct{} {
@@ -157,7 +174,7 @@ func followUntilEnd(ctx context.Context, d runDriver, id string, p *runPrinter) 
 			return e, nil, err
 		}
 		if model.ExecutionState(e.State).Finished() {
-			return e, items, nil
+			return e, withSteps(ctx, d, id, items), nil
 		}
 		p.update(e, items)
 		select {
@@ -175,4 +192,18 @@ func followUntilEnd(ctx context.Context, d runDriver, id string, p *runPrinter) 
 		case <-time.After(followGap):
 		}
 	}
+}
+
+// The scenarios that failed or errored, read again with their steps, so the failures table names the step that did
+// not pass and why. One that cannot be read keeps its row as listed.
+func withSteps(ctx context.Context, d runDriver, id string, items []client.Item[client.Scenario]) []client.Item[client.Scenario] {
+	for i, item := range items {
+		if item.Value.State != "FAILED" && item.Value.State != "ERRORED" {
+			continue
+		}
+		if s, err := d.scenario(ctx, id, item.Value.ID); err == nil {
+			items[i].Value = s
+		}
+	}
+	return items
 }

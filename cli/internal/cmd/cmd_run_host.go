@@ -61,7 +61,7 @@ type localHost struct {
 }
 
 func newLocalHost(d recorderDeps) localHost {
-	return localHost{localDriver: localDriver{executions: d.Executions, get: d.Get, list: d.List, stop: d.Cancel}, deps: d}
+	return localHost{localDriver: localDriver{executions: d.Executions, get: d.Get, list: d.List, one: d.One, stop: d.Cancel}, deps: d}
 }
 
 func (h localHost) validate(ctx context.Context, project string) (*executionusecase.ValidateResult, error) {

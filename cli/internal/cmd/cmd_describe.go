@@ -291,10 +291,7 @@ func stepsTable(steps []client.Step, r *reader) components.Table {
 		if s.Duration != nil {
 			duration = components.Duration(time.Duration(*s.Duration) * time.Millisecond)
 		}
-		why := s.Error
-		if s.Expected != "" || s.Actual != "" {
-			why = strings.TrimSpace(why + fmt.Sprintf(" (expected %q, got %q)", s.Expected, s.Actual))
-		}
+		why := stepError(s)
 		state := ""
 		if s.State != "" {
 			state = r.status(s.State)
@@ -427,4 +424,12 @@ func pairs(values map[string]string) string {
 		parts = append(parts, k+"="+values[k])
 	}
 	return strings.Join(parts, "  ")
+}
+
+// Why a step did not pass: its error, and what it expected and got when it compared them.
+func stepError(s client.Step) string {
+	if s.Expected == "" && s.Actual == "" {
+		return s.Error
+	}
+	return strings.TrimSpace(s.Error + fmt.Sprintf(" (expected %q, got %q)", s.Expected, s.Actual))
 }

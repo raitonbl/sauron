@@ -47,7 +47,7 @@ func newRetryExecutionCmd(build config.BuildInfo, o options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return plan.runProject(c, build, o)
+			return reportedOutcome(c, plan.runProject(c, build, o))
 		},
 	}
 	flags := c.Flags()

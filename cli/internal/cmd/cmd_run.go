@@ -76,9 +76,9 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 				return err
 			}
 			if plan.project != "" {
-				return plan.runProject(c, build, o)
+				return reportedOutcome(c, plan.runProject(c, build, o))
 			}
-			return plan.runSource(c, build, o)
+			return reportedOutcome(c, plan.runSource(c, build, o))
 		},
 	}
 	flags := c.Flags()
@@ -243,6 +243,7 @@ type recorderDeps struct {
 	Create         appusecase.UseCase[executionusecase.CreateExecutionRequest, *executionusecase.CreateExecutionResult]
 	Get            appusecase.UseCase[executionusecase.GetExecutionRequest, *executionusecase.GetExecutionResult]
 	List           appusecase.UseCase[executionusecase.ListScenariosRequest, *executionusecase.ListScenariosResult]
+	One            appusecase.UseCase[executionusecase.GetScenarioRequest, *executionusecase.GetScenarioResult]
 	ListExecutions appusecase.UseCase[executionusecase.ListExecutionsRequest, *executionusecase.ListExecutionsResult]
 	ListFeatures   appusecase.UseCase[executionusecase.ListFeaturesRequest, *executionusecase.ListFeaturesResult]
 	Cancel         appusecase.UseCase[executionusecase.CancelExecutionRequest, *executionusecase.CancelExecutionResult]
@@ -413,6 +414,7 @@ type runDeps struct {
 	Executions service.ExecutionService
 	Get        appusecase.UseCase[executionusecase.GetExecutionRequest, *executionusecase.GetExecutionResult]
 	List       appusecase.UseCase[executionusecase.ListScenariosRequest, *executionusecase.ListScenariosResult]
+	One        appusecase.UseCase[executionusecase.GetScenarioRequest, *executionusecase.GetScenarioResult]
 	Cancel     appusecase.UseCase[executionusecase.CancelExecutionRequest, *executionusecase.CancelExecutionResult]
 	Mask       *config.SecretMask
 	Cfg        config.Configuration
@@ -467,7 +469,7 @@ func (p runPlan) runWith(ctx context.Context, out, errOut io.Writer, deps runDep
 		// Refused before it was scheduled.
 		return r.err
 	}
-	e, items, followErr := followRun(ctx, localDriver{executions: deps.Executions, get: deps.Get, list: deps.List, stop: deps.Cancel}, id, printer)
+	e, items, followErr := followRun(ctx, localDriver{executions: deps.Executions, get: deps.Get, list: deps.List, one: deps.One, stop: deps.Cancel}, id, printer)
 	r := <-done
 	// A cancelled run ends with ctx's error: its final state says how it ended.
 	if followErr != nil || (r.err != nil && !errors.Is(r.err, context.Canceled)) {
@@ -481,6 +483,15 @@ func (p runPlan) runWith(ctx context.Context, out, errOut io.Writer, deps runDep
 		return err
 	}
 	return outcomeError(r.result.FinalState)
+}
+
+// An execution that ended is said by the result line it printed: its outcome sets the exit status and prints nothing
+// more.
+func reportedOutcome(c *cobra.Command, err error) error {
+	if errors.Is(err, errScenariosFailed) || errors.Is(err, errRunCancelled) || errors.Is(err, errRunErrored) {
+		c.SilenceErrors = true
+	}
+	return err
 }
 
 // The run's final state as its exit: nil when it passed.
