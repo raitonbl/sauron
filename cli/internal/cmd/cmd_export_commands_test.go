@@ -85,7 +85,7 @@ func TestNewExportCommandsCmdRefuses(t *testing.T) {
 			// Assert
 			assertOneLineError(t, r.errOut, r.err, tt.wantMsg)
 			assert.EqualError(t, r.err, tt.wantMsg)
-			assert.Equal(t, tt.wantUsage, IsUsage(r.err))
+			assert.Equal(t, tt.wantUsage, (KindOf(r.err) == KindUsage))
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, r.err, tt.wantErr)
 			}
@@ -167,6 +167,7 @@ func TestExportCommandsListsEveryCommandOfTheRoot(t *testing.T) {
 		"sauron export vocabulary",
 		"sauron mcp",
 		"sauron run",
+		"sauron serve",
 		"sauron show",
 		"sauron show vocabulary",
 		"sauron validate",

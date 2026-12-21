@@ -90,7 +90,7 @@ func TestExportVocabularyFlags(t *testing.T) {
 	c.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
 
 	// Assert
-	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "engine", "format"}, got)
+	assert.ElementsMatch(t, []string{"config", "home", "set", "repository-kind", "engine", "format"}, got)
 	assert.Equal(t, "json", c.Flags().Lookup("format").DefValue)
 }
 

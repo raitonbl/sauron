@@ -120,7 +120,7 @@ func TestValidateFlags(t *testing.T) {
 	c.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
 
 	// Assert
-	assert.ElementsMatch(t, []string{"config", "set", "engine"}, got)
+	assert.ElementsMatch(t, []string{"config", "home", "set", "engine"}, got)
 }
 
 func TestNewValidateCmdEngine(t *testing.T) {
@@ -244,5 +244,5 @@ func TestNewValidateCmdFailedCloseAfterSuccessIsAFailure(t *testing.T) {
 
 	// Assert
 	require.ErrorContains(t, r.err, "worktree: cannot remove")
-	assert.False(t, IsUsage(r.err), "the project was validated, so the exit status is 1")
+	assert.Equal(t, KindErrored, KindOf(r.err), "the project was validated, so the command line was not at fault")
 }

@@ -58,7 +58,7 @@ Every diagnostic is in [Configuration](@/reference/configuration.md#configuratio
 |---|---|---|---|---|
 | `run` | yes | yes | yes, before any scenario | for each step a plugin's sentence matches |
 | `validate` | yes | yes, but a required sensitive setting may be absent | no | no |
-| `sauron`, when the web app starts | yes | yes | no | no |
+| `sauron serve`, when the web app starts | yes | yes | no | no |
 | each execution of the web app | yes | yes | yes, before any scenario | for each step a plugin's sentence matches |
 | `show vocabulary`, `export vocabulary` | yes | no | no | no |
 | `version` | no | no | no | no |

@@ -13,9 +13,8 @@ import (
 type Activity int32
 
 const (
-	Idle    Activity = iota // a first signal cancels the command
-	Running                 // a run's use case runs: a first SIGINT drains the run
-	Serving                 // the server runs: a first SIGINT or SIGTERM drains it
+	Idle    Activity = iota // a first signal cancels the command, a run included
+	Serving                 // the server runs: a first SIGINT or SIGTERM stops it and cancels its executions
 )
 
 // Shared by the commands, which set the activity, and the process's signal handler, which reads it and
@@ -53,7 +52,7 @@ type options struct {
 
 type Option func(*options)
 
-// A run or the server drains once drainRequested closes; the commands publish their Activity in state.
+// The server stops once drainRequested closes; the commands publish their Activity in state.
 func WithDrain(drainRequested <-chan struct{}, state *ProcessState) Option {
 	return func(o *options) { o.drain = &drain{drainRequested: drainRequested, state: state} }
 }

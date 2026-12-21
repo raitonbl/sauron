@@ -378,7 +378,7 @@ A new sub-section needs its `_index.md` in one of the two shapes of [The theme](
 | `c3-cli-run-pipeline`, `seq-run` | the components of a run and a run end to end | Sauron CLI > Running a project |
 | `c3-cli-integration`, `seq-step` | the components of a step and one step | Sauron CLI > Executing a step |
 | `c3-plugin-host`, `seq-plugin-start` | the components that host plugins; launch, settings, configure and close | Sauron CLI > Hosting plugins |
-| `state-drain` | drain and cancel | Sauron CLI > Drain and cancel |
+| `state-drain` | cancel and kill | Sauron CLI > Cancel and kill |
 | `c3-plugin-sdk`, `seq-plugin-call` | the components of the SDK; one operation, from the matching step to the applied response | Sauron plugin > Serving a plugin call |
 | `sec-trust-boundaries` | the five trust boundaries and what crosses each | Concepts > Threat model |
 | `concepts` | the concepts the other pages use | Concepts > Units of test |

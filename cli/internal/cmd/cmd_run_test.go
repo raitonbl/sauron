@@ -160,7 +160,7 @@ func TestNewRunCmdFlags(t *testing.T) {
 	c.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
 
 	// Assert
-	assert.ElementsMatch(t, []string{"config", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "name", "refresh", "concurrency", "type", "ref", "sub-path", "scenario"}, got)
+	assert.ElementsMatch(t, []string{"config", "home", "set", "repository-kind", "repository-url", "repository-token", "engine", "parameter", "name", "refresh", "concurrency", "type", "ref", "sub-path", "scenario"}, got)
 	assert.Equal(t, "1m0s", c.Flags().Lookup("refresh").DefValue)
 	assert.Equal(t, "1", c.Flags().Lookup("concurrency").DefValue)
 	assert.Equal(t, "local", c.Flags().Lookup("type").DefValue)
@@ -243,7 +243,7 @@ func TestNewRunCmdRefusesAProjectsParametersBeforeAnyScenario(t *testing.T) {
 
 	// Assert
 	assertOneLineError(t, r.errOut, r.err, "the run cannot start: parameters.stage: not one of dev, prod")
-	assert.False(t, IsUsage(r.err))
+	assert.False(t, (KindOf(r.err) == KindUsage))
 	assert.Empty(t, r.out)
 	assert.NoDirExists(t, report)
 }
@@ -366,7 +366,7 @@ func TestRunWith(t *testing.T) {
 		}
 	}
 	const startLine = "sauron: RUNNING  1 scenario in 1 feature\n"
-	closed := make(chan struct{})
+
 	tests := []runWithCase{
 		{
 			name:       "every scenario passed",
@@ -382,11 +382,11 @@ func TestRunWith(t *testing.T) {
 			wantErr:    errScenariosFailed,
 		},
 		{
-			name:       "an errored execution with no error fails the command",
+			name:       "an errored execution with no error errors the command",
 			validation: ok, events: finish(model.OutcomeFailed), result: errored,
 			wantOut:    "sauron: FAILED  0 passed, 1 failed  48s\nExecution: 01JDZ8AAAAAAAAAAAAAAAAAAAA\nReport: out\n",
 			wantErrOut: startLine + "FAILED     deploys  books/smoke/a.feature:3  1/1  48s\n",
-			wantErr:    errScenariosFailed,
+			wantErr:    errRunErrored,
 		},
 		{
 			name:       "a run that failed after it started prints the closing output",
@@ -413,14 +413,6 @@ func TestRunWith(t *testing.T) {
 			wantErr:    errInvalidFeatures,
 		},
 		{
-			name:       "the drain channel reaches the run use case",
-			drain:      &drain{drainRequested: closed, state: new(ProcessState)},
-			wantDrain:  closed,
-			validation: ok, events: finish(model.OutcomePassed), result: passed,
-			wantOut:    "sauron: COMPLETE  1 passed, 0 failed  48s\nExecution: 01JDZ8AAAAAAAAAAAAAAAAAAAA\nReport: out\n",
-			wantErrOut: startLine + "PASSED     deploys  books/smoke/a.feature:3  1/1  48s\n",
-		},
-		{
 			name:        "a validation that fails runs nothing",
 			validateErr: errBoom, noRun: true,
 			wantErr: errBoom,
@@ -433,8 +425,6 @@ func TestRunWith(t *testing.T) {
 
 type runWithCase struct {
 	name        string
-	drain       *drain
-	wantDrain   <-chan struct{}
 	validation  *executionusecase.ValidateResult
 	validateErr error
 	events      func(publish func(model.Event))
@@ -456,18 +446,14 @@ func (tt runWithCase) run(t *testing.T) {
 		validate.On("Execute", mock.Anything, executionusecase.ValidateRequest{}).Return(tt.validation, tt.validateErr).Once()
 		run := &usecasemock.MockBasedUseCase[executionusecase.RunRequest, executionusecase.RunResult]{}
 		if !tt.noRun {
-			expectRun(run, req, tt.wantDrain, tt.events).Return(tt.result, tt.runErr).Once()
+			expectRun(run, req, tt.events).Return(tt.result, tt.runErr).Once()
 		}
 		deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(config.Configuration{})}
 		out, written := newWriter(t, tt.writeErr)
 		var errOut bytes.Buffer
 
 		// Act
-		d := tt.drain
-		if d == nil {
-			d = newOptions(nil).drain
-		}
-		err := runWith(t.Context(), out, &errOut, deps, req, time.Minute, d)
+		err := runWith(t.Context(), out, &errOut, deps, req, time.Minute)
 
 		// Assert
 		validate.AssertExpectations(t)
@@ -550,7 +536,7 @@ func TestRunWithMakesATemporaryReportDirectory(t *testing.T) {
 				var out, errOut bytes.Buffer
 
 				// Act
-				err := runWith(t.Context(), &out, &errOut, deps, executionusecase.RunRequest{Path: "books/smoke"}, time.Minute, newOptions(nil).drain)
+				err := runWith(t.Context(), &out, &errOut, deps, executionusecase.RunRequest{Path: "books/smoke"}, time.Minute)
 
 				// Assert
 				run.AssertExpectations(t)
@@ -565,9 +551,9 @@ func TestRunWithMakesATemporaryReportDirectory(t *testing.T) {
 	}
 }
 
-func expectRun(run *usecasemock.MockBasedUseCase[executionusecase.RunRequest, executionusecase.RunResult], req executionusecase.RunRequest, drain <-chan struct{}, events func(publish func(model.Event))) *mock.Call {
+func expectRun(run *usecasemock.MockBasedUseCase[executionusecase.RunRequest, executionusecase.RunResult], req executionusecase.RunRequest, events func(publish func(model.Event))) *mock.Call {
 	carriesTheObserver := mock.MatchedBy(func(r executionusecase.RunRequest) bool {
-		return len(r.Observers) == 1 && r.Path == req.Path && r.ReportDirectory == req.ReportDirectory && r.Drain == drain
+		return len(r.Observers) == 1 && r.Path == req.Path && r.ReportDirectory == req.ReportDirectory && r.Drain == nil
 	})
 	return run.On("Execute", mock.Anything, carriesTheObserver).Run(func(args mock.Arguments) {
 		if events != nil {
@@ -621,11 +607,34 @@ func TestRunWithHeartbeatEndsWithTheRun(t *testing.T) {
 		var out, errOut lockedBuffer
 
 		// Act
-		err := runWith(t.Context(), &out, &errOut, deps, executionusecase.RunRequest{Path: "p", ReportDirectory: "out"}, time.Minute, newOptions(nil).drain)
+		err := runWith(t.Context(), &out, &errOut, deps, executionusecase.RunRequest{Path: "p", ReportDirectory: "out"}, time.Minute)
 		time.Sleep(10 * time.Minute)
 
 		// Assert
 		require.NoError(t, err)
 		assert.Len(t, heartbeatLine.FindAllString(errOut.String(), -1), 1, errOut.String())
 	})
+}
+
+func TestOutcomeError(t *testing.T) {
+	tests := []struct {
+		state    model.ExecutionState
+		wantErr  error
+		wantKind Kind
+	}{
+		{state: model.ExecutionStateFailed, wantErr: errScenariosFailed, wantKind: KindFailed},
+		{state: model.ExecutionStateErrored, wantErr: errRunErrored, wantKind: KindErrored},
+		{state: model.ExecutionStateStopped, wantErr: errRunCancelled, wantKind: KindCancelled},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.state), func(t *testing.T) {
+			// Act
+			err := outcomeError(tt.state)
+
+			// Assert
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.wantKind, KindOf(err))
+		})
+	}
+	assert.NoError(t, outcomeError(model.ExecutionStateComplete))
 }

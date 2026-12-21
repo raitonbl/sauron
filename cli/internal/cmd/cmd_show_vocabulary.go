@@ -40,6 +40,7 @@ func newShowVocabularyCmd(build config.BuildInfo) *cobra.Command {
 
 func bindVocabularyFlags(c *cobra.Command, flags *configFlags, format *string, build config.BuildInfo) {
 	flags.bindSource(c.Flags(), build)
+	flags.bindHome(c.Flags(), build)
 	flags.bindRepositoryKind(c.Flags())
 	flags.bindEngine(c.Flags())
 	bindFormat(c.Flags(), format)
@@ -52,7 +53,7 @@ func showVocabulary(ctx context.Context, out io.Writer, build config.BuildInfo, 
 }
 
 func executeVocabulary(ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, appusecase.UseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult]) error, opts ...fx.Option) error {
-	return asFailure(execute(ctx, build, cfg, fn, fx.Options(newFxOption(withPlugins(plugin.WithoutSettings())), fx.Options(opts...))))
+	return asErrored(execute(ctx, build, cfg, fn, fx.Options(newFxOption(withPlugins(plugin.WithoutSettings())), fx.Options(opts...))))
 }
 
 // Encodes the whole document before writing it, so a failed encode writes nothing.

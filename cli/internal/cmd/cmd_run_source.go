@@ -108,7 +108,7 @@ type openGitFunc func(ctx context.Context, cfg config.Configuration, uri, ref, s
 
 // A failed Close comes after the project was read, so it is a failure (exit status 1), not a refusal (2).
 func closeSource(cfg config.Configuration, src *service.ProjectSource, err error) error {
-	return errors.Join(err, asFailure(maskBeforeGraph(cfg, src.Close())))
+	return errors.Join(err, asErrored(maskBeforeGraph(cfg, src.Close())))
 }
 
 // Opens what the run reads, before its graph exists: the project's values reach the configuration first.

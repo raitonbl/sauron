@@ -12,34 +12,8 @@ spec:
       long: |-
         Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary.
 
-        With no command, starts the web app on 127.0.0.1, on port 7878 unless --port or web.port says otherwise, prints its URL and opens it in the default browser.
-      flags:
-        - name: config
-          type: string
-          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
-        - name: engine
-          type: string
-          usage: name of the configured engine the scenarios run on, over the one marked default
-        - name: no-browser
-          type: bool
-          default: "false"
-          usage: print the web app's URL without opening it in the default browser
-        - name: port
-          type: int
-          default: "7878"
-          usage: the port of 127.0.0.1 the web app listens on, over web.port
-        - name: repository-kind
-          type: string
-          usage: repository kind (gitlab or github), over the configuration
-        - name: repository-token
-          type: string
-          usage: repository token, over the configuration; prefer SAURON_REPOSITORY_TOKEN, which stays out of shell history
-        - name: repository-url
-          type: string
-          usage: repository URL, over the configuration
-        - name: set
-          type: stringArray
-          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        sauron serve starts the web app; the other commands run scenarios here or ask the Sauron it serves.
+      flags: []
       inheritedFlags: []
     - path: sauron completion
       synopsis: sauron completion [flags]
@@ -197,6 +171,9 @@ spec:
           type: string
           default: json
           usage: 'format of the document: json or yaml'
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
         - name: repository-kind
           type: string
           usage: repository kind (gitlab or github), over the configuration
@@ -218,6 +195,9 @@ spec:
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
         - name: port
           type: int
           default: "7878"
@@ -249,6 +229,9 @@ spec:
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
         - name: name
           type: string
           usage: the execution's name, which a commit message may hold; the last element of <path>'s absolute path without it (of the sub-path or the URI with --type git)
@@ -285,6 +268,44 @@ spec:
           default: local
           usage: 'what <path|uri> is: local (a folder or a .feature file) or git (a repository URI)'
       inheritedFlags: []
+    - path: sauron serve
+      synopsis: sauron serve [flags]
+      short: Start the web app and the web API the other commands ask
+      long: |-
+        Start the web app on 127.0.0.1, on port 7878 unless --port or web.port says otherwise, print its URL and open it in the default browser.
+
+        The other commands reach it at that address, or at the one --server names.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-browser
+          type: bool
+          default: "false"
+          usage: print the web app's URL without opening it in the default browser
+        - name: port
+          type: int
+          default: "7878"
+          usage: the port of 127.0.0.1 the web app listens on, over web.port
+        - name: repository-kind
+          type: string
+          usage: repository kind (gitlab or github), over the configuration
+        - name: repository-token
+          type: string
+          usage: repository token, over the configuration; prefer SAURON_REPOSITORY_TOKEN, which stays out of shell history
+        - name: repository-url
+          type: string
+          usage: repository URL, over the configuration
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+      inheritedFlags: []
     - path: sauron show
       synopsis: sauron show [flags]
       short: Print a document to the standard output
@@ -304,6 +325,9 @@ spec:
           type: string
           default: json
           usage: 'format of the document: json or yaml'
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
         - name: repository-kind
           type: string
           usage: repository kind (gitlab or github), over the configuration
@@ -321,12 +345,31 @@ spec:
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
         - name: set
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
       inheritedFlags: []
     - path: sauron version
       synopsis: sauron version [flags]
-      short: Print the version and the commit the binary was built from
-      flags: []
+      short: Print the version of this command and of the Sauron server it reaches
+      long: |-
+        Print the version of this command and of the Sauron server it reaches.
+
+        A server that does not answer is shown as <none>; it does not fail the command.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
       inheritedFlags: []

@@ -20,11 +20,16 @@ type configFlags struct {
 	hasConcurrencyFlag bool
 	port               int
 	hasPort            bool
+	home               string
 }
 
 func (f *configFlags) bindSource(flags *pflag.FlagSet, build config.BuildInfo) {
 	flags.StringVar(&f.file, "config", "", "configuration file, YAML or JSON (default "+build.EnvPrefix()+"_HOME/configuration.yaml, else .json); environment variables "+build.EnvPrefix()+"_* override it")
 	flags.StringArrayVar(&f.set, "set", nil, "key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)")
+}
+
+func (f *configFlags) bindHome(flags *pflag.FlagSet, build config.BuildInfo) {
+	flags.StringVar(&f.home, "home", "", "Sauron home, which holds its projects, executions and plugins (default "+build.EnvPrefix()+"_HOME, else ~/.sauron)")
 }
 
 func (f *configFlags) bindEngine(flags *pflag.FlagSet) {
@@ -60,6 +65,7 @@ func (f *configFlags) bindPort(flags *pflag.FlagSet) {
 // parsed: an unset --port leaves web.port alone.
 func (f configFlags) options() []config.Option {
 	opts := []config.Option{
+		config.WithHome(f.home),
 		config.WithFile(f.file),
 		config.WithOverrides(f.set...),
 		config.WithOverrides(f.repositoryOverrides()...),
@@ -85,14 +91,15 @@ func (f configFlags) repositoryOverrides() []string {
 	return out
 }
 
-// The configuration is loaded before the graph, so its failure is the command's own error, with no event log of the graph's.
+// The configuration is loaded before the graph, so its failure is the command's own error, with no event log of the
+// graph's; a configuration that does not load is an error of Sauron's, not of the command line.
 func (f *configFlags) load(build config.BuildInfo, needs ...config.Requirement) (config.Configuration, error) {
 	cfg, err := config.Load(build.EnvPrefix(), f.options()...)
 	if err != nil {
-		return config.Configuration{}, err
+		return config.Configuration{}, asErrored(err)
 	}
 	if err := cfg.Require(needs...); err != nil {
-		return config.Configuration{}, err
+		return config.Configuration{}, asErrored(err)
 	}
 	return cfg, nil
 }

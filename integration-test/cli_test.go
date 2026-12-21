@@ -73,9 +73,43 @@ func sauronIn(t *testing.T, home string, args ...string) (string, error) {
 }
 
 func TestVersion(t *testing.T) {
-	out, err := sauron(t, "version")
+	out, err := sauron(t, "version", "--server", "http://127.0.0.1:"+freePort(t))
 	require.NoError(t, err, out)
-	assert.Regexp(t, `^\S+ \S+ \(\S+\)\n$`, out)
+	assert.Regexp(t, `^Client:  \S+ \(\S+\)\nServer:  <none>  cannot reach http://127\.0\.0\.1:\d+\n$`, out)
+}
+
+// sauron serve answers the other commands on its port, and a signal ends it with 130.
+func TestServeAnswersVersion(t *testing.T) {
+	// Arrange
+	port := freePort(t)
+	home := t.TempDir()
+	cmd := exec.CommandContext(t.Context(), binary(t), "serve", "--config", unreachable, "--port", port, "--no-browser")
+	cmd.Env = append(os.Environ(), "SAURON_HOME="+home)
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	lines := bufio.NewScanner(stdout)
+	require.True(t, lines.Scan(), "serve printed no address; stderr: %s", errOut.String())
+	server := lines.Text()
+
+	// Act
+	out, versionErr := sauronIn(t, home, "version", "--server", server)
+	require.NoError(t, cmd.Process.Signal(os.Interrupt))
+	waitErr := cmd.Wait()
+
+	// Assert
+	assert.Equal(t, "http://127.0.0.1:"+port+"/", server)
+	require.NoError(t, versionErr, out)
+	assert.Regexp(t, `\nServer:  \S+ \(\S+\)  http://127\.0\.0\.1:`+port+`\n$`, out)
+	assert.Equal(t, 130, exitCode(waitErr), errOut.String())
+}
+
+func TestTheServerIsNoLongerTheRoot(t *testing.T) {
+	out, err := sauron(t)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "sauron serve starts the web app")
 }
 
 func TestValidate(t *testing.T) {
@@ -135,7 +169,7 @@ func TestValidate(t *testing.T) {
 			name:     "one path only",
 			args:     []string{"validate", projectSmoke, singletonBroken},
 			want:     []string{"accepts 1 arg(s), received 2"},
-			wantCode: 2,
+			wantCode: 64,
 		},
 	}
 	for _, tt := range tests {
@@ -239,9 +273,9 @@ func TestRunSelectsAFolderFile(t *testing.T) {
 		{name: "a folder's file by its path", args: []string{"--scenario", "sub/a.feature"}, want: "0 passed, 1 failed", wantCode: 1},
 		{name: "a folder's scenario by name", args: []string{"--scenario", "sub/a.feature:Sub a"}, want: "0 passed, 1 failed", wantCode: 1},
 		{name: "a bare name is the root's file only", args: []string{"--scenario", "a.feature"}, want: "0 passed, 1 failed", wantCode: 1},
-		{name: "a backslash", args: []string{"--scenario", `sub\a.feature`}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 2},
-		{name: "a parent", args: []string{"--scenario", "../x.feature"}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 2},
-		{name: "two folders down", args: []string{"--scenario", "a/b/c.feature"}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 2},
+		{name: "a backslash", args: []string{"--scenario", `sub\a.feature`}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 64},
+		{name: "a parent", args: []string{"--scenario", "../x.feature"}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 64},
+		{name: "two folders down", args: []string{"--scenario", "a/b/c.feature"}, want: "a feature file's name, or a folder of the project and the name, / separated", wantCode: 64},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -266,7 +300,7 @@ func TestRunRefusesAScenarioNothingMatches(t *testing.T) {
 
 func TestRunRefusesGitFlagsOnALocalProject(t *testing.T) {
 	out, err := sauron(t, "run", "--config", unreachable, "--ref", "main", projectSmoke, t.TempDir())
-	require.Equal(t, 2, exitCode(err), out)
+	require.Equal(t, 64, exitCode(err), out)
 	assert.Contains(t, out, "--ref takes --type git")
 }
 
@@ -503,7 +537,7 @@ func TestExportVocabularyWithoutAPathPrintsTheDocument(t *testing.T) {
 
 func TestVocabularyCommandIsGone(t *testing.T) {
 	out, err := sauron(t, "vocabulary", "--config", unreachable)
-	require.Equal(t, 2, exitCode(err), out)
+	require.Equal(t, 64, exitCode(err), out)
 	assert.Contains(t, out, "unknown command")
 }
 
@@ -529,17 +563,14 @@ func TestExportConfigurationPrintsNoSecret(t *testing.T) {
 
 func TestExportConfigurationRefusesAConfigFlag(t *testing.T) {
 	out, err := sauron(t, "export", "configuration", "--config", "x")
-	require.Equal(t, 2, exitCode(err), out)
+	require.Equal(t, 64, exitCode(err), out)
 	assert.Contains(t, out, "unknown flag: --config")
 }
 
 // The agent reads stdout as the protocol: every line on it is JSON-RPC, and a closed stdin ends sauron mcp with 0.
 func TestMCPServesToolsOverStdio(t *testing.T) {
 	// Arrange
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
-	require.NoError(t, ln.Close())
+	port := freePort(t)
 	cmd := exec.CommandContext(t.Context(), binary(t), "mcp", "--config", unreachable, "--port", port)
 	cmd.Env = append(os.Environ(), "SAURON_HOME="+t.TempDir())
 	var errOut bytes.Buffer
@@ -585,6 +616,16 @@ func TestMCPServesToolsOverStdio(t *testing.T) {
 	require.NoError(t, readErr)
 	assert.Empty(t, rest)
 	assert.NoError(t, waitErr, errOut.String())
+}
+
+// A port of 127.0.0.1 nothing listens on once it returns.
+func freePort(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+	require.NoError(t, ln.Close())
+	return port
 }
 
 // The exit status of the process that returned err: 0 for nil, -1 when it did not exit.

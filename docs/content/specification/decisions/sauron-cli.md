@@ -346,7 +346,7 @@ Every graph's stop is bounded by 15 seconds. At its graph's stop the scheduler s
 The {{ <ref id="cmp.run.main" /> }} builds the root context and turns SIGINT and SIGTERM into it: the first signal cancels the context and the next ends the process. The command publishes one state, what it is doing now, and the signal handler alone reads it to decide what a signal does. While the web app serves, the first signal refuses new executions and cancels the unfinished ones; the second ends the wait and the third the process, as [Signals](@/reference/commands.md#signals) says. A step's program starts in its own process group, which the forced exit kills.
 {% </devlab.details> %}
 
-The Commands reference states the outcome under [Signals](@/reference/commands.md#signals). [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md) shows the states.
+The Commands reference states the outcome under [Signals](@/reference/commands.md#signals). [Cancel and kill](@/concepts/architecture/sauron-cli/drain-and-cancel.md) shows the states.
 
 ### Alternatives considered
 
@@ -547,7 +547,7 @@ This record sets one rule of {{ <ref id="ADR-0022" /> }} and of {{ <ref id="ADR-
 - **A drained one keeps the reason `DRAINED`,** and one a drain reached first keeps it when a cancel follows.
 - **Each carries an error that names the cause:** `runner: run drained` after a drain, one that starts with `runner: run cancelled` after a cancel. The report and the history record it as a scenario's error is recorded.
 
-[Signals](@/reference/commands.md#signals), [Report directory](@/reference/report-directory.md#scenario-yaml) and [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md) state the outcome.
+[Signals](@/reference/commands.md#signals), [Report directory](@/reference/report-directory.md#scenario-yaml) and [Cancel and kill](@/concepts/architecture/sauron-cli/drain-and-cancel.md) state the outcome.
 
 ### Alternatives considered
 

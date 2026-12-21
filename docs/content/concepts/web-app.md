@@ -1,6 +1,6 @@
 +++
 title = "Web app"
-description = "The web app sauron serves with no command: where it listens, who may reach it, what it needs, how it stops, the pages it shows, and the contract of its API."
+description = "The web app sauron serve serves: where it listens, who may reach it, what it needs, how it stops, the pages it shows, and the contract of its API."
 weight = 70
 
 [extra]
@@ -9,7 +9,7 @@ audience = ["operator"]
 +++
 
 
-`sauron` with no command loads the configuration, starts the web app and prints its address on the output:
+`sauron serve` loads the configuration, starts the web app and prints its address on the output:
 
 ```text
 http://127.0.0.1:7878/
@@ -19,7 +19,7 @@ Once the server listens, it opens that address in the default browser, unless `-
 
 ## How it is reached {#how-it-is-reached}
 
-- **Where it listens.** On the loopback interface only, on port 7878 unless [`--port`](@/reference/commands.md#sauron) or [`web.port`](@/reference/configuration.md#web) names another, from 1 to 65535; the flag wins over the key. When another program uses the port, the web app fails to start and never tries another.
+- **Where it listens.** On the loopback interface only, on port 7878 unless [`--port`](@/reference/commands.md#sauron-serve) or [`web.port`](@/reference/configuration.md#web) names another, from 1 to 65535; the flag wins over the key. When another program uses the port, the web app fails to start and never tries another.
 - **Who may reach it.** Only the computer it runs on, and any account or program on it. The server answers only to the names `127.0.0.1` and `localhost` with its port, refuses a request that comes from another site's page, and refuses with 415 a request that changes state with a body that is not `application/json`. The pages load nothing from another host.
 - **Who else it serves.** The same listener serves Sauron's tools to [AI agents](@/concepts/ai-agents.md) at `/mcp`, under the same rules.
 - **What it needs.** As `run`: the repository's token and an engine. An execution's parameters come from its own request, never the environment. It stops on a signal, as [Signals](@/reference/commands.md#signals) says.

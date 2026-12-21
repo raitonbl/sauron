@@ -41,12 +41,13 @@ func newValidateCmd(build config.BuildInfo, o options) *cobra.Command {
 		},
 	}
 	flags.bindSource(c.Flags(), build)
+	flags.bindHome(c.Flags(), build)
 	flags.bindEngine(c.Flags())
 	return c
 }
 
 func validate(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, req executionusecase.ValidateRequest, opts ...fx.Option) error {
-	return asFailure(execute(ctx, build, cfg, func(ctx context.Context, uc appusecase.UseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]) error {
+	return asErrored(execute(ctx, build, cfg, func(ctx context.Context, uc appusecase.UseCase[executionusecase.ValidateRequest, *executionusecase.ValidateResult]) error {
 		return validateWith(ctx, out, uc, req)
 	}, fx.Options(newFxOption(), fx.Options(opts...))))
 }
@@ -60,7 +61,7 @@ func validateWith(ctx context.Context, out io.Writer, uc appusecase.UseCase[exec
 		return err
 	}
 	if !result.Valid() {
-		return errInvalidFeatures
+		return asFailure(errInvalidFeatures)
 	}
 	return nil
 }

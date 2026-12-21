@@ -44,7 +44,7 @@ How the scenarios share the slots, and what they may not assume of each other, i
 
 ## The result
 
-Steps from your configuration's vocabulary, their values checked before they act. A verdict for each feature file, the progress of the whole run on the error output, and one report directory with a folder per scenario. When you press Ctrl-C once, the run drains: the scenarios still waiting are cancelled without running, and the ones running finish and clean up.
+Steps from your configuration's vocabulary, their values checked before they act. A verdict for each feature file, the progress of the whole run on the error output, and one report directory with a folder per scenario. When you press Ctrl-C once, the run is cancelled: the scenarios still waiting never run, and the step running in each scenario fails and cleans up.
 
 ## What's next
 

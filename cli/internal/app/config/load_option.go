@@ -8,6 +8,7 @@ type options struct {
 	engine      string
 	parameters  []string
 	concurrency *int
+	home        string
 }
 
 func WithFile(path string) Option {
@@ -24,6 +25,11 @@ func WithEngine(name string) Option {
 
 func WithParameters(parameters ...string) Option {
 	return func(o *options) { o.parameters = append(o.parameters, parameters...) }
+}
+
+// Sauron's home over <EnvPrefix>_HOME; ~ is expanded and a relative path is read from the current folder.
+func WithHome(path string) Option {
+	return func(o *options) { o.home = path }
 }
 
 // The most scenarios the run executes at once; Load refuses it below 1 or above MachineConcurrencyLimit.

@@ -68,7 +68,7 @@ func TestRunSourceCheck(t *testing.T) {
 			}
 			assert.ErrorContains(t, err, tt.wantMsg)
 			assert.NotContains(t, err.Error(), "s3cret")
-			assert.True(t, IsUsage(err))
+			assert.True(t, (KindOf(err) == KindUsage))
 		})
 	}
 }
@@ -127,7 +127,7 @@ func TestNewRunCmdOpensTheSourceTheFlagsName(t *testing.T) {
 
 	// Assert
 	require.ErrorContains(t, r.err, "git: clone failed")
-	assert.False(t, IsUsage(r.err), "a git failure comes after the application starts")
+	assert.False(t, (KindOf(r.err) == KindUsage), "a git failure comes after the application starts")
 	assert.Equal(t, []string{"https://example.com/r.git", "v1", "a/b"}, []string{gotURI, gotRef, gotSub})
 }
 
@@ -148,7 +148,7 @@ func TestNewRunCmdRefusesTheSourceFlagsBeforeAnythingOpens(t *testing.T) {
 
 	// Assert
 	require.ErrorContains(t, r.err, "--ref takes --type git")
-	assert.True(t, IsUsage(r.err))
+	assert.True(t, (KindOf(r.err) == KindUsage))
 	assert.False(t, opened)
 }
 
@@ -187,7 +187,7 @@ func TestRunWithHandsTheSourceAndTheSelectionToBothUseCases(t *testing.T) {
 	deps := runDeps{Validate: validate, Run: run, Mask: config.NewSecretMask(cfg), Cfg: cfg}
 
 	// Act
-	err := runWith(t.Context(), io.Discard, io.Discard, deps, executionusecase.RunRequest{Path: "p", Source: src, Scenario: scenario}, time.Minute, nil)
+	err := runWith(t.Context(), io.Discard, io.Discard, deps, executionusecase.RunRequest{Path: "p", Source: src, Scenario: scenario}, time.Minute)
 
 	// Assert
 	assert.ErrorIs(t, err, errInvalidFeatures)

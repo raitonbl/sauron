@@ -429,7 +429,7 @@ then = "it requests nothing from another host"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.6"
-given = "`sauron` with no command"
+given = "`sauron serve`"
 when = "it starts"
 then = "it prints the web app's URL and serves the vocabulary page there until Ctrl-C"
 
@@ -548,19 +548,19 @@ priority = "should"
 id = "REQ-F-015.1"
 given = "a run with one scenario running and two waiting"
 when = "you press Ctrl-C once"
-then = "the two waiting scenarios are cancelled as drained and the running one finishes and cleans up"
+then = "the two waiting scenarios are cancelled, the running step fails and its cleanup runs, and the command exits with status 3"
 
 [[extra.records.criteria]]
 id = "REQ-F-015.2"
-given = "a drained run whose scenarios still run"
+given = "a cancelled run whose cleanup still runs"
 when = "a second SIGINT arrives"
-then = "the running step of each scenario fails and its cleanup runs"
+then = "the step programs still running are killed and the process exits with status 130"
 
 [[extra.records.criteria]]
 id = "REQ-F-015.3"
 given = "a run"
 when = "a SIGTERM arrives"
-then = "the run is cancelled as by a second SIGINT"
+then = "the run is cancelled as by a first SIGINT"
 
 [[extra.records]]
 id = "REQ-F-016"
@@ -750,7 +750,7 @@ priority = "unset"
 
 [[extra.records.criteria]]
 id = "REQ-F-021.1"
-given = "`sauron` serving"
+given = "`sauron serve` serving"
 when = "an AI agent lists the tools at `/mcp`"
 then = "the tools the AI agents page lists are listed"
 
@@ -1006,7 +1006,7 @@ The exact values are in [Report directory](@/reference/report-directory.md) and 
 
 ## Stop gracefully {#req-f-015}
 
-When a signal arrives during a run, the CLI shall stop the run by degrees: a first SIGINT drains it, a second SIGINT or a SIGTERM cancels it, and every scenario that ran still cleans up.
+When a signal arrives during a run, the CLI shall cancel the run on the first SIGINT or SIGTERM and end the process on the next, and every scenario that ran shall still clean up.
 
 Operating safely: stopping a run, by hand or from a CI job that is cancelled, must not leave branches, merge requests or pipelines behind.
 

@@ -359,7 +359,7 @@ The web app's API and its MCP endpoint ask for no credential, so any account, pr
 
 ### How it could happen
 
-`sauron` with no command serves the {{ <ref id="ctr.webapp" /> }} on the loopback interface, at a port that is the same at every start unless one is set, and serves Sauron's tools to {{ <ref id="ctx.agent" /> }}s at `/mcp` on the same port. Every account and every program on the computer can reach that interface: another user of a shared machine, a program the user runs, a script that calls the API on purpose, an AI agent the user connects to `/mcp`, and any program on the computer that speaks MCP there. The web app tells none of them apart from the user's own browser. `sauron mcp` serves the same tools to the program that started it.
+`sauron serve` serves the {{ <ref id="ctr.webapp" /> }} on the loopback interface, at a port that is the same at every start unless one is set, and serves Sauron's tools to {{ <ref id="ctx.agent" /> }}s at `/mcp` on the same port. Every account and every program on the computer can reach that interface: another user of a shared machine, a program the user runs, a script that calls the API on purpose, an AI agent the user connects to `/mcp`, and any program on the computer that speaks MCP there. The web app tells none of them apart from the user's own browser. `sauron mcp` serves the same tools to the program that started it.
 
 ### What is exposed
 

@@ -29,13 +29,6 @@ func TestDrainWithActivity(t *testing.T) {
 			wantActivityIn: Serving,
 		},
 		{
-			name:           "a run is Running while it runs",
-			newDrain:       withState,
-			activity:       Running,
-			wantStop:       closedStop,
-			wantActivityIn: Running,
-		},
-		{
 			name:           "the server is Serving while it runs",
 			newDrain:       withState,
 			activity:       Serving,
@@ -43,12 +36,12 @@ func TestDrainWithActivity(t *testing.T) {
 			wantActivityIn: Serving,
 		},
 		{
-			name:           "the run's error is returned",
+			name:           "the server's error is returned",
 			newDrain:       withState,
-			activity:       Running,
+			activity:       Serving,
 			runErr:         errors.New("boom"),
 			wantStop:       closedStop,
-			wantActivityIn: Running,
+			wantActivityIn: Serving,
 		},
 	}
 	for _, tt := range tests {

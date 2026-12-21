@@ -191,14 +191,14 @@ priority = "unset"
 
 [[extra.records.criteria]]
 id = "NFR-SEC-006.1"
-given = "`sauron` with no command"
+given = "`sauron serve`"
 when = "it starts"
 then = "it listens on `127.0.0.1` only and prints that address"
 
 [[extra.records.criteria]]
 id = "NFR-SEC-006.2"
 given = "port 7878 used by another program"
-when = "`sauron` starts"
+when = "`sauron serve` starts"
 then = "it fails with a message that says the port of `127.0.0.1` is in use, and tries no other port"
 
 [[extra.records.criteria]]

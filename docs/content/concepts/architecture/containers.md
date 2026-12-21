@@ -14,7 +14,7 @@ id = "ctr.cli"
 name = "Sauron CLI"
 type = "Container"
 role = "The sauron binary. It serves the web app and MCP tools to AI agents, at `/mcp` and through `sauron mcp`, loads the configuration, runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the built-in tools, starts the plugins, and writes the report of a run."
-details = "Go. With no command it serves the web app; its commands are `run`, `validate`, `mcp`, `show vocabulary`, `export vocabulary` and `version`. The web server and `run` reach the systems around Sauron and need credentials; `validate` and the vocabulary commands call no Git repository or engine."
+details = "Go. `serve` serves the web app; its other commands are `run`, `validate`, `mcp`, `show vocabulary`, `export vocabulary` and `version`. The web server and `run` reach the systems around Sauron and need credentials; `validate` and the vocabulary commands call no Git repository or engine."
 page = "concepts/architecture/sauron-cli/_index.md"
 
 [[extra.elements]]
@@ -30,7 +30,7 @@ id = "ctr.webapp"
 name = "Web app"
 type = "Container"
 role = "The pages the CLI serves, which an operator uses in a browser: the executions, live, with their features, scenarios, logs and traces, the vocabulary, the configuration and the plugins."
-details = "TypeScript, HTML, CSS, in a browser. `sauron` with no command serves it on the loopback interface and prints its address. It loads nothing from another host."
+details = "TypeScript, HTML, CSS, in a browser. `sauron serve` serves it on the loopback interface and prints its address. It loads nothing from another host."
 page = "concepts/architecture/containers.md#web-app"
 
 [[extra.elements]]
@@ -52,7 +52,7 @@ page = "concepts/architecture/containers.md#container-runtime"
 
 This view opens Sauron into its containers: the Sauron CLI, which does the work, and what it starts, writes or serves: the plugin processes, the web app, the report directory and the container runtime. Around it, the Git Repository Server and Artifactory are drawn whole, and the table below the diagram names the roles each provides; the CI Workflow Engine drawn on its own is the standalone engine, Argo Workflows, though its box keeps the label of System context, where the role also covers GitHub Actions and GitLab CI, the Git server's own engines. [System context](@/concepts/architecture/system-context.md) shows Sauron whole.
 
-The Sauron CLI and the Sauron plugin each have a page of their own, linked from the table at the end of this page; the web app, the report directory and the container runtime are the last three sections of this page. The Sauron CLI carries four workflows, each with its components: [Running a project](@/concepts/architecture/sauron-cli/running-a-project.md), [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md), [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) and [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md); the Sauron plugin carries one, [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md).
+The Sauron CLI and the Sauron plugin each have a page of their own, linked from the table at the end of this page; the web app, the report directory and the container runtime are the last three sections of this page. The Sauron CLI carries four workflows, each with its components: [Running a project](@/concepts/architecture/sauron-cli/running-a-project.md), [Executing a step](@/concepts/architecture/sauron-cli/executing-a-step.md), [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) and [Cancel and kill](@/concepts/architecture/sauron-cli/drain-and-cancel.md); the Sauron plugin carries one, [Serving a plugin call](@/concepts/architecture/sauron-plugin/serving-a-plugin-call.md).
 
 {{ <diagram src="c2-containers" alt="Inside the Sauron boundary: the Sauron CLI, the Sauron plugin, the web app, the report directory and the container runtime. The operator runs the CLI and an AI agent, which calls the CLI's tools over MCP; the operator also uses the web app in a browser and reads the report directory. The CLI starts and calls the plugin over gRPC, serves the web app on loopback, writes the report directory and runs containers with the container runtime, which pulls images from Artifactory. Outside the boundary, over HTTP, the CLI changes the project on the Git Repository Server and starts and follows its CI, starts and follows workflows on the CI Workflow Engine, and downloads files and packages from Artifactory and reads images there. The CI Workflow Engine reads the project on the Git Repository Server." /> }}
 
@@ -74,11 +74,11 @@ Two relations are the CI's doing, which Sauron only observes; the first happens 
 
 ## Web app {#web-app}
 
-The web app is what `sauron` serves when it is given no command: pages that list the executions and show each one live, with its features, scenarios, logs and traces, and that show the vocabulary, the configuration and the plugins. The same listener serves Sauron's tools to AI agents at `/mcp`. This view shows who serves it, who uses it and what an execution made in it leaves behind.
+The web app is what `sauron serve` serves: pages that list the executions and show each one live, with its features, scenarios, logs and traces, and that show the vocabulary, the configuration and the plugins. The same listener serves Sauron's tools to AI agents at `/mcp`. This view shows who serves it, who uses it and what an execution made in it leaves behind.
 
 {{ <diagram src="c2-web-app" alt="The operator starts sauron, the Sauron CLI. The CLI serves the web app, with its data, on loopback over HTTP. The operator uses the web app in a browser. An AI agent calls the CLI's tools at /mcp over HTTP. The CLI writes the report directory of each execution." /> }}
 
-The operator starts `sauron` with no command. The CLI serves the web app and its data on the loopback interface and runs the executions the operator makes in it, each of which writes its report directory as a run does. An AI agent calls the same operations as tools at `/mcp`, behind the same checks, as [AI agents](@/concepts/ai-agents.md) says.
+The operator starts `sauron serve`. The CLI serves the web app and its data on the loopback interface and runs the executions the operator makes in it, each of which writes its report directory as a run does. An AI agent calls the same operations as tools at `/mcp`, behind the same checks, as [AI agents](@/concepts/ai-agents.md) says.
 
 | Element | Type | Role | Details |
 |---|---|---|---|

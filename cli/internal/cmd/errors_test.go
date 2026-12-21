@@ -1,44 +1,48 @@
 package cmd
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 )
 
-func TestIsUsage(t *testing.T) {
+func TestKindOf(t *testing.T) {
 	const token = "s3cr3t-token"
 	tests := []struct {
 		name    string
 		act     func(t *testing.T) error
-		want    bool
+		want    Kind
 		wantMsg string
 	}{
 		{
 			name:    "a flag that does not exist",
 			act:     func(t *testing.T) error { return executeRoot(t, "--no-such-flag") },
-			want:    true,
+			want:    KindUsage,
 			wantMsg: "unknown flag: --no-such-flag",
 		},
 		{
 			name:    "an unknown command",
 			act:     func(t *testing.T) error { return executeRoot(t, "nope") },
-			want:    true,
+			want:    KindUsage,
 			wantMsg: `unknown command "nope"`,
 		},
 		{
 			name:    "too few arguments",
 			act:     func(t *testing.T) error { return executeRoot(t, "run") },
-			want:    true,
+			want:    KindUsage,
 			wantMsg: "accepts between 1 and 2 arg(s), received 0",
 		},
 		{
 			name:    "--refresh 0",
 			act:     func(t *testing.T) error { return executeRoot(t, "run", "--refresh", "0", "a", "b") },
-			want:    true,
+			want:    KindUsage,
 			wantMsg: errRefreshNotPositive.Error(),
 		},
 		{
@@ -46,7 +50,7 @@ func TestIsUsage(t *testing.T) {
 			act: func(t *testing.T) error {
 				return executeRoot(t, "validate", "--config", filepath.Join(t.TempDir(), "absent.yaml"), "x")
 			},
-			want:    true,
+			want:    KindErrored,
 			wantMsg: "config: read ",
 		},
 		{
@@ -55,7 +59,7 @@ func TestIsUsage(t *testing.T) {
 				w := newValidWorkspace(t)
 				return executeRoot(t, "validate", "--config", w.cfg, w.undefinedStepFeature)
 			},
-			want:    false,
+			want:    KindFailed,
 			wantMsg: errInvalidFeatures.Error(),
 		},
 		{
@@ -66,7 +70,7 @@ func TestIsUsage(t *testing.T) {
 				t.Chdir(filepath.Dir(cfg))
 				return executeRoot(t, "validate", "--config", filepath.Base(cfg), token+"/a.feature")
 			},
-			want:    false,
+			want:    KindFailed,
 			wantMsg: "stat ***/a.feature",
 		},
 		{
@@ -80,7 +84,7 @@ func TestIsUsage(t *testing.T) {
 				root.SetArgs([]string{"version"})
 				return root.ExecuteContext(t.Context())
 			},
-			want:    false,
+			want:    KindErrored,
 			wantMsg: "print version: " + io.ErrClosedPipe.Error(),
 		},
 	}
@@ -90,7 +94,7 @@ func TestIsUsage(t *testing.T) {
 			err := tt.act(t)
 
 			// Act
-			got := IsUsage(err)
+			got := KindOf(err)
 
 			// Assert
 			assert.Equal(t, tt.want, got)
@@ -103,4 +107,28 @@ func TestIsUsage(t *testing.T) {
 func executeRoot(t *testing.T, args ...string) error {
 	t.Helper()
 	return executeWithErrOut(t, New(build.Name, build.Version, build.Hash), args...).err
+}
+
+func TestMarkKeepsARefusalAFailure(t *testing.T) {
+	refusal := fmt.Errorf("the run cannot start: %w", &appusecase.Error{Kind: appusecase.ErrorKindInvalid, Message: "parameters.project: does not match"})
+	tests := []struct {
+		name string
+		err  error
+		want Kind
+	}{
+		{name: "a refusal marked errored is a failure", err: asErrored(refusal), want: KindFailed},
+		{name: "a refusal marked cancelled stays cancelled", err: asCancelled(refusal), want: KindCancelled},
+		{name: "an error that is no refusal stays errored", err: asErrored(errors.New("plugin did not start")), want: KindErrored},
+		{name: "the first mark wins", err: asErrored(asFailure(errors.New("invalid"))), want: KindFailed},
+		{name: "nil stays nil", err: asErrored(nil), want: KindUsage},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			got := KindOf(tt.err)
+
+			// Assert
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

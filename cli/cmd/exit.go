@@ -13,20 +13,36 @@ func killStepGroupsAndExit(state *cmd.ProcessState, status int) {
 }
 
 const (
-	statusFailed    = 1
-	statusUsage     = 2
-	statusSignalled = 130
+	statusFailed      = 1
+	statusErrored     = 2
+	statusCancelled   = 3
+	statusUsage       = 64
+	statusUnreachable = 69
+	statusSignalled   = 130
 )
 
+// A run's outcome is its status, a signal's cancel included; any other command a signal ends exits 130.
 func exitStatus(err error, signalled bool) int {
-	switch {
-	case signalled:
-		return statusSignalled
-	case err == nil:
+	if err == nil {
+		if signalled {
+			return statusSignalled
+		}
 		return 0
-	case cmd.IsUsage(err):
-		return statusUsage
-	default:
+	}
+	kind := cmd.KindOf(err)
+	if signalled && kind != cmd.KindCancelled {
+		return statusSignalled
+	}
+	switch kind {
+	case cmd.KindFailed:
 		return statusFailed
+	case cmd.KindErrored:
+		return statusErrored
+	case cmd.KindCancelled:
+		return statusCancelled
+	case cmd.KindUnreachable:
+		return statusUnreachable
+	default:
+		return statusUsage
 	}
 }

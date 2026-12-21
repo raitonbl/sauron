@@ -26,6 +26,8 @@ const defaultRefresh = 60 * time.Second
 
 var (
 	errScenariosFailed    = errors.New("one or more feature files did not pass")
+	errRunCancelled       = errors.New("the execution was cancelled")
+	errRunErrored         = errors.New("the execution errored")
 	errNoReportDir        = errors.New("<report-dir> is empty: every run writes a report")
 	errRefreshNotPositive = errors.New("--refresh must be greater than zero")
 )
@@ -76,6 +78,7 @@ func newRunCmd(build config.BuildInfo, o options) *cobra.Command {
 	}
 	source.bind(c.Flags())
 	flags.bindSource(c.Flags(), build)
+	flags.bindHome(c.Flags(), build)
 	flags.bindTarget(c.Flags(), build)
 	flags.bindConcurrency(c.Flags())
 	c.Flags().StringVar(&name, "name", "", "the execution's name, which a commit message may hold; the last element of <path>'s absolute path without it (of the sub-path or the URI with --type git)")
@@ -91,23 +94,22 @@ type runDeps struct {
 	Cfg      config.Configuration
 }
 
-// Running is published only while the run use case executes: before and after it, a first signal
-// cancels the command.
+// A first signal cancels the command, and the run with it: the run ends cancelled.
 func run(ctx context.Context, out, errOut io.Writer, build config.BuildInfo, cfg config.Configuration, req executionusecase.RunRequest, refresh time.Duration, d *drain, opts ...fx.Option) error {
-	return asFailure(execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
-		return runWith(ctx, out, errOut, deps, req, refresh, d)
+	return asErrored(execute(ctx, build, cfg, func(ctx context.Context, deps runDeps) error {
+		return runWith(ctx, out, errOut, deps, req, refresh)
 	}, fx.Options(newFxOption(withPlugins(plugin.WithConfigure()), withStepGroups(d.stepGroups())), fx.Options(opts...)), app.WithTracing()))
 }
 
 // Progress lines go to errOut; the closing line goes to out, once the run has started. Without a report directory,
 // it makes a temporary one, announces it on errOut, and removes it when the run never started.
-func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req executionusecase.RunRequest, refresh time.Duration, d *drain) error {
+func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req executionusecase.RunRequest, refresh time.Duration) error {
 	validation, err := deps.Validate.Execute(ctx, executionusecase.ValidateRequest{Source: req.Source, Scenario: req.Scenario})
 	if err != nil {
 		return err
 	}
 	if !validation.Valid() {
-		return errors.Join(errInvalidFeatures, components.WriteValidation(errOut, validation))
+		return asFailure(errors.Join(errInvalidFeatures, components.WriteValidation(errOut, validation)))
 	}
 	made := req.ReportDirectory == ""
 	if made {
@@ -122,13 +124,7 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req execu
 	printer := newRunPrinter(errOut, refresh, deps.Mask)
 	defer printer.Close()
 	req.Observers = []service.Observer{printer.Consume}
-	var result executionusecase.RunResult
-	err = d.withActivity(Running, func(stop <-chan struct{}) error {
-		req.Drain = stop
-		var runErr error
-		result, runErr = deps.Run.Execute(ctx, req)
-		return runErr
-	})
+	result, err := deps.Run.Execute(ctx, req)
 	closing := printer.ClosingLine()
 	if closing == "" {
 		if made {
@@ -142,13 +138,10 @@ func runWith(ctx context.Context, out, errOut io.Writer, deps runDeps, req execu
 	if _, werr := io.WriteString(out, deps.Mask.Mask(closing+"\nExecution: "+result.ExecutionID+"\nReport: "+req.ReportDirectory+"\n")); werr != nil {
 		printErr = fmt.Errorf("print result: %w", werr)
 	}
-	switch {
-	case err != nil || printErr != nil:
+	if err != nil || printErr != nil {
 		return errors.Join(err, printErr)
-	case result.FinalState != model.ExecutionStateComplete:
-		return errScenariosFailed
 	}
-	return nil
+	return outcomeError(result.FinalState)
 }
 
 func removeReportDirectory(dir string) error {
@@ -156,4 +149,18 @@ func removeReportDirectory(dir string) error {
 		return fmt.Errorf("remove report directory: %w", err)
 	}
 	return nil
+}
+
+// The run's final state as its exit: nil when it passed.
+func outcomeError(state model.ExecutionState) error {
+	switch state {
+	case model.ExecutionStateComplete:
+		return nil
+	case model.ExecutionStateStopped:
+		return asCancelled(errRunCancelled)
+	case model.ExecutionStateErrored:
+		return asErrored(errRunErrored)
+	default:
+		return asFailure(errScenariosFailed)
+	}
 }
