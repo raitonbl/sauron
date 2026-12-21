@@ -18,7 +18,7 @@ How the parts of the repository fit together. How one module works inside is in 
 
   webapp ──builds into──► cli/internal/console/server/ui/static ──go:embed──► cli
 
-  docs ──runs the built cli (sauron export vocabulary, commands, configuration)──► cli
+  docs ──runs the built cli (sauron get vocabulary, export commands, configuration)──► cli
 ```
 
 - `cli` builds against the sibling `plugin-sdk` through the `replace` in `cli/go.mod`.
@@ -28,7 +28,7 @@ How the parts of the repository fit together. How one module works inside is in 
 
 ## Modules and dependency direction
 
-`cli` depends on `plugin-sdk`, never the reverse; a plugin depends on `plugin-sdk` only and reaches `cli` over the protocol, at run time. The SDK ships the shared wire and the plugin's server; Sauron's client to a plugin and its factory live in `cli`. `integration-test` depends on no other module: it runs the binary. `webapp` is not a Go module: it talks to `cli` only through the HTTP API the binary serves, and reaches it at build time as the embedded bundle. `docs` builds the site with the CLI built from the tree: every Zola target first compiles `sauron`, then writes the vocabulary documents with `sauron export vocabulary` and the commands and configuration documents with `sauron export commands` and `sauron export configuration`. What may import what is a rule: [CONSTITUTION.md, pillar V](CONSTITUTION.md#v-architecture-and-dependency-management).
+`cli` depends on `plugin-sdk`, never the reverse; a plugin depends on `plugin-sdk` only and reaches `cli` over the protocol, at run time. The SDK ships the shared wire and the plugin's server; Sauron's client to a plugin and its factory live in `cli`. `integration-test` depends on no other module: it runs the binary. `webapp` is not a Go module: it talks to `cli` only through the HTTP API the binary serves, and reaches it at build time as the embedded bundle. `docs` builds the site with the CLI built from the tree: every Zola target first compiles `sauron`, then writes the vocabulary documents with `sauron get vocabulary` and the commands and configuration documents with `sauron export commands` and `sauron export configuration`. What may import what is a rule: [CONSTITUTION.md, pillar V](CONSTITUTION.md#v-architecture-and-dependency-management).
 
 ## Inside the CLI
 

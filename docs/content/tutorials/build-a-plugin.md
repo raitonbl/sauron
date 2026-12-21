@@ -8,13 +8,13 @@ kind = "tutorial"
 audience = ["plugin-author", "developer"]
 +++
 
-In this tutorial you write a plugin with the plugin SDK, then declare, check and run it: a binary that you build once, and that an operator declares under `plugins`. Its sentences are in `sauron show vocabulary`, and a scenario uses them like any other.
+In this tutorial you write a plugin with the plugin SDK, then declare, check and run it: a binary that you build once, and that an operator declares under `plugins`. Its sentences are in `sauron get vocabulary`, and a scenario uses them like any other.
 
 ## Objectives
 
 - Write a plugin with one sentence, checked by one operation, and one required setting.
 - Declare its binary in a configuration and write a scenario with its sentence.
-- Check that `sauron show vocabulary` lists the sentence and that `sauron check` checks the settings.
+- Check that `sauron get vocabulary` lists the sentence and that `sauron check` checks the settings.
 - Run the scenario, so that Sauron calls the operation.
 
 ## Before you begin
@@ -125,7 +125,7 @@ Feature: Greetings
 
 ## Check it
 
-`sauron show vocabulary --format yaml` lists the sentence with the description and the example you gave it, the plugin's name as its source, and its placeholder as a parameter. This is its entry under `spec.sentences`:
+`sauron get vocabulary -o yaml` lists the sentence with the description and the example you gave it, the plugin's name as its source, and its placeholder as a parameter. This is its entry under `spec.sentences`:
 
 ```yaml
     - keyword: Then
@@ -152,7 +152,7 @@ Error: start: plugin "greeter": settings: salutation: is required
 
 ## Run it
 
-`sauron run greeting.feature <report-dir>` configures the plugin with `salutation` and calls the operation for the step. A greeting that does not start with `Good morning` fails the step with the error the operation returns.
+`sauron run --name greeting -d greeting.feature` configures the plugin with `salutation` and calls the operation for the step. A greeting that does not start with `Good morning` fails the step with the error the operation returns.
 
 The settings a plugin takes, their types, sensitive settings, the `SAURON_PLUGIN_*` variables and the check Sauron makes on them are under [Set a plugin's settings](@/tasks/set-a-plugins-settings.md).
 

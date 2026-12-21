@@ -12,7 +12,7 @@ Run every feature file of a directory with one command, let scenarios overlap up
 
 ## Before you begin
 
-A configuration that names your repository, your engine and your plugins ([Configuration](@/reference/configuration.md)), as in [First run](@/tutorials/first-run.md). `sauron show vocabulary` lists the sentences you may use with it, and needs no token ([Language](@/reference/language.md)). To run feature files together, a directory that holds them.
+A configuration that names your repository, your engine and your plugins ([Configuration](@/reference/configuration.md)), as in [First run](@/tutorials/first-run.md). `sauron get vocabulary` lists the sentences you may use with it, and needs no token ([Language](@/reference/language.md)). To run feature files together, a directory that holds them.
 
 ## Run a project
 

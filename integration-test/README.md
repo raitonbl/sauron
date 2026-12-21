@@ -4,9 +4,9 @@
 
 ## What it checks and how
 
-- A black box: the tests (`cli_test.go`) execute the binary and check its output, exit status and report, such as `sauron version`, `sauron check` of projects and feature files, `sauron run` of a local project folder (with `--scenario` selection), of a feature file and of a local bare repository (`--type git`), `sauron show vocabulary`, `sauron export vocabulary`, `sauron export commands` and `sauron export configuration` (whose output holds no secret value), and `sauron mcp` (whose stdout holds only the protocol). They import neither `cli` nor `plugin-sdk`.
+- A black box: the tests (`cli_test.go`) execute the binary and check its output, exit status and report, such as `sauron version`, `sauron check` of projects and feature files, `sauron run` of a local project folder (with `--scenario` selection), of a feature file and of a local bare repository (`--type git`), `sauron get vocabulary`, `sauron export commands` and `sauron export configuration` (whose output holds no secret value), and `sauron mcp` (whose stdout holds only the protocol). They import neither `cli` nor `plugin-sdk`.
 - Every run gets a `SAURON_HOME` of its own (a temporary folder); the tests check that `sauron run` writes no execution history and adds no project there.
-- A server a run needs is served by the test itself, in-process (`httptest`), and reaches the run as a test parameter: `download.feature` downloads from `--parameter base=<server URL>`.
+- A server a run needs is served by the test itself, in-process (`httptest`), and reaches the run as a test parameter: `download.feature` downloads from `--set base=<server URL>`.
 - `SAURON_BINARY` names the binary; by default `../cli/bin/sauron`, which `make cli/build` produces (`make cli/compile` is the same binary without the web app).
 
 ## `testdata/`

@@ -16,7 +16,7 @@ A plugin lets a scenario check something Sauron does not know about: an external
 
 A plugin adds sentences, and nothing else. A sentence is written as the scenario writes it, with placeholders for its values, such as `the greeting "{string}" should be polite`. Each one names the operation that checks it, and gives a description and an example.
 
-- **Its sentences read `Then`.** A plugin checks, it does not act, so `sauron show vocabulary` always lists a plugin's sentences with the keyword `Then`, and the plugin's name as their source.
+- **Its sentences read `Then`.** A plugin checks, it does not act, so `sauron get vocabulary` always lists a plugin's sentences with the keyword `Then`, and the plugin's name as their source.
 - **It is not a built-in integration.** Sauron's integrations with GitLab, GitHub and Argo Workflows are built in; {{ <ref id="ADR-0005" /> }} records that a plugin runs out of process over gRPC and adds sentences.
 - **It is not declared by the environment.** Only the configuration, or `--set`, declares a plugin.
 

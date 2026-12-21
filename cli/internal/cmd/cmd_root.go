@@ -28,9 +28,30 @@ func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 	c.SetFlagErrorFunc(refuseFlag)
 	c.AddCommand(
 		newServeCmd(build, o), newRunCmd(build, o), newRetryCmd(build, o), newLogsCmd(build), newCheckCmd(build, o), newMCPCmd(build, o),
-		newGetCmd(build), newDescribeCmd(build), newAddCmd(build), newRemoveCmd(build), newStopCmd(build), newConfigCmd(build), newShowCmd(build), newExportCmd(build), newVersionCmd(build),
+		newGetCmd(build), newDescribeCmd(build), newAddCmd(build), newRemoveCmd(build), newStopCmd(build), newConfigCmd(build), newExportCmd(build), newVersionCmd(build),
 	)
+	for _, group := range c.Commands() {
+		refuseUnknownSubcommands(group)
+	}
 	return c
+}
+
+// A group, such as get, prints its help when given no command, and refuses one it does not have as a usage error:
+// cobra would print the help and succeed, so a removed command, such as export vocabulary, would seem to work.
+func refuseUnknownSubcommands(group *cobra.Command) {
+	if group.Runnable() || !group.HasSubCommands() {
+		return
+	}
+	group.Args = cobra.ArbitraryArgs
+	group.RunE = func(c *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return fmt.Errorf("unknown command %q for %q", args[0], c.CommandPath())
+		}
+		if err := c.Help(); err != nil {
+			return fmt.Errorf("print help: %w", err)
+		}
+		return nil
+	}
 }
 
 var unknownFlag = regexp.MustCompile(`^unknown (?:flag: --([^ =]+)|shorthand flag: '(.)' in )`)

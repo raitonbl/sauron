@@ -264,6 +264,9 @@ func TestVocabularyReads(t *testing.T) {
 		{name: "the types", args: []string{"types", "--search", "calendar date"}, want: []string{"date   A calendar date"}},
 		{name: "the whole document", args: []string{"voc", "-o", "yaml"}, want: []string{"kind: Vocabulary\n", "  sentences:\n"}},
 		{name: "the document has no table", args: []string{"vocabulary"}, wantMsg: "vocabulary has no table form", wantKind: KindUsage},
+		{name: "the document in json", args: []string{"voc", "-o", "json"}, want: []string{`"kind": "Vocabulary"`}},
+		{name: "--engine selects an engine that is not Git", args: []string{"voc", "-o", "yaml", "--engine", "argo"}, want: []string{"engine: argo"}, absent: []string{"on the merge request"}},
+		{name: "--repository-kind overrides the configuration", args: []string{"voc", "-o", "yaml", "--repository-kind", "github"}, want: []string{"repository: github"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

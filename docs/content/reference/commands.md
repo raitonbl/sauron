@@ -245,32 +245,12 @@ sauron mcp --config sauron.yaml
 
 {{ <commands path="sauron get vocabulary" /> }}
 
-Needs: an engine, as `show vocabulary` does. They read [The vocabulary](#the-vocabulary) in this process, and ask no server. `get sentences` (`sen`) lists the sentences with their keyword and source, filtered by `-l kind=,source=` and `--search`, which keeps the rows whose text or description holds it; `get types` (`ty`) lists the placeholder types. `-o json` or `-o yaml` prints the document's own entries for the rows kept. `get vocabulary` (`voc`) prints the whole [document](@/reference/vocabulary-document.md), the bytes `export vocabulary` writes, and has no table: without `-o json` or `-o yaml` it fails with status 64.
+Needs: an engine, chosen as [engines](@/reference/configuration.md#engines) says. No credentials. They read [The vocabulary](#the-vocabulary) in this process, and ask no server. `get sentences` (`sen`) lists the sentences with their keyword and source, filtered by `-l kind=,source=` and `--search`, which keeps the rows whose text or description holds it; `get types` (`ty`) lists the placeholder types. `-o json` or `-o yaml` prints the document's own entries for the rows kept. `get vocabulary` (`voc`) prints the whole [document](@/reference/vocabulary-document.md), and has no table: without `-o json` or `-o yaml` it fails with status 64. Redirect it to keep it in a file: the document is printed once it is encoded, so a failure prints nothing.
 
 ```sh
 sauron get sentences --search "merge request"
-sauron get vocabulary -o yaml > vocabulary.yaml
+sauron get vocabulary --config sauron.yaml --engine ci -o yaml > vocabulary.yaml
 ```
-
-## sauron show vocabulary {#sauron-show-vocabulary}
-
-{{ <commands path="sauron show vocabulary" /> }}
-
-Needs: an engine, chosen as [engines](@/reference/configuration.md#engines) says. No credentials.
-
-`sauron show vocabulary` prints what scenarios can be written with the configured repository, engine and plugins, on the standard output: see [The vocabulary](#the-vocabulary). `sauron export vocabulary [path]` writes the same document to `path`, or to the standard output without one; a folder that does not exist is not created, and when the document cannot be encoded nothing is written. Neither needs credentials, and neither checks the plugins' settings nor sends them. `--format json|yaml` chooses the format; any other value is refused before anything starts: `unknown format "html": use json or yaml`.
-
-```sh
-sauron show vocabulary --config sauron.yaml --engine ci --format yaml
-```
-
-## sauron export vocabulary {#sauron-export-vocabulary}
-
-{{ <commands path="sauron export vocabulary" /> }}
-
-Needs: the same as `show vocabulary`.
-
-It writes the document of [The vocabulary](#the-vocabulary).
 
 ## sauron export commands {#sauron-export-commands}
 
@@ -334,7 +314,7 @@ No signal drains a run. Whenever a signal ends the process, or Sauron exits whil
 
 ## The vocabulary {#the-vocabulary}
 
-`sauron show vocabulary` and `sauron export vocabulary [path]` show what scenarios can be written with the configuration: the sentences, every placeholder type and the dynamic values. The web app shows the same on its Vocabulary pages.
+`sauron get vocabulary`, `get sentences` and `get types` show what scenarios can be written with the configuration: the sentences, every placeholder type and the dynamic values. The web app shows the same on its Vocabulary pages.
 
 - **What it holds:**
   - the sentences usable with the configured repository and engine: the Git-only sentences are left out when the engine is not the repository's own CI, `the workflow is started on the merge request` also when it is GitHub's own CI, and every declared plugin's sentences are added;
@@ -343,7 +323,7 @@ No signal drains a run. Whenever a signal ends the process, or Sauron exits whil
 - **The engine:** it needs one, chosen, or refused when there is none, as [engines](@/reference/configuration.md#engines) says. `--repository-kind` overrides the repository's kind.
 - **Credentials:** it calls no Git host or engine, needs none, and has no `--repository-url` or `--repository-token`: a repository in the configuration with no token loads all the same.
 - **Plugins:** it launches them and reads their sentences only: it neither checks their settings nor reads a `SAURON_PLUGIN_*` variable, and sends no settings, so a setting a plugin would refuse, or a stale variable, does not stop it.
-- **Outputs**, by `--format`: the [document](@/reference/vocabulary-document.md), in JSON or YAML, indented by two spaces, on the standard output or, with `export` and a path, written to that file. The file is written once the document is encoded, so a failure leaves none behind.
+- **Outputs**, by `-o`: the [document](@/reference/vocabulary-document.md), in JSON or YAML, indented by two spaces, on the standard output, printed once it is encoded, so a failure prints nothing.
 
 ## What's next
 

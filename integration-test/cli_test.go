@@ -710,7 +710,7 @@ func TestRunDownloadsAndChecksAFile(t *testing.T) {
 	}
 }
 
-func TestShowVocabulary(t *testing.T) {
+func TestGetVocabulary(t *testing.T) {
 	tests := []struct {
 		name   string
 		format string
@@ -722,7 +722,7 @@ func TestShowVocabulary(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Act
-			out, err := sauron(t, "show", "vocabulary", "--config", unreachable, "--format", tt.format)
+			out, err := sauron(t, "get", "vocabulary", "--config", unreachable, "-o", tt.format)
 
 			// Assert
 			require.NoError(t, err, out)
@@ -731,23 +731,13 @@ func TestShowVocabulary(t *testing.T) {
 	}
 }
 
-func TestExportVocabularyToAFilePrintsNothing(t *testing.T) {
-	// Arrange
-	path := filepath.Join(t.TempDir(), "v.yaml")
-
-	// Act
-	out, err := sauron(t, "export", "vocabulary", "--config", unreachable, "--format", "yaml", path)
-
-	// Assert
-	require.NoError(t, err, out)
-	assert.Empty(t, out)
-	assert.Contains(t, readFile(t, path), "kind: Vocabulary")
-}
-
-func TestExportVocabularyWithoutAPathPrintsTheDocument(t *testing.T) {
-	out, err := sauron(t, "export", "vocabulary", "--config", unreachable, "--format", "yaml")
-	require.NoError(t, err, out)
-	assert.Contains(t, out, "kind: Vocabulary")
+// v2 folds show vocabulary and export vocabulary into get vocabulary.
+func TestShowAndExportVocabularyAreGone(t *testing.T) {
+	for _, args := range [][]string{{"show", "vocabulary"}, {"export", "vocabulary"}} {
+		out, err := sauron(t, args...)
+		require.Equal(t, 64, exitCode(err), out)
+		assert.Contains(t, out, "unknown command")
+	}
 }
 
 func TestVocabularyCommandIsGone(t *testing.T) {

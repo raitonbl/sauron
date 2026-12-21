@@ -502,33 +502,6 @@ spec:
           default: json
           usage: 'format of the document: json or yaml'
       inheritedFlags: []
-    - path: sauron export vocabulary
-      synopsis: sauron export vocabulary [path] [flags]
-      short: Write the sentences, placeholder types and dynamic values scenarios may use, as JSON or YAML
-      long: |-
-        Write what scenarios can be written with the configured repository, engine and extensions
-        to path, or to the standard output when no path is given. A missing folder is not created.
-      flags:
-        - name: config
-          type: string
-          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
-        - name: engine
-          type: string
-          usage: name of the configured engine the scenarios run on, over the one marked default
-        - name: format
-          type: string
-          default: json
-          usage: 'format of the document: json or yaml'
-        - name: home
-          type: string
-          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
-        - name: repository-kind
-          type: string
-          usage: repository kind (gitlab or github), over the configuration
-        - name: set
-          type: stringArray
-          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
-      inheritedFlags: []
     - path: sauron get
       synopsis: sauron get [flags]
       short: List projects, executions, features, scenarios, groups, presets or plugins of a running Sauron, or the vocabulary
@@ -1343,35 +1316,6 @@ spec:
         - name: repository-url
           type: string
           usage: repository URL, over the configuration
-        - name: set
-          type: stringArray
-          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
-      inheritedFlags: []
-    - path: sauron show
-      synopsis: sauron show [flags]
-      short: Print a document to the standard output
-      flags: []
-      inheritedFlags: []
-    - path: sauron show vocabulary
-      synopsis: sauron show vocabulary [flags]
-      short: Print the sentences, placeholder types and dynamic values scenarios may use, as JSON or YAML
-      flags:
-        - name: config
-          type: string
-          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
-        - name: engine
-          type: string
-          usage: name of the configured engine the scenarios run on, over the one marked default
-        - name: format
-          type: string
-          default: json
-          usage: 'format of the document: json or yaml'
-        - name: home
-          type: string
-          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
-        - name: repository-kind
-          type: string
-          usage: repository kind (gitlab or github), over the configuration
         - name: set
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)

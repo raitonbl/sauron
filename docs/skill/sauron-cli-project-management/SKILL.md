@@ -12,7 +12,7 @@ This skill is the procedure for a Sauron project. What Sauron is: https://raiton
 
 ## Critical rules
 
-1. **Never type a step from memory.** Read the live vocabulary first (`get_vocabulary`, or `sauron show vocabulary`) and copy a sentence from it, filling its placeholders. What the vocabulary depends on: https://raitonbl.github.io/sauron/concepts/the-language/.
+1. **Never type a step from memory.** Read the live vocabulary first (`get_vocabulary`, or `sauron get vocabulary`) and copy a sentence from it, filling its placeholders. What the vocabulary depends on: https://raitonbl.github.io/sauron/concepts/the-language/.
 2. **Validate after every edit,** and before any run. A project is done when validation reports no problem.
 3. **Ask before you start an execution.** What a run does: https://raitonbl.github.io/sauron/concepts/ai-agents/#the-tools. Say which project, which scenarios and which parameter values, and wait for a yes.
 4. **Ask before a tool or command that acts at once:** removing a project, a preset or an execution, cancelling an execution, and fetching or switching a Git project. See https://raitonbl.github.io/sauron/concepts/ai-agents/#acting-without-confirmation.
@@ -31,7 +31,7 @@ Both paths do the same work; use the first one that is available.
 ## Workflow
 
 1. **Find the project.** MCP: `list_projects`, then `get_project` for its path. CLI: the folder the user names. Read [project layout](references/project-layout.md) to tell a local project from a Git one and to create a new one.
-2. **Read the vocabulary.** MCP: `get_vocabulary`. CLI: `sauron show vocabulary --format yaml`. Keep it for the session; read it again when the configuration changes.
+2. **Read the vocabulary.** MCP: `get_vocabulary`. CLI: `sauron get vocabulary -o yaml`. Keep it for the session; read it again when the configuration changes.
 3. **Write or change scenarios** with [writing scenarios](references/writing-scenarios.md), and use [dynamic values](references/dynamic-values.md) for anything that changes between runs.
 4. **Give the scenarios their values** with [values and parameters](references/values-and-parameters.md); use [presets](references/presets.md) when scenarios for different stages share one run.
 5. **Validate, then fix every problem** with [validate, run and debug](references/validate-run-debug.md). Repeat until it reports no problem.

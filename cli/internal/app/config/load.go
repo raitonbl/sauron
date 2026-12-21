@@ -53,7 +53,7 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 		v.Set(key, value)
 	}
 	if v.IsSet("parameters") {
-		return Configuration{}, fmt.Errorf("%w: parameters belong to a run: give them with --parameter or %s_PARAMETER_<NAME>", ErrInvalid, envPrefix)
+		return Configuration{}, fmt.Errorf("%w: parameters belong to a run: give them to sauron run with --set <name>=<value>, or %s_PARAMETER_<NAME>", ErrInvalid, envPrefix)
 	}
 	var cfg Configuration
 	var decoded mapstructure.Metadata

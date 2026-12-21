@@ -42,7 +42,7 @@ func (factory) Schema() extension.Schema {
   - A host of another version is refused at the handshake (`incompatible API version … Plugin version: 1, Client versions: [2]`).
   - Arguments travel as the typed `Argument` message (a `oneof` per parameter type, `google.protobuf.Duration`/`Timestamp`, `Table` as header plus rows, `DocString` with its media type, any `encoding.TextMarshaler` as text); `Request.Arguments` holds them decoded, a list as `[]any`.
 - **The order of the calls**, as Terraform reads a provider's schema before it configures it:
-  1. after the handshake, Sauron calls `Capabilities`, which `Serve` answers from the `Factory` (the sentences, the schema and the metadata), with no settings; every command that needs the sentences (`run`, `check`, `show vocabulary`, `export vocabulary`) does this;
+  1. after the handshake, Sauron calls `Capabilities`, which `Serve` answers from the `Factory` (the sentences, the schema and the metadata), with no settings; every command that needs the sentences (`run`, `check`, `get vocabulary`) does this;
   2. Sauron checks the plugin's settings against the schema, with no call to the plugin (the CLI's [Hosting plugins](@/concepts/architecture/sauron-cli/hosting-plugins.md) says which commands do);
   3. only to run scenarios, Sauron calls `Configure` once with the checked settings and the trace broker ID, which calls the `Factory`'s `New`; settings it rejects come back as diagnostics;
   4. the operations answer `FailedPrecondition` until `Configure` has succeeded.

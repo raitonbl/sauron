@@ -19,7 +19,7 @@ func newExportCmd(build config.BuildInfo) *cobra.Command {
 		Use:   "export",
 		Short: "Write a document to a file, or to the standard output without one",
 	}
-	c.AddCommand(newExportVocabularyCmd(build), newExportCommandsCmd(build), newExportConfigurationCmd(build))
+	c.AddCommand(newExportCommandsCmd(build), newExportConfigurationCmd(build))
 	return c
 }
 

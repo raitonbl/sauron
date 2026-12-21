@@ -24,10 +24,8 @@ func TestNew(t *testing.T) {
 		{name: "serve is attached", args: []string{"serve"}, want: "serve", wantParent: "sauron"},
 		{name: "run is attached", args: []string{"run"}, want: "run", wantParent: "sauron"},
 		{name: "check is attached", args: []string{"check"}, want: "check", wantParent: "sauron"},
-		{name: "show is attached", args: []string{"show"}, want: "show", wantParent: "sauron"},
 		{name: "export is attached", args: []string{"export"}, want: "export", wantParent: "sauron"},
-		{name: "show vocabulary is attached", args: []string{"show", "vocabulary"}, want: "vocabulary", wantParent: "show"},
-		{name: "export vocabulary is attached", args: []string{"export", "vocabulary"}, want: "vocabulary", wantParent: "export"},
+		{name: "get vocabulary is attached", args: []string{"get", "vocabulary"}, want: "vocabulary", wantParent: "get"},
 		{name: "export commands is attached", args: []string{"export", "commands"}, want: "commands", wantParent: "export"},
 		{name: "export configuration is attached", args: []string{"export", "configuration"}, want: "configuration", wantParent: "export"},
 		{name: "version is attached", args: []string{"version"}, want: "version", wantParent: "sauron"},
@@ -210,14 +208,6 @@ func TestNewMasksSecrets(t *testing.T) {
 			wantErr: fs.ErrNotExist,
 			wantMsg: "project: stat ***/a.feature: no such file or directory",
 		},
-		{
-			name: "export vocabulary",
-			args: func(cfg, secretDir string) []string {
-				return []string{"export", "vocabulary", "--config", cfg, "--format", "json", secretDir + "/v.json"}
-			},
-			wantErr: fs.ErrNotExist,
-			wantMsg: "write ***/v.json: open ***/v.json: no such file or directory",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -289,4 +279,34 @@ func TestNewRootFlagsStayOnTheRoot(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(out, "--repository-url"))
+}
+
+func TestAGroupRefusesACommandItDoesNotHave(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{name: "a removed command", args: []string{"export", "vocabulary"}, wantErr: `unknown command "vocabulary" for "sauron export"`},
+		{name: "a typo", args: []string{"get", "projetcs"}, wantErr: `unknown command "projetcs" for "sauron get"`},
+		{name: "no command prints the help", args: []string{"get"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			root := New(build.Name, build.Version, build.Hash)
+
+			// Act
+			r := executeWithErrOut(t, root, tt.args...)
+
+			// Assert
+			if tt.wantErr == "" {
+				require.NoError(t, r.err)
+				assert.Contains(t, r.out, "Available Commands:")
+				return
+			}
+			require.EqualError(t, r.err, tt.wantErr)
+			assert.Equal(t, KindUsage, KindOf(r.err))
+		})
+	}
 }

@@ -14,7 +14,7 @@ id = "ctr.cli"
 name = "Sauron CLI"
 type = "Container"
 role = "The sauron binary. It serves the web app and MCP tools to AI agents, at `/mcp` and through `sauron mcp`, loads the configuration, runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the built-in tools, starts the plugins, and writes the report of a run."
-details = "Go. `serve` serves the web app; its other commands are `run`, `check`, `mcp`, `show vocabulary`, `export vocabulary` and `version`. The web server and `run` reach the systems around Sauron and need credentials; `check` and the vocabulary commands call no Git repository or engine."
+details = "Go. `serve` serves the web app; its other commands are `run`, `check`, `mcp`, `get vocabulary` and `version`. The web server and `run` reach the systems around Sauron and need credentials; `check` and the vocabulary commands call no Git repository or engine."
 page = "concepts/architecture/sauron-cli/_index.md"
 
 [[extra.elements]]

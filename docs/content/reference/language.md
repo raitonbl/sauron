@@ -8,9 +8,9 @@ kind = "reference"
 audience = ["operator", "developer"]
 +++
 
-A deployment's language is the sentences below for its Git host and engine, plus the sentences of every plugin its configuration declares, and the placeholder types below plus the custom types its configuration defines. A sentence of a plugin can name only a type the configuration defines: a project's types apply only to its parameters. `sauron show vocabulary --config <file>`, with `--engine <name>` when the configuration has no default engine, shows exactly that language (`sauron export vocabulary` writes it to a file, and the web app shows it on its vocabulary pages): its sentences, every placeholder type, and the dynamic values a sentence may read. Plugins and custom types are declared in [Configuration](@/reference/configuration.md#configuration) (`plugins`, `types`), and a plugin's sentences are written as [Build a plugin](@/tutorials/build-a-plugin.md) shows.
+A deployment's language is the sentences below for its Git host and engine, plus the sentences of every plugin its configuration declares, and the placeholder types below plus the custom types its configuration defines. A sentence of a plugin can name only a type the configuration defines: a project's types apply only to its parameters. `sauron get vocabulary --config <file> -o yaml`, with `--engine <name>` when the configuration has no default engine, shows exactly that language (`sauron get vocabulary -o yaml` prints it as a document, and the web app shows it on its vocabulary pages): its sentences, every placeholder type, and the dynamic values a sentence may read. Plugins and custom types are declared in [Configuration](@/reference/configuration.md#configuration) (`plugins`, `types`), and a plugin's sentences are written as [Build a plugin](@/tutorials/build-a-plugin.md) shows.
 
-The sentences, types and values on this page come from four [vocabulary documents](@/reference/vocabulary-document.md): one for each Git host, GitLab and GitHub, and each of its engines, `ci` (the repository's own CI, the default) and `argo` (Argo Workflows). The flags and outputs of `show vocabulary` and `export vocabulary`, and the web app's vocabulary pages, are in [Commands](@/reference/commands.md#the-vocabulary).
+The sentences, types and values on this page come from four [vocabulary documents](@/reference/vocabulary-document.md): one for each Git host, GitLab and GitHub, and each of its engines, `ci` (the repository's own CI, the default) and `argo` (Argo Workflows). The flags and outputs of `get vocabulary`, and the web app's vocabulary pages, are in [Commands](@/reference/commands.md#the-vocabulary).
 
 ## Sentences common to every Git host and engine
 
@@ -61,7 +61,7 @@ Every field a dynamic value may read. How a template is written in a step is in 
 ## The language {#the-language}
 
 {% raw %}
-Every sentence, with what it does, an example, its placeholders and their types, is listed by [`sauron show vocabulary`](@/reference/commands.md#the-vocabulary) for the configured repository, engine and plugins.
+Every sentence, with what it does, an example, its placeholders and their types, is listed by [`sauron get vocabulary`](@/reference/commands.md#the-vocabulary) for the configured repository, engine and plugins.
 
 ### Engines and timing {#engines-and-timing}
 
@@ -141,7 +141,7 @@ the built-in ecosystem sentences, with no plugin. Every text placeholder is quot
 
 ### Git-only sentences {#git-only-sentences}
 
-`the project has the variables:`, `the workflow is started on the merge request`, `a workflow should be triggered` and `no workflow should be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail when they run. `sauron check` reports each of them beforehand, as an `UNSUPPORTED-STEP` problem, when the engine is not the repository's own CI: the one `--engine` names, else the default (`default: true`), else the only engine configured, as in `run`; an unknown name is an error. `the workflow is started on the merge request` also needs that CI to be GitLab's: GitHub cannot start a run on a pull request, so with GitHub's own CI the sentence fails when it runs, `sauron check` reports it beforehand and `sauron show vocabulary` does not list it. Push a commit to the pull request instead.
+`the project has the variables:`, `the workflow is started on the merge request`, `a workflow should be triggered` and `no workflow should be triggered` need the repository's own CI as the engine (`$ref: repository`). With another engine they fail when they run. `sauron check` reports each of them beforehand, as an `UNSUPPORTED-STEP` problem, when the engine is not the repository's own CI: the one `--engine` names, else the default (`default: true`), else the only engine configured, as in `run`; an unknown name is an error. `the workflow is started on the merge request` also needs that CI to be GitLab's: GitHub cannot start a run on a pull request, so with GitHub's own CI the sentence fails when it runs, `sauron check` reports it beforehand and `sauron get vocabulary` does not list it. Push a commit to the pull request instead.
 
 ### What each built-in integration does not support {#unsupported}
 

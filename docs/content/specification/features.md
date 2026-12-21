@@ -103,7 +103,7 @@ The integration tests run this scenario against a local server that serves `app.
 
 **Each scenario cleans up.** Passed or failed, timed out or interrupted, the branches the scenario created are deleted, and its unfinished pipelines, workflow runs and Argo workflows are cancelled or stopped. The merge requests it opened are closed unless `execution.post_execution_cleanup.enabled` is `false`. A commit on an existing branch is never undone.
 
-**The file gets one verdict.** While the run goes, the error output carries one plain line when it starts and one for each scenario that finishes, with its outcome in capitals. At the end the output holds the totals line, with the passed and failed counts, then `Report: <report-dir>`. The feature file passes when every one of its scenarios passes, and the command exits with status 1 when it does not ([Exit status](@/reference/commands.md#exit-status)). What is printed is for people; a script reads the report's `overview.yaml`.
+**The file gets one verdict.** The output says what runs, then, once the run ends, how each group ended, the scenarios that failed with the step and the reason, the result line with the passed and failed counts, and where the report is. The feature file passes when every one of its scenarios passes, and the command exits with status 1 when it does not ([Exit status](@/reference/commands.md#exit-status)). What is printed is for people; a script reads the report's `overview.yaml`.
 
 **Each scenario leaves its evidence.** Its report is in a folder of its own, `<report-dir>/<feature>/<scenario>/` ({{ <ref id="REQ-F-014.2" /> }}), under its folder for a feature file one folder down ({{ <ref id="REQ-F-014.7" /> }}). Its `scenario.yaml` names its preset and, with one, the parameter values it ran with ([Report directory](@/reference/report-directory.md#scenario-yaml), {{ <ref id="REQ-F-022.4" /> }}), and the configuration's credentials and the values of sensitive plugin settings read `***` in it ({{ <ref id="NFR-SEC-001" /> }}).
 
@@ -302,7 +302,7 @@ Sauron lists every sentence, placeholder type and dynamic value a scenario can u
 **As an** operator, **I want** to see every sentence my scenarios can use with my repository, engine and plugins, **so that** I write a scenario with the words Sauron knows, offline or behind a firewall too.
 
 ```sh
-sauron show vocabulary --config sauron.yaml --engine ci --format yaml
+sauron get vocabulary --config sauron.yaml --engine ci -o yaml
 ```
 
 The command prints the vocabulary document, and the Vocabulary page of the web app shows the same. The document lists each sentence with its example, such as this entry of the document for GitLab with its own CI:
@@ -318,7 +318,7 @@ The command prints the vocabulary document, and the Vocabulary page of the web a
 
 {% <devlab.callout type="tip" title="Takeaways"> %}
 - Every sentence is listed with its example, for the repository and engine you configured.
-- A document for tools, `json` (the default) or `yaml`, and the same on the pages of the web app, which load nothing from another host.
+- A document for tools, `json` or `yaml`, and the same on the pages of the web app, which load nothing from another host.
 - The vocabulary commands need no credentials and call no Git host or engine, but they need an engine: `--engine` or the configuration's default one.
 {% </devlab.callout> %}
 
@@ -330,7 +330,7 @@ The command prints the vocabulary document, and the Vocabulary page of the web a
 
 **No credentials are needed.** The vocabulary commands call no Git host and no engine, and a repository with no token loads all the same ({{ <ref id="REQ-F-012.3" /> }}). They launch the plugins to read their sentences only: they neither check their settings nor send them.
 
-**`--format` chooses the output.** The default is `json`; `yaml` is the other. `show vocabulary` writes the vocabulary document to the standard output; `export vocabulary` writes it to the path you give, or to the standard output when you give none ({{ <ref id="REQ-F-012.4" /> }}). An unknown format is an error before anything starts.
+**`-o` chooses the output.** `get vocabulary -o json` or `-o yaml` writes the vocabulary document to the standard output, which a redirect keeps in a file ({{ <ref id="REQ-F-012.4" /> }}); `get sentences` and `get types` list its parts as tables. An unknown format is an error before anything starts.
 
 **The web app shows it too.** Its Vocabulary page lists the sentences, and its Types page the placeholder types and the dynamic values. Each offers the document for download, as JSON or YAML. The pages load nothing from another host ({{ <ref id="REQ-F-012.5" /> }}).
 
@@ -342,7 +342,7 @@ The rules are on these pages:
 - [The vocabulary](@/reference/commands.md#the-vocabulary): what it holds and its outputs.
 - [The web app](@/concepts/web-app.md): how it starts, who may open it and its pages.
 - [The vocabulary document](@/reference/vocabulary-document.md): every key of the document and its order.
-- [`sauron show vocabulary`](@/reference/commands.md#sauron-show-vocabulary) and [`sauron export vocabulary`](@/reference/commands.md#sauron-export-vocabulary): the flags of `show vocabulary` and `export vocabulary`.
+- [`sauron get vocabulary`](@/reference/commands.md#sauron-get-vocabulary): the flags of `get vocabulary`, `get sentences` and `get types`.
 {% </devlab.details> %}
 
 {% <devlab.details summary="For engineers: where the vocabulary comes from"> %}
@@ -391,7 +391,7 @@ The plugin is [Build a plugin](@/tutorials/build-a-plugin.md): one sentence and 
 
 **A plugin is declared by name.** `plugins.<name>` in the configuration holds the plugin's `file`, absolute or relative to `<home>/plugin/`, and its optional `settings`. The file must exist and be executable, or every command that launches the plugins fails, naming the plugin. The environment cannot declare a plugin.
 
-**Its sentences join the vocabulary.** `run`, `check`, `show vocabulary` and `export vocabulary` launch every declared plugin and read its sentences, each with the description and the example the plugin gives it. A plugin's sentence is listed with the keyword `Then` and the plugin's name as its source ({{ <ref id="REQ-F-007.1" /> }}). `version` launches none.
+**Its sentences join the vocabulary.** `run`, `check`, `get vocabulary` launch every declared plugin and read its sentences, each with the description and the example the plugin gives it. A plugin's sentence is listed with the keyword `Then` and the plugin's name as its source ({{ <ref id="REQ-F-007.1" /> }}). `version` launches none.
 
 **A matching step calls the plugin.** The step's values are checked against the types of their placeholders, dynamic values filled first, and the plugin receives each as that type, with a snapshot of the scenario's values, its files by path and, when recorded, its Git ref and workflow run. An error the plugin returns fails the step. The plugin changes the scenario only through its response, values then files, which Sauron applies before the step ends, so a later step reads what an earlier one set ({{ <ref id="REQ-F-007.3" /> }}).
 

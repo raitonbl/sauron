@@ -153,15 +153,9 @@ func TestCommandsTracing(t *testing.T) {
 			},
 		},
 		{
-			name: "show vocabulary",
+			name: "get vocabulary",
 			execute: func(ctx context.Context, probe fx.Option) error {
-				return showVocabulary(ctx, io.Discard, build, cfg, "json", probe)
-			},
-		},
-		{
-			name: "export vocabulary",
-			execute: func(ctx context.Context, probe fx.Option) error {
-				return exportVocabulary(ctx, io.Discard, build, cfg, "json", "", probe)
+				return readVocabulary(ctx, cfg, probe)
 			},
 		},
 	}
@@ -239,18 +233,10 @@ func TestCommandsPluginMode(t *testing.T) {
 			assertErr: assert.NoError,
 		},
 		{
-			name:     "show vocabulary checks no setting",
+			name:     "get vocabulary checks no setting",
 			settings: unchecked,
 			execute: func(ctx context.Context, cfg config.Configuration, _ string) error {
-				return showVocabulary(ctx, io.Discard, build, cfg, "json")
-			},
-			assertErr: assert.NoError,
-		},
-		{
-			name:     "export vocabulary checks no setting",
-			settings: unchecked,
-			execute: func(ctx context.Context, cfg config.Configuration, dir string) error {
-				return exportVocabulary(ctx, io.Discard, build, cfg, "json", filepath.Join(dir, "vocabulary.json"))
+				return readVocabulary(ctx, cfg)
 			},
 			assertErr: assert.NoError,
 		},
@@ -953,4 +939,12 @@ func TestServerGraphStopsThePluginsBeforeWaitingForTheRuns(t *testing.T) {
 
 	// Assert
 	assert.Less(t, stopHookIndex(t, logger, "grpcRegistry).stop"), stopHookIndex(t, logger, "scheduler).Stop"))
+}
+
+// What get vocabulary does in its graph: reads and encodes the document.
+func readVocabulary(ctx context.Context, cfg config.Configuration, opts ...fx.Option) error {
+	return executeVocabulary(ctx, build, cfg, func(ctx context.Context, uc appusecase.UseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult]) error {
+		_, err := encodeVocabulary(ctx, uc, appusecase.DocumentFormatJSON)
+		return err
+	}, opts...)
 }

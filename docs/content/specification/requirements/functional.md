@@ -26,7 +26,7 @@ then = "it fails before it acts, naming `{status}` and the unknown status"
 
 [[extra.records.criteria]]
 id = "REQ-F-001.3"
-given = "`--parameter base=https://example.test`"
+given = "`--set base=https://example.test`"
 when = "a step reads `.Parameters.base`"
 then = "it gets that URL"
 
@@ -279,7 +279,7 @@ then = "the scenarios of both files run"
 id = "REQ-F-008.4"
 given = "a run in which a scenario failed"
 when = "it ends"
-then = "the output holds the totals line with the passed and failed counts and `Report: <report-dir>`"
+then = "the output holds the result line with the passed and failed counts, then where the report is"
 
 [[extra.records.criteria]]
 id = "REQ-F-008.5"
@@ -300,7 +300,7 @@ priority = "should"
 
 [[extra.records.criteria]]
 id = "REQ-F-009.1"
-given = "`--concurrency 2` and three scenarios in no group"
+given = "`--max-concurrency 2` and three scenarios in no group"
 when = "the run starts"
 then = "at most two scenarios run at once"
 
@@ -406,18 +406,18 @@ then = "every one of them is listed with its example"
 [[extra.records.criteria]]
 id = "REQ-F-012.2"
 given = "an Argo engine"
-when = "you run `sauron show vocabulary`"
+when = "you run `sauron get vocabulary`"
 then = "the Git-only sentences are not listed"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.3"
 given = "a configuration whose repository has no token"
-when = "you run `sauron show vocabulary`"
+when = "you run `sauron get vocabulary`"
 then = "it lists the vocabulary"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.4"
-given = "`sauron export vocabulary --format yaml` and a path"
+given = "`sauron get vocabulary -o yaml` redirected to a file"
 when = "the command ends"
 then = "the file holds the vocabulary document"
 
@@ -436,7 +436,7 @@ then = "it prints the web app's URL and serves the vocabulary page there until C
 [[extra.records.criteria]]
 id = "REQ-F-012.7"
 given = "GitHub's own CI"
-when = "you run `sauron show vocabulary`"
+when = "you run `sauron get vocabulary`"
 then = "`the workflow is started on the merge request` is not listed"
 
 [[extra.records]]
@@ -798,7 +798,7 @@ then = "the scenario runs and reads the project's values"
 [[extra.records.criteria]]
 id = "REQ-F-022.4"
 given = "a scenario tagged `@sauron_preset_staging`, whose preset sets `environment: staging`"
-when = "you run it with `--parameter environment=prod`"
+when = "you run it with `--set environment=prod`"
 then = "the scenario reads `prod`, and its `scenario.yaml` names the preset and the values it ran with"
 
 [[extra.records.criteria]]
@@ -976,7 +976,7 @@ The exact values are in [`sauron check`](@/reference/commands.md#sauron-check), 
 
 ## Discover the vocabulary {#req-f-012}
 
-When the user runs `sauron show vocabulary` or `sauron export vocabulary`, or opens the web app's vocabulary page, the CLI shall show every sentence, placeholder type and dynamic value a scenario can use, as a document for tools or a page.
+When the user runs `sauron get vocabulary`, or opens the web app's vocabulary page, the CLI shall show every sentence, placeholder type and dynamic value a scenario can use, as a document for tools or a page.
 
 A closed language is usable only if its author can see every sentence that applies to their repository, engine and plugins, offline or behind a firewall too.
 

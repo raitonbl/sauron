@@ -6,7 +6,7 @@ A scenario reads a parameter through a dynamic value (see [dynamic values](dynam
 
 The order, first wins (https://raitonbl.github.io/sauron/reference/configuration/#parameters):
 
-1. The value given to the run: `--parameter`, or the execution's request.
+1. The value given to the run: `--set`, or the execution's request.
 2. The scenario's preset (see [presets](presets.md)).
 3. The values file; for a Git project, a value set in the web app comes first.
 4. The index's default.
@@ -28,4 +28,4 @@ When the user wants a value that changes per environment (a version, a project p
 
 ## Give a value for one run
 
-MCP: in the `parameters` of `start_execution`. CLI: `--parameter name=value`, repeatable (https://raitonbl.github.io/sauron/reference/commands/#sauron-run). Never write a one-run value back into the values file.
+MCP: in the `parameters` of `start_execution`. CLI: `--set name=value`, repeatable (https://raitonbl.github.io/sauron/reference/commands/#sauron-run). Never write a one-run value back into the values file.

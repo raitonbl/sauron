@@ -37,7 +37,7 @@ The plugin author builds the plugin, and the operator declares it in the configu
 
 A plugin declares its sentences and the schema of its settings before it gets any setting, and both are the same whatever the settings.
 
-- **A sentence** is an expression, with a description and an example that `sauron show vocabulary` shows, and the full gRPC path of the operation that carries it out. A plugin's sentence is always listed with the keyword `Then`, and a table it takes lists no columns.
+- **A sentence** is an expression, with a description and an example that `sauron get vocabulary` shows, and the full gRPC path of the operation that carries it out. A plugin's sentence is always listed with the keyword `Then`, and a table it takes lists no columns.
 - **Its values** are checked against their types, dynamic values filled first, before the plugin is called. A sentence may name a custom type the configuration defines under `types`; one that names a type the configuration does not define refuses the plugin at load, naming the plugin and the sentence. The plugin receives the base value: a string, an int64, a float64 or a bool.
 - **The schema** gives each setting its type (string, number, bool, list of strings, or object with its own attributes), whether it is required, whether it is sensitive, and a description. Only a string, a number or a bool may be sensitive. A schema that breaks the SDK's rules fails the launch, naming the plugin, in every command.
 
@@ -60,7 +60,7 @@ Every diagnostic is in [Configuration](@/reference/configuration.md#configuratio
 | `check` | yes | yes, but a required sensitive setting may be absent | no | no |
 | `sauron serve`, when the web app starts | yes | yes | no | no |
 | each execution of the web app | yes | yes | yes, before any scenario | for each step a plugin's sentence matches |
-| `show vocabulary`, `export vocabulary` | yes | no | no | no |
+| `get vocabulary` | yes | no | no | no |
 | `version` | no | no | no | no |
 
 `check` also checks each literal value of a plugin's sentence against its type. Because `run` configures every plugin before any scenario, a plugin that refuses its settings fails the run at once; because the vocabulary commands check nothing, a setting a plugin would refuse, or a stale variable, does not stop them.

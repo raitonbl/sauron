@@ -10,10 +10,12 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"go.uber.org/fx"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
 	appusecase "github.com/raitonbl/sauron/cli/internal/app/usecase"
 	"github.com/raitonbl/sauron/cli/internal/cmd/components"
+	"github.com/raitonbl/sauron/cli/internal/execution/integration/plugin"
 	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
 )
 
@@ -204,4 +206,17 @@ func contains(search string, texts ...string) bool {
 		}
 	}
 	return false
+}
+
+// Reads the vocabulary in this process, its plugins launched with no settings checked, and calls fn with its use case.
+func executeVocabulary(ctx context.Context, build config.BuildInfo, cfg config.Configuration, fn func(context.Context, appusecase.UseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult]) error, opts ...fx.Option) error {
+	return asErrored(execute(ctx, build, cfg, fn, fx.Options(newFxOption(withPlugins(plugin.WithoutSettings())), fx.Options(opts...))))
+}
+
+func encodeVocabulary(ctx context.Context, uc appusecase.UseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult], format string) ([]byte, error) {
+	doc, err := uc.Execute(ctx, executionusecase.GetVocabularyRequest{})
+	if err != nil {
+		return nil, err
+	}
+	return doc.Encode(format)
 }
