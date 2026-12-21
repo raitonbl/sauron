@@ -617,7 +617,7 @@ paths:
   /vocabulary:
     get:
       operationId: getVocabulary
-      summary: The vocabulary document, as `sauron export vocabulary` writes it.
+      summary: The vocabulary document, as `sauron get vocabulary` prints it.
       description: JSON, or YAML when `Accept` names `application/yaml`.
       responses:
         "200":
