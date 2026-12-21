@@ -49,8 +49,8 @@ elements = ["cmp.run.execution", "cmp.run.app", "cmp.host.registry"]
 
 [[extra.records]]
 id = "ADR-0023"
-status = "accepted"
-date = "2026-11-24"
+status = "proposed"
+date = "2026-12-21"
 requirements = ["REQ-F-015"]
 elements = ["cmp.run.main", "cmp.run.cmd", "cmp.run.execution", "cmp.int.initializer"]
 
@@ -92,7 +92,7 @@ elements = ["cmp.run.telemetry", "ctr.report"]
 [[extra.records]]
 id = "ADR-0037"
 status = "proposed"
-date = "2026-12-10"
+date = "2026-12-21"
 requirements = ["REQ-F-015"]
 elements = ["cmp.run.execution", "ctr.report"]
 +++
@@ -322,24 +322,28 @@ The base graph builds the tree: the process's pool, the scenarios' and the plugi
 - `run --concurrency` above the machine's logical CPUs is refused before anything starts.
 - Plugins start at most one per logical CPU in the whole process, so one execution may wait for another's plugins to start.
 
-## Graceful interruption: drain, cancel, kill {#adr-0023}
+## Graceful interruption: cancel, then kill {#adr-0023}
 
-The first SIGINT drains a run, the second SIGINT or any SIGTERM cancels it, and the next signal ends the process, so scenarios still clean up and a long drain can be hurried without a kill that skips cleanup.
+The first SIGINT or SIGTERM cancels a run and the next signal ends the process, so Ctrl+C stops an execution the way the web app's Stop does, every scenario still cleans up, and a stuck cleanup can be cut short.
 
 ### Context
 
 A run changes real repositories and starts workflow runs, and each scenario undoes what it created when it ends: it deletes its new branches and cancels or stops the workflow runs that have not finished ({{ <ref id="REQ-F-010" /> }}). A run's scenarios may be running, waiting for a slot or not yet started when a signal arrives, and a command also starts and stops: it launches and configures the plugins before the run and closes them after ({{ <ref id="FEAT-02" /> }}). The web server holds several executions, each in a graph of its own with its own plugins, and a step may start programs.
 
+The first SIGINT used to drain a run, letting the running scenarios finish, and only a second one cancelled it. The web app has one way to end an execution, Stop, which cancels it, and the terminal now follows and stops the web app's executions too, so the two ways of stopping one execution would differ.
+
 ### Decision
 
-The first SIGINT drains a run, the second SIGINT or any SIGTERM cancels it, and the next signal ends the process. Every scenario that ran still cleans up after a drain or a cancel. Outside a run, and while the command stops, the second signal ends the process.
+The first SIGINT or SIGTERM cancels a run, and the next signal ends the process. No signal drains. Every scenario that ran still cleans up after a cancel. Outside a run, and while the command stops, the first signal cancels the command and the second ends the process.
+
+A command that follows an execution the server runs asks the server to cancel it on the first signal, as the web app's Stop does, and keeps following it until it ends; the next signal stops following and leaves the server to finish the cancel.
 
 When a signal ends Sauron, or Sauron exits while a step is still stopping, every step's program still running, with every program it started, is killed before the process ends; a plugin process is not.
 
 Every graph's stop is bounded by 15 seconds. At its graph's stop the scheduler stops every execution, then waits for the runs a cut-short stop cancelled; in the server's graph the plugin processes and the pools are closed before that wait, so a run that outlasts the deadline cannot keep them alive.
 
 {% <devlab.details summary="For engineers"> %}
-The {{ <ref id="cmp.run.main" /> }} builds the root context and turns SIGINT and SIGTERM into it: the first SIGINT closes a drain channel, the second SIGINT or any SIGTERM cancels the context, and the next signal ends the process. The command publishes one state, what it is doing now, and the signal handler alone reads it to decide what a signal does. The exit status is 130 for any signal, SIGTERM included. The root command hands the drain to every run. While the web app serves, a first SIGTERM acts like a first SIGINT: it refuses new executions and cancels the unfinished ones, with no drain; the second signal ends the wait and the third the process, as [Signals](@/reference/commands.md#signals) says. A step's program starts in its own process group, which the forced exit kills.
+The {{ <ref id="cmp.run.main" /> }} builds the root context and turns SIGINT and SIGTERM into it: the first signal cancels the context and the next ends the process. The command publishes one state, what it is doing now, and the signal handler alone reads it to decide what a signal does. While the web app serves, the first signal refuses new executions and cancels the unfinished ones; the second ends the wait and the third the process, as [Signals](@/reference/commands.md#signals) says. A step's program starts in its own process group, which the forced exit kills.
 {% </devlab.details> %}
 
 The Commands reference states the outcome under [Signals](@/reference/commands.md#signals). [Drain and cancel](@/concepts/architecture/sauron-cli/drain-and-cancel.md) shows the states.
@@ -348,21 +352,21 @@ The Commands reference states the outcome under [Signals](@/reference/commands.m
 
 **The first signal kills:** nothing is cleaned up, and branches, workflow runs and merge requests are left on the Git host and engine.
 
-**Two steps (graceful, then kill):** there is no way to hurry a long drain except a kill that skips cleanup.
+**The first SIGINT drains, the second cancels:** the terminal would stop an execution one way and the web app another, and an execution followed from the terminal would need a drain the web API does not offer.
 
-**Each command deciding what a signal does:** whether the first signal drains or cancels would be decided in two places, with two flags, two goroutines and two contexts.
+**Each command deciding what a signal does:** whether the first signal cancels would be decided in two places, with two flags, two goroutines and two contexts.
 
 **Every caller stopping the scheduler:** every path of every command would have to stop it.
 
 ### Consequences
 
-- A drain lets the running scenarios finish: no further scenario starts, those waiting or not yet started end `CANCELLED` with the reason `drained`, and the running ones finish their steps and clean up ({{ <ref id="REQ-F-015.1" /> }}). The run's admission ends, while the steps and the cleanup keep the run's context.
-- Only a run's scenarios drain. A first SIGINT in `validate` or a vocabulary command, or while `run` starts and configures its plugins or stops, cancels the command.
-- A cancel interrupts the scenarios: those not started end `CANCELLED`, with the reason `drained` when a drain reached them first, and the step running in each scenario fails ({{ <ref id="REQ-F-015.2" /> }}, {{ <ref id="REQ-F-015.3" /> }}).
+- A cancel interrupts the scenarios: those not started end `CANCELLED`, and the step running in each scenario fails ({{ <ref id="REQ-F-015.2" /> }}, {{ <ref id="REQ-F-015.3" /> }}). The run ends cancelled, whatever the scenarios that finished before it.
+- A long run can no longer be told to let its running scenarios finish: the first signal fails the step each one is running.
 - The {{ <ref id="cmp.int.initializer" /> }} runs each scenario's cleanup on a context cut from the cancellation, so a cancelled scenario still undoes what it created.
 - A program a cancelled step started gets SIGTERM, then SIGKILL after 5s, and a forced exit leaves no step's program behind.
 - The application stops on a context the cancel does not end, so every plugin is closed after a cancel too.
-- A drained run records `drained` and `drainedAt` in its `overview.yaml`, and the run's lines on the error output say it is draining.
+- A report or a history written before this record may still hold the reason `drained`; nothing written now does.
+- The criterion of {{ <ref id="REQ-F-015" /> }} that a drain lets the running scenarios finish ({{ <ref id="REQ-F-015.1" /> }}) no longer holds and is rewritten.
 
 ## Secrets masked at every output {#adr-0024}
 
@@ -533,11 +537,11 @@ A scenario that never starts because its run was drained or cancelled ends `CANC
 
 ### Context
 
-{{ <ref id="ADR-0023" /> }} drains a run on the first SIGINT and cancels it on the second, or on a SIGTERM, and {{ <ref id="ADR-0022" /> }} gives each scenario one of the run's slots before it starts. Both records ended a scenario that had not started as skipped, while a scenario the cancel interrupts ends `CANCELLED`, so the report and the history recorded two outcomes for one stop.
+{{ <ref id="ADR-0023" /> }} drained a run on the first SIGINT and cancelled it on the second, or on a SIGTERM, and {{ <ref id="ADR-0022" /> }} gives each scenario one of the run's slots before it starts. Both records ended a scenario that had not started as skipped, while a scenario the cancel interrupts ends `CANCELLED`, so the report and the history recorded two outcomes for one stop.
 
 ### Decision
 
-This record sets one rule of {{ <ref id="ADR-0022" /> }} and of {{ <ref id="ADR-0023" /> }}, which now state it: the outcome of a scenario that never started. Every other rule of the two records holds.
+This record sets one rule of {{ <ref id="ADR-0022" /> }} and of {{ <ref id="ADR-0023" /> }}, which now state it: the outcome of a scenario that never started. Every other rule of the two records holds. {{ <ref id="ADR-0023" /> }} no longer drains on any signal, so only its cancel keeps a scenario from starting; the rule for a drained scenario stays for the reports and histories written while a signal drained.
 
 - **A scenario that a drain or a cancel keeps from starting ends `CANCELLED`.** It still runs nothing: the scenario runner is not called and no hook runs.
 - **A drained one keeps the reason `DRAINED`,** and one a drain reached first keeps it when a cancel follows.
@@ -558,4 +562,4 @@ The other alternatives of {{ <ref id="ADR-0022" /> }} and {{ <ref id="ADR-0023" 
 - A drained or cancelled run counts its scenarios that never started under `CANCELLED` in the report and the history; a report that counted them under `SKIPPED` before reads differently from one written now.
 - The outcome no longer tells a scenario that never started from one that was interrupted.
 - Every such scenario has an error, so the report holds one for a scenario that did nothing wrong.
-- The drain, the cancel, the cleanup and the exit status of {{ <ref id="ADR-0023" /> }} are unchanged, and so are the slots of {{ <ref id="ADR-0022" /> }}.
+- This record changes neither the cancel nor the cleanup of {{ <ref id="ADR-0023" /> }}, nor the slots of {{ <ref id="ADR-0022" /> }}.

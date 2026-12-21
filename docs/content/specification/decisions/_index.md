@@ -142,8 +142,8 @@ elements = ["ctr.webapp", "ctr.report", "cmp.run.config", "cmp.run.discovery", "
 
 [[extra.records]]
 id = "ADR-0034"
-status = "accepted"
-date = "2026-12-08"
+status = "proposed"
+date = "2026-12-21"
 requirements = ["REQ-F-022"]
 elements = ["ctx.scenarioauthor", "ctx.agent", "ctr.webapp", "cmp.run.config", "cmp.run.usecase"]
 
@@ -153,6 +153,13 @@ status = "accepted"
 date = "2026-12-08"
 requirements = ["REQ-F-023", "REQ-F-010"]
 elements = ["ctx.scenarioauthor", "cmp.int.providers"]
+
+[[extra.records]]
+id = "ADR-0039"
+status = "proposed"
+date = "2026-12-21"
+requirements = ["REQ-F-008", "REQ-F-017", "REQ-F-018", "REQ-F-019", "NFR-SEC-006"]
+elements = ["ctx.operator", "ctr.cli", "ctr.webapp", "cmp.run.cmd"]
 +++
 
 This page holds the system decisions. Each section below is one decision record: its status and date, its context, the decision, the alternatives considered and its consequences. The decisions that shape how the Sauron CLI works inside are on [the Sauron CLI decisions](@/specification/decisions/sauron-cli.md).
@@ -896,7 +903,7 @@ Every project lives in a folder of Sauron's home ({{ <ref id="ADR-0011" /> }}). 
 
 ## A scenario may name the preset of parameter values it runs with {#adr-0034}
 
-A scenario may name, by a tag, a preset: a file of the project that sets parameter values, so that scenarios meant for different stages run side by side in one execution.
+A scenario may name, by a tag, a preset: a file of the project that sets parameter values, so scenarios for different stages run in one execution; a run may name one for the scenarios that name none.
 
 ### Context
 
@@ -908,13 +915,15 @@ A project's parameters are typed ({{ <ref id="ADR-0014" /> }}). The web app sets
 
 **A scenario may name a preset, and a preset is a file of the project.** The tag `@sauron_preset_<name>` names the file `<name>.preset.yaml` (or `.json`) directly inside the project's folder; [Preset files](@/reference/configuration.md#preset-files) gives the rule a name follows. The tag goes where a group's tag goes ({{ <ref id="ADR-0001" /> }}), and a Scenario's tag wins over its Feature's.
 
-**A preset sets parameter values, nothing else,** never the repository, an engine, a timeout or the cleanup. The first source that has a value wins: the value the run is given (`--parameter`, or the execution's request), the scenario's preset, the value set in the web app, the values file, the index's default. A parameter a preset sets with no declaration is a string.
+**A run may name a preset for all its scenarios, and a scenario's own tag wins over it.** `sauron run --preset <name>`, or the execution's request, names the run's preset; a scenario tagged with a preset reads its own preset and never the run's.
+
+**A preset sets parameter values, nothing else,** never the repository, an engine, a timeout or the cleanup. The first source that has a value wins: the value the run is given (`--set`, or the execution's request), the scenario's own preset, the run's preset, the value set in the web app, the values file, the index's default. A parameter a preset sets with no declaration is a string.
 
 **A preset's values may be filled when the project is read, from fixed data only:** `.HTTP.Servers` and `.Date`, filled once before the value is checked against its parameter's type. A preset value that names anything only a run knows (`.Git`, `.MergeRequest`, `.Workflow`, `.Values`, `.Files`, `.Parameters`) is a problem `validate` reports. The history keeps the filled value.
 
 **The web app's Presets tab and the MCP tools manage presets by writing the preset files,** local or Git. A Git project's preset files are written in its clone and never committed or pushed; a fetch or a change of ref discards them.
 
-**The history and the report record each scenario's preset and the values it ran with.**
+**The history and the report record each scenario's preset, its own or the run's, and the values it ran with.**
 
 [Parameters](@/reference/configuration.md#parameters), [The values file](@/reference/configuration.md#values-file) and [Web app](@/concepts/web-app.md#projects) state the outcome.
 
@@ -924,7 +933,7 @@ A project's parameters are typed ({{ <ref id="ADR-0014" /> }}). The web app sets
 
 **The run picks the stage** (a `--stage` option): every scenario of a run would still share one stage.
 
-**Both a tag and a run option:** two ways to choose the same thing, and a precedence between them that a reader of a feature file cannot see.
+**Both a tag and a run option, the run's option winning:** a reader of a feature file could not tell from its tag which values a scenario runs with. With the scenario's tag winning, the tag a reader sees always holds, and the run's preset fills only the scenarios that name none, so a whole run can move from one stage to another without editing its feature files.
 
 **Naming it an environment, a profile or a stage:** "environment" is what {{ <ref id="ADR-0002" /> }} keeps for the configuration, "profile" suggests settings beyond values, and "stage" suggests a deployment pipeline; a preset is only a named set of parameter values.
 
@@ -934,7 +943,8 @@ A project's parameters are typed ({{ <ref id="ADR-0014" /> }}). The web app sets
 
 ### Consequences
 
-- In one execution, a scenario tagged with a preset reads that preset's values and a scenario with no tag reads the project's values.
+- In one execution, a scenario tagged with a preset reads that preset's values, and a scenario with no tag reads the run's preset when the run names one, else the project's values.
+- A run that names a preset no file holds is refused before any scenario runs.
 - `validate`, `run` and the web app report, with its line, a preset value its parameter's type refuses once filled. A preset file no scenario names is fine.
 - A Git project's preset edits stay in its clone until the next fetch or change of ref; keeping them means committing them by hand.
 - The configuration's `security` and secrets are never reachable from a preset's fill.
@@ -982,3 +992,43 @@ A scenario passes variables only to a run it starts itself, as pipeline variable
 - The token needs more: GitLab's Maintainer role, and GitHub's Variables permission, for the scenarios that use the sentence.
 - While a scenario runs, every run of the project reads its variables, a person's included. Two scenarios that set one variable at the same time see the last value written, and the first cleanup restores it for both.
 - A process killed before its cleanup leaves the variables set, and they stay until someone resets them.
+
+## The CLI drives a running Sauron through its web API, and runs in process only where none is running {#adr-0039}
+
+Commands about projects and executions ask the running Sauron, so the terminal and the web app share one history; with no server, a project run runs in process, and a lock keeps the home to one writer.
+
+### Context
+
+Sauron's home holds every project and every execution ({{ <ref id="ADR-0011" /> }}), and the server keeps each project's bounded history there ({{ <ref id="ADR-0013" /> }}). The web app reaches the server through one contract, its web API ({{ <ref id="ADR-0015" /> }}), which answers only on the computer's own loopback address. `sauron run` keeps no execution, so a run from the terminal never shows in the web app's history, and the terminal cannot list, follow, stop or remove the web app's executions. Records assume one server per home: two writers race on removal, on the clean-up at start and on execution names, and a server that starts mid-run marks the run errored.
+
+### Decision
+
+**The commands that read or change projects and executions call a running Sauron through its web API.** Listing, describing, following, stopping, retrying, adding and removing reach the server that `--server` names, by default the loopback address and the port of the configuration. `--server` takes only a loopback host, so the server's security chain is unchanged. A command that needs a server and finds none fails with its own exit status and says how to start one.
+
+**A run of a project is handed to the server when one answers, and runs in the command's own process when none does.** Either way the execution is kept in the home, in the same form, and the server lists it once it runs. A run of a folder, of one feature file or of a Git address runs in process and is not kept, as before. Validating a folder and reading the built-in vocabulary need no server.
+
+**One process writes to the home at a time.** The server and an in-process run of a project take an exclusive lock in the home for as long as they write, and the lock names the process that holds it; a lock whose process is gone is free. A server that finds the lock held refuses to start and names the run that holds it. A run that finds it held and no server answering refuses too.
+
+**An execution is addressed by its name within its project,** the name the run was given, as the web app shows it.
+
+[Commands](@/reference/commands.md) and [Web app](@/concepts/web-app.md#executions-kept) state the outcome.
+
+**Effect on other records.** {{ <ref id="ADR-0011" /> }} assumed one server per home; the lock now holds the home to one writer.
+
+### Alternatives considered
+
+**The CLI reads and writes the home itself, with no server:** two processes would write one history with nothing between them, and the terminal could not follow or stop an execution the web app started.
+
+**Every command needs a running server:** a pipeline would have to start one before any run, and a machine with no browser would serve a web app nobody opens.
+
+**A run waits for the lock instead of failing:** a run would hang behind a server nobody stops, with no output that says why.
+
+**A server on another computer:** the web API answers only its own computer, and opening it to others changes its security chain.
+
+### Consequences
+
+- An execution started from the terminal shows in the web app's history, and one started in the web app can be listed, followed and stopped from the terminal.
+- A command that reads executions or projects fails when no server answers; validating a folder, running a folder or a file, and reading the vocabulary still work alone.
+- A run of a project from a pipeline keeps its execution in the home whether or not a server runs, so the pipeline's home grows to the configured retention.
+- A server started during an in-process run fails at once; it starts once the run ends.
+- A process killed without releasing the lock leaves it behind until its process id is free, and a reused process id holds it until that process ends.
