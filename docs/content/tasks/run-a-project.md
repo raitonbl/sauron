@@ -12,16 +12,16 @@ Run every feature file of a directory with one command, let scenarios overlap up
 
 ## Before you begin
 
-A configuration that names your repository, your engine and your plugins ([Configuration](@/reference/configuration.md)), as in [First run](@/tutorials/first-run.md). `sauron show vocabulary` lists the sentences you may use with it, and needs no token ([Language](@/reference/language.md)). To run feature files together, a directory that holds them.
+A configuration that names your repository, your engine and your plugins ([Configuration](@/reference/configuration.md)), as in [First run](@/tutorials/first-run.md). `sauron get vocabulary` lists the sentences you may use with it, and needs no token ([Language](@/reference/language.md)). To run feature files together, a directory that holds them.
 
 ## Run a project
 
-`run` and `validate` take the {{ <term id="project" text="project" /> }} as their path:
+`run` and `check -d` take the {{ <term id="project" text="project" /> }} as their path:
 
 1. Check the project:
 
    ```sh
-   sauron validate --config sauron.yaml smoke
+   sauron check --config sauron.yaml -d smoke
    ```
 
    ```text
@@ -32,19 +32,19 @@ How the run judges each feature file, and where its report puts each scenario, i
 
 ## Choose how many scenarios overlap
 
-The scenarios in no group may overlap, up to the run's number of slots, N, which you set with `run --concurrency <n>`: [`sauron run`](@/reference/commands.md#sauron-run) gives its default and its range.
+The scenarios in no group may overlap, up to the run's number of slots, N, which you set with `run --max-concurrency <n>`: [`sauron run`](@/reference/commands.md#sauron-run) gives its default and its range.
 
 1. Run the project with its number of slots:
 
    ```sh
-   sauron run --config sauron.yaml --concurrency 2 smoke report
+   sauron run --config sauron.yaml --name smoke --max-concurrency 2 -d smoke --report report
    ```
 
 How the scenarios share the slots, and what they may not assume of each other, is in [Units of test](@/concepts/units-of-test.md#units-of-test).
 
 ## The result
 
-Steps from your configuration's vocabulary, their values checked before they act. A verdict for each feature file, the progress of the whole run on the error output, and one report directory with a folder per scenario. When you press Ctrl-C once, the run drains: the scenarios still waiting are cancelled without running, and the ones running finish and clean up.
+Steps from your configuration's vocabulary, their values checked before they act. A verdict for each feature file, the progress of the whole run on the error output, and one report directory with a folder per scenario. When you press Ctrl-C once, the run is cancelled: the scenarios still waiting never run, and the step running in each scenario fails and cleans up.
 
 ## What's next
 

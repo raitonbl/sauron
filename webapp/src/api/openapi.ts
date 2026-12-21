@@ -358,7 +358,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The vocabulary document, as `sauron export vocabulary` writes it.
+     * The vocabulary document, as `sauron get vocabulary` prints it.
      * @description JSON, or YAML when `Accept` names `application/yaml`.
      */
     get: operations["getVocabulary"];
@@ -640,6 +640,11 @@ export interface components {
       };
       /** @description The highest maximumConcurrency an execution may ask for. */
       maximumConcurrency: number;
+      /**
+       * Format: date-time
+       * @description When this Sauron started; `sauron status` shows how long it has been up.
+       */
+      startDate: string;
     };
     SettingEntry: {
       key: string;
@@ -944,6 +949,12 @@ export interface components {
       parameters?: {
         [key: string]: string;
       };
+      /**
+       * @description A preset of the project whose values fill the parameters of every selected scenario that names no preset
+       *     of its own; a scenario's own preset tag wins for that scenario, and a given parameter wins over both. A
+       *     name no preset file of the project holds refuses the request.
+       */
+      preset?: string;
       /** @description How many scenarios run at once; absent or 0 is 1. */
       maximumConcurrency?: number;
       /** @description Each trimmed and lowered, then 1 to 32 of `a-z`, `0-9` and `-`, with no tag twice. */
@@ -1337,7 +1348,7 @@ export interface components {
     };
     /**
      * Vocabulary
-     * @description The sentences, placeholder types and dynamic values usable with a configured repository, engine and plugins, as sauron show vocabulary and sauron export vocabulary print them.
+     * @description The sentences, placeholder types and dynamic values usable with a configured repository, engine and plugins, as sauron get vocabulary prints them.
      */
     "vocabulary.schema": {
       /** @constant */
@@ -2208,6 +2219,8 @@ export interface operations {
       query?: {
         /** @description Only the executions of this project. */
         project?: string;
+        /** @description Only the executions of this name, matched exactly; with `project`, at most one. */
+        name?: string;
         /** @description Only the executions in one of these states; repeat it for each. */
         state?: components["schemas"]["ExecutionState"][];
         /** @description How many items to skip. */

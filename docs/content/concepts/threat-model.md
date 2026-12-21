@@ -61,7 +61,7 @@ What the CI does lies beyond the boundaries, and Sauron only observes it: the en
 
 ### TB-1: the operator's host and inputs {#tb-1}
 
-Inward: the configuration file, `--set`, the `SAURON_` variables and the flags, credentials among them; the feature files and the plugin binaries; the host's credential files (`netrc`, Maven's `settings.xml`, the npm, pnpm and Yarn files, Docker's and Podman's image credentials); the signals that drain, cancel or kill a run.
+Inward: the configuration file, `--set`, the `SAURON_` variables and the flags, credentials among them; the feature files and the plugin binaries; the host's credential files (`netrc`, Maven's `settings.xml`, the npm, pnpm and Yarn files, Docker's and Podman's image credentials); the signals that cancel or kill a run.
 
 Which container engine runs a container is an input here too. The container runtime's CLI receives `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`, `CONTAINER_HOST`, `CONTAINER_CONNECTION`, `XDG_RUNTIME_DIR` and `REGISTRY_AUTH_FILE` when the host sets them, and reaches the engine they name. Sauron passes them on to that CLI as they are, opens no connection to an engine and holds no credential for one, and reads none of them to reach an engine. Three of them, `DOCKER_CONFIG`, `XDG_RUNTIME_DIR` and `REGISTRY_AUTH_FILE`, are also read in the `sauron` process itself: the image sentences' default keychain reads them to find the host's image credentials, which it sends to the registry an image names ({{ <ref id="THR-008" /> }}).
 
@@ -91,7 +91,7 @@ Threats: {{ <ref id="THR-005" /> }}, {{ <ref id="THR-006" /> }}, {{ <ref id="THR
 
 ### TB-5: the outputs {#tb-5}
 
-Outward: the report directory; on the error output, the log lines, a run's progress, a command's error and, when `OTEL_TRACES_EXPORTER` is `console`, the spans; on the standard output, `run`'s result, `validate`'s lines and the vocabulary document; the {{ <ref id="ctr.webapp" /> }}, which the CLI serves on the loopback interface to the address it prints, with no credential; and Sauron's tools, at `/mcp` of the same listener and on the standard output of `sauron mcp`.
+Outward: the report directory; on the error output, the log lines, a run's progress, a command's error and, when `OTEL_TRACES_EXPORTER` is `console`, the spans; on the standard output, `run`'s result, `check`'s lines and the vocabulary document; the {{ <ref id="ctr.webapp" /> }}, which the CLI serves on the loopback interface to the address it prints, with no credential; and Sauron's tools, at `/mcp` of the same listener and on the standard output of `sauron mcp`.
 
 Threats: {{ <ref id="THR-001" /> }}, {{ <ref id="THR-010" /> }}.
 

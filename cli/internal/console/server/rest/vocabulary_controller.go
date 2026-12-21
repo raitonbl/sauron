@@ -11,7 +11,7 @@ import (
 	executionusecase "github.com/raitonbl/sauron/cli/internal/execution/usecase"
 )
 
-// Relays Encode's bytes, identical to export vocabulary's, so the JSON is not json/v2's.
+// Relays Encode's bytes, identical to get vocabulary's, so the JSON is not json/v2's.
 // They are buffered so that an encoding error is still a JSON 500.
 func newVocabularyController(get appusecase.UseCase[executionusecase.GetVocabularyRequest, *executionusecase.GetVocabularyResult]) controllerFunc {
 	return func(g *gin.RouterGroup, _ *validator.Validate) {

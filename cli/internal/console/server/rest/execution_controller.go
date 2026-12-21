@@ -42,7 +42,7 @@ func (ctl *executionController) Bind(g *gin.RouterGroup, v *validator.Validate) 
 		for _, s := range q.State {
 			states = append(states, executionusecase.ExecutionState(s))
 		}
-		return executionusecase.ListExecutionsRequest{Project: q.Project, State: states, PageRequest: q.asPageRequest()}
+		return executionusecase.ListExecutionsRequest{Project: q.Project, Name: q.Name, State: states, PageRequest: q.asPageRequest()}
 	}), respondList(ctl.response)))
 	g.POST("/execution", handle(ctl.create, bindBody(v, func(_ *gin.Context, b createExecutionRequest) executionusecase.CreateExecutionRequest {
 		return executionusecase.CreateExecutionRequest(b)

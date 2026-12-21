@@ -18,7 +18,7 @@ How the parts of the repository fit together. How one module works inside is in 
 
   webapp ──builds into──► cli/internal/console/server/ui/static ──go:embed──► cli
 
-  docs ──runs the built cli (sauron export vocabulary, commands, configuration)──► cli
+  docs ──runs the built cli (sauron get vocabulary, export commands, configuration)──► cli
 ```
 
 - `cli` builds against the sibling `plugin-sdk` through the `replace` in `cli/go.mod`.
@@ -28,7 +28,7 @@ How the parts of the repository fit together. How one module works inside is in 
 
 ## Modules and dependency direction
 
-`cli` depends on `plugin-sdk`, never the reverse; a plugin depends on `plugin-sdk` only and reaches `cli` over the protocol, at run time. The SDK ships the shared wire and the plugin's server; Sauron's client to a plugin and its factory live in `cli`. `integration-test` depends on no other module: it runs the binary. `webapp` is not a Go module: it talks to `cli` only through the HTTP API the binary serves, and reaches it at build time as the embedded bundle. `docs` builds the site with the CLI built from the tree: every Zola target first compiles `sauron`, then writes the vocabulary documents with `sauron export vocabulary` and the commands and configuration documents with `sauron export commands` and `sauron export configuration`. What may import what is a rule: [CONSTITUTION.md, pillar V](CONSTITUTION.md#v-architecture-and-dependency-management).
+`cli` depends on `plugin-sdk`, never the reverse; a plugin depends on `plugin-sdk` only and reaches `cli` over the protocol, at run time. The SDK ships the shared wire and the plugin's server; Sauron's client to a plugin and its factory live in `cli`. `integration-test` depends on no other module: it runs the binary. `webapp` is not a Go module: it talks to `cli` only through the HTTP API the binary serves, and reaches it at build time as the embedded bundle. `docs` builds the site with the CLI built from the tree: every Zola target first compiles `sauron`, then writes the vocabulary documents with `sauron get vocabulary` and the commands and configuration documents with `sauron export commands` and `sauron export configuration`. What may import what is a rule: [CONSTITUTION.md, pillar V](CONSTITUTION.md#v-architecture-and-dependency-management).
 
 ## Inside the CLI
 
@@ -52,10 +52,11 @@ Inside each module a `model` imports no service or use case, a service calls no 
 ## Data and control flows
 
 - **A run is a stream of events.** The runner publishes each run's events on one bus of its own (level 1), whose subscribers all block the publisher rather than lose an event, so each sees the whole run in one order. The scheduler's subscriber folds them into the execution's state and turns each change into an API event on the server's one bus (level 2), whose subscribers are dropped when they fall behind and resume from an event id kept in a ring.
-- **Each reader folds its own state.** The terminal printer of `sauron run`, the report writer and the scheduler each apply the events to their own `model.RunState`; none shares it or publishes on the bus it reads.
+- **Each reader folds its own state.** The report writer and the scheduler each apply the events to their own `model.RunState`; none shares it or publishes on the bus it reads. `sauron run` reads the execution as the web API serves it, from the server or from the same use cases in its process.
 - **One masking stage.** A run's events are masked once, before they reach its bus; every other output is masked by its graph's one mask ([ADR-0024](DECISIONS.md)). A plugin never receives Sauron's secrets ([ADR-0008](DECISIONS.md)).
-- **`sauron run`:** `cmd` opens the project through the project service (a folder, or a Git checkout in a temporary folder, from the home's clone when the project is added there), then the run use case schedules one execution on the command's scheduler and waits for it; the scheduler runs the plan on the graph's runner, and the run's final state decides the exit status. `sauron run` keeps no execution and adds no project to Sauron's home.
-- **The web server:** a create request goes through `rest` to the create use case, which checks it and schedules it; the scheduler runs it on a task of its own, through a runner that builds the execution its own graph; its events reach level 2, and the subscribe use case streams them to the browser as server-sent events. The store writes each execution under Sauron's home, so the history outlives the server, and the scheduler prunes it to the configured retention.
+- **`sauron run -p`:** a project of the home. When a Sauron answers, `cmd` asks it, through the web API, to create the execution, and follows its event stream. When none answers, `cmd` takes the home's lock, which `serve` takes too, so one process writes to the home, and calls the server's create use case in its own process; the execution is kept in the home as the server keeps it. The final state decides the exit status.
+- **`sauron run -d` and `--git`:** `cmd` opens the project through the project service (a folder, or a Git checkout in a temporary folder, from the home's clone when the project is added there), then the run use case schedules one execution on the command's scheduler and waits for it; the scheduler runs the plan on the graph's runner. These keep no execution and add no project to Sauron's home.
+- **The web server** (`sauron serve`): a create request goes through `rest` to the create use case, which checks it and schedules it; the scheduler runs it on a task of its own, through a runner that builds the execution its own graph; its events reach level 2, and the subscribe use case streams them to the browser as server-sent events. The store writes each execution under Sauron's home, so the history outlives the server, and the scheduler prunes it to the configured retention.
 - **AI agents:** an agent calls the same use cases as MCP tools, at `/mcp` of the running web server, behind the same security chain, or through `sauron mcp` on its standard input and output. `sauron mcp` builds the server's graph without the store, so its executions end with it, and it refuses while a Sauron server answers on the port. The wait tool blocks on the server's bus, bounded by a timeout.
 - **Projects in the web app:** the project use cases add a Git project (a clone under Sauron's home), fetch it, read its files and remove it; a removal goes through the execution service, which refuses it while one of the project's executions runs and deletes its executions with it.
 
@@ -75,7 +76,7 @@ The site's sequences: [Running a project](https://raitonbl.github.io/sauron/conc
   ```
 
   The rules of the tree: [cli/CONSTITUTION.md, pillar III](cli/CONSTITUTION.md#iii-resource-utilization).
-- **Drain, cancel, kill.** Signals drain or cancel what runs, and the last one ends the process; a forced exit first kills the steps' process groups. Which signal does what: [Signals](https://raitonbl.github.io/sauron/reference/commands/#signals) and [Drain and cancel](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/drain-and-cancel/).
+- **Cancel, kill.** A first signal cancels what runs, or stops `serve`, and the last one ends the process; a forced exit first kills the steps' process groups. Which signal does what: [Signals](https://raitonbl.github.io/sauron/reference/commands/#signals) and [Cancel and kill](https://raitonbl.github.io/sauron/concepts/architecture/sauron-cli/drain-and-cancel/).
 - **Stopping a graph.** The scheduler's stop hook stops the executions a shorter stop left running; in the server's graph the scheduler is built first, so the plugin processes are closed before that wait, which may outlast the deadline. The HTTP client's idle connections are closed, and the app pool, built first, stops last and waits for every task. Every graph's stop is bounded by 15 seconds ([ADR-0023](DECISIONS.md)).
 - **Exit status:** [Exit status](https://raitonbl.github.io/sauron/reference/commands/#exit-status).
 

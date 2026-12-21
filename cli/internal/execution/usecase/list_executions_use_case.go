@@ -9,9 +9,10 @@ import (
 	"github.com/raitonbl/sauron/cli/internal/execution/service"
 )
 
-// An empty Project or State filters nothing; an execution matches any of the states.
+// An empty Project, Name or State filters nothing; an execution matches any of the states, and its name exactly.
 type ListExecutionsRequest struct {
 	Project string
+	Name    string
 	State   []ExecutionState
 	appusecase.PageRequest
 }
@@ -29,7 +30,7 @@ func newListExecutionsUseCase(executions service.ExecutionService) appusecase.Us
 			snapshots, eventID := executions.List()
 			all := make([]Execution, 0, len(snapshots))
 			for _, s := range snapshots {
-				if (req.Project == "" || s.Project == req.Project) && (len(req.State) == 0 || slices.Contains(req.State, s.State)) {
+				if (req.Project == "" || s.Project == req.Project) && (req.Name == "" || s.Name == req.Name) && (len(req.State) == 0 || slices.Contains(req.State, s.State)) {
 					all = append(all, NewExecution(s))
 				}
 			}

@@ -166,7 +166,7 @@ Review.
 - **One table entry per sentence, carrying its own bind.** A closure in the integration root only maps arguments, never logic; there is no step-type abstraction and no `sc.Step` line of a sentence's own (review).
 - **An optional table makes a second sentence bound to the same method.** The form without the table goes through a closure that passes nil, never an adapter or a hook (review).
 - **Git-only sentences are always bound,** whatever the engine, and never left undefined; they are entries of `coreSentences` like the rest, with `needsGitEngine: true`, never a list of their own (review).
-- **`validate` checks literal values only through `SentenceCatalog.Check`,** for every placeholder type, never by matching sentences itself (review).
+- **`check` and the web app's validation check literal values only through `SentenceCatalog.Check`,** for every placeholder type, never by matching sentences itself (review).
 
 #### Providers
 
@@ -185,7 +185,7 @@ Review.
 ### Exceptions
 
 - Against **The service layer** (this file): `runner`'s tests may import `discovery` to parse real files.
-- Against **Every command loads its configuration through `configFlags.load`** and **A handler and a sub-function per command** (this file): `version`, `export commands` and `export configuration` load no configuration and build no graph; the two exports read the command tree and the configuration's declared keys, never a value.
+- Against **Every command loads its configuration through `configFlags.load`** and **A handler and a sub-function per command** (this file): `export commands` and `export configuration` load no configuration and build no graph, and `version` prints the client's version before it loads one, so a configuration that does not load still leaves that line; the two exports read the command tree and the configuration's declared keys, never a value.
 
 ### Verification
 
@@ -213,7 +213,7 @@ Review.
 - **No global tracer in Sauron.** Spans come from the graph's `trace.TracerProvider`. A component that only records spans takes the graph's one `trace.Tracer`, which `internal/app/telemetry` provides; no other package names or builds a tracer; only what instruments a transport (HTTP, gRPC) takes the provider itself; nothing calls `otel.Tracer` or sets OpenTelemetry's globals (forbidigo `otel.Tracer`, `otel.SetTracerProvider`, `otel.GetTracerProvider`, `otel.SetTextMapPropagator`).
 - **A span ends with `telemetry.End(span, err)`** (review).
 - **Only the graphs that run scenarios trace;** the other graphs keep the no-op tracer (`TestGraphs`).
-- **One function maps an error to the exit status:** 0, 1, 2 or 130 (`TestExitStatus`, `TestSignalled`).
+- **One function maps an error to the exit status:** 0, 1 (failed), 2 (errored), 3 (cancelled), 64 (usage), 69 (unreachable) or 130 (a signal ended a command that runs no execution), by `cmd.KindOf` (`TestExitStatus`, `TestKindOf`, `TestSignalled`).
 - **Only `cmd/exit.go` exits, and only `cmd/main.go` builds the root context** (forbidigo `os.Exit`, `context.Background`, `context.TODO`, tests included). `killStepGroupsAndExit` kills the steps' process groups before `os.Exit`, so no path out of the process leaves a step running (`TestForcedExitKillsStepGroups`). A test takes `t.Context()` (forbidigo `context.Background`, `context.TODO`).
 - **The scheduler's stop hook is the backstop:** at its graph's stop the scheduler stops every execution and waits for the runs a cut-short stop cancelled; in the server's graph the plugin processes are closed before that wait (`TestNewFxOptionStopsTheExecutions`, `TestServerGraphStopWaitsForCancelledExecutions`, `TestServerGraphStopsThePluginsBeforeWaitingForTheRuns`).
 - **The server stops once,** and prints one message on its second signal (`TestServeTwoSignalsMessage`).

@@ -1,6 +1,6 @@
 +++
 title = "First run"
-description = "From the built binary to a report: write the smallest configuration and one feature file, check the file with validate, run it and read the verdict."
+description = "From the built binary to a report: write the smallest configuration and one feature file, check the file with check, run it and read the verdict."
 weight = 10
 
 [extra]
@@ -8,13 +8,13 @@ kind = "tutorial"
 audience = ["operator"]
 +++
 
-A run needs four things: the binary, a configuration file, a feature file and the repository's token. `sauron validate` checks the feature file first, with no token and no call to the Git host.
+A run needs four things: the binary, a configuration file, a feature file and the repository's token. `sauron check` checks the feature file first, with no token and no call to the Git host.
 
 ## Objectives
 
 - Write the smallest configuration: one repository, and its own CI as the engine.
 - Write a feature file with one scenario.
-- Check the feature file with `sauron validate`.
+- Check the feature file with `sauron check`.
 - Run it with `sauron run`.
 - Read the verdict and the report directory.
 
@@ -61,23 +61,23 @@ Replace the project and the branches with your own. What else the scenario leave
 ## Validate it
 
 ```sh
-sauron validate --config sauron.yaml merge_request.feature
+sauron check --config sauron.yaml -d merge_request.feature
 ```
 
 ```text
 OK
 ```
 
-`validate` prints `OK` when every feature file is valid. Otherwise it prints `INVALID` and one line per problem, `<path>:<line> <TYPE> <reason>`, such as `merge_request.feature:3 UNDEFINED-STEP no sentence matches "…"`, and exits with status 1: see [Exit status](@/reference/commands.md#exit-status). A step that no sentence matches is one of those problems, so check your sentences against the vocabulary (`sauron show vocabulary`).
+`check` prints `OK` when every feature file is valid. Otherwise it prints `INVALID` and one line per problem, `<path>:<line> <TYPE> <reason>`, such as `merge_request.feature:3 UNDEFINED-STEP no sentence matches "…"`, and exits with status 1: see [Exit status](@/reference/commands.md#exit-status). A step that no sentence matches is one of those problems, so check your sentences against the vocabulary (`sauron get vocabulary`).
 
 ## Run it
 
 ```sh
 export SAURON_REPOSITORY_TOKEN=<token>
-sauron run --config sauron.yaml merge_request.feature report
+sauron run --config sauron.yaml --name first-run -d merge_request.feature --report report
 ```
 
-The [report directory](@/reference/report-directory.md#report-directory) is made when it does not exist. While the run goes, the error output carries one plain line when it starts (`sauron: RUNNING  1 scenario in 1 feature`) and one for each scenario that finishes, such as `PASSED     A merge request starts a workflow  merge_request.feature:3  1/1  12.4s`. At the end the output holds the totals line, such as `sauron: COMPLETE  1 passed, 0 failed  12.4s`, then `Report: report`. The command exits with status 1 when the feature file did not pass: see [Exit status](@/reference/commands.md#exit-status), and [`sauron run`](@/reference/commands.md#sauron-run) for the lines.
+The [report directory](@/reference/report-directory.md#report-directory) is made when it does not exist. The output first says what runs, `first-run: 1 scenario in 1 group`; on a terminal a line for the group follows, redrawn as the run goes. At the end it holds a row for the group, the result line, such as `✓ PASSED    1 passed in 12.4s`, then `Report: report`. The command exits with status 1 when the feature file did not pass: see [Exit status](@/reference/commands.md#exit-status), and [`sauron run`](@/reference/commands.md#sauron-run) for the lines.
 
 Whatever the outcome, the scenario cleans up: the branches it created are deleted, and the merge requests it opened are closed unless `execution.post_execution_cleanup.enabled` is `false`.
 

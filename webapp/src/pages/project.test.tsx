@@ -196,7 +196,7 @@ describe("TestProjectExecutions", () => {
       within(running).getByRole("link", { name: "Release candidate" }).getAttribute("href"),
     ).toBe("/execution/01M8GQ8E00DA5M3R0Q8XJ7HV9F");
     expect(document.body.textContent).toContain(
-      "Newest first. Executions started from the command line are not listed.",
+      "Newest first, with those sauron run -p started. A run of a folder or a Git repository keeps none.",
     );
   });
 

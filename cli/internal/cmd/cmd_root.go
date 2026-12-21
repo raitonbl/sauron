@@ -2,129 +2,92 @@
 package cmd
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
-	"syscall"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
-	"go.uber.org/fx"
-	"go.uber.org/zap"
+	"github.com/spf13/pflag"
 
 	"github.com/raitonbl/sauron/cli/internal/app/config"
-	"github.com/raitonbl/sauron/cli/internal/console/server"
-	"github.com/raitonbl/sauron/cli/internal/execution/integration/runtime"
-	"github.com/raitonbl/sauron/cli/internal/execution/service"
-	"github.com/raitonbl/sauron/cli/pkg/browser"
 )
 
 func New(appName, appVersion, appHash string, opts ...Option) *cobra.Command {
 	build := config.BuildInfo{Name: appName, Version: appVersion, Hash: appHash}
 	o := newOptions(opts)
-	var flags configFlags
-	var noBrowser bool
 	c := &cobra.Command{
 		Use:          appName,
 		Short:        "Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary",
-		Long:         "Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary.\n\nWith no command, starts the web app on 127.0.0.1, on port 7878 unless --port or web.port says otherwise, prints its URL and opens it in the default browser.",
+		Long:         "Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary.\n\nsauron serve starts the web app; the other commands run scenarios here or ask the Sauron it serves.",
 		SilenceUsage: true,
 		PersistentPreRun: func(c *cobra.Command, _ []string) {
 			c.SetContext(withCommand(c.Context(), c.CommandPath()))
 		},
-		RunE: func(c *cobra.Command, _ []string) error {
-			flags.hasPort = c.Flags().Changed("port")
-			cfg, err := serverConfig(build, flags)
-			if err != nil {
-				return err
-			}
-			open := o.openBrowser
-			switch {
-			case noBrowser:
-				open = nil
-			case open == nil:
-				open = func(url string) error { return browser.Open(url, build.EnvPrefix()) }
-			}
-			return serve(c.Context(), c.OutOrStdout(), build, cfg, o.drain, open)
-		},
 	}
-	c.Flags().BoolVar(&noBrowser, "no-browser", false, "print the web app's URL without opening it in the default browser")
-	flags.bindPort(c.Flags())
-	flags.bindSource(c.Flags(), build)
-	flags.bindRepository(c.Flags(), build)
-	flags.bindEngine(c.Flags())
+	c.SetFlagErrorFunc(refuseFlag)
 	c.AddCommand(
-		newRunCmd(build, o), newValidateCmd(build, o), newMCPCmd(build, o), newShowCmd(build), newExportCmd(build), newVersionCmd(build),
+		newServeCmd(build, o), newRunCmd(build, o), newRetryCmd(build, o), newLogsCmd(build), newCheckCmd(build, o), newMCPCmd(build, o),
+		newGetCmd(build), newDescribeCmd(build), newAddCmd(build), newRemoveCmd(build), newStopCmd(build), newConfigCmd(build), newExportCmd(build), newVersionCmd(build), newStatusCmd(build),
 	)
+	for _, group := range c.Commands() {
+		refuseUnknownSubcommands(group)
+	}
 	return c
 }
 
-// The parameters read from the environment are cleared: an execution takes its own from its create
-// request only. Home's projects and executions folders are made, so the web app starts with somewhere to list from.
-func serverConfig(build config.BuildInfo, f configFlags) (config.Configuration, error) {
-	cfg, err := f.load(build, config.Credentials, config.EngineSelected, runtime.CommitMessageRenders)
-	if err != nil {
-		return config.Configuration{}, err
+// A group, such as get, prints its help when given no command, and refuses one it does not have as a usage error:
+// cobra would print the help and succeed, so a removed command, such as export vocabulary, would seem to work.
+func refuseUnknownSubcommands(group *cobra.Command) {
+	if group.Runnable() || !group.HasSubCommands() {
+		return
 	}
-	cfg.Parameters = nil
-	for _, dir := range []string{"projects", "executions"} {
-		if err := os.MkdirAll(filepath.Join(cfg.Home, dir), 0o750); err != nil {
-			return config.Configuration{}, fmt.Errorf("home: %s cannot be made: %w", dir, err)
+	group.Args = cobra.ArbitraryArgs
+	group.RunE = func(c *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return fmt.Errorf("unknown command %q for %q", args[0], c.CommandPath())
+		}
+		if err := c.Help(); err != nil {
+			return fmt.Errorf("print help: %w", err)
+		}
+		return nil
+	}
+}
+
+var unknownFlag = regexp.MustCompile(`^unknown (?:flag: --([^ =]+)|shorthand flag: '(.)' in )`)
+
+// A flag the command does not take is refused, and the error names the commands that take it, so the user learns
+// where it belongs; every other flag error is as cobra made it.
+func refuseFlag(c *cobra.Command, err error) error {
+	m := unknownFlag.FindStringSubmatch(err.Error())
+	if m == nil {
+		return err
+	}
+	takers := commandsTaking(c.Root(), func(flags *pflag.FlagSet) bool {
+		if m[1] != "" {
+			return flags.Lookup(m[1]) != nil
+		}
+		return flags.ShorthandLookup(m[2]) != nil
+	})
+	if len(takers) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w: %s does not take it; %s does", err, c.CommandPath(), strings.Join(takers, ", "))
+}
+
+// The paths of the runnable commands whose own flags have one that takes holds, sorted.
+func commandsTaking(root *cobra.Command, takes func(*pflag.FlagSet) bool) []string {
+	var out []string
+	var walk func(*cobra.Command)
+	walk = func(c *cobra.Command) {
+		if c.Runnable() && takes(c.LocalNonPersistentFlags()) {
+			out = append(out, c.CommandPath())
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
 		}
 	}
-	return cfg, nil
-}
-
-type serveDeps struct {
-	fx.In
-	Server     *server.Server
-	Executions service.ExecutionService
-	Logger     *zap.Logger
-}
-
-// A nil openBrowser opens no browser; one that fails is a warning. A port in use fails the command: the address
-// stays the one the user bookmarked, so there is no fallback to another port.
-func serve(ctx context.Context, out io.Writer, build config.BuildInfo, cfg config.Configuration, d *drain, openBrowser func(url string) error, opts ...fx.Option) error {
-	err := execute(ctx, build, cfg, func(ctx context.Context, in serveDeps) error {
-		var browse func(url string)
-		if openBrowser != nil {
-			browse = func(url string) {
-				if err := openBrowser(url); err != nil {
-					in.Logger.Warn("the browser cannot be opened: open the printed address", zap.Error(err))
-				}
-			}
-		}
-		return d.withActivity(Serving, func(stop <-chan struct{}) error {
-			return serveWith(ctx, out, in.Server.URL(), stop, in.Executions, browse)
-		})
-	}, fx.Options(newFxOption(asServer(), withStepGroups(d.stepGroups())), fx.Options(opts...)))
-	if errors.Is(err, syscall.EADDRINUSE) {
-		err = fmt.Errorf("the web app cannot start: port %d of 127.0.0.1 is in use; choose another with --port or web.port: %w", cfg.Web.Port, err)
-	}
-	return asFailure(err)
-}
-
-// Prints url, then hands it to browse unless browse is nil. Stops the executions once, on stop or on the end of
-// ctx. Returns ctx's error when ctx has ended, even if stop was ready too; else Stop's error.
-func serveWith(ctx context.Context, out io.Writer, url string, stop <-chan struct{}, executions service.ExecutionService, browse func(url string)) error {
-	if _, err := io.WriteString(out, url+"\n"); err != nil {
-		return fmt.Errorf("print address: %w", err)
-	}
-	if browse != nil {
-		browse(url)
-	}
-	select {
-	case <-stop:
-	case <-ctx.Done():
-	}
-	stopErr := executions.Stop(ctx)
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("serve: %w", err)
-	}
-	if stopErr != nil {
-		return fmt.Errorf("shut down: %w", stopErr)
-	}
-	return nil
+	walk(root)
+	slices.Sort(out)
+	return out
 }

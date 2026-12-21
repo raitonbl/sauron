@@ -43,8 +43,8 @@ func TestTools(t *testing.T) {
 		want  string
 	}{
 		{name: "get_info", tool: "get_info", setup: func(t *testing.T, in *serverParams) {
-			expect(t, &in.Info, consoleusecase.GetInfoRequest{}, &consoleusecase.Info{Version: "1.0.0", Home: "/home"}, nil)
-		}, want: `{"engine":{},"home":"/home","maximumConcurrency":0,"repository":{},"version":"1.0.0"}`},
+			expect(t, &in.Info, consoleusecase.GetInfoRequest{}, &consoleusecase.Info{Version: "1.0.0", Home: "/home", StartDate: time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)}, nil)
+		}, want: `{"engine":{},"home":"/home","maximumConcurrency":0,"repository":{},"startDate":"2026-12-21T10:00:00Z","version":"1.0.0"}`},
 		{name: "get_vocabulary", tool: "get_vocabulary", setup: func(t *testing.T, in *serverParams) {
 			expect(t, &in.Vocabulary, executionusecase.GetVocabularyRequest{}, &executionusecase.Vocabulary{Kind: "Vocabulary"}, nil)
 		}, want: "{\n  \"apiVersion\": \"\",\n  \"kind\": \"Vocabulary\",\n  \"metadata\": {\n    \"cli\": {\n      \"version\": \"\",\n      \"hash\": \"\"\n    },\n" +

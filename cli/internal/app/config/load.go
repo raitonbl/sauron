@@ -24,7 +24,7 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 	for _, opt := range opts {
 		opt(&o)
 	}
-	home, err := homeOf(envPrefix)
+	home, err := homeOf(envPrefix, o.home)
 	if err != nil {
 		return Configuration{}, err
 	}
@@ -53,7 +53,7 @@ func Load(envPrefix string, opts ...Option) (Configuration, error) {
 		v.Set(key, value)
 	}
 	if v.IsSet("parameters") {
-		return Configuration{}, fmt.Errorf("%w: parameters belong to a run: give them with --parameter or %s_PARAMETER_<NAME>", ErrInvalid, envPrefix)
+		return Configuration{}, fmt.Errorf("%w: parameters belong to a run: give them to sauron run with --set <name>=<value>, or %s_PARAMETER_<NAME>", ErrInvalid, envPrefix)
 	}
 	var cfg Configuration
 	var decoded mapstructure.Metadata
@@ -244,9 +244,21 @@ func pluginEnvironment(envPrefix string, environ []string) map[string]string {
 	return out
 }
 
-// <envPrefix>_HOME, else ~/.<prefix>; ~ is expanded and a relative path refused, as the root of every project and
-// execution must not move with the folder the command starts from.
-func homeOf(envPrefix string) (string, error) {
+// given (--home), else <envPrefix>_HOME, else ~/.<prefix>; ~ is expanded. A relative --home is read from the current
+// folder once, here; a relative variable is refused, as the root of every project and execution must not move with
+// the folder the command starts from.
+func homeOf(envPrefix, flag string) (string, error) {
+	if flag != "" {
+		home, err := expandHome(flag)
+		if err != nil {
+			return "", err
+		}
+		abs, err := filepath.Abs(home)
+		if err != nil {
+			return "", fmt.Errorf("config: --home %q: %w", flag, err)
+		}
+		return abs, nil
+	}
 	variable := envPrefix + "_HOME"
 	given := os.Getenv(variable)
 	if given == "" {

@@ -15,7 +15,7 @@ These names are fixed (https://raitonbl.github.io/sauron/reference/configuration
 
 Read https://raitonbl.github.io/sauron/concepts/projects/#local-and-git, then:
 
-1. MCP: `get_project` returns the project and its path. CLI: the user names the folder, or the Git URI for `sauron run --type git`.
+1. MCP: `get_project` returns the project and its path. CLI: the user names the folder, or the Git URI for `sauron run --git`.
 2. **A local project:** edit its files in its folder.
 3. **A Git project:** ask for the user's own checkout of the repository and edit there, never in Sauron's clone. After the user pushes, MCP: `fetch_project` (ask first). How an agent writes feature files: https://raitonbl.github.io/sauron/concepts/ai-agents/#writing-feature-files.
 
@@ -31,4 +31,4 @@ Where a project must be for the web app and the MCP tools to list it: https://ra
 
 ## Add a Git project
 
-MCP: `add_project`. Ask first for the URI, the ref and the folder of the repository that holds the project; what is refused: https://raitonbl.github.io/sauron/concepts/projects/#adding-a-project. CLI only: `sauron run --type git` (https://raitonbl.github.io/sauron/reference/commands/#sauron-run).
+MCP: `add_project`. Ask first for the URI, the ref and the folder of the repository that holds the project; what is refused: https://raitonbl.github.io/sauron/concepts/projects/#adding-a-project. CLI only: `sauron run --git` (https://raitonbl.github.io/sauron/reference/commands/#sauron-run).

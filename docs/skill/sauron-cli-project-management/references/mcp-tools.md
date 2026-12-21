@@ -4,18 +4,18 @@ What each tool does, its inputs and its limits: https://raitonbl.github.io/sauro
 
 | Step | MCP tool | CLI only |
 |---|---|---|
-| Check the connection, find the home | `get_info` | `sauron version`; the home: https://raitonbl.github.io/sauron/reference/configuration/#home |
-| Read the vocabulary | `get_vocabulary` | `sauron show vocabulary` |
+| Check the connection, find the home | `get_info` | `sauron status`; the home: https://raitonbl.github.io/sauron/reference/configuration/#home |
+| Read the vocabulary | `get_vocabulary` | `sauron get vocabulary` |
 | See the plugins | `list_plugins` | the user's configuration |
 | Find a project | `list_projects`, `get_project` | the folder the user names |
 | Read a project's file | `read_project_file` | read the file |
 | Read parameters | `list_project_parameters` | read the index and the values file |
 | Read presets | `list_project_presets` | read the preset files |
 | Write presets | `create_project_preset`, `update_project_preset`, `remove_project_preset` | write the preset file |
-| Add a Git project | `add_project` | none: `sauron run --type git` (https://raitonbl.github.io/sauron/reference/commands/#sauron-run) |
+| Add a Git project | `add_project` | none: `sauron run --git` (https://raitonbl.github.io/sauron/reference/commands/#sauron-run) |
 | Refresh or switch a Git project | `fetch_project`, `update_project` | none |
 | Remove a project | `remove_project` | none |
-| Validate | `validate` | `sauron validate` |
+| Validate | `validate` | `sauron check` |
 | Run | `start_execution` | `sauron run` |
 | Follow a run | `wait_execution`, `get_execution`, `list_executions` | the command's output |
 | Read results | `list_features`, `list_scenarios`, `read_scenario_log` | the report directory |

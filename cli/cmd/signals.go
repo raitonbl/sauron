@@ -18,8 +18,8 @@ func escalatingSignals(ctx context.Context, activity func() cmd.Activity, force 
 	return escalate(ctx, received, activity, force)
 }
 
-// The first signal that drains under activity closes drain; the next, or a first one that does not
-// drain, cancels ctx; one that finds ctx ended calls force.
+// The first signal while the server serves closes drain, which stops it; the next, or a first one under any other
+// activity, a run's included, cancels ctx; one that finds ctx ended calls force.
 func escalate(ctx context.Context, signals <-chan os.Signal, activity func() cmd.Activity, force func()) (context.Context, <-chan struct{}) {
 	ctx, cancel := context.WithCancel(ctx)
 	drain := make(chan struct{})
@@ -50,8 +50,6 @@ func drains(s os.Signal, a cmd.Activity) bool {
 	switch a {
 	case cmd.Serving:
 		return s == os.Interrupt || s == syscall.SIGTERM
-	case cmd.Running:
-		return s == os.Interrupt
 	default:
 		return false
 	}

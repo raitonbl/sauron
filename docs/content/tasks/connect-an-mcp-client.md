@@ -14,7 +14,7 @@ An AI agent connected to Sauron lists your projects, writes feature files, start
 ## Before you begin
 
 - `sauron` installed, and its configuration in Sauron's home as `configuration.yaml` or `configuration.json` ([home](@/reference/configuration.md#home)). The agent then starts Sauron with no `--config`, and no token goes into the agent's settings.
-- For HTTP, `sauron` running. The examples use port 7878; use the port the web app prints.
+- For HTTP, `sauron serve` running. The examples use port 7878; use the port the web app prints.
 
 ## Choose HTTP or standard input and output
 

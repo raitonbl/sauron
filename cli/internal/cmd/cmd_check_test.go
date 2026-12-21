@@ -18,7 +18,7 @@ import (
 	projectservice "github.com/raitonbl/sauron/cli/internal/project/service"
 )
 
-func TestNewValidateCmd(t *testing.T) {
+func TestNewCheckCmd(t *testing.T) {
 	w := newValidWorkspace(t)
 	tests := []struct {
 		name    string
@@ -27,19 +27,20 @@ func TestNewValidateCmd(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "reports a valid project", args: []string{"--config", w.cfg, "--set", "log.level=error", w.project}, want: "OK\n"},
-		{name: "reports a step no sentence matches", args: []string{"--config", w.cfg, "--set", "log.level=error", w.undefinedStepFeature}, want: "INVALID\nundefined.feature:3 UNDEFINED-STEP no sentence matches \"the moon is full\"\n", wantErr: errInvalidFeatures},
-		{name: "needs a path", wantMsg: "accepts 1 arg(s), received 0"},
-		{name: "takes one path", args: []string{w.project, w.project}, wantMsg: "accepts 1 arg(s), received 2"},
-		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", w.project}, wantMsg: "unknown flag: --parameter"},
-		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", w.project}, wantMsg: "unknown flag: --repository-url"},
-		{name: "a commit message that names a parameter fails when the configuration loads", args: []string{"--config", w.cfg, "--set", "repository.commit_message={{ .Parameters.token }}", w.project}, wantMsg: `config: invalid: repository.commit_message: runtime: dynamic value "{{ .Parameters.token }}": .Parameters.token: map has no entry for key "Parameters"`},
-		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", w.project}, wantMsg: "config: read /absent.yaml"},
+		{name: "reports a valid project", args: []string{"--config", w.cfg, "--set", "log.level=error", "-d", w.project}, want: "OK\n"},
+		{name: "reports a step no sentence matches", args: []string{"--config", w.cfg, "--set", "log.level=error", "-d", w.undefinedStepFeature}, want: "INVALID\nundefined.feature:3 UNDEFINED-STEP no sentence matches \"the moon is full\"\n", wantErr: errInvalidFeatures},
+		{name: "needs -p or -d", wantMsg: "check takes one of -p <project> or -d <directory>"},
+		{name: "takes no argument", args: []string{"-d", w.project, w.project}, wantMsg: "unknown command"},
+		{name: "takes -p or -d, not both", args: []string{"-p", "x", "-d", w.project}, wantMsg: "check takes one of -p <project> or -d <directory>"},
+		{name: "--parameter is unknown", args: []string{"--parameter", "a=b", "-d", w.project}, wantMsg: "unknown flag: --parameter"},
+		{name: "--repository-url is unknown", args: []string{"--repository-url", "u", "-d", w.project}, wantMsg: "unknown flag: --repository-url"},
+		{name: "a commit message that names a parameter fails when the configuration loads", args: []string{"--config", w.cfg, "--set", "repository.commit_message={{ .Parameters.token }}", "-d", w.project}, wantMsg: `config: invalid: repository.commit_message: runtime: dynamic value "{{ .Parameters.token }}": .Parameters.token: map has no entry for key "Parameters"`},
+		{name: "a missing configuration file fails", args: []string{"--config", "/absent.yaml", "-d", w.project}, wantMsg: "config: read /absent.yaml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newValidateCmd(build, newOptions(nil))
+			c := newCheckCmd(build, newOptions(nil))
 
 			// Act
 			out, err := executeCommand(t, c, tt.args...)
@@ -73,15 +74,15 @@ func newValidWorkspace(t *testing.T) validWorkspace {
 	return w
 }
 
-func TestNewValidateCmdConfiguration(t *testing.T) {
+func TestNewCheckCmdConfiguration(t *testing.T) {
 	w := newValidWorkspace(t)
 	noToken := newTokenlessConfig(t)
 	t.Run("no repository token", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build, newOptions(nil))
+		c := newCheckCmd(build, newOptions(nil))
 
 		// Act
-		out, err := executeCommand(t, c, "--config", noToken, w.project)
+		out, err := executeCommand(t, c, "--config", noToken, "-d", w.project)
 
 		// Assert
 		require.NoError(t, err)
@@ -89,41 +90,41 @@ func TestNewValidateCmdConfiguration(t *testing.T) {
 	})
 	t.Run("a bad override", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build, newOptions(nil))
+		c := newCheckCmd(build, newOptions(nil))
 		c.SilenceUsage = true
 
 		// Act
-		r := executeWithErrOut(t, c, "--set", "no-equals", w.project)
+		r := executeWithErrOut(t, c, "--set", "no-equals", "-d", w.project)
 
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, `config: override "no-equals" is not key=value`)
 	})
 	t.Run("no engine is configured", func(t *testing.T) {
 		// Arrange
-		c := newValidateCmd(build, newOptions(nil))
+		c := newCheckCmd(build, newOptions(nil))
 		c.SilenceUsage = true
 
 		// Act
-		r := executeWithErrOut(t, c, "--config", writeConfig(t, specGitLab), w.project)
+		r := executeWithErrOut(t, c, "--config", writeConfig(t, specGitLab), "-d", w.project)
 
 		// Assert
 		assertOneLineError(t, r.errOut, r.err, "engine: none is configured: declare one under engines")
 	})
 }
 
-func TestValidateFlags(t *testing.T) {
+func TestCheckFlags(t *testing.T) {
 	// Arrange
-	c := newValidateCmd(build, newOptions(nil))
+	c := newCheckCmd(build, newOptions(nil))
 	var got []string
 
 	// Act
 	c.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
 
 	// Assert
-	assert.ElementsMatch(t, []string{"config", "set", "engine"}, got)
+	assert.ElementsMatch(t, []string{"config", "home", "set", "engine", "server", "quiet", "verbose", "no-color", "project", "dir", "test"}, got)
 }
 
-func TestNewValidateCmdEngine(t *testing.T) {
+func TestNewCheckCmdEngine(t *testing.T) {
 	cfg := writeConfig(t, specTwoEngines)
 	feature := filepath.Join(filepath.Dir(cfg), "mr.feature")
 	require.NoError(t, os.WriteFile(feature, []byte("Feature: x\n  Scenario: y\n    When the workflow is started on the merge request\n"), 0o600))
@@ -142,10 +143,10 @@ func TestNewValidateCmdEngine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			c := newValidateCmd(build, newOptions(nil))
+			c := newCheckCmd(build, newOptions(nil))
 
 			// Act
-			out, err := executeCommand(t, c, append(tt.args, feature)...)
+			out, err := executeCommand(t, c, append(tt.args, "-d", feature)...)
 
 			// Assert
 			switch {
@@ -225,10 +226,10 @@ func TestValidateWith(t *testing.T) {
 	}
 }
 
-func TestNewValidateCmdFailedCloseAfterSuccessIsAFailure(t *testing.T) {
+func TestNewCheckCmdFailedCloseAfterSuccessIsAFailure(t *testing.T) {
 	// Arrange
 	w := newValidWorkspace(t)
-	c := newValidateCmd(build, optionsWith(func(o *options) {
+	c := newCheckCmd(build, optionsWith(func(o *options) {
 		o.openLocal = func(path string, cfg config.Configuration) (*service.ProjectSource, error) {
 			src, err := projectservice.OpenLocal(path, cfg)
 			if err != nil {
@@ -240,9 +241,9 @@ func TestNewValidateCmdFailedCloseAfterSuccessIsAFailure(t *testing.T) {
 	c.SilenceUsage = true
 
 	// Act
-	r := executeWithErrOut(t, c, "--config", w.cfg, "--set", "log.level=error", w.project)
+	r := executeWithErrOut(t, c, "--config", w.cfg, "--set", "log.level=error", "-d", w.project)
 
 	// Assert
 	require.ErrorContains(t, r.err, "worktree: cannot remove")
-	assert.False(t, IsUsage(r.err), "the project was validated, so the exit status is 1")
+	assert.Equal(t, KindErrored, KindOf(r.err), "the project was validated, so the command line was not at fault")
 }

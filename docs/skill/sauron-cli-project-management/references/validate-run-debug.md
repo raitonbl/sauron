@@ -2,16 +2,16 @@
 
 ## Validate
 
-1. MCP: `validate` with the project (and `scenario` to narrow it). CLI: `sauron validate <path>` (https://raitonbl.github.io/sauron/reference/commands/#sauron-validate).
-2. Read the result; its form: https://raitonbl.github.io/sauron/reference/commands/#sauron-validate.
-3. Fix each problem it reports. What each type means: https://raitonbl.github.io/sauron/reference/commands/#sauron-validate. A problem of the index, the values file or a preset file: https://raitonbl.github.io/sauron/reference/configuration/#project-files.
+1. MCP: `validate` with the project (and `scenario` to narrow it). CLI: `sauron check -d <path>` (https://raitonbl.github.io/sauron/reference/commands/#sauron-check).
+2. Read the result; its form: https://raitonbl.github.io/sauron/reference/commands/#sauron-check.
+3. Fix each problem it reports. What each type means: https://raitonbl.github.io/sauron/reference/commands/#sauron-check. A problem of the index, the values file or a preset file: https://raitonbl.github.io/sauron/reference/configuration/#project-files.
 4. For a step no sentence matches, read the vocabulary again and copy the right sentence ([writing scenarios](writing-scenarios.md)).
 5. Validate again until it reports no problem.
 
 ## Run (only when the user asks)
 
 1. State the project, the scenarios, the parameter values and the concurrency, and wait for the user's yes.
-2. MCP: `start_execution`. CLI: `sauron run <path>` (https://raitonbl.github.io/sauron/reference/commands/#sauron-run); a token comes from the user's configuration or environment, never from you.
+2. MCP: `start_execution`. CLI: `sauron run -p <project> --name <name>`, or `-d <path>` for a folder (https://raitonbl.github.io/sauron/reference/commands/#sauron-run); a token comes from the user's configuration or environment, never from you.
 3. When the run refuses to start, read its message and go back to Validate.
 
 ## Follow an execution

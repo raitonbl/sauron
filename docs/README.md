@@ -22,7 +22,7 @@ docs/
 ├── static/fonts/         the latin faces and their licences; static/logo.png, static/favicon.png: the mark and the favicon
 ├── static/skills/        sauron-cli-project-management.zip, the Claude skill's zip, built (see The skill)
 ├── static/api/           the CLI's JSON Schemas and the web API's OpenAPI contract (web/v1/openapi.yaml), copied from cli/api/ so each is served at its $id, generated (see Commands)
-├── vocabulary/           gitlab.yaml, github.yaml: credential-free configurations for `sauron export vocabulary`
+├── vocabulary/           gitlab.yaml, github.yaml: credential-free configurations for `sauron get vocabulary`
 ├── data/glossary.toml    the glossary's terms, which the glossary and term components render (see Components in content)
 ├── data/vocabulary/      the four vocabulary documents the Language reference is built from, generated (see Vocabulary)
 ├── data/reference/       commands.yaml and configuration.yaml, which the Commands and Configuration references are built
@@ -229,7 +229,7 @@ The page that holds each user-facing fact ([CONSTITUTION.md](CONSTITUTION.md#whi
 |---|---|---|
 | The glossary | [Glossary](https://raitonbl.github.io/sauron/reference/glossary/) | `content/reference/glossary.md`, its terms in `data/glossary.toml` |
 | Commands and flags, with signals | [Commands](https://raitonbl.github.io/sauron/reference/commands/) | `content/reference/commands.md`, its options generated from the binary |
-| The `show vocabulary` and `export vocabulary` commands | [Commands](https://raitonbl.github.io/sauron/reference/commands/#the-vocabulary) | `content/reference/commands.md` |
+| The `get vocabulary` commands | [Commands](https://raitonbl.github.io/sauron/reference/commands/#the-vocabulary) | `content/reference/commands.md` |
 | Exit statuses | [Commands](https://raitonbl.github.io/sauron/reference/commands/#exit-status) | `content/reference/commands.md` |
 | The web app the root command serves | [Web app](https://raitonbl.github.io/sauron/concepts/web-app/) | `content/concepts/web-app.md` |
 | The MCP tools and how an AI agent reaches them | [AI agents](https://raitonbl.github.io/sauron/concepts/ai-agents/) | `content/concepts/ai-agents.md` |
@@ -378,7 +378,7 @@ A new sub-section needs its `_index.md` in one of the two shapes of [The theme](
 | `c3-cli-run-pipeline`, `seq-run` | the components of a run and a run end to end | Sauron CLI > Running a project |
 | `c3-cli-integration`, `seq-step` | the components of a step and one step | Sauron CLI > Executing a step |
 | `c3-plugin-host`, `seq-plugin-start` | the components that host plugins; launch, settings, configure and close | Sauron CLI > Hosting plugins |
-| `state-drain` | drain and cancel | Sauron CLI > Drain and cancel |
+| `state-drain` | cancel and kill | Sauron CLI > Cancel and kill |
 | `c3-plugin-sdk`, `seq-plugin-call` | the components of the SDK; one operation, from the matching step to the applied response | Sauron plugin > Serving a plugin call |
 | `sec-trust-boundaries` | the five trust boundaries and what crosses each | Concepts > Threat model |
 | `concepts` | the concepts the other pages use | Concepts > Units of test |
@@ -387,7 +387,7 @@ A new sub-section needs its `_index.md` in one of the two shapes of [The theme](
 
 ## Vocabulary
 
-`make docs/vocabulary` builds `cli/bin/sauron`, then runs `sauron export vocabulary --format yaml` for each configuration in `vocabulary/` (`gitlab`, `github`) and each engine (`ci`, `argo`), into `data/vocabulary/<repository>-<engine>.yaml`: four vocabulary documents. The configurations hold no token and no plugin; what the command does is on the site's [Commands](https://raitonbl.github.io/sauron/reference/commands/#the-vocabulary), and the document's format on its [Vocabulary document](https://raitonbl.github.io/sauron/reference/vocabulary-document/). Nothing generated is committed, because the documents carry the commit hash.
+`make docs/vocabulary` builds `cli/bin/sauron`, then runs `sauron get vocabulary -o yaml` for each configuration in `vocabulary/` (`gitlab`, `github`) and each engine (`ci`, `argo`), into `data/vocabulary/<repository>-<engine>.yaml`: four vocabulary documents. The configurations hold no token and no plugin; what the command does is on the site's [Commands](https://raitonbl.github.io/sauron/reference/commands/#the-vocabulary), and the document's format on its [Vocabulary document](https://raitonbl.github.io/sauron/reference/vocabulary-document/). Nothing generated is committed, because the documents carry the commit hash.
 
 Zola builds `content/reference/language.md` from the four documents: under each of its headings the page calls the `vocabulary` component (`templates/shortcodes/vocabulary.html`), which loads them with `load_data`, so `zola build` and `zola check` fail without them. A sentence is keyed by its keyword and text, and its part is the documents that hold it:
 

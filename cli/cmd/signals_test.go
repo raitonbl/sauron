@@ -32,12 +32,8 @@ func TestEscalatingSignals(t *testing.T) {
 		wantCancelled bool
 		wantForced    bool
 	}{
-		{name: "idle: SIGINT cancels", activity: cmd.Idle, signals: []os.Signal{sigint}, wantCancelled: true},
+		{name: "idle, a run included: SIGINT cancels", activity: cmd.Idle, signals: []os.Signal{sigint}, wantCancelled: true},
 		{name: "idle: SIGTERM cancels", activity: cmd.Idle, signals: []os.Signal{sigterm}, wantCancelled: true},
-		{name: "running: SIGINT drains", activity: cmd.Running, signals: []os.Signal{sigint}, wantDrained: true},
-		{name: "running: SIGTERM cancels", activity: cmd.Running, signals: []os.Signal{sigterm}, wantCancelled: true},
-		{name: "running: SIGINT then SIGINT cancels", activity: cmd.Running, signals: []os.Signal{sigint, sigint}, wantDrained: true, wantCancelled: true},
-		{name: "running: SIGINT then SIGTERM cancels", activity: cmd.Running, signals: []os.Signal{sigint, sigterm}, wantDrained: true, wantCancelled: true},
 		{name: "serving: SIGINT drains", activity: cmd.Serving, signals: []os.Signal{sigint}, wantDrained: true},
 		{name: "serving: SIGTERM drains", activity: cmd.Serving, signals: []os.Signal{sigterm}, wantDrained: true},
 		{name: "serving: SIGTERM then SIGINT cancels", activity: cmd.Serving, signals: []os.Signal{sigterm, sigint}, wantDrained: true, wantCancelled: true},
@@ -46,7 +42,6 @@ func TestEscalatingSignals(t *testing.T) {
 		{name: "idle: no signal neither drains nor cancels", activity: cmd.Idle},
 		{name: "idle: SIGINT then SIGINT forces", activity: cmd.Idle, signals: []os.Signal{sigint, sigint}, wantCancelled: true, wantForced: true},
 		{name: "idle: SIGTERM then SIGTERM forces", activity: cmd.Idle, signals: []os.Signal{sigterm, sigterm}, wantCancelled: true, wantForced: true},
-		{name: "running: a third SIGINT forces", activity: cmd.Running, signals: []os.Signal{sigint, sigint, sigint}, wantDrained: true, wantCancelled: true, wantForced: true},
 		{name: "serving: a third SIGINT forces", activity: cmd.Serving, signals: []os.Signal{sigint, sigint, sigint}, wantDrained: true, wantCancelled: true, wantForced: true},
 		{name: "serving: a third SIGTERM forces", activity: cmd.Serving, signals: []os.Signal{sigterm, sigterm, sigterm}, wantDrained: true, wantCancelled: true, wantForced: true},
 	}
@@ -109,7 +104,6 @@ func TestForcedExitKillsStepGroups(t *testing.T) {
 	}{
 		{name: "the second signal outside a run", activity: cmd.Idle, signals: []os.Signal{sigint, sigint}, wantStatus: 130},
 		{name: "the second SIGTERM outside a run", activity: cmd.Idle, signals: []os.Signal{sigterm, sigterm}, wantStatus: 130},
-		{name: "the third signal during a run", activity: cmd.Running, signals: []os.Signal{sigint, sigint, sigint}, wantStatus: 130},
 		{name: "the third signal during the server's wait", activity: cmd.Serving, signals: []os.Signal{sigint, sigint, sigint}, wantStatus: 130},
 		{name: "the third SIGTERM during the server's wait", activity: cmd.Serving, signals: []os.Signal{sigterm, sigterm, sigterm}, wantStatus: 130},
 	}

@@ -35,12 +35,12 @@ Where the tag may go, how a group orders its scenarios and shares the run's slot
 
 ## Give the run its parameters
 
-The steps read {% raw %}`{{ .Parameters.project }}`{% endraw %} and {% raw %}`{{ .Parameters.version }}`{% endraw %}, two of the run's [parameters](@/concepts/configuration.md#parameters); **Dynamic values** under [The language](@/reference/language.md#the-language) says what a missing one does. `validate` checks no dynamic value and takes no `--parameter`; `run` takes them:
+The steps read {% raw %}`{{ .Parameters.project }}`{% endraw %} and {% raw %}`{{ .Parameters.version }}`{% endraw %}, two of the run's [parameters](@/concepts/configuration.md#parameters); **Dynamic values** under [The language](@/reference/language.md#the-language) says what a missing one does. `check` checks no dynamic value and takes no `--parameter`; `run` takes them:
 
 1. Run the project with its parameters:
 
    ```sh
-   sauron run --config sauron.yaml --parameter project=group/x --parameter version=1.4.0 smoke report
+   sauron run --config sauron.yaml --name smoke --set project=group/x --set version=1.4.0 -d smoke --report report
    ```
 
 ## What's next

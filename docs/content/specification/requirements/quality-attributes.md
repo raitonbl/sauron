@@ -118,7 +118,7 @@ then = "it fails saying credentials go in `http.servers`"
 [[extra.records.criteria]]
 id = "NFR-SEC-002.3"
 given = "`auth.token`, a sensitive setting of the plugin `vault`, under `plugins.vault.settings` in the file"
-when = "`sauron run` or `sauron validate` starts"
+when = "`sauron run` or `sauron check` starts"
 then = "it fails with `plugin \"vault\": settings: auth.token: is sensitive: set SAURON_PLUGIN_VAULT_AUTH_TOKEN`"
 
 [[extra.records.criteria]]
@@ -191,14 +191,14 @@ priority = "unset"
 
 [[extra.records.criteria]]
 id = "NFR-SEC-006.1"
-given = "`sauron` with no command"
+given = "`sauron serve`"
 when = "it starts"
 then = "it listens on `127.0.0.1` only and prints that address"
 
 [[extra.records.criteria]]
 id = "NFR-SEC-006.2"
 given = "port 7878 used by another program"
-when = "`sauron` starts"
+when = "`sauron serve` starts"
 then = "it fails with a message that says the port of `127.0.0.1` is in use, and tries no other port"
 
 [[extra.records.criteria]]

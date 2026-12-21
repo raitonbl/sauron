@@ -26,7 +26,7 @@ then = "it fails before it acts, naming `{status}` and the unknown status"
 
 [[extra.records.criteria]]
 id = "REQ-F-001.3"
-given = "`--parameter base=https://example.test`"
+given = "`--set base=https://example.test`"
 when = "a step reads `.Parameters.base`"
 then = "it gets that URL"
 
@@ -237,7 +237,7 @@ then = "a later step reads both"
 [[extra.records.criteria]]
 id = "REQ-F-007.4"
 given = "`auth.tokn`, a key the schema does not declare"
-when = "`sauron validate` starts"
+when = "`sauron check` starts"
 then = "it fails with `plugin \"vault\": settings: auth.tokn: unknown attribute`"
 
 [[extra.records.criteria]]
@@ -279,7 +279,7 @@ then = "the scenarios of both files run"
 id = "REQ-F-008.4"
 given = "a run in which a scenario failed"
 when = "it ends"
-then = "the output holds the totals line with the passed and failed counts and `Report: <report-dir>`"
+then = "the output holds the result line with the passed and failed counts, then where the report is"
 
 [[extra.records.criteria]]
 id = "REQ-F-008.5"
@@ -300,7 +300,7 @@ priority = "should"
 
 [[extra.records.criteria]]
 id = "REQ-F-009.1"
-given = "`--concurrency 2` and three scenarios in no group"
+given = "`--max-concurrency 2` and three scenarios in no group"
 when = "the run starts"
 then = "at most two scenarios run at once"
 
@@ -359,19 +359,19 @@ priority = "should"
 [[extra.records.criteria]]
 id = "REQ-F-011.1"
 given = "a project or a feature file whose files all parse"
-when = "you run `sauron validate` on it"
+when = "you run `sauron check` on it"
 then = "it prints `OK` and exits zero"
 
 [[extra.records.criteria]]
 id = "REQ-F-011.2"
 given = "a feature file that does not parse"
-when = "you run `sauron validate` on it"
+when = "you run `sauron check` on it"
 then = "it prints `INVALID` and one line with its path, the line and the problem, and exits non-zero"
 
 [[extra.records.criteria]]
 id = "REQ-F-011.3"
 given = "a configuration whose repository has no token"
-when = "you run `sauron validate`"
+when = "you run `sauron check`"
 then = "it checks the files"
 
 [[extra.records.criteria]]
@@ -389,7 +389,7 @@ then = "it reports `{environment} \"Prod\": does not match ^[a-z]+$`"
 [[extra.records.criteria]]
 id = "REQ-F-011.6"
 given = "a project and a feature file"
-when = "you run `sauron validate` with both paths"
+when = "you run `sauron check` with both paths"
 then = "it exits non-zero, refusing the second path"
 
 [[extra.records]]
@@ -406,18 +406,18 @@ then = "every one of them is listed with its example"
 [[extra.records.criteria]]
 id = "REQ-F-012.2"
 given = "an Argo engine"
-when = "you run `sauron show vocabulary`"
+when = "you run `sauron get vocabulary`"
 then = "the Git-only sentences are not listed"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.3"
 given = "a configuration whose repository has no token"
-when = "you run `sauron show vocabulary`"
+when = "you run `sauron get vocabulary`"
 then = "it lists the vocabulary"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.4"
-given = "`sauron export vocabulary --format yaml` and a path"
+given = "`sauron get vocabulary -o yaml` redirected to a file"
 when = "the command ends"
 then = "the file holds the vocabulary document"
 
@@ -429,14 +429,14 @@ then = "it requests nothing from another host"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.6"
-given = "`sauron` with no command"
+given = "`sauron serve`"
 when = "it starts"
 then = "it prints the web app's URL and serves the vocabulary page there until Ctrl-C"
 
 [[extra.records.criteria]]
 id = "REQ-F-012.7"
 given = "GitHub's own CI"
-when = "you run `sauron show vocabulary`"
+when = "you run `sauron get vocabulary`"
 then = "`the workflow is started on the merge request` is not listed"
 
 [[extra.records]]
@@ -548,19 +548,19 @@ priority = "should"
 id = "REQ-F-015.1"
 given = "a run with one scenario running and two waiting"
 when = "you press Ctrl-C once"
-then = "the two waiting scenarios are cancelled as drained and the running one finishes and cleans up"
+then = "the two waiting scenarios are cancelled, the running step fails and its cleanup runs, and the command exits with status 3"
 
 [[extra.records.criteria]]
 id = "REQ-F-015.2"
-given = "a drained run whose scenarios still run"
+given = "a cancelled run whose cleanup still runs"
 when = "a second SIGINT arrives"
-then = "the running step of each scenario fails and its cleanup runs"
+then = "the step programs still running are killed and the process exits with status 130"
 
 [[extra.records.criteria]]
 id = "REQ-F-015.3"
 given = "a run"
 when = "a SIGTERM arrives"
-then = "the run is cancelled as by a second SIGINT"
+then = "the run is cancelled as by a first SIGINT"
 
 [[extra.records]]
 id = "REQ-F-016"
@@ -750,7 +750,7 @@ priority = "unset"
 
 [[extra.records.criteria]]
 id = "REQ-F-021.1"
-given = "`sauron` serving"
+given = "`sauron serve` serving"
 when = "an AI agent lists the tools at `/mcp`"
 then = "the tools the AI agents page lists are listed"
 
@@ -798,7 +798,7 @@ then = "the scenario runs and reads the project's values"
 [[extra.records.criteria]]
 id = "REQ-F-022.4"
 given = "a scenario tagged `@sauron_preset_staging`, whose preset sets `environment: staging`"
-when = "you run it with `--parameter environment=prod`"
+when = "you run it with `--set environment=prod`"
 then = "the scenario reads `prod`, and its `scenario.yaml` names the preset and the values it ran with"
 
 [[extra.records.criteria]]
@@ -936,7 +936,7 @@ The exact values are in [Configuration](@/reference/configuration.md#configurati
 
 ## Run a feature file or a project {#req-f-008}
 
-When `sauron run <path> [<report-dir>]` is given a feature file or a project, the CLI shall run its scenarios, show their progress and, without colour, the totals, and exit non-zero when a feature file did not pass.
+When `sauron run` is given a feature file or a project, the CLI shall run its scenarios, show their progress and, without colour, the totals, and exit non-zero when a feature file did not pass.
 
 The one command that tests the CI; its exit code lets a pipeline gate on the verdict, and its lines and totals land in CI logs and files.
 
@@ -966,17 +966,17 @@ The exact values are in [Configuration](@/reference/configuration.md#configurati
 
 ## Validate before running {#req-f-011}
 
-When the user runs `sauron validate <path>`, the CLI shall check every feature file of the feature file or project without credentials, print `OK` or `INVALID` with a line for each problem, and exit non-zero when a file is invalid.
+When the user runs `sauron check -d <path>`, the CLI shall check every feature file of the feature file or project without credentials, print `OK` or `INVALID` with a line for each problem, and exit non-zero when a file is invalid.
 
 Operating safely: a mistake in a scenario is found before anything reaches the Git host or the engine, by anyone, with no token.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [`sauron validate`](@/reference/commands.md#sauron-validate), [Units of test](@/concepts/units-of-test.md) and [The language](@/reference/language.md#the-language).
+The exact values are in [`sauron check`](@/reference/commands.md#sauron-check), [Units of test](@/concepts/units-of-test.md) and [The language](@/reference/language.md#the-language).
 {% </devlab.details> %}
 
 ## Discover the vocabulary {#req-f-012}
 
-When the user runs `sauron show vocabulary` or `sauron export vocabulary`, or opens the web app's vocabulary page, the CLI shall show every sentence, placeholder type and dynamic value a scenario can use, as a document for tools or a page.
+When the user runs `sauron get vocabulary`, or opens the web app's vocabulary page, the CLI shall show every sentence, placeholder type and dynamic value a scenario can use, as a document for tools or a page.
 
 A closed language is usable only if its author can see every sentence that applies to their repository, engine and plugins, offline or behind a firewall too.
 
@@ -1006,7 +1006,7 @@ The exact values are in [Report directory](@/reference/report-directory.md) and 
 
 ## Stop gracefully {#req-f-015}
 
-When a signal arrives during a run, the CLI shall stop the run by degrees: a first SIGINT drains it, a second SIGINT or a SIGTERM cancels it, and every scenario that ran still cleans up.
+When a signal arrives during a run, the CLI shall cancel the run on the first SIGINT or SIGTERM and end the process on the next, and every scenario that ran shall still clean up.
 
 Operating safely: stopping a run, by hand or from a CI job that is cancelled, must not leave branches, merge requests or pipelines behind.
 

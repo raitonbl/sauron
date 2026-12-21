@@ -88,9 +88,9 @@ func TestProcessStateActivity(t *testing.T) {
 		{name: "a new state is Idle", state: func() *ProcessState { return &ProcessState{} }, want: Idle},
 		{name: "a stored activity is loaded", state: func() *ProcessState {
 			var s ProcessState
-			s.setActivity(Running)
+			s.setActivity(Serving)
 			return &s
-		}, want: Running},
+		}, want: Serving},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

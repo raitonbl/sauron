@@ -135,8 +135,8 @@ func TestConfigFlagsOptions(t *testing.T) {
 		bind func(f *configFlags, set *pflag.FlagSet)
 		want int
 	}{
-		{name: "without --concurrency", bind: bindAll, want: 5},
-		{name: "with --concurrency", bind: func(f *configFlags, set *pflag.FlagSet) { bindAll(f, set); f.bindConcurrency(set) }, want: 6},
+		{name: "without --concurrency", bind: bindAll, want: 6},
+		{name: "with --concurrency", bind: func(f *configFlags, set *pflag.FlagSet) { bindAll(f, set); f.bindConcurrency(set) }, want: 7},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

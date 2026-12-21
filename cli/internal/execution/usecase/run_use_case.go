@@ -27,9 +27,9 @@ type RunRequest struct {
 	// The execution's name; "" names it after the project, else after the path's last element.
 	Name            string
 	ReportDirectory string
-	// Nil means the run never drains.
-	Drain     <-chan struct{}
-	Observers []service.Observer
+	Observers       []service.Observer
+	// Called once the execution is scheduled, before it runs, with its id; nil for none.
+	Scheduled func(executionID string)
 }
 
 // ExecutionID is set once the execution is scheduled.
@@ -92,10 +92,13 @@ func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (RunResult, er
 	if err != nil {
 		return RunResult{}, fmt.Errorf("run: %w", err)
 	}
+	if req.Scheduled != nil {
+		req.Scheduled(snapshot.ID)
+	}
 	done, watched := make(chan struct{}), make(chan struct{})
 	if err := u.submitToAppPondPool(func() {
 		defer close(watched)
-		u.forwardDrainAndCancel(ctx, snapshot.ID, req.Drain, done)
+		u.forwardCancel(ctx, snapshot.ID, done)
 	}); err != nil {
 		// Nothing would forward the cancel: the execution is cancelled now, and Wait still reports how it ended.
 		_, _ = u.executions.Cancel(snapshot.ID)
@@ -104,7 +107,7 @@ func (u *runUseCase) Execute(ctx context.Context, req RunRequest) (RunResult, er
 	}
 	final, err := u.executions.Wait(context.WithoutCancel(ctx), snapshot.ID)
 	close(done)
-	// No Drain or Cancel may follow Execute.
+	// No Cancel may follow Execute.
 	<-watched
 	if err != nil {
 		return RunResult{ExecutionID: snapshot.ID, FinalState: final.State}, fmt.Errorf("run: %w", err)
@@ -154,18 +157,11 @@ func (u *runUseCase) executionName(req RunRequest) string {
 	return filepath.Base(abs)
 }
 
-func (u *runUseCase) forwardDrainAndCancel(ctx context.Context, id string, drain, done <-chan struct{}) {
-	for {
-		// Drain and Cancel fail only for a finished or forgotten execution, and Wait reports the run.
-		select {
-		case <-drain:
-			_ = u.executions.Drain(id)
-			drain = nil
-		case <-ctx.Done():
-			_, _ = u.executions.Cancel(id)
-			return
-		case <-done:
-			return
-		}
+// Cancel fails only for a finished or forgotten execution, and Wait reports the run.
+func (u *runUseCase) forwardCancel(ctx context.Context, id string, done <-chan struct{}) {
+	select {
+	case <-ctx.Done():
+		_, _ = u.executions.Cancel(id)
+	case <-done:
 	}
 }

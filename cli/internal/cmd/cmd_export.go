@@ -19,7 +19,7 @@ func newExportCmd(build config.BuildInfo) *cobra.Command {
 		Use:   "export",
 		Short: "Write a document to a file, or to the standard output without one",
 	}
-	c.AddCommand(newExportVocabularyCmd(build), newExportCommandsCmd(build), newExportConfigurationCmd(build))
+	c.AddCommand(newExportCommandsCmd(build), newExportConfigurationCmd(build))
 	return c
 }
 
@@ -48,9 +48,9 @@ func newExportMetadata(build config.BuildInfo) exportMetadata {
 func encodeExport(out io.Writer, name string, doc any, format, path string) error {
 	b, err := appusecase.EncodeDocument(doc, format)
 	if err != nil {
-		return asFailure(err)
+		return asErrored(err)
 	}
-	return asFailure(writeExport(out, name, b, path))
+	return asErrored(writeExport(out, name, b, path))
 }
 
 // Writes doc to path, or to out without one. A missing folder is not created.

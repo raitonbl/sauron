@@ -124,6 +124,7 @@ export const decodeInfo: Decoder<Info> = obj<Info>({
   repository: obj({ kind: opt(str) }),
   engine: obj({ name: opt(str), kind: opt(str) }),
   maximumConcurrency: num,
+  startDate: str,
 });
 
 export const decodePlugin: Decoder<Plugin> = obj<Plugin>({

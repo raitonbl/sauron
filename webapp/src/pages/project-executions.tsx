@@ -183,7 +183,8 @@ export function ProjectExecutions({
         />
       )}
       <p className="muted project-retention">
-        Newest first. Executions started from the command line are not listed.
+        Newest first, with those sauron run -p started. A run of a folder or a Git repository keeps
+        none.
       </p>
       {reporting !== undefined && (
         <ReportDialog

@@ -85,7 +85,7 @@ func TestNewExportCommandsCmdRefuses(t *testing.T) {
 			// Assert
 			assertOneLineError(t, r.errOut, r.err, tt.wantMsg)
 			assert.EqualError(t, r.err, tt.wantMsg)
-			assert.Equal(t, tt.wantUsage, IsUsage(r.err))
+			assert.Equal(t, tt.wantUsage, (KindOf(r.err) == KindUsage))
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, r.err, tt.wantErr)
 			}
@@ -156,20 +156,48 @@ func TestExportCommandsListsEveryCommandOfTheRoot(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		"sauron",
+		"sauron add",
+		"sauron add project",
+		"sauron check",
 		"sauron completion",
 		"sauron completion bash",
 		"sauron completion fish",
 		"sauron completion powershell",
 		"sauron completion zsh",
+		"sauron config",
+		"sauron config view",
+		"sauron describe",
+		"sauron describe execution",
+		"sauron describe plugin",
+		"sauron describe preset",
+		"sauron describe project",
+		"sauron describe scenario",
 		"sauron export",
 		"sauron export commands",
 		"sauron export configuration",
-		"sauron export vocabulary",
+		"sauron get",
+		"sauron get executions",
+		"sauron get features",
+		"sauron get groups",
+		"sauron get plugins",
+		"sauron get presets",
+		"sauron get projects",
+		"sauron get scenarios",
+		"sauron get sentences",
+		"sauron get types",
+		"sauron get vocabulary",
+		"sauron logs",
 		"sauron mcp",
+		"sauron remove",
+		"sauron remove execution",
+		"sauron remove project",
+		"sauron retry",
+		"sauron retry execution",
 		"sauron run",
-		"sauron show",
-		"sauron show vocabulary",
-		"sauron validate",
+		"sauron serve",
+		"sauron status",
+		"sauron stop",
+		"sauron stop execution",
 		"sauron version",
 	}, paths)
 }

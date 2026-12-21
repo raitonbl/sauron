@@ -83,6 +83,7 @@ const FIXTURES: [string, Decoder<unknown>][] = [
       commit: opt(str),
       scenario: opt(arr(str)),
       parameters: opt(rec(str)),
+      preset: opt(str),
       maximumConcurrency: opt(num),
       tags: opt(arr(str)),
       description: opt(str),

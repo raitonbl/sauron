@@ -27,6 +27,7 @@ One line per decision, ascending by number; the record holds the detail, its sta
 | ADR-0033 | [A project's feature files are read up to one sub-folder deep, each named by its path](https://raitonbl.github.io/sauron/specification/decisions/#adr-0033) | normal |
 | ADR-0034 | [A scenario may name the preset of parameter values it runs with](https://raitonbl.github.io/sauron/specification/decisions/#adr-0034) | normal |
 | ADR-0035 | [A scenario may put plain project variables in place for its run](https://raitonbl.github.io/sauron/specification/decisions/#adr-0035) | normal |
+| ADR-0039 | [The CLI drives a running Sauron through its web API, and runs in process only where none is running](https://raitonbl.github.io/sauron/specification/decisions/#adr-0039) | CRITICAL |
 
 ## Sauron CLI
 
@@ -38,7 +39,7 @@ One line per decision, ascending by number; the record holds the detail, its sta
 | ADR-0020 | [Scenario files on disk, one folder per scenario](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0020) | normal |
 | ADR-0021 | [Parallel execution with ordered groups](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0021) | normal |
 | ADR-0022 | [Scenarios bounded per process and per run; executions unbounded](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0022) | normal |
-| ADR-0023 | [Graceful interruption: drain, cancel, kill](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0023) | normal |
+| ADR-0023 | [Graceful interruption: cancel, then kill](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0023) | normal |
 | ADR-0024 | [Secrets masked at every output](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0024) | CRITICAL |
 | ADR-0025 | [Event-driven run reporting](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0025) | normal |
 | ADR-0026 | [A per-scenario report with its own traces and logs](https://raitonbl.github.io/sauron/specification/decisions/sauron-cli/#adr-0026) | normal |
@@ -51,4 +52,4 @@ One line per decision, ascending by number; the record holds the detail, its sta
 | ID | Decision | Importance |
 |---|---|---|
 | ADR-0029 | [The scheduler runs many executions, the runner one plan, and they stay apart behind one run call](docs/adr/0029-scheduler-and-runner-kept-apart.md) | CRITICAL |
-| ADR-0030 | [Every command exits 0, 1, 2 or 130](docs/adr/0030-exit-statuses.md) | normal |
+| ADR-0030 | [Every command exits 0, 1, 2, 3, 64, 69 or 130, and a run's status is its execution's outcome](docs/adr/0030-exit-statuses.md) | normal |

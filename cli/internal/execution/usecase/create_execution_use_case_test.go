@@ -658,3 +658,63 @@ func TestCreateExecutionUseCaseGivesEachPresetItsValues(t *testing.T) {
 	// The history keeps the preset's value as it was filled.
 	assert.Equal(t, map[string]map[string]string{"prod": {"stage": "https://nexus.local/prod", "region": "us"}}, spec.PresetParameters)
 }
+
+// A run-wide preset fills the scenarios that name none; a scenario's own preset tag wins for that scenario.
+func TestCreateExecutionUseCaseRunWidePreset(t *testing.T) {
+	const feature = "Feature: Deploy\n  Scenario: Local\n    Given {{ .Parameters.stage }}\n\n  @sauron_preset_prod\n  Scenario: Prod\n    Given {{ .Parameters.stage }}\n"
+	tests := []struct {
+		name           string
+		preset         string
+		wantParameters map[string]string
+		wantDetail     string
+	}{
+		{name: "fills the scenarios with no preset", preset: "qa", wantParameters: map[string]string{"stage": "qa"}},
+		{name: "none leaves the values file's", wantParameters: map[string]string{"stage": "dev"}},
+		{name: "a preset no file holds is refused", preset: "staging", wantDetail: "no preset file of the project holds it"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"features/deploy.feature": feature})
+			root, err := os.OpenRoot(filepath.Join(dir, "features"))
+			require.NoError(t, err)
+			src := service.NewProjectSource(model.Project{
+				Name: "features", Path: dir, Values: map[string]string{"stage": "dev"},
+				Presets: map[string]model.Preset{
+					"prod": {File: "prod.preset.yaml", Values: map[string]string{"stage": "prod"}},
+					"qa":   {File: "qa.preset.yaml", Values: map[string]string{"stage": "qa"}},
+				},
+			}, root, nil)
+			t.Cleanup(func() { _ = src.Close() })
+			resolver := &servicemock.MockBasedProjectResolver{}
+			resolver.On("Open", mock.Anything, "features", "").Return(src, nil).Once()
+			executions := &servicemock.MockBasedExecutionService{}
+			var spec service.ExecutionSpec
+			executions.On("Schedule", mock.Anything, mock.Anything).Run(func(args mock.Arguments) { spec = args.Get(1).(service.ExecutionSpec) }).
+				Return(model.ExecutionSnapshot{ID: testExecutionID}, nil).Maybe()
+			executions.On("Conflicts", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+			discovery, parser := featureServices(t)
+			uc := newCreateExecutionUseCase(createExecutionUseCaseParams{
+				Executions: executions, Resolver: resolver, Parser: parser, Discovery: discovery, Catalog: catalogOf(nil), Mask: new(config.SecretMask), Cfg: presetConfig,
+			})
+			req := validCreate("Release check")
+			req.Preset = tt.preset
+
+			// Act
+			_, err = uc.Execute(t.Context(), req)
+
+			// Assert
+			if tt.wantDetail != "" {
+				assert.ErrorContains(t, err, createRefused)
+				var refused *appusecase.Error
+				require.ErrorAs(t, err, &refused)
+				assert.Contains(t, fmt.Sprint(refused.Detail), tt.wantDetail)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantParameters, spec.Parameters)
+			assert.Equal(t, map[string]string{"stage": "prod"}, spec.PresetParameters["prod"])
+		})
+	}
+}

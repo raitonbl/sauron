@@ -1,6 +1,6 @@
 +++
 title = "Web app"
-description = "The web app sauron serves with no command: where it listens, who may reach it, what it needs, how it stops, the pages it shows, and the contract of its API."
+description = "The web app sauron serve serves: where it listens, who may reach it, what it needs, how it stops, the pages it shows, and the contract of its API."
 weight = 70
 
 [extra]
@@ -9,7 +9,7 @@ audience = ["operator"]
 +++
 
 
-`sauron` with no command loads the configuration, starts the web app and prints its address on the output:
+`sauron serve` loads the configuration, starts the web app and prints its address on the output:
 
 ```text
 http://127.0.0.1:7878/
@@ -19,7 +19,7 @@ Once the server listens, it opens that address in the default browser, unless `-
 
 ## How it is reached {#how-it-is-reached}
 
-- **Where it listens.** On the loopback interface only, on port 7878 unless [`--port`](@/reference/commands.md#sauron) or [`web.port`](@/reference/configuration.md#web) names another, from 1 to 65535; the flag wins over the key. When another program uses the port, the web app fails to start and never tries another.
+- **Where it listens.** On the loopback interface only, on port 7878 unless [`--port`](@/reference/commands.md#sauron-serve) or [`web.port`](@/reference/configuration.md#web) names another, from 1 to 65535; the flag wins over the key. When another program uses the port, the web app fails to start and never tries another.
 - **Who may reach it.** Only the computer it runs on, and any account or program on it. The server answers only to the names `127.0.0.1` and `localhost` with its port, refuses a request that comes from another site's page, and refuses with 415 a request that changes state with a body that is not `application/json`. The pages load nothing from another host.
 - **Who else it serves.** The same listener serves Sauron's tools to [AI agents](@/concepts/ai-agents.md) at `/mcp`, under the same rules.
 - **What it needs.** As `run`: the repository's token and an engine. An execution's parameters come from its own request, never the environment. It stops on a signal, as [Signals](@/reference/commands.md#signals) says.
@@ -40,6 +40,7 @@ The web app runs the [projects](@/concepts/projects.md) it keeps in Sauron's hom
 - **The report directory** is the report: the web app generates nothing from it. It lives in the execution's folder in the home, so it survives a restart, and is written while the execution runs.
 - **Each project keeps a bounded history,** set by [`web.execution_cache.number_of_records`](@/reference/configuration.md#web) (10 unless set) and `web.execution_cache.maximum_duration` (3 days unless set). Only that number of the newest finished executions is kept, and one that finished longer ago than that duration is removed. It is checked when an execution finishes, when the web app starts and every hour. A running execution never counts and is never removed.
 - **Removing an execution is whole,** by that rule, by you or with its project: its record, its report directory and its checkout go.
+- **`sauron run -p` keeps its execution here too,** whether the web app runs it or, with no web app running, the command runs it in its own process: it shows in the project's history as one started from the page does ([`sauron run`](@/reference/commands.md#sauron-run)).
 - **A restart interrupts** an execution that had not ended: it becomes ERRORED and is never resumed.
 - **An execution's name is unique within its project** among the kept executions, running or finished; the name of a removed one is free again.
 - **An execution records its parameter values** and, for a Git project, its commit, and runs in a worktree of its own at that commit, so a later fetch never changes its files. It keeps no copy of the files: a past execution of a local project shows the folder's current files.
@@ -73,6 +74,8 @@ Opening **New execution** on a Git project fetches its ref. Validation, the scen
 - **The scenarios** are the ones it selected, sent as it listed them unless the selection is changed. One that no longer exists at the commit fetched is dropped from the selection, and the Scope step says which.
 - **The parameter values** are filled in with the ones its scenarios read, and each can be edited; sent as they are, they win over the presets, the shared values and the defaults. A value its scenarios with no preset read is taken as given only when every preset's scenarios that read the parameter read it too, so a value a preset gave is not resent and the preset still applies. A parameter the selected scenarios no longer read is left out.
 - **The maximum concurrency and the description** are its own; its tags are not copied.
+
+[`sauron retry execution`](@/reference/commands.md#sauron-retry) retries one from a terminal by the same rules, and names it `<name>-retry-1` unless told otherwise.
 
 The new execution runs at the project's current commit, not the one the finished execution read. Every choice can still be changed before **Start**. A retry of an execution removed since shows the page-not-found page.
 

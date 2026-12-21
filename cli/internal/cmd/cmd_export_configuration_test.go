@@ -89,7 +89,7 @@ func TestNewExportConfigurationCmdRefuses(t *testing.T) {
 			// Assert
 			assertOneLineError(t, r.errOut, r.err, tt.wantMsg)
 			assert.EqualError(t, r.err, tt.wantMsg)
-			assert.Equal(t, tt.wantUsage, IsUsage(r.err))
+			assert.Equal(t, tt.wantUsage, (KindOf(r.err) == KindUsage))
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, r.err, tt.wantErr)
 			}

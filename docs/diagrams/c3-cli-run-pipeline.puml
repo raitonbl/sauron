@@ -25,10 +25,10 @@ Container_Boundary(cli, "Sauron CLI") {
 $ctr_report()
 
 Rel(ctx_operator, cmp_run_main, "Runs a command; sends SIGINT and SIGTERM to", "CLI, signals")
-Rel(cmp_run_main, cmp_run_cmd, "Executes the root command, with the drain")
+Rel(cmp_run_main, cmp_run_cmd, "Executes the root command, with the server's stop")
 Rel(cmp_run_cmd, cmp_run_config, "Loads the configuration and checks its requirements with")
 Rel(cmp_run_cmd, cmp_run_app, "Executes its function with the use case, in the graph of")
-Rel(cmp_run_cmd, cmp_run_usecase, "Builds the request and calls Execute of, inside the drain; adds the options of")
+Rel(cmp_run_cmd, cmp_run_usecase, "Builds the request and calls Execute of, then follows the execution; adds the options of")
 Rel(cmp_run_cmd, cmp_run_discovery, "Adds the options of")
 Rel(cmp_run_cmd, cmp_run_execution, "Adds the options of")
 Rel(cmp_run_cmd, ctx_operator, "Prints the progress, the result and the errors to", "stderr, stdout")

@@ -15,7 +15,7 @@ A run leaves the outcome of each scenario in its report directory: a folder per 
 A run, and a report folder that does not exist yet or is empty. The report folder is the second argument:
 
 ```sh
-sauron run --config sauron.yaml --parameter project=group/x --parameter version=1.4.0 smoke report
+sauron run --config sauron.yaml --name smoke --set project=group/x --set version=1.4.0 -d smoke --report report
 ```
 
 Each run needs a report folder of its own, since a folder that is not empty is refused.

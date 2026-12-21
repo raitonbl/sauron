@@ -93,18 +93,18 @@ A credential from the configuration, or a sensitive plugin setting, becomes read
 
 ### How it could happen
 
-{{ <ref id="ctx.sauron" /> }} authenticates to the Git host, the engines, a proxy and HTTP servers with the credentials of the configuration, and in `run` it configures each plugin with its settings, which may hold more. During a command it writes errors, log lines and spans to its outputs, and `validate` prints a line for each feature file; each of them is text that can hold one of those secrets. A plugin's own log lines and spans, which Sauron writes with its own, can hold the settings the plugin was given. A request's URL is recorded on its span with its query, a signature in it included.
+{{ <ref id="ctx.sauron" /> }} authenticates to the Git host, the engines, a proxy and HTTP servers with the credentials of the configuration, and in `run` it configures each plugin with its settings, which may hold more. During a command it writes errors, log lines and spans to its outputs, and `check` prints a line for each feature file; each of them is text that can hold one of those secrets. A plugin's own log lines and spans, which Sauron writes with its own, can hold the settings the plugin was given. A request's URL is recorded on its span with its query, a signature in it included.
 
 ### What is exposed
 
 - **The secrets:** the repository's token, each engine's token, the proxy's password, each HTTP server's password, token or header value, and the value of each plugin setting the plugin's schema declares sensitive, which comes only from its `SAURON_PLUGIN_<NAME>_<PATH>` variable.
-- **The outputs:** the files of the [report directory](@/reference/report-directory.md), the log lines and spans on the error output, the error a command prints, and `validate`'s lines on the standard output.
+- **The outputs:** the files of the [report directory](@/reference/report-directory.md), the log lines and spans on the error output, the error a command prints, and `check`'s lines on the standard output.
 
 ### Mitigation
 
-{{ <ref id="CTL-001" /> }} replaces each of those secrets with `***` through one mask per command: built from the credentials once the configuration is loaded, it takes each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. It masks the errors, log lines and spans of a command before they are written, a plugin's among them, the error the command returns and `validate`'s lines. It also drops the query of a span's `url.full`.
+{{ <ref id="CTL-001" /> }} replaces each of those secrets with `***` through one mask per command: built from the credentials once the configuration is loaded, it takes each sensitive setting's value when the plugins start, before any plugin is configured and before any diagnostic is printed. It masks the errors, log lines and spans of a command before they are written, a plugin's among them, the error the command returns and `check`'s lines. It also drops the query of a span's `url.full`.
 
-Two refusals keep secrets out of where the mask cannot reach: a sensitive setting given in the configuration fails the start of `run` and `validate` ({{ <ref id="NFR-SEC-002.3" /> }}), though the vocabulary commands, which check no setting, neither refuse nor mask it, and a credential inside the repository's URL ({{ <ref id="NFR-SEC-002.1" /> }}) or an engine's fails the load before any mask exists. Two more facts, stated under [Report directory](@/reference/report-directory.md), limit what the report can hold at all: no run parameter is written, not even its name, and the configuration is written without its tokens, passwords and plugin settings.
+Two refusals keep secrets out of where the mask cannot reach: a sensitive setting given in the configuration fails the start of `run` and `check` ({{ <ref id="NFR-SEC-002.3" /> }}), though the vocabulary commands, which check no setting, neither refuse nor mask it, and a credential inside the repository's URL ({{ <ref id="NFR-SEC-002.1" /> }}) or an engine's fails the load before any mask exists. Two more facts, stated under [Report directory](@/reference/report-directory.md), limit what the report can hold at all: no run parameter is written, not even its name, and the configuration is written without its tokens, passwords and plugin settings.
 
 ### What remains
 
@@ -143,7 +143,7 @@ A secret in a URL, a feature file or a committed configuration is printed, recor
 
 - Loading the configuration fails on a `repository.url` that holds a user or a password ({{ <ref id="NFR-SEC-002.1" /> }}), and on an engine's URL that holds one; the message does not quote the URL, since nothing masks it. A proxy URL or a server URL with credentials fails the load too, pointing at `username` and `password` or at the server's `security`.
 - A download step fails on a `Proxy-Authorization` header, saying that credentials go in `http.servers` ({{ <ref id="NFR-SEC-002.2" /> }}), and so does one with an `Authorization` or `Cookie` header, the header the matched server's security sets, or a URL with `user:pass@`.
-- `sauron run` and `sauron validate` fail to start on a sensitive setting found in the configuration, naming the variable to set instead, `SAURON_PLUGIN_<NAME>_<PATH>`, and never its value ({{ <ref id="NFR-SEC-002.3" /> }}).
+- `sauron run` and `sauron check` fail to start on a sensitive setting found in the configuration, naming the variable to set instead, `SAURON_PLUGIN_<NAME>_<PATH>`, and never its value ({{ <ref id="NFR-SEC-002.3" /> }}).
 
 ### What remains
 
@@ -153,7 +153,7 @@ The threat is partially mitigated, because each refusal covers one form of a cre
 - Only the user and password of a URL are refused. A token in a URL's query, in the configuration or in a download step, is accepted.
 - Only three headers and the matched server's header are refused. A credential in a step's header of any other name is sent as written.
 - A plugin setting its schema does not declare sensitive is read from the configuration like any other, so a secret the plugin author left unmarked may be written in the file.
-- `sauron show vocabulary` and `sauron export vocabulary` check no plugin setting, so they do not refuse a sensitive setting written in the configuration.
+- `sauron get vocabulary` check no plugin setting, so they do not refuse a sensitive setting written in the configuration.
 
 All five are accepted residual risks.
 
@@ -194,7 +194,7 @@ A plugin is a binary Sauron starts as a process of its own; a process that inher
 
 ### How it could happen
 
-`sauron run`, `sauron validate`, `sauron show vocabulary`, `sauron export vocabulary` and the web app start every declared plugin, the binary its `file` names, as a {{ <ref id="ctr.plugin" /> }} process of its own.
+`sauron run`, `sauron check`, `sauron get vocabulary` and the web app start every declared plugin, the binary its `file` names, as a {{ <ref id="ctr.plugin" /> }} process of its own.
 
 Sauron's own environment can hold its secrets: `SAURON_REPOSITORY_TOKEN`, `SAURON_HTTP_PROXY_PASSWORD`, a server's `SAURON_HTTP_SERVERS_<NAME>_SECURITY_TOKEN`, and the sensitive settings of every plugin, which come only from their `SAURON_PLUGIN_<NAME>_<PATH>` variables. A plugin that inherited them could read them all, the sensitive settings of the other plugins included.
 
@@ -338,7 +338,7 @@ Each plugin process shares the standard input of the sauron process that started
 
 ### How it could happen
 
-`sauron run`, `sauron validate`, `sauron show vocabulary`, `sauron export vocabulary` and the web app start every declared plugin, the binary its `file` names, as a {{ <ref id="ctr.plugin" /> }} process of its own, and that process gets the standard input of the process that starts it, whether or not the host's environment is withheld. Sauron itself reads nothing from its standard input, so what reaches it there is left to the plugins: the content piped into a `sauron` command, or the input of the terminal it runs in.
+`sauron run`, `sauron check`, `sauron get vocabulary` and the web app start every declared plugin, the binary its `file` names, as a {{ <ref id="ctr.plugin" /> }} process of its own, and that process gets the standard input of the process that starts it, whether or not the host's environment is withheld. Sauron itself reads nothing from its standard input, so what reaches it there is left to the plugins: the content piped into a `sauron` command, or the input of the terminal it runs in.
 
 ### What is exposed
 
@@ -359,7 +359,7 @@ The web app's API and its MCP endpoint ask for no credential, so any account, pr
 
 ### How it could happen
 
-`sauron` with no command serves the {{ <ref id="ctr.webapp" /> }} on the loopback interface, at a port that is the same at every start unless one is set, and serves Sauron's tools to {{ <ref id="ctx.agent" /> }}s at `/mcp` on the same port. Every account and every program on the computer can reach that interface: another user of a shared machine, a program the user runs, a script that calls the API on purpose, an AI agent the user connects to `/mcp`, and any program on the computer that speaks MCP there. The web app tells none of them apart from the user's own browser. `sauron mcp` serves the same tools to the program that started it.
+`sauron serve` serves the {{ <ref id="ctr.webapp" /> }} on the loopback interface, at a port that is the same at every start unless one is set, and serves Sauron's tools to {{ <ref id="ctx.agent" /> }}s at `/mcp` on the same port. Every account and every program on the computer can reach that interface: another user of a shared machine, a program the user runs, a script that calls the API on purpose, an AI agent the user connects to `/mcp`, and any program on the computer that speaks MCP there. The web app tells none of them apart from the user's own browser. `sauron mcp` serves the same tools to the program that started it.
 
 ### What is exposed
 
@@ -377,7 +377,7 @@ Any account or program on the computer can use the web app and its tools as the 
 
 ## Git is run against any URI it is given {#thr-011}
 
-A Git project's URI, given to `sauron run --type git` or added in the web app, is passed to the host's git as it is, so it can name anything git accepts: a remote repository, a path on the computer or a transport that runs a program.
+A Git project's URI, given to `sauron run --git` or added in the web app, is passed to the host's git as it is, so it can name anything git accepts: a remote repository, a path on the computer or a transport that runs a program.
 
 ### How it could happen
 

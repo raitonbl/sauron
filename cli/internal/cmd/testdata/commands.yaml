@@ -12,34 +12,110 @@ spec:
       long: |-
         Test CI/CD workflows with scenarios written in a closed Gherkin vocabulary.
 
-        With no command, starts the web app on 127.0.0.1, on port 7878 unless --port or web.port says otherwise, prints its URL and opens it in the default browser.
+        sauron serve starts the web app; the other commands run scenarios here or ask the Sauron it serves.
+      flags: []
+      inheritedFlags: []
+    - path: sauron add
+      synopsis: sauron add [flags]
+      short: Add a project to a running Sauron
+      flags: []
+      inheritedFlags: []
+    - path: sauron add project
+      synopsis: sauron add project <name> <uri> [flags]
+      short: Clone a Git project into Sauron's home, then check its files
+      long: |-
+        Clone a Git project into Sauron's home, then check its files, as the web app's Add project does.
+
+        Git access uses what the machine already has: its credential helpers and SSH configuration. A URI with a user or a password in it is refused.
       flags:
         - name: config
           type: string
           usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
-        - name: engine
+        - name: description
           type: string
-          usage: name of the configured engine the scenarios run on, over the one marked default
-        - name: no-browser
+          usage: what the project checks, at most 280 characters
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
           type: bool
           default: "false"
-          usage: print the web app's URL without opening it in the default browser
-        - name: port
-          type: int
-          default: "7878"
-          usage: the port of 127.0.0.1 the web app listens on, over web.port
-        - name: repository-kind
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: path
           type: string
-          usage: repository kind (gitlab or github), over the configuration
-        - name: repository-token
+          usage: the project's folder in the repository, / separated (default its root)
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: ref
           type: string
-          usage: repository token, over the configuration; prefer SAURON_REPOSITORY_TOKEN, which stays out of shell history
-        - name: repository-url
+          usage: the branch, tag or commit to read (default main)
+        - name: server
           type: string
-          usage: repository URL, over the configuration
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
         - name: set
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: tag
+          type: stringArray
+          usage: a tag of the project; repeat it, at most 5
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron check
+      synopsis: sauron check [flags]
+      short: 'Check a project''s feature files without running them: one of Sauron''s home with -p, or a folder or feature file with -d'
+      long: |-
+        Check a project's feature files without running them, and exit with status 1 when one is invalid.
+
+        With -p it asks the running Sauron to check a project of its home. With -d it checks a folder or a feature file in this process, with no server and nothing in Sauron's home: it calls no Git host or engine and needs no credential, so it is safe to run in CI.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: dir
+          shorthand: d
+          type: string
+          usage: a project folder, or one feature file, anywhere on disk
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: test
+          shorthand: t
+          type: stringArray
+          usage: 'a feature file or folder of the project, and optionally a scenario: path[:scenario]; repeat it'
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
       inheritedFlags: []
     - path: sauron completion
       synopsis: sauron completion [flags]
@@ -150,6 +226,252 @@ spec:
           default: "false"
           usage: disable completion descriptions
       inheritedFlags: []
+    - path: sauron config
+      synopsis: sauron config [flags]
+      short: Show what this Sauron was started with
+      flags: []
+      inheritedFlags: []
+    - path: sauron config view
+      synopsis: sauron config view [flags]
+      short: Print the configuration of the running Sauron, else of this machine, one key per line; a secret shows no value
+      long: |-
+        Print the configuration of the running Sauron, one key per line, as the web app's Configuration page shows it.
+
+        When no Sauron answers, it prints the configuration this machine loads, and says so on the error output. A secret key shows <sensitive>, never its value.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, json, yaml'
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron describe
+      synopsis: sauron describe [flags]
+      short: Show one project, execution, scenario, preset or plugin of a running Sauron in full
+      flags: []
+      inheritedFlags: []
+    - path: sauron describe execution
+      synopsis: sauron describe execution <name> [flags]
+      short: 'Show an execution: where it stands, its values and its groups'
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, json, yaml'
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron describe plugin
+      synopsis: sauron describe plugin <name> [flags]
+      short: Show a plugin the server declares, with its settings
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, json, yaml'
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron describe preset
+      synopsis: sauron describe preset <name> [flags]
+      short: 'Show a preset of a project: its values and the scenarios it reaches'
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, json, yaml'
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron describe project
+      synopsis: sauron describe project <name> [flags]
+      short: Show a project of Sauron's home
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, json, yaml'
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron describe scenario
+      synopsis: sauron describe scenario <name> [flags]
+      short: Show a scenario of an execution, with its steps as written
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: execution
+          shorthand: e
+          type: string
+          usage: the execution, by its name (with -p when two projects hold one of that name)
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, json, yaml'
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
     - path: sauron export
       synopsis: sauron export [flags]
       short: Write a document to a file, or to the standard output without one
@@ -180,12 +502,343 @@ spec:
           default: json
           usage: 'format of the document: json or yaml'
       inheritedFlags: []
-    - path: sauron export vocabulary
-      synopsis: sauron export vocabulary [path] [flags]
-      short: Write the sentences, placeholder types and dynamic values scenarios may use, as JSON or YAML
-      long: |-
-        Write what scenarios can be written with the configured repository, engine and extensions
-        to path, or to the standard output when no path is given. A missing folder is not created.
+    - path: sauron get
+      synopsis: sauron get [flags]
+      short: List projects, executions, features, scenarios, groups, presets or plugins of a running Sauron, or the vocabulary
+      flags: []
+      inheritedFlags: []
+    - path: sauron get executions
+      synopsis: sauron get executions [flags]
+      short: List the executions, newest first, of one project or of all
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, wide, name, json, yaml'
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: selector
+          shorthand: l
+          type: string
+          usage: 'the rows to keep, key=value joined with commas; the keys: status='
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+        - name: watch
+          shorthand: w
+          type: bool
+          default: "false"
+          usage: print the list again each time it changes, until Ctrl+C
+      inheritedFlags: []
+    - path: sauron get features
+      synopsis: sauron get features [flags]
+      short: List the feature files of an execution
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: execution
+          shorthand: e
+          type: string
+          usage: the execution, by its name (with -p when two projects hold one of that name)
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, wide, name, json, yaml'
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: selector
+          shorthand: l
+          type: string
+          usage: 'the rows to keep, key=value joined with commas; the keys: status='
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: test
+          shorthand: t
+          type: stringArray
+          usage: 'a feature file or folder of the project, and optionally a scenario: path[:scenario]; repeat it'
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+        - name: watch
+          shorthand: w
+          type: bool
+          default: "false"
+          usage: print the list again each time it changes, until Ctrl+C
+      inheritedFlags: []
+    - path: sauron get groups
+      synopsis: sauron get groups [flags]
+      short: 'List the groups of an execution: what each runs now and what is next'
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: execution
+          shorthand: e
+          type: string
+          usage: the execution, by its name (with -p when two projects hold one of that name)
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, wide, name'
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+        - name: watch
+          shorthand: w
+          type: bool
+          default: "false"
+          usage: print the list again each time it changes, until Ctrl+C
+      inheritedFlags: []
+    - path: sauron get plugins
+      synopsis: sauron get plugins [flags]
+      short: List the plugins the server declares
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, wide, name, json, yaml'
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron get presets
+      synopsis: sauron get presets [flags]
+      short: List the presets of a project
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, wide, name, json, yaml'
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron get projects
+      synopsis: sauron get projects [flags]
+      short: List the projects of Sauron's home
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, wide, name, json, yaml'
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+        - name: watch
+          shorthand: w
+          type: bool
+          default: "false"
+          usage: print the list again each time it changes, until Ctrl+C
+      inheritedFlags: []
+    - path: sauron get scenarios
+      synopsis: sauron get scenarios [flags]
+      short: List the scenarios of an execution, in their groups' order
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: execution
+          shorthand: e
+          type: string
+          usage: the execution, by its name (with -p when two projects hold one of that name)
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, wide, name, json, yaml'
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: selector
+          shorthand: l
+          type: string
+          usage: 'the rows to keep, key=value joined with commas; the keys: group=, tag=, status=, feature='
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: test
+          shorthand: t
+          type: stringArray
+          usage: 'a feature file or folder of the project, and optionally a scenario: path[:scenario]; repeat it'
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+        - name: watch
+          shorthand: w
+          type: bool
+          default: "false"
+          usage: print the list again each time it changes, until Ctrl+C
+      inheritedFlags: []
+    - path: sauron get sentences
+      synopsis: sauron get sentences [flags]
+      short: List the sentences a step may use
       flags:
         - name: config
           type: string
@@ -193,16 +846,182 @@ spec:
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
-        - name: format
+        - name: home
           type: string
-          default: json
-          usage: 'format of the document: json or yaml'
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, wide, name, json, yaml'
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: repository-kind
+          type: string
+          usage: repository kind (gitlab or github), over the configuration
+        - name: search
+          type: string
+          usage: only the rows whose text or description holds this, letter case aside
+        - name: selector
+          shorthand: l
+          type: string
+          usage: 'the rows to keep, key=value joined with commas; the keys: kind=, source='
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron get types
+      synopsis: sauron get types [flags]
+      short: List the placeholder types a sentence's values take
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, wide, name, json, yaml'
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: repository-kind
+          type: string
+          usage: repository kind (gitlab or github), over the configuration
+        - name: search
+          type: string
+          usage: only the rows whose name or description holds this, letter case aside
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron get vocabulary
+      synopsis: sauron get vocabulary [flags]
+      short: 'Print the whole vocabulary document: the sentences, placeholder types and dynamic values scenarios may use'
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: output
+          shorthand: o
+          type: string
+          default: table
+          usage: 'the output format: table, json, yaml'
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
         - name: repository-kind
           type: string
           usage: repository kind (gitlab or github), over the configuration
         - name: set
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron logs
+      synopsis: sauron logs [flags]
+      short: Print the log of an execution's scenarios, and with -f follow it as it runs
+      long: |-
+        Print the log lines of an execution's scenarios, oldest first, each with its time. With more than one scenario, a line ==> <file>: <scenario> <== comes before each one's lines. -t and -l narrow the scenarios, --tail keeps the last lines of each.
+
+        With -f it then follows the execution: each scenario that starts or ends prints a line, and each new log line prints as it comes, until the execution ends; Ctrl+C stops following and leaves the execution running.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: execution
+          shorthand: e
+          type: string
+          usage: the execution, by its name (with -p when two projects hold one of that name)
+        - name: follow
+          shorthand: f
+          type: bool
+          default: "false"
+          usage: 'follow the execution until it ends: scenarios that start and end, and new log lines'
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: selector
+          shorthand: l
+          type: string
+          usage: 'the rows to keep, key=value joined with commas; the keys: group=, tag=, status=, feature='
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: tail
+          type: int
+          default: "-1"
+          usage: 'print only the last lines of each scenario''s log (default: all)'
+        - name: test
+          shorthand: t
+          type: stringArray
+          usage: 'a feature file or folder of the project, and optionally a scenario: path[:scenario]; repeat it'
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
       inheritedFlags: []
     - path: sauron mcp
       synopsis: sauron mcp [flags]
@@ -218,6 +1037,9 @@ spec:
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
         - name: port
           type: int
           default: "7878"
@@ -235,33 +1057,256 @@ spec:
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
       inheritedFlags: []
-    - path: sauron run
-      synopsis: sauron run [--type local|git] <path|uri> [<report-dir>] [flags]
-      short: Run the scenarios of a feature file (.feature), of the feature files of a project (a folder) or of a Git repository, and write their report to <report-dir>, or to a new temporary folder without one
+    - path: sauron remove
+      synopsis: sauron remove [flags]
+      short: Take a project or an execution out of a running Sauron
+      flags: []
+      inheritedFlags: []
+    - path: sauron remove execution
+      synopsis: sauron remove execution <name> [flags]
+      short: Remove a finished execution, its record and its report
       flags:
-        - name: concurrency
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+        - name: "yes"
+          shorthand: "y"
+          type: bool
+          default: "false"
+          usage: do it without asking
+      inheritedFlags: []
+    - path: sauron remove project
+      synopsis: sauron remove project <name> [flags]
+      short: Remove a project and its executions from Sauron's home; refused while one of them runs
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+        - name: "yes"
+          shorthand: "y"
+          type: bool
+          default: "false"
+          usage: do it without asking
+      inheritedFlags: []
+    - path: sauron retry
+      synopsis: sauron retry [flags]
+      short: Run a finished execution again, as a new execution, here in the terminal
+      flags: []
+      inheritedFlags: []
+    - path: sauron retry execution
+      synopsis: sauron retry execution <name> [flags]
+      short: 'Run a finished execution again: its scenarios, its parameters and its maximum concurrency, under a new name'
+      long: |-
+        Run a finished execution again, as the web app's Retry does, as a new execution: the old one stays in the history. It runs the scenarios the execution selected that the project still has, and says which it dropped, with the parameter values it was given; --set, --preset and --max-concurrency change them, and -l narrows the scenarios: -l status=failed keeps those that failed or errored.
+
+        Like run -p, the running Sauron runs it; with no server, this process runs it and keeps it in Sauron's home. The exit status is the answer: 0 passed, 1 failed, 2 errored, 3 cancelled.
+      flags:
+        - name: dry-run
+          type: bool
+          default: "false"
+          usage: 'check the project and print what would run, then stop: nothing runs'
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: max-concurrency
+          type: int
+          default: "0"
+          usage: 'the most scenarios that run at once (default: the execution''s)'
+        - name: name
+          type: string
+          usage: 'the new execution''s name (default: the execution''s with -retry-1, -retry-2…, the first no kept execution has)'
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: preset
+          type: string
+          usage: a preset of the project for every scenario that names none of its own
+        - name: project
+          shorthand: p
+          type: string
+          usage: the project of the execution; needed only when two projects have one of that name
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: report
+          type: string
+          usage: 'the folder the report is copied to: new, or empty'
+        - name: selector
+          shorthand: l
+          type: string
+          usage: 'only the scenarios with these labels: status=, tag=, group= and feature=, comma separated'
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: a parameter's value, name=value, repeatable; it wins over the execution's
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron run
+      synopsis: sauron run [flags]
+      short: 'Run a project''s scenarios: one of Sauron''s home with -p, a folder or a feature file with -d, or a Git repository with --git'
+      long: |-
+        Run a project's scenarios and print each group as it runs, then how each ended, the failures and where the report is. The exit status is the answer: 0 passed, 1 failed, 2 errored, 3 cancelled.
+
+        With -p the running Sauron runs it, and it shows in the web app; with no server, this process runs it and keeps it in Sauron's home all the same. With -d or --git this process runs it, and keeps nothing.
+
+        Ctrl+C stops the execution as the web app's Stop does; a second one ends the command.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: dir
+          shorthand: d
+          type: string
+          usage: a project folder, or one feature file, anywhere on disk
+        - name: dry-run
+          type: bool
+          default: "false"
+          usage: 'check the project and print what would run, then stop: nothing runs'
+        - name: engine
+          type: string
+          usage: name of the configured engine the scenarios run on, over the one marked default
+        - name: git
+          type: string
+          usage: a Git repository's URI, cloned for this run only
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: max-concurrency
           type: int
           default: "1"
           usage: the most scenarios that run at once, at most the machine's logical CPUs
+        - name: name
+          type: string
+          usage: the execution's name, unique among the project's executions
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: path
+          type: string
+          usage: 'with --git: the repository''s folder that holds the project, ''/'' separated'
+        - name: preset
+          type: string
+          usage: a preset of the project for every scenario that names none of its own
+        - name: project
+          shorthand: p
+          type: string
+          usage: a project of Sauron's home, by its name
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: ref
+          type: string
+          usage: 'with --git: the branch, tag or commit to run (default main)'
+        - name: report
+          type: string
+          usage: 'the folder the report is written to: new, or empty'
+        - name: selector
+          shorthand: l
+          type: string
+          usage: 'only the scenarios with these labels: tag=, group= and feature=, comma separated'
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: a parameter's value, name=value, repeatable; it wins over a preset and the project's values
+        - name: test
+          shorthand: t
+          type: stringArray
+          usage: 'a feature file or folder of the project, and optionally a scenario: path[:scenario]; repeat it'
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron serve
+      synopsis: sauron serve [flags]
+      short: Start the web app and the web API the other commands ask
+      long: |-
+        Start the web app on 127.0.0.1, on port 7878 unless --port or web.port says otherwise, print its URL and open it in the default browser.
+
+        The other commands reach it at that address, or at the one --server names.
+      flags:
         - name: config
           type: string
           usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
         - name: engine
           type: string
           usage: name of the configured engine the scenarios run on, over the one marked default
-        - name: name
+        - name: home
           type: string
-          usage: the execution's name, which a commit message may hold; the last element of <path>'s absolute path without it (of the sub-path or the URI with --type git)
-        - name: parameter
-          type: stringArray
-          usage: test parameter name=value, repeatable, read as {{ .Parameters.name }}; over SAURON_PARAMETER_<NAME>
-        - name: ref
-          type: string
-          usage: 'with --type git: the branch, tag or commit to run; the added project''s ref when one is reused, else main'
-        - name: refresh
-          type: duration
-          default: 1m0s
-          usage: the longest silence on the error output before a line saying how the run is doing
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-browser
+          type: bool
+          default: "false"
+          usage: print the web app's URL without opening it in the default browser
+        - name: port
+          type: int
+          default: "7878"
+          usage: the port of 127.0.0.1 the web app listens on, over web.port
         - name: repository-kind
           type: string
           usage: repository kind (gitlab or github), over the configuration
@@ -271,62 +1316,108 @@ spec:
         - name: repository-url
           type: string
           usage: repository URL, over the configuration
-        - name: scenario
-          type: stringArray
-          usage: a <file>.feature, or <folder>/<file>.feature for a file one folder down, either one followed by :<name> for its scenarios of that name, repeatable; every scenario runs without it
         - name: set
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
-        - name: sub-path
-          type: string
-          usage: 'with --type git: the folder of the repository that holds the feature files, ''/'' separated'
-        - name: type
-          type: string
-          default: local
-          usage: 'what <path|uri> is: local (a folder or a .feature file) or git (a repository URI)'
       inheritedFlags: []
-    - path: sauron show
-      synopsis: sauron show [flags]
-      short: Print a document to the standard output
+    - path: sauron status
+      synopsis: sauron status [flags]
+      short: Print whether the Sauron server answers, how long it has been up, what it is set up with and what runs
+      long: |-
+        Print the Sauron server this command reaches and how long it has been up, the repository and engine it was started with, how many projects its home holds, and the executions and scenarios running now.
+
+        A server that does not answer fails the command with status 69, as every read does.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+      inheritedFlags: []
+    - path: sauron stop
+      synopsis: sauron stop [flags]
+      short: Stop an execution of a running Sauron
       flags: []
       inheritedFlags: []
-    - path: sauron show vocabulary
-      synopsis: sauron show vocabulary [flags]
-      short: Print the sentences, placeholder types and dynamic values scenarios may use, as JSON or YAML
+    - path: sauron stop execution
+      synopsis: sauron stop execution <name> [flags]
+      short: 'Stop an execution, as the web app''s Stop does: its running steps fail and clean up'
       flags:
         - name: config
           type: string
           usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
-        - name: engine
+        - name: home
           type: string
-          usage: name of the configured engine the scenarios run on, over the one marked default
-        - name: format
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: no-color
+          type: bool
+          default: "false"
+          usage: words only, no colour (NO_COLOR does the same)
+        - name: project
+          shorthand: p
           type: string
-          default: json
-          usage: 'format of the document: json or yaml'
-        - name: repository-kind
+          usage: the project, by its name in Sauron's home
+        - name: quiet
+          shorthand: q
+          type: bool
+          default: "false"
+          usage: print nothing but errors
+        - name: server
           type: string
-          usage: repository kind (gitlab or github), over the configuration
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
         - name: set
           type: stringArray
           usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
-      inheritedFlags: []
-    - path: sauron validate
-      synopsis: sauron validate <path> [flags]
-      short: Check a feature file (.feature) or the feature files of a project (a folder) without running them
-      flags:
-        - name: config
-          type: string
-          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
-        - name: engine
-          type: string
-          usage: name of the configured engine the scenarios run on, over the one marked default
-        - name: set
-          type: stringArray
-          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
+        - name: verbose
+          shorthand: v
+          type: bool
+          default: "false"
+          usage: 'print more: the server asked, on the error output'
+        - name: "yes"
+          shorthand: "y"
+          type: bool
+          default: "false"
+          usage: do it without asking
       inheritedFlags: []
     - path: sauron version
       synopsis: sauron version [flags]
-      short: Print the version and the commit the binary was built from
-      flags: []
+      short: Print the version of this command and of the Sauron server it reaches
+      long: |-
+        Print the version of this command and of the Sauron server it reaches.
+
+        A server that does not answer is shown as <none>; it does not fail the command.
+      flags:
+        - name: config
+          type: string
+          usage: configuration file, YAML or JSON (default SAURON_HOME/configuration.yaml, else .json); environment variables SAURON_* override it
+        - name: home
+          type: string
+          usage: Sauron home, which holds its projects, executions and plugins (default SAURON_HOME, else ~/.sauron)
+        - name: server
+          type: string
+          usage: 'a running Sauron to ask, http://127.0.0.1:<port> or http://localhost:<port> (default: on 127.0.0.1, the port of web.port)'
+        - name: set
+          type: stringArray
+          usage: key=value override, repeatable (e.g. --set execution.scenario_timeout=45m)
       inheritedFlags: []
