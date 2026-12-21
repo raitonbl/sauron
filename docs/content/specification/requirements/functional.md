@@ -237,7 +237,7 @@ then = "a later step reads both"
 [[extra.records.criteria]]
 id = "REQ-F-007.4"
 given = "`auth.tokn`, a key the schema does not declare"
-when = "`sauron validate` starts"
+when = "`sauron check` starts"
 then = "it fails with `plugin \"vault\": settings: auth.tokn: unknown attribute`"
 
 [[extra.records.criteria]]
@@ -359,19 +359,19 @@ priority = "should"
 [[extra.records.criteria]]
 id = "REQ-F-011.1"
 given = "a project or a feature file whose files all parse"
-when = "you run `sauron validate` on it"
+when = "you run `sauron check` on it"
 then = "it prints `OK` and exits zero"
 
 [[extra.records.criteria]]
 id = "REQ-F-011.2"
 given = "a feature file that does not parse"
-when = "you run `sauron validate` on it"
+when = "you run `sauron check` on it"
 then = "it prints `INVALID` and one line with its path, the line and the problem, and exits non-zero"
 
 [[extra.records.criteria]]
 id = "REQ-F-011.3"
 given = "a configuration whose repository has no token"
-when = "you run `sauron validate`"
+when = "you run `sauron check`"
 then = "it checks the files"
 
 [[extra.records.criteria]]
@@ -389,7 +389,7 @@ then = "it reports `{environment} \"Prod\": does not match ^[a-z]+$`"
 [[extra.records.criteria]]
 id = "REQ-F-011.6"
 given = "a project and a feature file"
-when = "you run `sauron validate` with both paths"
+when = "you run `sauron check` with both paths"
 then = "it exits non-zero, refusing the second path"
 
 [[extra.records]]
@@ -966,12 +966,12 @@ The exact values are in [Configuration](@/reference/configuration.md#configurati
 
 ## Validate before running {#req-f-011}
 
-When the user runs `sauron validate <path>`, the CLI shall check every feature file of the feature file or project without credentials, print `OK` or `INVALID` with a line for each problem, and exit non-zero when a file is invalid.
+When the user runs `sauron check -d <path>`, the CLI shall check every feature file of the feature file or project without credentials, print `OK` or `INVALID` with a line for each problem, and exit non-zero when a file is invalid.
 
 Operating safely: a mistake in a scenario is found before anything reaches the Git host or the engine, by anyone, with no token.
 
 {% <devlab.details summary="Source"> %}
-The exact values are in [`sauron validate`](@/reference/commands.md#sauron-validate), [Units of test](@/concepts/units-of-test.md) and [The language](@/reference/language.md#the-language).
+The exact values are in [`sauron check`](@/reference/commands.md#sauron-check), [Units of test](@/concepts/units-of-test.md) and [The language](@/reference/language.md#the-language).
 {% </devlab.details> %}
 
 ## Discover the vocabulary {#req-f-012}

@@ -24,7 +24,7 @@ func TestExitStatus(t *testing.T) {
 		return executeRoot(t, out, "version")
 	}
 	failed := func(t *testing.T) error {
-		return executeRoot(t, io.Discard, "validate", "--config", filepath.Join(t.TempDir(), "absent.yaml"), "x")
+		return executeRoot(t, io.Discard, "check", "--config", filepath.Join(t.TempDir(), "absent.yaml"), "-d", "x")
 	}
 	unreachable := func(*testing.T) error {
 		return fmt.Errorf("get: %w", &client.UnreachableError{Server: "http://127.0.0.1:1", Err: errors.New("connection refused")})

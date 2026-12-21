@@ -156,6 +156,9 @@ func TestExportCommandsListsEveryCommandOfTheRoot(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		"sauron",
+		"sauron add",
+		"sauron add project",
+		"sauron check",
 		"sauron completion",
 		"sauron completion bash",
 		"sauron completion fish",
@@ -185,11 +188,15 @@ func TestExportCommandsListsEveryCommandOfTheRoot(t *testing.T) {
 		"sauron get types",
 		"sauron get vocabulary",
 		"sauron mcp",
+		"sauron remove",
+		"sauron remove execution",
+		"sauron remove project",
 		"sauron run",
 		"sauron serve",
 		"sauron show",
 		"sauron show vocabulary",
-		"sauron validate",
+		"sauron stop",
+		"sauron stop execution",
 		"sauron version",
 	}, paths)
 }

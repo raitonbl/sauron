@@ -14,7 +14,7 @@ id = "ctr.cli"
 name = "Sauron CLI"
 type = "Container"
 role = "The sauron binary. It serves the web app and MCP tools to AI agents, at `/mcp` and through `sauron mcp`, loads the configuration, runs, validates and lists the sentences of scenarios, drives the Git repository, the engine and the built-in tools, starts the plugins, and writes the report of a run."
-details = "Go. `serve` serves the web app; its other commands are `run`, `validate`, `mcp`, `show vocabulary`, `export vocabulary` and `version`. The web server and `run` reach the systems around Sauron and need credentials; `validate` and the vocabulary commands call no Git repository or engine."
+details = "Go. `serve` serves the web app; its other commands are `run`, `check`, `mcp`, `show vocabulary`, `export vocabulary` and `version`. The web server and `run` reach the systems around Sauron and need credentials; `check` and the vocabulary commands call no Git repository or engine."
 page = "concepts/architecture/sauron-cli/_index.md"
 
 [[extra.elements]]
@@ -22,7 +22,7 @@ id = "ctr.plugin"
 name = "Sauron plugin"
 type = "Container"
 role = "A plugin process: a binary built with plugin-sdk, which serves the sentences it declares."
-details = "Go, plugin-sdk, gRPC. The CLI starts it as a child process with none of its own environment. The web server, `run`, `validate` and the vocabulary commands start every declared plugin and read its sentences and the schema of its settings; `run`, `validate` and the web server check its settings against that schema, and only `run` and each execution of the web app configure it and call its operations. Its spans travel back to the CLI, which writes them with its own, and its log lines on stderr are logged by the CLI's logger."
+details = "Go, plugin-sdk, gRPC. The CLI starts it as a child process with none of its own environment. The web server, `run`, `check` and the vocabulary commands start every declared plugin and read its sentences and the schema of its settings; `run`, `check` and the web server check its settings against that schema, and only `run` and each execution of the web app configure it and call its operations. Its spans travel back to the CLI, which writes them with its own, and its log lines on stderr are logged by the CLI's logger."
 page = "concepts/architecture/sauron-plugin/_index.md"
 
 [[extra.elements]]

@@ -9,7 +9,7 @@ audience = ["operator"]
 +++
 
 
-`sauron serve` starts the web app; `sauron` with no command prints its help. You give `validate` one path, a feature file or a project, and `run` one path or, with `--type git`, one Git URI, and you pass `--config`, `--set` and `--engine` the same way to every command that loads the configuration. `--home` names [Sauron's home](@/reference/configuration.md#home) over `SAURON_HOME` on every command that loads the configuration. A flag a command does not list is refused as unknown, and the error names the commands that take it: `unknown flag: --port: sauron validate does not take it; sauron mcp, sauron serve does`. `help` shows the help of `sauron` or of one command, as `--help` does, and needs nothing.
+`sauron serve` starts the web app; `sauron` with no command prints its help. You give `check` a project of Sauron's home with `-p` or a folder or feature file with `-d`, and `run` one path or, with `--type git`, one Git URI, and you pass `--config`, `--set` and `--engine` the same way to every command that loads the configuration. `--home` names [Sauron's home](@/reference/configuration.md#home) over `SAURON_HOME` on every command that loads the configuration. A flag a command does not list is refused as unknown, and the error names the commands that take it: `unknown flag: --port: sauron validate does not take it; sauron mcp, sauron serve does`. `help` shows the help of `sauron` or of one command, as `--help` does, and needs nothing.
 
 ## Commands {#commands-and-flags}
 
@@ -84,13 +84,39 @@ sauron describe scenario "New push cancels the old pipeline" -e release-check
 
 `config view` prints the configuration the running Sauron was started with, one key per line, as the web app's Configuration page shows it; a secret key shows `<sensitive>`. When no Sauron answers, it prints the configuration this machine loads, and says so on the error output.
 
+## Acting on a running Sauron {#actions}
+
+`add`, `remove` and `stop` act through the running Sauron's web API, as its web app does, and with the same rules. Each prints one line of what it did, `<kind>/<name> <done>`, such as `project/cli-features added`.
+
+### sauron add project {#sauron-add-project}
+
+{{ <commands path="sauron add project" /> }}
+
+`sauron add project <name> <uri>` clones a Git project into Sauron's home, at `--ref` (`main` by default) and from the folder `--path` (the repository's root by default), as [Adding a project](@/concepts/projects.md#adding-a-project) says, then checks it as `check -p` does and prints the verdict: `Checked 5 files: OK, 27 scenarios`. An invalid project is added all the same, and the line says to run `sauron check -p <name>`. Git access uses what the machine already has; the command never asks for a token, and a URI with a user or a password in it is refused.
+
+### sauron remove {#sauron-remove}
+
+{{ <commands path="sauron remove project" /> }}
+
+{{ <commands path="sauron remove execution" /> }}
+
+`sauron remove project <name>` removes a project and its executions from Sauron's home: a Git project's clone, or a local project's folder, which it says it deletes. It is refused, with status 1, while one of the project's executions has not ended, and the error names the command that stops it: `Stop it first: sauron stop execution release-check -p cli-features`. `sauron remove execution <name>` removes a finished execution, its record and its report; an execution that has not ended is refused the same way.
+
+### sauron stop execution {#sauron-stop-execution}
+
+{{ <commands path="sauron stop execution" /> }}
+
+`sauron stop execution <name>` stops an execution as the web app's Stop does: its running steps fail and clean up, and its scenarios not started never run. It returns once the server has the request, with `execution/<name> stopping`. An execution that has ended is refused with status 1: `execution smoke already ended: PASSED`.
+
+**They ask first.** `remove` and `stop` say what will happen, on the error output, and ask for the name to be typed: `Type the project name to confirm:`. Another answer changes nothing and exits with status 1. `-y` acts without asking. When the input is not a terminal, as in a script, the command is refused with status 64 unless `-y` is given.
+
 ## sauron run {#sauron-run}
 
 {{ <commands path="sauron run" /> }}
 
 Needs: the repository's token, an engine, and, when one is given, a `<report-dir>` that does not exist or is empty.
 
-`sauron run [--type local|git] <path|uri> [<report-dir>]` runs the scenarios of one feature file or [project](@/concepts/units-of-test.md) (a folder, or a Git repository with `--type git`) and writes their report to `<report-dir>`, or, without one, to a folder it makes (see [Report directory](@/reference/report-directory.md)). It checks the project first, as `validate` does, and refuses an invalid one before anything starts: it prints the verdict on the error output and exits with status 1. A project's run then reads its [index and values files](@/reference/configuration.md#project-files), gives each parameter with no value the scenario's preset's value, else the values file's, else its default, and checks every parameter its scenarios use before any scenario starts; one failure or more is one line, and the command exits with status 1: `the run cannot start: parameters.retries: not an integer; parameters.version: needs a value`, the parameters in name order. A feature file's run reads no index, so its parameters are strings with no default.
+`sauron run [--type local|git] <path|uri> [<report-dir>]` runs the scenarios of one feature file or [project](@/concepts/units-of-test.md) (a folder, or a Git repository with `--type git`) and writes their report to `<report-dir>`, or, without one, to a folder it makes (see [Report directory](@/reference/report-directory.md)). It checks the project first, as `check` does, and refuses an invalid one before anything starts: it prints the verdict on the error output and exits with status 1. A project's run then reads its [index and values files](@/reference/configuration.md#project-files), gives each parameter with no value the scenario's preset's value, else the values file's, else its default, and checks every parameter its scenarios use before any scenario starts; one failure or more is one line, and the command exits with status 1: `the run cannot start: parameters.retries: not an integer; parameters.version: needs a value`, the parameters in name order. A feature file's run reads no index, so its parameters are strings with no default.
 - **The error output** carries one plain line per event that matters, with no colour and no table. The first line says the run started: `sauron: RUNNING  3 scenarios in 1 feature`. A line follows each finished scenario: its outcome in capitals, its name, its location (`<file>:<line>`), how many scenarios have finished out of how many there are, and how long it took (`PASSED     Open a merge request  merge_request.feature:3  1/3  12.4s`). A line follows when the run is cancelled: `sauron: CANCELLING  1 running, 2/3 finished, 31.2s`. After `--refresh` of silence, a heartbeat of the same form says how the run is doing, so a long wait never leaves the log silent; its first word is the run's state: `CANCELLING` once the run is cancelled, and `RUNNING` otherwise.
 - **The output** carries, once the run has ended, the totals and how long it took: `sauron: FAILED  2 passed, 1 failed  1m5s`, where the first word is the run's state (`COMPLETE`, `FAILED`, `ERRORED` or `STOPPED`) and the counts of errored, skipped and cancelled scenarios follow when they are not zero. Then `Execution: <id>`, the run's id, and `Report: <report-dir>`. A run that fails as a whole prints what ran, then fails; it prints nothing on the output when the run never started.
 - A script reads the report's `overview.yaml`, never these lines. The command exits with the run's outcome: 0 when every scenario passed, 1 when one failed, 2 when the run errored and 3 when it was cancelled ([Exit status](#exit-status)).
@@ -108,14 +134,14 @@ sauron run --config sauron.yaml download.feature
 sauron run --config sauron.yaml --type git --ref v1.2 --sub-path smoke --scenario merge_request.feature:Open https://git.example.com/team/specs.git
 ```
 
-## sauron validate {#sauron-validate}
+## sauron check {#sauron-check}
 
-{{ <commands path="sauron validate" /> }}
+{{ <commands path="sauron check" /> }}
 
-Needs: an engine (see [engines](@/reference/configuration.md#engines)). No credentials, no call to a Git host or engine. It launches every declared plugin, so their binaries must be there.
+Needs, with `-d`: an engine (see [engines](@/reference/configuration.md#engines)). No credentials, no call to a Git host or engine, and no server. It launches every declared plugin, so their binaries must be there. With `-p`: a running Sauron, which checks a project of its home as its web app does, and with its own configuration.
 
 {% raw %}
-`sauron validate <path>` checks the feature files of one feature file or project, and the project's index, values and preset files, before anything runs. It prints, on the output, the state word, `OK` or `INVALID`, then one line per problem: `<path>:<line> <TYPE> <reason>`, or `<path> <TYPE> <reason>` when the problem has no line. It calls no Git host or engine and needs no credentials, but it launches every declared plugin to read its sentences and the schema of its settings, and checks the settings against that schema as `run` does, without credentials: a required sensitive setting may be absent (see [`plugins`](@/reference/configuration.md#plugins)). It never calls `Configure`, and the plugin binaries must be there. The problem types are:
+`sauron check -d <path>` checks the feature files of one feature file or project in this process, and `sauron check -p <project>` asks the running Sauron to check a project of its home; `-t path[:scenario]`, repeatable, narrows what is checked as `run`'s selection does. Exactly one of `-p` or `-d` is given, else it fails with status 64. Each checks and the project's index, values and preset files, before anything runs. It prints, on the output, the state word, `OK` or `INVALID`, then one line per problem: `<path>:<line> <TYPE> <reason>`, or `<path> <TYPE> <reason>` when the problem has no line. It calls no Git host or engine and needs no credentials, but it launches every declared plugin to read its sentences and the schema of its settings, and checks the settings against that schema as `run` does, without credentials: a required sensitive setting may be absent (see [`plugins`](@/reference/configuration.md#plugins)). It never calls `Configure`, and the plugin binaries must be there. The problem types are:
 - `SYNTAX`: a file that does not parse;
 - `INVALID-INDEX`: an error of the project's index, `INVALID-VALUES`: an error of its values file, and `INVALID-PRESET`: an error of a preset file, the last two including a value its parameter's type refuses ([the project's files](@/reference/configuration.md#project-files)); each is checked whenever it exists;
 - `PRESET`: a scenario's preset tag whose name is not valid ([Presets](@/concepts/units-of-test.md#presets)); a tag that names no preset file of the project is no problem;
@@ -128,7 +154,8 @@ Each file's path and reason are masked as the error output is (see [What is mask
 {% endraw %}
 
 ```sh
-sauron validate --config sauron.yaml download.feature
+sauron check --config sauron.yaml -d download.feature
+sauron check -p cli-features
 ```
 
 ## sauron mcp {#sauron-mcp}
@@ -220,12 +247,12 @@ Every command ends with one of these statuses:
 | Status | Meaning |
 |---|---|
 | `0` | It did its work, or the execution passed. |
-| `1` | The execution failed, a feature file is `INVALID` in `validate` or in the check `run` makes first, or the command was refused for what it names: a scenario or a parameter value the project refuses, a Sauron server already running for `mcp`. |
+| `1` | The execution failed, a feature file is `INVALID` in `check` or in the check `run` makes first, or the command was refused for what it names: a scenario or a parameter value the project refuses, a Sauron server already running for `mcp`. |
 | `2` | The execution errored, or Sauron could not do the command's work: a configuration that does not load, a plugin that did not start, an output that cannot be written. |
 | `3` | The execution was cancelled, a signal's cancel included, even when every scenario that finished passed. |
 | `64` | The command was written wrong and refused before anything ran: an unknown command or flag, a flag or argument the command refuses, `--refresh` that is not greater than zero, a `<report-dir>` given as an empty string, a `--format` the command does not know, a `--server` that is not an address of Sauron's. |
 | `69` | The Sauron server the command needs could not be reached. |
-| `130` | A signal ended a command that runs no execution: the web app, `mcp`, `validate`, the vocabulary commands, or `run` while it starts or stops. |
+| `130` | A signal ended a command that runs no execution: the web app, `mcp`, `check`, the vocabulary commands, or `run` while it starts or stops. |
 
 The error line is on the error output, as `Error: <message>`.
 
@@ -254,6 +281,6 @@ No signal drains a run. Whenever a signal ends the process, or Sauron exits whil
 ## What's next
 
 - [Language](@/reference/language.md), the sentences you check your steps against
-- {{ <ref id="FEAT-01" /> }}, {{ <ref id="FEAT-02" /> }}, {{ <ref id="FEAT-03" /> }} and {{ <ref id="FEAT-04" /> }}, the features of `run`, `validate` and the vocabulary
+- {{ <ref id="FEAT-01" /> }}, {{ <ref id="FEAT-02" /> }}, {{ <ref id="FEAT-03" /> }} and {{ <ref id="FEAT-04" /> }}, the features of `run`, `check` and the vocabulary
 - [First run](@/tutorials/first-run.md), a first walk through the commands
 - [Configuration](@/reference/configuration.md), the settings each command reads

@@ -35,7 +35,7 @@ check: vocabulary reference api skill
 	$(call require,zola,$(ZOLA_VERSION),$(ZOLA) --version)
 	python3 -m unittest scripts/check_test.py
 	python3 scripts/check.py --complete
-	$(SAURON) validate --config vocabulary/gitlab.yaml --engine ci $(SKILL_EXAMPLE)
+	$(SAURON) check --config vocabulary/gitlab.yaml --engine ci -d $(SKILL_EXAMPLE)
 	$(ZOLA) check
 
 diagrams:

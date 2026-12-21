@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"net/http"
 	"net/url"
 	"time"
 )
@@ -230,6 +231,65 @@ func one[T any](ctx context.Context, c *Client, path string) (Item[T], error) {
 	item := Item[T]{Raw: jsontext.Value(resp.Body)}
 	if err := json.Unmarshal(resp.Body, &item.Value); err != nil {
 		return Item[T]{}, fmt.Errorf("GET %s: read the answer: %w", path, err)
+	}
+	return item, nil
+}
+
+// What add project sends: the Git URI, its ref and folder, and the project's name in home.
+type AddProject struct {
+	Name        string   `json:"name"`
+	URI         string   `json:"uri"`
+	Ref         string   `json:"ref,omitempty"`
+	SubPath     string   `json:"subPath,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+}
+
+// The API's ValidateRequest: a project by name, and the scenarios selected.
+type Validate struct {
+	Project  string   `json:"project"`
+	Scenario []string `json:"scenario,omitempty"`
+}
+
+// Clones the project into home; the server refuses a name home holds and a URI git does not accept.
+func (c *Client) AddProject(ctx context.Context, req AddProject) (Item[Project], error) {
+	return send[Project](ctx, c, http.MethodPost, "/project", req)
+}
+
+// Deletes the project's executions, then its folder in home; refused while one of them runs.
+func (c *Client) RemoveProject(ctx context.Context, name string) error {
+	_, err := c.Do(ctx, http.MethodDelete, "/project/"+url.PathEscape(name), nil, nil)
+	return err
+}
+
+// Asks the execution to stop: its running steps fail and clean up; refused once it ended.
+func (c *Client) StopExecution(ctx context.Context, id string) (Item[Execution], error) {
+	return send[Execution](ctx, c, http.MethodPatch, "/execution/"+url.PathEscape(id), map[string]string{"state": "CANCELLING"})
+}
+
+// Deletes a finished execution, its record and its report; refused while it runs.
+func (c *Client) RemoveExecution(ctx context.Context, id string) error {
+	_, err := c.Do(ctx, http.MethodDelete, "/execution/"+url.PathEscape(id), nil, nil)
+	return err
+}
+
+// Checks a project's files without running them; the answer is the validation's JSON.
+func (c *Client) Validate(ctx context.Context, req Validate) ([]byte, error) {
+	resp, err := c.Do(ctx, http.MethodPost, "/validation", nil, req)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
+}
+
+func send[T any](ctx context.Context, c *Client, method, path string, body any) (Item[T], error) {
+	resp, err := c.Do(ctx, method, path, nil, body)
+	if err != nil {
+		return Item[T]{}, err
+	}
+	item := Item[T]{Raw: jsontext.Value(resp.Body)}
+	if err := json.Unmarshal(resp.Body, &item.Value); err != nil {
+		return Item[T]{}, fmt.Errorf("%s %s: read the answer: %w", method, path, err)
 	}
 	return item, nil
 }

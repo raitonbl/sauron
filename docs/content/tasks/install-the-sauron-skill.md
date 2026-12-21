@@ -38,7 +38,7 @@ A *skill* is a folder of instructions that Claude loads when your request matche
 
 ## Check the skill
 
-1. Ask Claude to validate one of your Sauron projects. It reads the vocabulary first, then calls `validate` or runs `sauron validate`, and reports `OK` or each problem.
+1. Ask Claude to validate one of your Sauron projects. It reads the vocabulary first, then calls `validate` or runs `sauron check`, and reports `OK` or each problem.
 2. Ask it to run the project. It names the project, the scenarios and the parameter values, and waits for your answer before it starts.
 3. When a release changes the skill, download that release's zip and replace the folder, or upload it again.
 

@@ -49,7 +49,7 @@ func TestKindOf(t *testing.T) {
 		{
 			name: "a configuration file that does not exist",
 			act: func(t *testing.T) error {
-				return executeRoot(t, "validate", "--config", filepath.Join(t.TempDir(), "absent.yaml"), "x")
+				return executeRoot(t, "check", "--config", filepath.Join(t.TempDir(), "absent.yaml"), "-d", "x")
 			},
 			want:    KindErrored,
 			wantMsg: "config: read ",
@@ -58,7 +58,7 @@ func TestKindOf(t *testing.T) {
 			name: "an invalid project",
 			act: func(t *testing.T) error {
 				w := newValidWorkspace(t)
-				return executeRoot(t, "validate", "--config", w.cfg, w.undefinedStepFeature)
+				return executeRoot(t, "check", "--config", w.cfg, "-d", w.undefinedStepFeature)
 			},
 			want:    KindFailed,
 			wantMsg: errInvalidFeatures.Error(),
@@ -69,7 +69,7 @@ func TestKindOf(t *testing.T) {
 				t.Setenv("SAURON_REPOSITORY_TOKEN", token)
 				cfg := writeConfig(t, specTokenless)
 				t.Chdir(filepath.Dir(cfg))
-				return executeRoot(t, "validate", "--config", filepath.Base(cfg), token+"/a.feature")
+				return executeRoot(t, "check", "--config", filepath.Base(cfg), "-d", token+"/a.feature")
 			},
 			want:    KindFailed,
 			wantMsg: "stat ***/a.feature",

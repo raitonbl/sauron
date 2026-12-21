@@ -16,12 +16,12 @@ A configuration that names your repository, your engine and your plugins ([Confi
 
 ## Run a project
 
-`run` and `validate` take the {{ <term id="project" text="project" /> }} as their path:
+`run` and `check -d` take the {{ <term id="project" text="project" /> }} as their path:
 
 1. Check the project:
 
    ```sh
-   sauron validate --config sauron.yaml smoke
+   sauron check --config sauron.yaml -d smoke
    ```
 
    ```text

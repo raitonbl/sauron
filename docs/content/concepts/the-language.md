@@ -34,7 +34,7 @@ When the workflow is started on the branch with the variables:
   | DRY_RUN     | true    |
 ```
 
-A step that no sentence matches errors its scenario as not implemented (reason `undefined`); [`sauron validate`](@/reference/commands.md#sauron-validate) reports it beforehand.
+A step that no sentence matches errors its scenario as not implemented (reason `undefined`); [`sauron check`](@/reference/commands.md#sauron-check) reports it beforehand.
 
 ## Placeholders and their types
 

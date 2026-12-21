@@ -46,6 +46,6 @@ Both paths do the same work; use the first one that is available.
 
 ## Troubleshooting
 
-- **Validation reports UNDEFINED-STEP:** what it means: https://raitonbl.github.io/sauron/reference/commands/#sauron-validate. Find the closest sentence in the vocabulary and copy it; do not reword it by hand.
+- **Validation reports UNDEFINED-STEP:** what it means: https://raitonbl.github.io/sauron/reference/commands/#sauron-check. Find the closest sentence in the vocabulary and copy it; do not reword it by hand.
 - **The vocabulary lacks a sentence the user needs:** say so. Where sentences come from: https://raitonbl.github.io/sauron/concepts/plugins/.
 - **`sauron` refuses to load the configuration:** the configuration is the user's to fix: https://raitonbl.github.io/sauron/reference/configuration/#configuration.

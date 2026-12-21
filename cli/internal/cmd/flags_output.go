@@ -19,12 +19,15 @@ type outputFlags struct {
 	noColor bool
 }
 
+// Binds -o only for a command that prints in more than one format.
 func (f *outputFlags) bind(flags *pflag.FlagSet, formats ...components.Format) {
-	names := make([]string, len(formats))
-	for i, format := range formats {
-		names[i] = string(format)
+	if len(formats) > 1 {
+		names := make([]string, len(formats))
+		for i, format := range formats {
+			names[i] = string(format)
+		}
+		flags.StringVarP(&f.output, "output", "o", string(formats[0]), "the output format: "+strings.Join(names, ", "))
 	}
-	flags.StringVarP(&f.output, "output", "o", string(formats[0]), "the output format: "+strings.Join(names, ", "))
 	flags.BoolVarP(&f.quiet, "quiet", "q", false, "print nothing but errors")
 	flags.BoolVarP(&f.verbose, "verbose", "v", false, "print more: the server asked, on the error output")
 	flags.BoolVar(&f.noColor, "no-color", false, "words only, no colour (NO_COLOR does the same)")
@@ -32,6 +35,9 @@ func (f *outputFlags) bind(flags *pflag.FlagSet, formats ...components.Format) {
 
 // The format -o names, refused unless the command prints it: a usage error.
 func (f outputFlags) format(formats ...components.Format) (components.Format, error) {
+	if f.output == "" {
+		return formats[0], nil
+	}
 	format, err := components.ParseFormat(f.output)
 	if err != nil {
 		return "", err

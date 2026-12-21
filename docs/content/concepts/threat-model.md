@@ -91,7 +91,7 @@ Threats: {{ <ref id="THR-005" /> }}, {{ <ref id="THR-006" /> }}, {{ <ref id="THR
 
 ### TB-5: the outputs {#tb-5}
 
-Outward: the report directory; on the error output, the log lines, a run's progress, a command's error and, when `OTEL_TRACES_EXPORTER` is `console`, the spans; on the standard output, `run`'s result, `validate`'s lines and the vocabulary document; the {{ <ref id="ctr.webapp" /> }}, which the CLI serves on the loopback interface to the address it prints, with no credential; and Sauron's tools, at `/mcp` of the same listener and on the standard output of `sauron mcp`.
+Outward: the report directory; on the error output, the log lines, a run's progress, a command's error and, when `OTEL_TRACES_EXPORTER` is `console`, the spans; on the standard output, `run`'s result, `check`'s lines and the vocabulary document; the {{ <ref id="ctr.webapp" /> }}, which the CLI serves on the loopback interface to the address it prints, with no credential; and Sauron's tools, at `/mcp` of the same listener and on the standard output of `sauron mcp`.
 
 Threats: {{ <ref id="THR-001" /> }}, {{ <ref id="THR-010" /> }}.
 

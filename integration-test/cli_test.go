@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -153,6 +154,52 @@ func TestServeAnswersTheReads(t *testing.T) {
 	}
 }
 
+// check, stop and remove act through the web API, with its rules.
+func TestServeTakesTheActions(t *testing.T) {
+	// Arrange
+	home := t.TempDir()
+	project := filepath.Join(home, "projects", "smoke")
+	require.NoError(t, os.CopyFS(project, os.DirFS(projectSmoke)))
+	server, stop := serve(t, home)
+	t.Cleanup(func() { stop() })
+	client := func(args ...string) (string, int) {
+		out, err := sauronIn(t, home, append(args, "--config", unreachable, "--server", server)...)
+		return out, exitCode(err)
+	}
+	resp, err := http.Post(server+"api/v1/execution", "application/json", strings.NewReader(`{"name":"first","project":"smoke","maximumConcurrency":2}`))
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	// Act, then assert, step by step
+	out, code := client("check", "-p", "smoke")
+	assert.Equal(t, 0, code, out)
+	assert.Equal(t, "OK\n", out)
+
+	out, code = client("remove", "project", "smoke")
+	assert.Equal(t, 64, code, out)
+	assert.Contains(t, out, "the input is not a terminal: give -y")
+
+	out, code = client("stop", "execution", "first", "-y")
+	if code == 0 {
+		assert.Equal(t, "execution/first stopping\n", out)
+	} else {
+		assert.Contains(t, out, "execution first already ended", "it may end before the stop arrives")
+	}
+	require.Eventually(t, func() bool {
+		out, _ := client("get", "ex", "-p", "smoke", "-o", "yaml")
+		return !strings.Contains(out, "state: RUNNING") && !strings.Contains(out, "state: CANCELLING") && !strings.Contains(out, "state: STARTING")
+	}, time.Minute, 200*time.Millisecond)
+
+	out, code = client("remove", "execution", "first", "-y")
+	assert.Equal(t, 0, code, out)
+	assert.Equal(t, "execution/first removed\n", out)
+
+	out, code = client("remove", "project", "smoke", "-y")
+	assert.Equal(t, 0, code, out)
+	assert.Equal(t, "project/smoke removed\n", out)
+	assert.NoDirExists(t, project)
+}
+
 func TestAReadWithNoServerIsUnreachable(t *testing.T) {
 	out, err := sauron(t, "get", "projects", "--config", unreachable, "--server", "http://127.0.0.1:"+freePort(t))
 	require.Equal(t, 69, exitCode(err), out)
@@ -166,7 +213,7 @@ func TestTheServerIsNoLongerTheRoot(t *testing.T) {
 	assert.Contains(t, out, "sauron serve starts the web app")
 }
 
-func TestValidate(t *testing.T) {
+func TestCheck(t *testing.T) {
 	tests := []struct {
 		name     string
 		args     []string
@@ -176,35 +223,35 @@ func TestValidate(t *testing.T) {
 	}{
 		{
 			name: "a project: each of its feature files",
-			args: []string{"validate", "--config", unreachable, projectSmoke},
+			args: []string{"check", "--config", unreachable, "-d", projectSmoke},
 			want: []string{"OK\n"},
 		},
 		{
 			name: "one feature of a project given directly",
-			args: []string{"validate", "--config", unreachable, projectSmoke + "/release.feature"},
+			args: []string{"check", "--config", unreachable, "-d", projectSmoke + "/release.feature"},
 			want: []string{"OK\n"},
 		},
 		{
 			name: "a project with a folder: a deeper or hidden folder's broken file is never read",
-			args: []string{"validate", "--config", unreachable, projectFolders},
+			args: []string{"check", "--config", unreachable, "-d", projectFolders},
 			want: []string{"OK\n"},
 		},
 		{
 			name:     "singleton feature with a syntax error",
-			args:     []string{"validate", "--config", unreachable, singletonBroken},
+			args:     []string{"check", "--config", unreachable, "-d", singletonBroken},
 			want:     []string{"INVALID\nbroken.feature:5 SYNTAX "},
 			wantCode: 1,
 		},
 		{
 			name: "a step no sentence matches",
-			args: []string{"validate", "--config", unreachable, singletonUndefined},
+			args: []string{"check", "--config", unreachable, "-d", singletonUndefined},
 			// The folder is the project: broken.feature is deselected, so it is listed but does not decide the state.
 			want:     []string{"INVALID\n", "undefined.feature:4 UNDEFINED-STEP "},
 			wantCode: 1,
 		},
 		{
 			name: "a preset tag that names no preset: its scenario runs on the shared values",
-			args: []string{"validate", "--config", unreachable, projectPresets},
+			args: []string{"check", "--config", unreachable, "-d", projectPresets},
 			// INVALID comes from runtime.preset.yaml, the next case.
 			want:     []string{"INVALID\n"},
 			absent:   []string{"presets/unknown.feature"},
@@ -212,7 +259,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "a preset value that names a run-time field",
-			args: []string{"validate", "--config", unreachable, projectPresets},
+			args: []string{"check", "--config", unreachable, "-d", projectPresets},
 			want: []string{
 				"INVALID\n",
 				`presets/runtime.preset.yaml INVALID-PRESET parameter "version": runtime: dynamic value "{{ .Git.Branch }}": .Git.Branch is known only to a run: a preset names only .Configuration, .HTTP.Servers and .Date`,
@@ -221,8 +268,8 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:     "one path only",
-			args:     []string{"validate", projectSmoke, singletonBroken},
-			want:     []string{"accepts 1 arg(s), received 2"},
+			args:     []string{"check", "-d", projectSmoke, singletonBroken},
+			want:     []string{"unknown command"},
 			wantCode: 64,
 		},
 	}

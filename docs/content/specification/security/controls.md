@@ -51,7 +51,7 @@ One mask per command, built from the configuration's credentials and given each 
 
 ### What it does
 
-Each command has one mask. It is built from the configuration's credentials: the repository's token, each engine's token, the proxy's password, and each HTTP server's password, token and header value. In `run` and `validate`, when the plugins start, it is given the value of each plugin setting the plugin's schema declares sensitive, a value refused in the configuration included, before any plugin is configured and before any diagnostic is printed. It replaces every occurrence of a secret in a text with `***`, from then on, in every output. A secret that holds another is masked whole.
+Each command has one mask. It is built from the configuration's credentials: the repository's token, each engine's token, the proxy's password, and each HTTP server's password, token and header value. In `run` and `check`, when the plugins start, it is given the value of each plugin setting the plugin's schema declares sensitive, a value refused in the configuration included, before any plugin is configured and before any diagnostic is printed. It replaces every occurrence of a secret in a text with `***`, from then on, in every output. A secret that holds another is masked whole.
 
 It sits on every path to an output:
 
@@ -59,7 +59,7 @@ It sits on every path to an output:
 |---|---|
 | The errors of a step, of a scenario and of the run, carried by the run's events | The report's `overview.yaml` and `bdd.txt`, the lines on the error output and the result |
 | The error a command returns, once the configuration is loaded | The error output |
-| Each file's path and error in `validate` | The standard output, as the `ok` and `invalid` lines |
+| Each file's path and error in `check` | The standard output, as the `ok` and `invalid` lines |
 | Each log line, in its message and its fields, a plugin's lines included | The error output and the report's `logs.jsonl` |
 | Each span's name, status, attributes, events and links, an exception's message among them, a plugin's relayed spans included | The report's `traces.jsonl` and, when `OTEL_TRACES_EXPORTER` is `console`, the error output |
 
@@ -101,7 +101,7 @@ Each credential has one place: its own key of the configuration, the variable th
 | A user or a password in `http.proxy.url` or a server's `url` | When a command loads the configuration | `http.proxy.url: holds credentials: set http.proxy.username and http.proxy.password`, or `http.servers "<name>": url: holds credentials: set them under security` |
 | `user:pass@` in the URL of a download step | When the step runs | `http: the URL holds credentials: set them in http.servers` |
 | An `Authorization`, `Proxy-Authorization` or `Cookie` header of a download step, or the header the matched server's security sets | When the step runs | `http: header "<name>": credentials go in http.servers, never in a step`, or `http: header "<name>": set by server "<server>"` |
-| A sensitive plugin setting in the configuration: the file, `--set` or a `SAURON_PLUGINS_*` variable | When `sauron run` or `sauron validate` starts, before any feature file is read | `plugin "vault": settings: auth.token: is sensitive: set SAURON_PLUGIN_VAULT_AUTH_TOKEN`, naming the variable and never the value |
+| A sensitive plugin setting in the configuration: the file, `--set` or a `SAURON_PLUGINS_*` variable | When `sauron run` or `sauron check` starts, before any feature file is read | `plugin "vault": settings: auth.token: is sensitive: set SAURON_PLUGIN_VAULT_AUTH_TOKEN`, naming the variable and never the value |
 
 A credential that is in its place is sent only where it was set for. A server's credential is set on the request of a download that server matches, by scheme, host and path prefix, and each client drops it on a redirect to another host:
 
@@ -116,13 +116,13 @@ A credential that is in its place is sent only where it was set for. A server's 
 - Only the user and password of a URL are refused; a token in a URL's query is accepted, in the configuration and in a step.
 - Only three headers and the matched server's are refused; a credential in a step's header of another name is sent.
 - The configuration's own credential keys, the repository's `token`, an engine's `token`, `http.proxy.password` and a server's secrets, take a value written in the file. The control keeps a credential out of URLs, steps and plugin settings, not out of the file.
-- Only a setting the plugin's schema declares sensitive is refused in the configuration, and only by `sauron run`, `sauron validate` and the web app: the vocabulary commands check no setting.
+- Only a setting the plugin's schema declares sensitive is refused in the configuration, and only by `sauron run`, `sauron check` and the web app: the vocabulary commands check no setting.
 - The Argo Server's token, and an npm registry's credential read from the host's files when no server matches, have no redirect policy of Sauron's own. Go's rule keeps their `Authorization` header on a redirect to the same host name, on any scheme or port, or to one of its subdomains.
 
 {{ <ref id="THR-002" /> }} and {{ <ref id="THR-003" /> }} say what these limits leave open.
 
 {% <devlab.details summary="For engineers: where the checks sit"> %}
-- The validation of `config.Configuration`, in {{ <ref id="cmp.run.config" /> }}, refuses a URL with a user: the repository's and each engine's without quoting it, because the load runs before the command's mask exists; the proxy's and each server's together with their scheme. `config.Credentials`, the requirement `sauron run` adds, asks for each server's secrets, so `validate` and the vocabulary commands need none.
+- The validation of `config.Configuration`, in {{ <ref id="cmp.run.config" /> }}, refuses a URL with a user: the repository's and each engine's without quoting it, because the load runs before the command's mask exists; the proxy's and each server's together with their scheme. `config.Credentials`, the requirement `sauron run` adds, asks for each server's secrets, so `check` and the vocabulary commands need none.
 - The settings stage of {{ <ref id="cmp.host.registry" /> }} runs `unresolvedSettings.resolve`, which reports a sensitive setting found in the configuration as an `extension.SettingError`; the stage adds every sensitive value it meets, a refused one included, to the mask before it returns, so before any diagnostic is printed.
 - The `Downloader` of `builtin/http`, part of {{ <ref id="cmp.int.toolkit" /> }}, refuses a URL with a user and the credential headers before a request is made, then sets the matched server's credential, else the authorization an npm registry read from the host's files. Each request gets a copy of the graph's client whose redirect policy deletes the server's header wherever the server does not match, because Go drops `Authorization` on a redirect to another domain but not a custom header.
 - `gitlab.NewTokenSafeHTTPClient`, of {{ <ref id="cmp.int.providers" /> }}, gives the GitLab client a copy of the graph's client whose redirect policy deletes `Private-Token`, `Job-Token`, `Authorization` and `Referer` off the scheme and host of the first request. The GitHub `CI` fetches an artifact's signed URL with the graph's plain client; the Argo client sets its bearer token on each request of the graph's client.
@@ -140,7 +140,7 @@ Every plugin, program and container Sauron starts gets an environment built for 
 
 | Process | Its environment |
 |---|---|
-| A plugin, started in `run`, `validate`, the vocabulary commands and the web app | None of Sauron's. A value reaches a plugin only as a setting, sent with `Configure` |
+| A plugin, started in `run`, `check`, the vocabulary commands and the web app | None of Sauron's. A value reaches a plugin only as a setting, sent with `Configure` |
 | A program, `file "{string}" is run` or `jar "{string}" is run` | `PATH`, `HOME`, `TMPDIR`, `LANG` and `LC_ALL` when the host sets them, and the variables `execution.commands.environment` lists; never a variable that starts with `SAURON_` |
 | The container runtime's CLI, `docker` or `podman` | The program's variables, and the engine variables the host sets: `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`, `CONTAINER_HOST`, `CONTAINER_CONNECTION`, `XDG_RUNTIME_DIR` and `REGISTRY_AUTH_FILE` |
 | A container, run or started from an image | None of the host's: Sauron passes it no variable and no volume |

@@ -14,7 +14,7 @@ In this tutorial you write a plugin with the plugin SDK, then declare, check and
 
 - Write a plugin with one sentence, checked by one operation, and one required setting.
 - Declare its binary in a configuration and write a scenario with its sentence.
-- Check that `sauron show vocabulary` lists the sentence and that `sauron validate` checks the settings.
+- Check that `sauron show vocabulary` lists the sentence and that `sauron check` checks the settings.
 - Run the scenario, so that Sauron calls the operation.
 
 ## Before you begin
@@ -138,7 +138,7 @@ Feature: Greetings
           type: string
 ```
 
-`sauron validate greeting.feature` launches the plugin, checks its settings against the schema and gives the file its verdict:
+`sauron check -d greeting.feature` launches the plugin, checks its settings against the schema and gives the file its verdict:
 
 ```
 OK

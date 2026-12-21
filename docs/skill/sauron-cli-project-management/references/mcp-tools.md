@@ -15,7 +15,7 @@ What each tool does, its inputs and its limits: https://raitonbl.github.io/sauro
 | Add a Git project | `add_project` | none: `sauron run --type git` (https://raitonbl.github.io/sauron/reference/commands/#sauron-run) |
 | Refresh or switch a Git project | `fetch_project`, `update_project` | none |
 | Remove a project | `remove_project` | none |
-| Validate | `validate` | `sauron validate` |
+| Validate | `validate` | `sauron check` |
 | Run | `start_execution` | `sauron run` |
 | Follow a run | `wait_execution`, `get_execution`, `list_executions` | the command's output |
 | Read results | `list_features`, `list_scenarios`, `read_scenario_log` | the report directory |

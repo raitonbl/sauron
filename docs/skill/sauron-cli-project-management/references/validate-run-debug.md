@@ -2,9 +2,9 @@
 
 ## Validate
 
-1. MCP: `validate` with the project (and `scenario` to narrow it). CLI: `sauron validate <path>` (https://raitonbl.github.io/sauron/reference/commands/#sauron-validate).
-2. Read the result; its form: https://raitonbl.github.io/sauron/reference/commands/#sauron-validate.
-3. Fix each problem it reports. What each type means: https://raitonbl.github.io/sauron/reference/commands/#sauron-validate. A problem of the index, the values file or a preset file: https://raitonbl.github.io/sauron/reference/configuration/#project-files.
+1. MCP: `validate` with the project (and `scenario` to narrow it). CLI: `sauron check -d <path>` (https://raitonbl.github.io/sauron/reference/commands/#sauron-check).
+2. Read the result; its form: https://raitonbl.github.io/sauron/reference/commands/#sauron-check.
+3. Fix each problem it reports. What each type means: https://raitonbl.github.io/sauron/reference/commands/#sauron-check. A problem of the index, the values file or a preset file: https://raitonbl.github.io/sauron/reference/configuration/#project-files.
 4. For a step no sentence matches, read the vocabulary again and copy the right sentence ([writing scenarios](writing-scenarios.md)).
 5. Validate again until it reports no problem.
 

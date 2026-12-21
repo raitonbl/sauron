@@ -466,8 +466,8 @@ func TestNewServesWhileServing(t *testing.T) {
 		{name: "run", args: func(cfg, dir string) []string {
 			return []string{"run", "--config", cfg, filepath.Join(dir, "absent.feature"), filepath.Join(dir, "report")}
 		}},
-		{name: "validate", args: func(cfg, dir string) []string {
-			return []string{"validate", "--config", cfg, filepath.Join(dir, "absent.feature")}
+		{name: "check", args: func(cfg, dir string) []string {
+			return []string{"check", "--config", cfg, "-d", filepath.Join(dir, "absent.feature")}
 		}},
 	}
 	for _, tt := range tests {

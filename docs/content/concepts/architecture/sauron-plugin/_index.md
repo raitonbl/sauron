@@ -57,13 +57,13 @@ Every diagnostic is in [Configuration](@/reference/configuration.md#configuratio
 | Command | Launches, reads the sentences and schema | Reads `SAURON_PLUGIN_*`, checks the settings, masks the sensitive ones | Configures | Calls operations |
 |---|---|---|---|---|
 | `run` | yes | yes | yes, before any scenario | for each step a plugin's sentence matches |
-| `validate` | yes | yes, but a required sensitive setting may be absent | no | no |
+| `check` | yes | yes, but a required sensitive setting may be absent | no | no |
 | `sauron serve`, when the web app starts | yes | yes | no | no |
 | each execution of the web app | yes | yes | yes, before any scenario | for each step a plugin's sentence matches |
 | `show vocabulary`, `export vocabulary` | yes | no | no | no |
 | `version` | no | no | no | no |
 
-`validate` also checks each literal value of a plugin's sentence against its type. Because `run` configures every plugin before any scenario, a plugin that refuses its settings fails the run at once; because the vocabulary commands check nothing, a setting a plugin would refuse, or a stale variable, does not stop them.
+`check` also checks each literal value of a plugin's sentence against its type. Because `run` configures every plugin before any scenario, a plugin that refuses its settings fails the run at once; because the vocabulary commands check nothing, a setting a plugin would refuse, or a stale variable, does not stop them.
 
 ## Spans and log lines back
 

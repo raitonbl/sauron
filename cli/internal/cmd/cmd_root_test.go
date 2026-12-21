@@ -23,7 +23,7 @@ func TestNew(t *testing.T) {
 	}{
 		{name: "serve is attached", args: []string{"serve"}, want: "serve", wantParent: "sauron"},
 		{name: "run is attached", args: []string{"run"}, want: "run", wantParent: "sauron"},
-		{name: "validate is attached", args: []string{"validate"}, want: "validate", wantParent: "sauron"},
+		{name: "check is attached", args: []string{"check"}, want: "check", wantParent: "sauron"},
 		{name: "show is attached", args: []string{"show"}, want: "show", wantParent: "sauron"},
 		{name: "export is attached", args: []string{"export"}, want: "export", wantParent: "sauron"},
 		{name: "show vocabulary is attached", args: []string{"show", "vocabulary"}, want: "vocabulary", wantParent: "show"},
@@ -203,9 +203,9 @@ func TestNewMasksSecrets(t *testing.T) {
 			wantMsg: "project: stat ***/a.feature: no such file or directory",
 		},
 		{
-			name: "validate",
+			name: "check",
 			args: func(cfg, secretDir string) []string {
-				return []string{"validate", "--config", cfg, secretDir + "/a.feature"}
+				return []string{"check", "--config", cfg, "-d", secretDir + "/a.feature"}
 			},
 			wantErr: fs.ErrNotExist,
 			wantMsg: "project: stat ***/a.feature: no such file or directory",
@@ -259,11 +259,11 @@ func TestNewRootRefuses(t *testing.T) {
 	}{
 		{name: "--parameter is not a flag of the root", args: []string{"--parameter", "a=b"}, wantMsg: "unknown flag: --parameter"},
 		{name: "the server's flags are serve's", args: []string{"--port", "7000"}, wantMsg: "unknown flag: --port"},
-		{name: "a refused flag names the commands that take it", args: []string{"validate", "--port", "7000", "x"}, wantMsg: "unknown flag: --port: sauron validate does not take it; sauron mcp, sauron serve does"},
+		{name: "a refused flag names the commands that take it", args: []string{"check", "--port", "7000"}, wantMsg: "unknown flag: --port: sauron check does not take it; sauron mcp, sauron serve does"},
 		{name: "a refused shorthand names them too", args: []string{"export", "vocabulary", "-x"}, wantMsg: "unknown shorthand flag: 'x' in -x"},
-		{name: "a flag no command takes is as cobra says", args: []string{"validate", "--nope", "x"}, wantMsg: "unknown flag: --nope"},
+		{name: "a flag no command takes is as cobra says", args: []string{"check", "--nope"}, wantMsg: "unknown flag: --nope"},
 		{name: "a positional argument", args: []string{"extra"}, wantMsg: `unknown command "extra" for "sauron"`},
-		{name: "the root's flags are not persistent", args: []string{"validate", "--repository-url", "x"}, wantMsg: "unknown flag: --repository-url"},
+		{name: "the root's flags are not persistent", args: []string{"check", "--repository-url", "x"}, wantMsg: "unknown flag: --repository-url"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

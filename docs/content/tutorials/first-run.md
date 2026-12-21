@@ -1,6 +1,6 @@
 +++
 title = "First run"
-description = "From the built binary to a report: write the smallest configuration and one feature file, check the file with validate, run it and read the verdict."
+description = "From the built binary to a report: write the smallest configuration and one feature file, check the file with check, run it and read the verdict."
 weight = 10
 
 [extra]
@@ -8,13 +8,13 @@ kind = "tutorial"
 audience = ["operator"]
 +++
 
-A run needs four things: the binary, a configuration file, a feature file and the repository's token. `sauron validate` checks the feature file first, with no token and no call to the Git host.
+A run needs four things: the binary, a configuration file, a feature file and the repository's token. `sauron check` checks the feature file first, with no token and no call to the Git host.
 
 ## Objectives
 
 - Write the smallest configuration: one repository, and its own CI as the engine.
 - Write a feature file with one scenario.
-- Check the feature file with `sauron validate`.
+- Check the feature file with `sauron check`.
 - Run it with `sauron run`.
 - Read the verdict and the report directory.
 
@@ -61,14 +61,14 @@ Replace the project and the branches with your own. What else the scenario leave
 ## Validate it
 
 ```sh
-sauron validate --config sauron.yaml merge_request.feature
+sauron check --config sauron.yaml -d merge_request.feature
 ```
 
 ```text
 OK
 ```
 
-`validate` prints `OK` when every feature file is valid. Otherwise it prints `INVALID` and one line per problem, `<path>:<line> <TYPE> <reason>`, such as `merge_request.feature:3 UNDEFINED-STEP no sentence matches "…"`, and exits with status 1: see [Exit status](@/reference/commands.md#exit-status). A step that no sentence matches is one of those problems, so check your sentences against the vocabulary (`sauron show vocabulary`).
+`check` prints `OK` when every feature file is valid. Otherwise it prints `INVALID` and one line per problem, `<path>:<line> <TYPE> <reason>`, such as `merge_request.feature:3 UNDEFINED-STEP no sentence matches "…"`, and exits with status 1: see [Exit status](@/reference/commands.md#exit-status). A step that no sentence matches is one of those problems, so check your sentences against the vocabulary (`sauron show vocabulary`).
 
 ## Run it
 

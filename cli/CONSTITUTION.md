@@ -166,7 +166,7 @@ Review.
 - **One table entry per sentence, carrying its own bind.** A closure in the integration root only maps arguments, never logic; there is no step-type abstraction and no `sc.Step` line of a sentence's own (review).
 - **An optional table makes a second sentence bound to the same method.** The form without the table goes through a closure that passes nil, never an adapter or a hook (review).
 - **Git-only sentences are always bound,** whatever the engine, and never left undefined; they are entries of `coreSentences` like the rest, with `needsGitEngine: true`, never a list of their own (review).
-- **`validate` checks literal values only through `SentenceCatalog.Check`,** for every placeholder type, never by matching sentences itself (review).
+- **`check` and the web app's validation check literal values only through `SentenceCatalog.Check`,** for every placeholder type, never by matching sentences itself (review).
 
 #### Providers
 
